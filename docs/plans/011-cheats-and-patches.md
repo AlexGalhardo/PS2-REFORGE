@@ -2,11 +2,11 @@
 
 ## Summary
 
-- Summary form. Not scheduled for the first release train (`release/v0.1.0`); no senior is assigned.
-- Milestone or phase: M4 (2 Universal Launcher MVP). Size L, priority P2.
-- Depends on: `EPIC-007`, `EPIC-004`, `EPIC-005`.
-- A detailed epic (tasks, contracts, acceptance criteria, evidence) is written when its dependencies are integrated; see the roadmap.
-- Use the template `docs/plans/templates/epic.md` then. Nothing in this file is implemented.
+- Library and command-line parts only (no GUI). Crates touched: `reforge-core` (new `patches` module) and `reforge-cli` (new `patch` command group). The engine crate is not touched.
+- Delivers storage, validation, listing, enabling, disabling, removal and export of the user's own patch files per game, the enabled set the adapter will later receive, and the lookup rules (both switches, offline override, disclosure, provider interface) without any network code.
+- Validation is generic text validation only (size, line count, line length, encoding, control characters). The patch file syntax and address ranges are not interpreted: that needs a format specification the repository does not hold and a licence decision (`BLOCKED`, section 5.2).
+- Applying patches to a build or a running game needs the real engine mechanism (`BLOCKED`); so do the executable-CRC match and the online provider.
+- Sixteen tasks (`TASK-170` to `TASK-185`), one commit each, all test data synthetic and built in test code. Six new error codes (area `PATCH`) and the `patch` commands are added to SDD-000 before `TASK-170` (section 6.1).
 
 ## 1. Metadata
 
@@ -15,47 +15,369 @@
 | Epic | `EPIC-011` |
 | Name | Cheats and patches |
 | Phase | 2 Universal Launcher MVP |
-| Milestone | M4 |
+| Milestone | M4 (library and command-line part) |
 | Priority | P2 |
-| Size | L |
-| Owner role | Senior, Rust systems |
-| Status | `TODO` (not scheduled) |
-| Depends on | `EPIC-007`, `EPIC-004`, `EPIC-005` |
-| Crates touched | `crates/reforge-core/`, `crates/reforge-engine/` (patch options), `crates/reforge-cli/` |
-| Target release | `v0.5.0` (planned) |
-| Task identifier block | Reserved when the detailed epic is written (from `TASK-150` upward, in blocks of 20) |
+| Size | L (up to 1 week) |
+| Owner role | Senior, Rust systems (storage, hostile-input validation) |
+| Status | `TODO` |
+| Depends on | `EPIC-007`, `EPIC-004`, `EPIC-005` (all integrated); the settings keys it relies on already exist in `reforge-core` |
+| Crates touched | `crates/reforge-core/` and `crates/reforge-cli/` only; exact paths in section 5.3 |
+| Branch | `epic/011-cheats-and-patches` from `release/v0.2.0` |
+| Target release | `v0.2.0` |
+| Wave | The `v0.2.0` train (later than Waves A and B of `v0.1.0`) |
+| Task identifier block | `TASK-170` to `TASK-189` (sixteen used: `TASK-170` to `TASK-185`) |
 
 ## 2. Objective
 
-Store, validate and enable user-supplied patch files per game, pass them to the engine at build or run time, mark a build stale when the enabled set changes, and offer an opt-in online lookup that needs both the global and the per-game switch.
+After this epic, `Core::patches()` stores a user-supplied patch file for a game by copy under `games/<GameId>/patches/` after validating it as bounded plain text, records it in a versioned `index.json` with its size, SHA-256, origin and enabled flag, lists the game's patches with a status (`ok`, `incompatible`, `changed`, `missing`) and the files found in the directory that are not registered, enables, disables, removes and exports patches, and returns the ordered enabled set with its `patch_set_sha256` for the adapter to consume later. A patch lookup is gated by `--offline`, `REFORGE_OFFLINE` and both `network.allow_patch_lookup` switches, a `PatchProvider` interface and the storage of candidate files (disabled, with their origin) exist and are tested with a fake provider, and the `reforge patch` command group exposes all of it with the shared exit codes. No byte of a patch is interpreted as code, nothing is sent over a network, and nothing about patches enters a report or a diagnostic bundle.
 
-## 3. Requirements covered (principal)
+## 3. Value
 
-`FR-CHEAT-001` to `FR-CHEAT-010`, `FR-MOD-003`, `FR-CLI-012` (patch part). The full matrix is in `docs/prds/traceability.md`; the rows that name `EPIC-011` are the complete list.
+Gives users and the future GUI a safe, tested place for their own cheat files and a stable contract (the enabled set) that the engine wiring can consume as soon as the engine mechanism is confirmed. It closes the library side of milestone M4 and removes the storage and validation risk from the later wiring, without claiming that any patch changes a game.
 
-## 4. Scope
+## 4. Requirements covered
 
-### 4.1 In scope
+| Requirement | Covered how | ADR | SDD |
+| --- | --- | --- | --- |
+| `FR-CHEAT-001` | Part: a valid fixture is stored, listed and part of the enabled set. Passing it to the engine is `BLOCKED` (B-2) | none | `SDD-040`, `SDD-030` |
+| `FR-CHEAT-002` | Part: whole-file rejection naming the file and the first offending line for the generic text rules. Syntax and address-range checks are `BLOCKED` (B-1) | none | `SDD-040` |
+| `FR-CHEAT-003` | The record binds `game_id` and `disc_version`; a mismatch is listed `incompatible` and absent from the enabled set. Declared-for-another-game metadata from exported bundles is not defined (open question Q-3) | none | `SDD-040` |
+| `FR-CHEAT-004` | CLI part: enable and disable per game, kept across restarts in `index.json` (divergence from "per-game settings", section 6.5). GUI part: `EPIC-008` | none | `SDD-040`, `SDD-050` |
+| `FR-CHEAT-005` | Part: the module writes only inside `games/<GameId>/patches/` and never touches the image or `builds/`; tested. The run-time hash check needs the engine wiring (B-2) | `ADR-0002` | `SDD-040`, `SDD-030` |
+| `FR-CHEAT-006` | Part: both switches, offline override, disclosure text and request shape are enforced and tested with a fake provider. The network query itself is `BLOCKED` (B-5) | none | `SDD-040` |
+| `FR-CHEAT-007` | Candidates returned by a provider are validated and stored disabled with origin `lookup:<provider-id>`; tested with a fake provider | none | `SDD-040` |
+| `FR-CHEAT-008` | `patch lookup` with `--offline` or `REFORGE_OFFLINE` returns exit code 50 and `RF-NET-001` without any connection (none exists) | none | `SDD-040`, `SDD-050` |
+| `FR-CHEAT-009` | Part: no patch file is committed; fixtures are built in test code with a `synthetic-` name prefix; AC-12 checks the tree. The release-content check is `EPIC-017` | `ADR-0001` | none |
+| `FR-CHEAT-010` | Part: the listing carries description, author, origin, enabled state and status for the GUI. The screen is `EPIC-008` | none | `SDD-040` |
+| `FR-MOD-003` | Part: the validator is a public function of the module that `EPIC-012` reuses for a mod's memory patches | `ADR-0008` | `SDD-040` |
+| `FR-CLI-012` (patch part) | The `patch` command group follows the flag, output and exit-code conventions | `ADR-0009` | `SDD-050` |
 
-- Patch storage, validation (text only, size and line caps), ordered enabled list in `settings.toml`
-- Adapter support for patch options
-- The `PatchProvider` interface; the network client only after the dependency review
+The full matrix is in `docs/prds/traceability.md`; the rows that name `EPIC-011` are the complete list.
 
-### 4.2 Out of scope
+## 5. Scope and out of scope
 
-- Bundling any community patch collection, GUI screens, mods (`EPIC-012`)
+### 5.1 In scope
 
-## 5. Dependencies
+- Generic text validation of a patch file with hostile-input caps (`TASK-171`, `TASK-172`, `TASK-173`).
+- The `index.json` store, versioned, with caps (`TASK-174`).
+- Adding, listing with status, enabling, disabling, removing and exporting patches (`TASK-175` to `TASK-178`).
+- The ordered enabled set and its `patch_set_sha256` as the contract for the adapter (`TASK-177`).
+- Lookup gating, the disclosure, the `PatchProvider` interface and the storage of candidates (`TASK-179`).
+- `Core::patches()` wiring, interplay with `library remove` and privacy (`TASK-180`).
+- The `reforge patch` command group, rendering, goldens and exit-code tests (`TASK-181` to `TASK-183`).
+- A hostile-input corpus test and the contract freeze (`TASK-184`, `TASK-185`).
 
-`EPIC-007`, `EPIC-004`, `EPIC-005`.
+### 5.2 Out of scope
 
-## 6. Why it is not scheduled yet
+These items are `BLOCKED`, not silently approximated.
 
-- Milestone M4 comes after M1 to M3.
-- An HTTP client is outside the dependency allow-list; the online lookup needs maintainer approval of a dependency (or the system `curl` approach decided in SDD-030 O-5).
-- The executable checksum used to match patch files is only learned from a real build output.
+| Id | Item | Why it is blocked | What unblocks it |
+| --- | --- | --- | --- |
+| B-1 | Interpreting the patch file syntax (entry grammar, address ranges, widths, section names); parsing any third-party cheat format | The repository holds no specification of the format. The only named producer of the format is a copyleft emulator whose source the project does not read (`ADR-0001`), and `docs/research/emulators.md` records that community patch files carry no licence and are not added to the repository. A format description may be used only if it is public and its licence is compatible | A maintainer decision naming a permissively licensed or project-written format specification; then a `TASK` in a later epic adds line-level syntax checks on top of `TASK-172` |
+| B-2 | Passing the enabled set to the engine at build or run time (`FR-CHEAT-001` engine half, `FR-CHEAT-003` and `-004` effect on engine options, `FR-CHEAT-005` run check) | `reforge-engine` has no patch field in its build or run options, and `SDD-030` names two different mechanisms (`--pnach FILE` and `--pnach-section` at build, `--patches <file>` at run) whose behaviour is unconfirmed; this epic does not edit the engine crate | The first real build and run of the pinned engine confirming which mechanism applies, then an engine-adapter epic that adds the options and consumes `EnabledSet` |
+| B-3 | Recording `patch_set_sha256` in `build-manifest.json` and the "rebuild needed" flag | Depends on B-2 and needs a field added to the section 11.5 schema of SDD-000 and to the build job | B-2 resolved |
+| B-4 | Matching a patch to the executable checksum | The checksum is learned only from the engine's first build output (`SDD-030` section 9.3); core records no such value today | A real build output and a record field for it |
+| B-5 | The online patch provider and any network client | No HTTP client is in the dependency allow-list, `SDD-030` O-5 (system `curl` versus a crate) is undecided, and no patch server is named in any document | Maintainer decision on the source and the client, plus the dependency review |
+| B-6 | The patch screens of the GUI | `EPIC-008` is blocked by the GUI design gate | `EPIC-008` |
+| B-7 | Reordering enabled patches, patch sections, mods | Order is insertion order in this epic; mods belong to `EPIC-012` | Not scheduled |
 
-## 7. Before it can start
+### 5.3 File scope
 
-- The dependencies above are integrated and their contracts exist.
-- The orchestrator writes the detailed epic from `docs/plans/templates/epic.md` (tasks with exact verification commands, public contracts, security, performance, cross-platform notes, acceptance criteria, evidence, stop conditions, rollback, parallelisation, hand-off) and checks it against the code that exists then.
+The senior may edit exactly:
+
+- `crates/reforge-core/src/patches/` (new directory: `mod.rs`, `limits.rs`, `name.rs`, `validate.rs`, `source.rs`, `index.rs`, `store.rs`, `status.rs`, `set.rs`, `export.rs`, `lookup.rs`)
+- `crates/reforge-core/src/core_patches.rs` (new; `Core::patches`)
+- `crates/reforge-core/src/error.rs`, `crates/reforge-core/src/table.rs`, `crates/reforge-core/src/lib.rs` (new codes, registry rows, module declaration and re-exports only)
+- `crates/reforge-core/Cargo.toml` (one allow-listed dependency, `sha2`, `TASK-172`)
+- `crates/reforge-core/tests/patches_*.rs` and `crates/reforge-core/tests/support/` (new helpers only)
+- `crates/reforge-cli/src/backend.rs`, `core_backend.rs`, `commands.rs`, `app/mod.rs`, `app/tests.rs`, `handlers/mod.rs`, `handlers/patch.rs` (new)
+- `crates/reforge-cli/tests/` (new tests, new golden files, and the existing tests that count commands, flags and codes)
+
+Shared files: the root `Cargo.toml` is never edited. `Cargo.lock` is changed only by `cargo` when `sha2` is added to the core manifest (the package is already in the lock through `reforge-disc`), and the hand-off lists the change. Everything else, including `docs/`, is read-only; SDD-000 and SDD-050 are edited by the orchestrator (section 6.1). A change outside this scope is a stop condition.
+
+## 6. Design
+
+### 6.1 Additions to the shared definitions required before `TASK-170`
+
+The core registry test and the CLI tests read `docs/sdds/000-shared-definitions.md` and compare it with the code, so these rows shall exist in SDD-000 on the branch before `TASK-170` starts. The orchestrator adds them. They clash with nothing in section 8.1, 6.2 or 9.1; the codes use a new area because the numbers of area `LIB` after `RF-LIB-007` are claimed by other drafts (`RF-LIB-010` in SDD-040 section 11 is not in the registry, and SDD-000 wins).
+
+New area (section 8, area list and rule 2): `PATCH`.
+
+Rows for section 8.1:
+
+| Code | Meaning | Exit |
+| --- | --- | --- |
+| `RF-PATCH-001` | A patch file was rejected by validation (size, line count, line length, encoding, control character, empty file); the detail names the file and the first offending line | 1 |
+| `RF-PATCH-002` | Patch not found in the game's patch store | 1 |
+| `RF-PATCH-003` | A patch with that name already exists, or its name collides when case is ignored, or the per-game limit is reached | 1 |
+| `RF-PATCH-004` | No patch provider is available in this build | 1 |
+| `RF-PATCH-005` | The export destination already exists or cannot be created without overwriting | 1 |
+| `RF-PATCH-006` | The patch cannot be enabled because it is incompatible with the game, changed on disk, or missing | 1 |
+
+Rows for section 6.2 (job kind `none`, no events):
+
+| Command | Purpose | Job kind | Result in `--json` mode |
+| --- | --- | --- | --- |
+| `reforge patch list <GameId>` | List the game's patches with status and the unregistered files in its patch directory | none | `{ game_id, patches, unregistered, ignored, patch_set_sha256 }` |
+| `reforge patch show <GameId> <name>` | Show one patch | none | The patch object |
+| `reforge patch add <GameId> <file> [--description <text>] [--author <text>]` | Validate a user-supplied file and store a copy, disabled | none | The patch object |
+| `reforge patch enable <GameId> <name>` | Enable a patch for the game | none | The patch object |
+| `reforge patch disable <GameId> <name>` | Disable a patch for the game | none | The patch object |
+| `reforge patch remove <GameId> <name> --yes` | Delete a stored patch and its record | none | `{ game_id, removed }` |
+| `reforge patch export <GameId> <name> <destination>` | Copy the stored patch to a new file; never overwrites | none | `{ game_id, name, bytes }` |
+| `reforge patch lookup <GameId> --yes` | Ask the configured patch provider for candidates; needs both switches and a network | none | `{ game_id, stored, rejected }` |
+
+The sentence after the table of section 6.2 changes to: additional flags are limited to `--build`, `--game`, `--yes`, `--description` and `--author`. The `Typical error codes` column of exit code 1 in section 6.3 gains `RF-PATCH-*`.
+
+Rows for section 11.2 (layout) and 10.2 (schemas):
+
+| Item | Value |
+| --- | --- |
+| Layout line | `games/<GameId>/patches/index.json   patch records of the game (schema_version)` |
+| Schema row | `patches/index.json`, current `schema_version` 1 |
+
+Section 11 gains this subsection, `11.8 patches/index.json`:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `schema_version` | integer | 1 |
+| `updated_at` | string | RFC 3339 UTC |
+| `patches` | array | Ordered records (insertion order; this is the apply order) |
+| `patches[].name` | string | File name, `^[A-Za-z0-9][A-Za-z0-9._-]{0,95}\.pnach$` after the checks of `TASK-171` |
+| `patches[].sha256` | string | Lowercase hex SHA-256 of the stored bytes |
+| `patches[].size_bytes` | integer | Size of the stored file |
+| `patches[].description` | string | 0 to 200 characters of plain text |
+| `patches[].author` | string | 0 to 100 characters of plain text |
+| `patches[].origin` | string | `user`, or `lookup:<provider-id>` with `<provider-id>` matching `^[a-z0-9][a-z0-9-]{0,31}$` |
+| `patches[].enabled` | boolean | Default false |
+| `patches[].added_at` | string | RFC 3339 UTC |
+| `patches[].game_id` | string | `GameId` the patch was added for |
+| `patches[].disc_version` | string or null | `disc_version` of the game's `identity.json` at add time |
+| `patches[].declared_crc` | string or null | Eight hexadecimal digits taken from a `_<crc>` suffix of the file name, informational only |
+
+Section 9.1 needs no change: no setting is added; `network.allow_patch_lookup` already exists with scope global and per game.
+
+The caps below are proposed values for SDD-040 section 8.2 (which names a 1 MiB cap and an unspecified line cap): 1 MiB file, 20 000 lines, 2 048 bytes per line, 256 patches per game, 16 MiB total stored per game, 64 candidates and 8 MiB per lookup.
+
+### 6.2 Modules
+
+`reforge-core::patches` holds pure functions (name rules, content validation, set hashing, listing) separated from file operations (`store`, `export`, `source`) so the rules are tested without a file system. `PatchesApi<'a>` borrows the `Core` services (layout, library, settings) and is created by `Core::patches()` in `core_patches.rs`, as `core_report.rs` does for reports.
+
+### 6.3 Data flow
+
+1. `add`: read the user's file with a bounded reader (`source`), validate the bytes (`validate`), validate the name and the limits, take the game lock without waiting, write the file atomically into `games/<GameId>/patches/`, then write `index.json` atomically. Both steps use `write_atomic`.
+2. `remove`: write the new `index.json` first, delete the file second. A failure in between leaves an unregistered file, which `list` shows and the user can delete or re-add; it never leaves a record without a file that looks valid.
+3. `list`: read `index.json`, re-hash each registered file against its record, compare `game_id` and `disc_version` with the game's `identity.json`, and scan the directory for valid names that are not registered. Other files (`index.json`, its backup and temporary files, names that fail the name rule) are counted in `ignored` and never named.
+4. `enabled_set`: the records that are enabled and have status `ok`, in order, with the absolute paths inside the data directory and `patch_set_sha256`. An empty set has no hash (`None`), matching the `null` of SDD-030.
+5. `lookup`: gate, build the two-field request, call the provider, validate and store each candidate disabled.
+
+### 6.4 Rules
+
+- Status: `incompatible` when the record's `game_id` differs from the directory's game or its `disc_version` differs from the current identity (both absent counts as equal); `changed` when size or SHA-256 differs from the record; `missing` when the file is absent. Only `ok` and `enabled` patches enter the enabled set. Enabling a patch that is not `ok` fails with `RF-PATCH-006`.
+- `patch_set_sha256` is the SHA-256 of the text `reforge-patch-set-v1`, a line feed, and then for each enabled `ok` patch in order `<name>`, a NUL byte, `<sha256>` and a line feed.
+- Mutating commands (`add`, `enable`, `disable`, `remove`) take the per-game lock with a zero wait and fail with `RF-LIB-006` (detail `job active`) while a job holds it, as `library remove` does, so the set cannot change under a running build. Read-only commands take no lock; every write is atomic, so a reader sees the old or the new state.
+- Reserved name checks: Windows device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9`, `LPT1` to `LPT9`) are refused as the part before the first dot, in any case; a name that equals another name when case is ignored is refused (`RF-PATCH-003`).
+- `lookup` order: offline check, both-switch check, provider present, confirmation (`--yes`). Offline and a disabled switch both give `RF-NET-001` (exit 50) with a message that says which. With no provider in this build the result is `RF-PATCH-004` after the gates, so the command never reaches a network.
+- The request to a provider is exactly `{ serial, executable_crc }`; the disclosure names the recipient and these two fields before any query.
+
+### 6.5 Divergences between sources, and which wins
+
+| Topic | Sources | Decision |
+| --- | --- | --- |
+| Where the enabled list lives | `SDD-040` section 8.2 and `FR-CHEAT-004` say settings; `settings.toml` rejects unknown keys and its registry supports only scalar and path-list kinds | The enabled flag and the order live in `patches/index.json` (one versioned file, atomic, lock-protected). No settings key is added. Open question Q-1 |
+| Error code for a rejected patch | `SDD-040` section 11 says `RF-LIB-010`; SDD-000 section 8.1 has no such code and wins | New area `PATCH` (section 6.1); `RF-LIB-010` stays unregistered and reserved for `EPIC-012` |
+| Approval of lookup candidates | `SDD-040` says the user approves each file before it is stored; `FR-CHEAT-007` says stored, disabled until reviewed | The PRD wins: stored disabled, enabling is the review step |
+| Engine mechanism | `SDD-030` section 9.2 (`--pnach` at build) versus section 10 (`--patches` at run) | Not decided here (B-2); the enabled set is mechanism-neutral |
+| Crates and release | The summary roadmap row lists `engine` and `v0.5.0` | This epic: core and cli, `v0.2.0`; the orchestrator updates the roadmap row |
+| Fixture marker | `FR-CHEAT-009` asks for a synthetic marker | The content format is not interpreted, so the marker is the file-name prefix `synthetic-`; fixtures exist only in test code |
+
+## 7. Public contracts
+
+All in `reforge-core`, module `patches`, re-exported from the crate root; nothing else is public.
+
+| Item | Shape | Notes |
+| --- | --- | --- |
+| `Core::patches` | `fn patches(&self) -> PatchesApi<'_>` | In `core_patches.rs` |
+| `PatchesApi::list` | `fn list(&self, id: &GameId) -> Result<PatchListing, CoreError>` | `RF-LIB-001` for an unknown game |
+| `PatchesApi::show` | `fn show(&self, id: &GameId, name: &str) -> Result<PatchView, CoreError>` | `RF-PATCH-002` |
+| `PatchesApi::add` | `fn add(&self, id: &GameId, source: &Path, meta: NewPatch) -> Result<PatchView, CoreError>` | Disabled, origin `user` |
+| `PatchesApi::set_enabled` | `fn set_enabled(&self, id: &GameId, name: &str, enabled: bool) -> Result<PatchView, CoreError>` | `RF-PATCH-006` when enabling a patch that is not `ok` |
+| `PatchesApi::remove` | `fn remove(&self, id: &GameId, name: &str) -> Result<(), CoreError>` | The caller confirms; the CLI requires `--yes` |
+| `PatchesApi::export` | `fn export(&self, id: &GameId, name: &str, destination: &Path) -> Result<u64, CoreError>` | Returns bytes written |
+| `PatchesApi::enabled_set` | `fn enabled_set(&self, id: &GameId) -> Result<EnabledSet, CoreError>` | The adapter contract of B-2 |
+| `PatchesApi::lookup_gate` | `fn lookup_gate(&self, id: &GameId) -> Result<(), CoreError>` | `RF-NET-001` |
+| `PatchesApi::lookup` | `fn lookup(&self, id: &GameId, provider: &dyn PatchProvider, executable_crc: &str) -> Result<LookupOutcome, CoreError>` | Gate first |
+| `validate_patch_bytes` | `fn validate_patch_bytes(bytes: &[u8]) -> Result<(), PatchRejection>` | Pure; reused by `EPIC-012` |
+| `validate_patch_name` | `fn validate_patch_name(name: &str) -> Result<(), PatchRejection>` | Pure |
+| `PatchRejection` | `{ line: Option<u32>, reason: RejectReason }`, `Display` without file content | `reason` is a closed enum |
+| `NewPatch` | `{ description: String, author: String }` | Both optional text, capped |
+| `PatchView` | `{ name, status: PatchStatus, enabled, size_bytes, sha256, description, author, origin, declared_crc, disc_version, added_at }` | `Serialize` |
+| `PatchStatus` | `Ok`, `Incompatible`, `Changed`, `Missing`; text `ok`, `incompatible`, `changed`, `missing` | |
+| `PatchListing` | `{ game_id, patches: Vec<PatchView>, unregistered: Vec<String>, ignored: u32, patch_set_sha256: Option<String> }` | |
+| `EnabledSet` | `{ files: Vec<PathBuf>, sha256: Option<String> }` | Absolute paths inside the data directory |
+| `PatchProvider` | `trait { fn id(&self) -> &str; fn recipient(&self) -> &str; fn candidates(&self, request: &LookupRequest) -> Result<Vec<Candidate>, ProviderError>; }` | No implementation in this epic |
+| `LookupRequest` | `{ serial: String, executable_crc: String }`, `Serialize` | Exactly these two fields |
+| `LookupDisclosure` | `{ recipient: String, fields: [&'static str; 2] }` | Shown before any query |
+| `Candidate` | `{ name: String, bytes: Vec<u8>, description: String, author: String }` | |
+| `ProviderError` | Maps to `RF-NET-002` or `RF-NET-003` | |
+| `LookupOutcome` | `{ stored: Vec<String>, rejected: Vec<RejectedCandidate> }` | `RejectedCandidate { name, code }` |
+| Limits | `MAX_PATCH_BYTES` 1 048 576, `MAX_PATCH_LINES` 20 000, `MAX_LINE_BYTES` 2 048, `MAX_PATCHES_PER_GAME` 256, `MAX_STORED_BYTES` 16 777 216, `MAX_CANDIDATES` 64, `MAX_LOOKUP_BYTES` 8 388 608, `MAX_INDEX_BYTES` 1 048 576 | `pub const` |
+| Error codes | `ErrorCode::PATCH_REJECTED`, `PATCH_NOT_FOUND`, `PATCH_CONFLICT`, `PATCH_NO_PROVIDER`, `PATCH_EXPORT_EXISTS`, `PATCH_NOT_ENABLEABLE` | Registered per section 6.1 |
+
+In `reforge-cli` the public surface is unchanged (the binary has no library API); the `Backend` trait gains the methods of `TASK-181`.
+
+## 8. Tasks
+
+Task rules: one objective, one independent commit, tests with or before the code, an exact verification command and an expected result. Commit message: Conventional Commits with the trailer `Refs: EPIC-011 TASK-NNN`. Test-first: the failing test is written and seen failing before the code in the same commit.
+
+| Task | Objective | Files | Verify (exact command) | Expected result |
+| --- | --- | --- | --- | --- |
+| `TASK-170` | Register the six `RF-PATCH-*` codes: error code constants, registry rows with exit 1, and the updated expected counts in the registry tests | `crates/reforge-core/src/error.rs`, `crates/reforge-core/src/table.rs` | `cargo test -p reforge-core error_table` | The registry test reads the extra SDD-000 rows and matches the table in order; no duplicate; every new code has exit 1 |
+| `TASK-171` | Add the limits (`limits.rs`) and the patch name rules (`name.rs`): pattern, Windows device names, case-fold collision helper, extension `.pnach` compared without case, informational CRC suffix extraction | `crates/reforge-core/src/patches/mod.rs`, `limits.rs`, `name.rs`, `crates/reforge-core/src/lib.rs` | `cargo test -p reforge-core patches::name` | Pass; corpus covers empty, 97 characters, `..`, separators, drive letters, alternate-stream colon, `CON.pnach`, `com1.PNACH`, trailing dot or space, non-ASCII, uppercase extension accepted, CRC suffix with 7 and 9 digits ignored |
+| `TASK-172` | Add `validate_patch_bytes` (pure): size cap, UTF-8 (one leading byte-order mark allowed), no NUL, no control characters except tab, line feed and carriage return in a CRLF pair, no bidirectional controls, line count and line length caps, empty or blank file refused; the error carries the 1-based line. Add `sha2` (`=0.11.2`, `default-features = false`, as `reforge-disc`) to the core manifest and a `sha256_hex` helper | `crates/reforge-core/src/patches/validate.rs`, `crates/reforge-core/Cargo.toml` | `cargo test -p reforge-core patches::validate` | Pass; a 7th-line NUL gives `line = Some(7)`; boundaries at exactly 1 048 576 bytes, 20 000 lines and 2 048 bytes accepted and one more refused; a property test over arbitrary bytes never panics and never accepts a NUL |
+| `TASK-173` | Add the bounded source reader: the path must be a regular file (not a directory, device, pipe or link), size checked from metadata, then read with a hard `take(MAX_PATCH_BYTES + 1)` so a file that grows is still capped | `crates/reforge-core/src/patches/source.rs` | `cargo test -p reforge-core patches::source` | Pass; directory, missing file, oversize file and (Unix) symbolic link are refused with `RF-PATCH-001` or `RF-IO-*` and nothing is read past the cap |
+| `TASK-174` | Add the `index.json` model and storage: schema version 1 through `read_versioned` and `write_versioned`, size checked before parsing (`MAX_INDEX_BYTES`), at most 256 records, field and pattern validation of every record on load, unknown newer version refused | `crates/reforge-core/src/patches/index.rs` | `cargo test -p reforge-core patches::index` | Pass; round trip is byte-stable; newer version gives `RF-LIB-003` and the file is untouched; oversize, 257 records, duplicate or case-colliding names, bad origin and a name with `..` are refused as corrupt |
+| `TASK-175` | Add the store `add`: game must exist, validation, per-game limits, duplicate and case-collision check, zero-wait game lock, file written then index written; source equal to the destination registers in place without copying | `crates/reforge-core/src/patches/store.rs` | `cargo test -p reforge-core patches::store` | Pass; added record is disabled with origin `user`, the SHA-256 matches the bytes, and a failure injected after the file write leaves an unregistered file and an unchanged index; the lock-held case gives `RF-LIB-006` |
+| `TASK-176` | Add `list`, `show` and the status computation: re-hash, identity comparison, directory scan with the `ignored` count, no name of an invalid file ever returned | `crates/reforge-core/src/patches/status.rs` | `cargo test -p reforge-core patches::status` | Pass; a tampered file is `changed`, a deleted one `missing`, a record for another `disc_version` or `game_id` `incompatible`; a valid-name file not in the index is `unregistered`; `index.json`, its backup and a name with a control character are only counted in `ignored` |
+| `TASK-177` | Add `set_enabled`, `remove` and the enabled set with `patch_set_sha256` | `crates/reforge-core/src/patches/set.rs`, `store.rs` | `cargo test -p reforge-core patches::set` | Pass; enabling survives a reopen of the core; enabling a non-`ok` patch gives `RF-PATCH-006`; an incompatible enabled patch is absent from `files`; order is insertion order; empty set has `sha256 = None`; the hash changes when a patch is enabled, disabled or its content changes and is identical across two runs; remove writes the index first (injected failure leaves an unregistered file) |
+| `TASK-178` | Add `export`: re-verify the hash, create the destination with create-new semantics (never overwrite, never follow a link at the destination), remove a partial file on failure | `crates/reforge-core/src/patches/export.rs` | `cargo test -p reforge-core patches::export` | Pass; bytes identical to the stored file; an existing destination (file or link) gives `RF-PATCH-005` and is unchanged; a changed stored file refuses the export |
+| `TASK-179` | Add lookup: `lookup_gate` (offline, then both switches, using the settings resolver), `PatchProvider`, `LookupRequest`, `LookupDisclosure`, candidate validation and storage as disabled with origin `lookup:<id>`, candidate caps | `crates/reforge-core/src/patches/lookup.rs` | `cargo test -p reforge-core patches::lookup` | Pass; matrix of offline, global off, game off, both on: only both-on with no offline reaches the provider, and a counting fake provider proves zero calls in every other cell; the serialised request has exactly two keys; an invalid candidate is rejected alone while valid ones are stored; 65 candidates or more than 8 MiB are refused whole |
+| `TASK-180` | Wire `Core::patches()` and the re-exports; test the interplay: `library remove` keeps patches, `remove --everything` deletes them, a game removed from the library cannot be patched, reports and the diagnostic bundle contain no patch name, hash or count | `crates/reforge-core/src/core_patches.rs`, `crates/reforge-core/src/lib.rs`, `crates/reforge-core/tests/patches_core.rs` | `cargo test -p reforge-core --test patches_core` | Pass; a scan of the report JSON and Markdown and of the bundle `summary.json` for the fixture patch names, hashes and description finds nothing |
+| `TASK-181` | Extend the CLI `Backend` trait and `CoreBackend` with the patch operations returning JSON values, mapping core errors to codes, hints and exit codes (hints for `RF-PATCH-*` and for `RF-NET-001` on lookup) | `crates/reforge-cli/src/backend.rs`, `crates/reforge-cli/src/core_backend.rs` | `cargo test -p reforge-cli backend` | Pass; the fake backend and the core backend both compile against the trait; every `RF-PATCH-*` maps to exit 1 and `RF-NET-001` to exit 50 |
+| `TASK-182` | Add the `patch` command group to the command table (flags `--description`, `--author` on `patch add`; `--yes` on `patch remove` and `patch lookup`), the handlers in `handlers/patch.rs` and the dispatch, with human text passed through `human::sanitize` and stable JSON shapes | `crates/reforge-cli/src/commands.rs`, `crates/reforge-cli/src/handlers/mod.rs`, `crates/reforge-cli/src/handlers/patch.rs`, `crates/reforge-cli/src/app/mod.rs`, `crates/reforge-cli/src/app/tests.rs` | `cargo test -p reforge-cli commands` and `cargo test -p reforge-cli handlers::patch` | Pass; the command-list test expects the eight new entries and the flag test the new flags; `patch remove` without `--yes` is `RF-CFG-004` exit 2; no unregistered flag in help or reference |
+| `TASK-183` | Add golden and matrix tests: human and JSON goldens for `patch list`, `add`, `enable`, `export`, exit-code rows for each `RF-PATCH-*`, the offline lookup row (exit 50), privacy scan of outputs and stderr for host paths | `crates/reforge-cli/tests/` (new `patch.rs`, new golden files) | `cargo test -p reforge-cli --test patch` and `cargo test -p reforge-cli --test matrix` | Pass; `REFORGE_OFFLINE=1 reforge patch lookup <GameId> --yes` exits 50 with `RF-NET-001` and the offline wording; with both switches on and no provider it exits 1 with `RF-PATCH-004`; output of a hostile description is sanitised |
+| `TASK-184` | Add the hostile-input corpus test over the whole API: traversal and separator names, device names, case collisions, a link as the source and as a destination, a tampered `index.json`, an `index.json` that names `../x`, a 1 MiB plus one source, concurrent adds from two threads, and an interrupted add | `crates/reforge-core/tests/patches_hostile.rs` | `cargo test -p reforge-core --test patches_hostile` | Pass; no file appears outside `games/<GameId>/patches/`; every failure carries a registered code; the two-thread case ends with a consistent index and one winner per name |
+| `TASK-185` | Freeze the contract: document every public item, add a test that uses only the items of section 7, and check that no `unsafe` or network crate is present | `crates/reforge-core/src/patches/mod.rs`, `crates/reforge-core/tests/patches_contract.rs` | `cargo test -p reforge-core --test patches_contract` and `cargo doc -p reforge-core --no-deps` | Pass; no documentation warning; the contract test compiles with the section 7 names only |
+
+## 9. Test strategy
+
+- Unit tests per module as in the task table, written first.
+- Property tests (`proptest`, already a dev-dependency): the validator never panics and never accepts a NUL or an over-cap input; names that pass the name rule never contain a separator, `..`, a colon or a device name; `patch_set_sha256` is independent of timestamps and changes with any change of the ordered enabled content.
+- Golden tests in the CLI crate for human and JSON output, normalised by the existing helpers.
+- Integration tests build a data directory in a temporary directory with the existing test support, add a synthetic game, and write fixture patch files from test code: lines of plain text such as `synthetic-line-1`, a name prefix `synthetic-`. No retail data, no real patch content, nothing committed.
+- Fault injection for the order of operations uses the test file-operations double of `atomic.rs`.
+- The provider is a fake in test code that counts calls and records the request it received; no socket is opened anywhere.
+- Not covered, by design: the patch syntax (B-1), the engine consumption (B-2), a real provider (B-5), the GUI (B-6). Unix-only tests (symbolic links, directory permissions) are compiled only on Unix; on Windows the equivalent link cases are not exercised and the hand-off says so.
+
+## 10. Security
+
+| Boundary or input | Defence | Value or rule | Proving test |
+| --- | --- | --- | --- |
+| Patch file content | Generic text validation, whole-file rejection | 1 048 576 bytes, 20 000 lines, 2 048 bytes per line, UTF-8, no NUL, no control characters except tab and line ending, no bidirectional controls; nothing is ever executed or interpreted | `TASK-172`, `TASK-184` |
+| Source path | Regular file only, size from metadata, read through `take(cap + 1)` | A file that grows during the read is still capped | `TASK-173` |
+| Names | Fixed pattern, device names, case-fold collisions | 96 characters at most; all names pass the check before any path is built, and the path is then confined with `DataDirLayout::confine` | `TASK-171`, `TASK-175`, `TASK-184` |
+| Path confinement | Every file operation is under `games/<GameId>/patches/` | `RF-IO-004` when a path or a link leaves the tree; links are never followed for writes or deletes | `TASK-184` |
+| `index.json` | Treated as untrusted on load | 1 MiB, 256 records, every field re-validated, names re-checked, schema version rules of SDD-000 section 10 | `TASK-174` |
+| Disk and memory | Per-game limits | 256 patches, 16 MiB stored in total; a lookup takes at most 64 candidates and 8 MiB | `TASK-175`, `TASK-179` |
+| Export | Create-new destination | Never overwrites, never follows a link at the destination, partial file removed | `TASK-178` |
+| Network | None in this epic | No network crate, no socket; the lookup gate runs before any provider call; offline wins over both switches | `TASK-179`, `TASK-183`, `TASK-185` |
+| Request privacy | The provider receives only `serial` and `executable_crc`; the recipient is disclosed first and `--yes` is required each time | The request type has two fields | `TASK-179` |
+| Terminal safety | User text (names, descriptions, authors) is sanitised before display | Uses the existing `human::sanitize` | `TASK-182`, `TASK-183` |
+| Reports and bundles | Patches are excluded by the allow-list: no name, hash, description, author, count or content | The report builder and the bundle are not changed | `TASK-180` |
+| Logs and events | Patch operations emit no events; error details name a file by its validated name and a line number, never file content | No game content or host path in a message | `TASK-183` |
+| Concurrency | Zero-wait game lock for mutations; atomic writes | A mutation during a job fails with `RF-LIB-006` | `TASK-175`, `TASK-184` |
+
+## 11. Performance
+
+No wall-clock budget at this stage, because every operation is bounded by the caps of section 10 (at most 1 MiB per file, 256 files, 16 MiB per game) and the validator is a single pass. Memory: a source file is read once into a buffer of at most 1 MiB plus one byte; listing hashes one file at a time and never holds more than one. A test feeds the validator cap-sized inputs to show it terminates; it asserts no time. The measurement command, if a budget is later wanted, is `cargo test -p reforge-core --release patches::validate`.
+
+## 12. Cross-platform
+
+- Windows 11 x86-64 is the platform of the acceptance evidence. Linux x86-64 and macOS ARM64 are not claimed until the same commands run there.
+- Paths use `Path` and the layout helpers; stored names never contain separators, so the same `index.json` is valid on every platform. Device-name and case-collision rules apply on every platform so that a data directory can move between them.
+- A carriage return is accepted only as part of a CRLF pair; stored bytes are kept exactly as supplied (no line-ending conversion), and the hash is of those bytes.
+- Directory permissions follow the existing private-directory helper (user-only on Unix).
+- Symbolic-link tests run on Unix only; on Windows the link refusal is covered by the metadata check but not by a creating test, because creating links needs a privilege the test host may lack. The hand-off states this.
+
+## 13. Acceptance criteria
+
+| Id | Criterion | Command | Expected outcome |
+| --- | --- | --- | --- |
+| AC-1 | Formatting is clean | `cargo fmt --all --check` | Exit code 0, no output |
+| AC-2 | No lint warnings | `cargo clippy --workspace --all-targets -- -D warnings` | Exit code 0 |
+| AC-3 | Whole workspace passes | `cargo test --workspace` | Exit code 0, no failed or ignored test added by this epic |
+| AC-4 | Registry matches the shared definitions | `cargo test -p reforge-core error_table` and `cargo test -p reforge-cli --test matrix` | Pass with the six `RF-PATCH-*` rows |
+| AC-5 | Validation (`FR-CHEAT-002`, generic part) | `cargo test -p reforge-core patches::validate` | Pass; a fixture with a bad line at line 7 is rejected as a whole with the file name and line 7 in the detail, and nothing is stored |
+| AC-6 | Store, status and enabled set (`FR-CHEAT-001` library half, `-003`, `-004` library half) | `cargo test -p reforge-core patches::store patches::status patches::set` | Pass; a valid fixture is listed, an incompatible one is listed `incompatible` and absent from the enabled set, a disabled one is absent, and the choice survives a reopen |
+| AC-7 | Lookup rules (`FR-CHEAT-006`, `-007`, `-008`) | `cargo test -p reforge-core patches::lookup` and `cargo test -p reforge-cli --test patch` | Pass; defaults, one switch and offline give zero provider calls; both switches give one request with exactly serial and CRC; candidates are stored disabled with their origin; offline from the CLI exits 50 |
+| AC-8 | Hostile input | `cargo test -p reforge-core --test patches_hostile` | Pass; nothing is written outside `games/<GameId>/patches/` |
+| AC-9 | Privacy | `cargo test -p reforge-core --test patches_core` | Pass; reports and bundles contain no patch data |
+| AC-10 | Contract and documentation | `cargo test -p reforge-core --test patches_contract` and `cargo doc -p reforge-core --no-deps` | Pass; no warnings |
+| AC-11 | Dependency and scope | `git diff <branch point>..HEAD --stat` and `git diff <branch point>..HEAD -- crates/reforge-core/Cargo.toml` | Paths limited to section 5.3; the manifest diff adds only `sha2 = { version = "=0.11.2", default-features = false }`; no other manifest changed |
+| AC-12 | No patch file and no `unsafe` | `git ls-files "*.pnach"` and a search for `unsafe` in the new files | Both empty |
+| AC-13 | No network code | `cargo tree -p reforge-core -e normal` | No HTTP, socket or TLS crate appears |
+
+## 14. Required evidence
+
+- The output of AC-1 to AC-13, summarised, and the test counts of the workspace before and after.
+- The dependency change: `sha2` `=0.11.2` in the core manifest, reason: SHA-256 of stored patches, allow-listed; the `Cargo.lock` diff.
+- For the hostile corpus, the list of case classes covered (names only, metadata only).
+- A list of the `BLOCKED` items of section 5.2 as they stand at the final commit.
+- Evidence is metadata only: no patch content, no game content, no host paths.
+
+## 15. Definition of done
+
+- Every task committed separately, in order, each green on its own.
+- Every acceptance criterion run again at the final commit and passing.
+- No file outside the file scope changed (`git diff --stat` against the branch point shows only allowed paths).
+- Public contracts of section 7 exist with exactly the listed names.
+- The SDD-000 additions of section 6.1 are present on the branch before `TASK-170` (the orchestrator's step) and the code matches them.
+- Hand-off written; no background process left running.
+- Documentation and CHANGELOG entry proposed in the hand-off (the orchestrator edits shared documents, including SDD-040 section 8.2 caps, SDD-050 and the roadmap row).
+
+## 16. Risks
+
+| Risk | Likelihood | Impact | Mitigation |
+| --- | --- | --- | --- |
+| The engine later needs a patch form this store cannot give (for example sections, or a different file type) | Medium | Medium | Files are kept byte-exact and opaque; the enabled set is mechanism-neutral; the extension rule is isolated in `name.rs` |
+| The orchestrator prefers the enabled list in `settings.toml` (Q-1) | Medium | Low | Only `index.rs` and `set.rs` change; the public contract is unchanged |
+| Parallel epics (`EPIC-009`, `EPIC-010`) edit the same registry, command table and test counts | High | Low | Mechanical conflicts; integrate one at a time and rerun AC-4; counts in tests are updated by whoever integrates last |
+| Generic validation gives a false sense of safety (a valid-looking file may still be a bad patch) | Medium | Low | The output and the documentation say "stored", never "verified working"; syntax checks are B-1 |
+| A hostile `index.json` or directory entry causes a path escape | Low | High | Re-validation on load, confinement on every path, hostile corpus test |
+| Name rules too strict for files users already have | Low | Low | Rules are documented in the error message and hint; the user can rename |
+| The first-query disclosure text is judged insufficient by the privacy review | Low | Medium | The disclosure is a type with fixed fields and the CLI requires `--yes`; wording is reviewed before a provider exists |
+
+## 17. Stop conditions
+
+The senior stops and reports (reason, what was tried, options, recommendation) instead of improvising when:
+
+- A premise of this epic is false (a cited file, function or contract does not match the repository), including the SDD-000 additions of section 6.1 being absent.
+- A change outside the file scope, or a dependency outside the allow-list, would be needed (an HTTP client, an archive reader).
+- A task still fails after three reasoned attempts at its cause.
+- A test would have to be disabled, skipped or weakened to pass.
+- Real game data, a network access, the third-party engine, or the text of a third-party patch format would be needed.
+- Any change to `reforge-engine`, the build manifest or the settings registry looks necessary.
+
+## 18. Rollback
+
+The branch is discarded before integration, or the integrated commits are reverted by the orchestrator in reverse order. A revert is safe for code. Data already written by a user stays on disk: `games/<GameId>/patches/index.json` (schema 1) and the stored files. After a revert, the older program ignores them, and a later program reads the same schema, so nothing needs migration. The SDD-000 rows stay (a code or command is never reused; a retired one is marked, not deleted).
+
+## 19. Parallelisation
+
+- `EPIC-009` (settings) and `EPIC-010` (saves) are drafted at the same time and are also `reforge-core` plus `reforge-cli` epics. The file scopes overlap in a few shared registries: `error.rs`, `table.rs`, `lib.rs`, the CLI `backend.rs`, `core_backend.rs`, `commands.rs` and the tests that count commands and codes. The new modules, tests and goldens are disjoint. The orchestrator integrates them one at a time, rebasing the next, and each epic's registry tests use its own count.
+- `EPIC-012` (mods) waits for this epic: it reuses `validate_patch_bytes` and the name rules for a mod's memory patches.
+- `EPIC-008` (GUI) uses `Core::patches()` for `FR-CHEAT-010` after the design gate.
+- The engine-adapter work of B-2 waits for the real engine confirmation and consumes `EnabledSet`.
+- The orchestrator integrates first: the SDD-000 and SDD-050 additions of section 6.1, then the epic branch.
+
+## 20. Hand-off for review
+
+The reviewer receives only: this epic, its acceptance criteria, the public contracts, the diff against the branch point and the final commit identifier. The senior's hand-off lists:
+
+- The commits, one per task, with the verification result of each.
+- Each acceptance criterion as pass or fail with the command output summary.
+- The dependency changes (crate, exact version, reason) and the `Cargo.lock` note.
+- Deviations from the epic with the reason, and open questions (Q-1 enabled list location, Q-2 caps, Q-3 declared-for-another-game metadata).
+- The `BLOCKED` items B-1 to B-7 and what is needed to unblock each.
+- What was not verified: Linux and macOS, link creation on Windows, any real patch file, any engine, any network.
+
+Review severities: BLOCKER, CRITICAL, HIGH, MEDIUM, LOW, NIT, PRE-EXISTING. Approval applies to one commit.
+
+## Open questions
+
+| Id | Question | Default taken |
+| --- | --- | --- |
+| Q-1 | Keep the enabled flag and order in `patches/index.json` or in per-game `settings.toml` (needs a new list kind in the settings registry and filesystem-aware validation)? | `index.json` |
+| Q-2 | Confirm the caps of section 6.1 for SDD-040 section 8.2 | As proposed |
+| Q-3 | Should an exported patch carry a sidecar with `game_id` and `disc_version` so that a patch declared for another game can be shown incompatible on import (`FR-CHEAT-003` literal reading)? | No sidecar; the binding is the record made at add time |
+| Q-4 | Is the `.pnach` extension requirement acceptable before B-2 confirms the engine mechanism? | Required, isolated in `name.rs` |

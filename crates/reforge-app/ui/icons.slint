@@ -9,6 +9,8 @@ export enum IconKind {
 	settings,
 	check-off,
 	check-on,
+	sun,
+	moon,
 }
 
 // Outline icons on a 16 by 16 grid.
@@ -32,6 +34,8 @@ export component Icon inherits Rectangle {
 			: root.kind == IconKind.settings ? "M2 4 H14 M2 8 H14 M2 12 H14"
 			: root.kind == IconKind.check-off ? "M3 3 H13 V13 H3 Z"
 			: root.kind == IconKind.check-on ? "M3 3 H13 V13 H3 Z M5.5 8 L7.2 9.8 L10.5 6.2"
+			: root.kind == IconKind.sun ? "M8 5 A3 3 0 0 1 8 11 A3 3 0 0 1 8 5 Z M8 1 V2.5 M8 13.5 V15 M1 8 H2.5 M13.5 8 H15 M3 3 L4 4 M12 12 L13 13 M13 3 L12 4 M3 13 L4 12"
+			: root.kind == IconKind.moon ? "M12.5 9.5 A5 5 0 1 1 6.5 3.5 A4 4 0 0 0 12.5 9.5 Z"
 			: "";
 	}
 }

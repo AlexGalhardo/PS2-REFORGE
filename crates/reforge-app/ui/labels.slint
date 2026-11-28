@@ -35,6 +35,11 @@ export global Labels {
 		return key;
 	}
 
+	// The `ui.theme` value the theme button asks for, given whether the dark theme shows now.
+	pure public function theme-target(dark: bool) -> string {
+		return dark ? "light" : "dark";
+	}
+
 	pure public function setting-title(key: string) -> string {
 		if (key == "paths.library_dirs") {
 			return @tr("Library folders");

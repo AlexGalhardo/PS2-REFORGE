@@ -134,6 +134,7 @@ export global Ui {
 	in property <string> settings-error;
 	in property <bool> settings-per-game;
 	in-out property <string> theme-name: "system";
+	callback theme-toggled(string);
 	callback setting-bool(string, bool);
 	callback setting-text(string, string);
 	callback setting-step(string, int);

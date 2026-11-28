@@ -1163,6 +1163,25 @@ impl Inner {
 		self.refresh_engine();
 	}
 
+	/// The theme button of the chrome: always the global `ui.theme`, whatever scope Settings shows.
+	fn set_theme(&self, raw: &str) {
+		match self.backend.settings_set("ui.theme", raw, None) {
+			Ok(v) => {
+				let name = crate::view::settings::display(&v.value);
+				self.with_ui(|ui| ui.set_theme_name(ss(&name)));
+			}
+			Err(e) => {
+				let (code, message) = error_text(&e);
+				self.with_ui(|ui| {
+					ui.set_settings_error(ss(&format!(
+						"{code} {message} (ui.theme keeps its previous value)"
+					)));
+				});
+			}
+		}
+		self.refresh_settings();
+	}
+
 	fn reset_setting(&self, key: &str) {
 		let game = self.settings_game_id();
 		match self.backend.settings_unset(key, game.as_ref()) {
@@ -1372,6 +1391,7 @@ impl Inner {
 				if on { "true" } else { "false" },
 			);
 		});
+		on!(on_theme_toggled, |t| |me: &Rc<Inner>| me.set_theme(&t));
 		on!(on_setting_bool, |k, v| |me: &Rc<Inner>| me
 			.change_setting(&k, if v { "true" } else { "false" }));
 		on!(on_setting_text, |k, v| |me: &Rc<Inner>| me

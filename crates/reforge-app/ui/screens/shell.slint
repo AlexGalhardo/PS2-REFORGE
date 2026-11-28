@@ -5,6 +5,7 @@ import { NavItem } from "../components/nav-item.slint";
 import { Button, ButtonVariant } from "../components/button.slint";
 import { Icon, IconKind, BrandMark } from "../icons.slint";
 import { Labels } from "../labels.slint";
+import { IconButton } from "../components/icon-button.slint";
 import { ProgressBar } from "../components/progress-bar.slint";
 
 component SectionTitle inherits Rectangle {
@@ -165,6 +166,14 @@ export component Sidebar inherits Rectangle {
 					font-family: Type.caption-family;
 					font-size: Type.caption-size;
 					accessible-role: AccessibleRole.none;
+				}
+			}
+			IconButton {
+				text: Palette.mode == ThemeMode.dark ? @tr("Switch to light theme") : @tr("Switch to dark theme");
+				icon: Palette.mode == ThemeMode.dark ? IconKind.sun : IconKind.moon;
+				enabled: !root.modal;
+				clicked => {
+					Ui.theme-toggled(Labels.theme-target(Palette.mode == ThemeMode.dark));
 				}
 			}
 		}

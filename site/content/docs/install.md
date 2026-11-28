@@ -15,8 +15,8 @@ An installer with the program, the engine setup and automatic checks is planned.
 You need [rustup](https://rustup.rs/) and Git. The pinned toolchain is installed on first use.
 
 ```bash
-git clone https://github.com/AlexGalhardo/ps2-reforge.git
-cd ps2-reforge
+git clone https://github.com/AlexGalhardo/PS2-REFORGE.git
+cd PS2-REFORGE
 cargo build --release -p reforge-cli
 ```
 

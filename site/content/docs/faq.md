@@ -30,7 +30,7 @@ None is declared supported yet. A system is supported only after a real test on 
 
 ## How do I report a problem or a result?
 
-Open an issue on [GitHub](https://github.com/AlexGalhardo/ps2-reforge/issues). There are templates for bugs and for compatibility reports. Reports contain metadata only; never attach disc images, BIOS files or saves.
+Open an issue on [GitHub](https://github.com/AlexGalhardo/PS2-REFORGE/issues). There are templates for bugs and for compatibility reports. Reports contain metadata only; never attach disc images, BIOS files or saves.
 
 ## Can I contribute?
 

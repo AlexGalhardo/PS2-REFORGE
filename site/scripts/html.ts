@@ -2,7 +2,9 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const BASE = "/ps2-reforge";
+import config from "../site.config.json";
+
+export const BASE = config.base;
 export const DIST = fileURLToPath(new URL("../dist", import.meta.url));
 
 export function walk(dir: string): string[] {

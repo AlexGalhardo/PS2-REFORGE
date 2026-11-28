@@ -2,12 +2,13 @@ import { fileURLToPath } from "node:url";
 import react from "@astrojs/react";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "astro/config";
+import config from "./site.config.json" with { type: "json" };
 
-// GitHub Pages project site: https://alexgalhardo.github.io/ps2-reforge/
+// GitHub Pages project site. The address lives in site.config.json (one place to change the base path).
 // Links between Markdown pages are relative (`../faq/`), so they do not depend on the base path.
 export default defineConfig({
-	site: "https://alexgalhardo.github.io",
-	base: "/ps2-reforge",
+	site: config.origin,
+	base: config.base,
 	output: "static",
 	outDir: "dist",
 	trailingSlash: "always",

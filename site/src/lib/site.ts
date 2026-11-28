@@ -1,5 +1,7 @@
 // Adapted from stuarty/site (MIT, same author).
-/** The site is served from `origin + base`: a GitHub Pages project site lives under /ps2-reforge. */
+import config from "../../site.config.json";
+
+/** The site is served from `origin + base`: a GitHub Pages project site lives under the base path of site.config.json. */
 const base = import.meta.env.BASE_URL.replace(/\/$/, "");
 
 export const site = {
@@ -8,8 +10,8 @@ export const site = {
 		"Rebuild a PlayStation 2 disc image you own as a native program on your own PC. Open source, local and private. Not playable yet.",
 	origin: import.meta.env.SITE as string,
 	base,
-	repo: "https://github.com/AlexGalhardo/ps2-reforge",
-	editBase: "https://github.com/AlexGalhardo/ps2-reforge/edit/main/site/content",
+	repo: config.repo,
+	editBase: `${config.repo}/edit/main/site/content`,
 } as const;
 
 /** Prefixes an internal path (`/docs/...`, `/brand/logo.svg`) with the base path; anything else is returned as is. */

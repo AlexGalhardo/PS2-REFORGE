@@ -34,4 +34,4 @@ Laws about copying and circumvention differ by country. This notice is not legal
 
 ## Licence of the code
 
-The libraries are licensed `MIT OR Apache-2.0`; the desktop application, when it exists, is GPL-3.0. See the [repository](https://github.com/AlexGalhardo/ps2-reforge) for the licence files.
+The libraries are licensed `MIT OR Apache-2.0`; the desktop application, when it exists, is GPL-3.0. See the [repository](https://github.com/AlexGalhardo/PS2-REFORGE) for the licence files.

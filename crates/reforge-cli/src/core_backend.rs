@@ -61,12 +61,6 @@ fn game_id(raw: &str) -> Result<GameId, BackendError> {
 	})
 }
 
-/// What a job left behind besides its events.
-struct Finished {
-	/// The job's result when it succeeded.
-	result: Option<Value>,
-}
-
 /// The application behind the command line.
 pub struct CoreBackend {
 	core: Core,
@@ -97,7 +91,7 @@ impl CoreBackend {
 		handle: JobHandle,
 		events: &Subscription,
 		sink: &mut dyn EventSink,
-	) -> Result<Finished, BackendError> {
+	) -> Result<(), BackendError> {
 		let job = handle.id().as_str().to_owned();
 		let (tx, rx) = mpsc::channel();
 		let mut terminal = false;
@@ -126,10 +120,8 @@ impl CoreBackend {
 			}
 		});
 		match waited {
-			Ok(result) => Ok(Finished {
-				result: Some(result.0),
-			}),
-			Err(_) if terminal => Ok(Finished { result: None }),
+			Ok(_) => Ok(()),
+			Err(_) if terminal => Ok(()),
 			Err(e) => Err(convert(&e)),
 		}
 	}
@@ -138,7 +130,7 @@ impl CoreBackend {
 		&self,
 		start: impl FnOnce(&Core) -> Result<JobHandle, CoreError>,
 		sink: &mut dyn EventSink,
-	) -> Result<Finished, BackendError> {
+	) -> Result<(), BackendError> {
 		// Subscribed before the job exists so `job.started` is not missed.
 		let events = self.core.subscribe();
 		let handle = start(&self.core).map_err(|e| convert(&e))?;
@@ -281,7 +273,6 @@ impl Backend for CoreBackend {
 
 	fn identify(&self, image: &str, sink: &mut dyn EventSink) -> Result<(), BackendError> {
 		self.run_job(|core| core.identify(Path::new(image)), sink)
-			.map(drop)
 	}
 
 	fn analyze(&self, target: &str, sink: &mut dyn EventSink) -> Result<(), BackendError> {
@@ -294,35 +285,24 @@ impl Backend for CoreBackend {
 			}
 			self.admit(path)?;
 		}
-		self.run_job(|core| core.analyze(&game), sink).map(drop)
+		self.run_job(|core| core.analyze(&game), sink)
 	}
 
 	fn library_add(&self, image: &str, sink: &mut dyn EventSink) -> Result<(), BackendError> {
 		self.run_job(|core| core.library_add(Path::new(image)), sink)
-			.map(drop)
 	}
 
 	fn engine_prepare(&self, sink: &mut dyn EventSink) -> Result<(), BackendError> {
-		self.run_job(Core::engine_prepare, sink).map(drop)
+		self.run_job(Core::engine_prepare, sink)
 	}
 
 	fn engine_verify(&self, sink: &mut dyn EventSink) -> Result<(), BackendError> {
-		let finished = self.run_job(Core::engine_verify, sink)?;
-		match finished.result {
-			Some(result) if result["ok"] == json!(false) => Err(BackendError {
-				code: Some("RF-ENGINE-002".to_owned()),
-				message: "the prepared engine does not match its pinned hashes".to_owned(),
-				hint: Some("Run 'reforge engine prepare' to repair it.".to_owned()),
-				exit_code: reforge_core::exit_code_for("RF-ENGINE-002").unwrap_or(20),
-				kind: ErrorKind::Failed,
-			}),
-			_ => Ok(()),
-		}
+		self.run_job(Core::engine_verify, sink)
 	}
 
 	fn build(&self, game: &str, sink: &mut dyn EventSink) -> Result<(), BackendError> {
 		let game = GameRef::Id(game_id(game)?);
-		self.run_job(|core| core.build(&game, None), sink).map(drop)
+		self.run_job(|core| core.build(&game, None), sink)
 	}
 
 	fn run(
@@ -344,11 +324,10 @@ impl Backend for CoreBackend {
 			})
 			.transpose()?;
 		self.run_job(|core| core.run(&game, build.as_ref()), sink)
-			.map(drop)
 	}
 
 	fn report(&self, game: &str, sink: &mut dyn EventSink) -> Result<(), BackendError> {
 		let id = game_id(game)?;
-		self.run_job(|core| core.report(&id), sink).map(drop)
+		self.run_job(|core| core.report(&id), sink)
 	}
 }

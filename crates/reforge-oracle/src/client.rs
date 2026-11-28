@@ -466,6 +466,20 @@ mod tests {
 		len: u64,
 	}
 
+	/// Any Windows reparse point (symlink, junction, mount point, cloud
+	/// placeholder) can redirect the walk, whether or not `is_symlink` says so.
+	#[cfg(windows)]
+	fn is_reparse_point(meta: &std::fs::Metadata) -> bool {
+		use std::os::windows::fs::MetadataExt;
+		const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+		meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+	}
+
+	#[cfg(not(windows))]
+	fn is_reparse_point(_: &std::fs::Metadata) -> bool {
+		false
+	}
+
 	struct RealFs;
 
 	impl WalkFs for RealFs {
@@ -481,7 +495,7 @@ mod tests {
 		fn stat(&self, path: &std::path::Path) -> std::io::Result<WalkMeta> {
 			let meta = std::fs::symlink_metadata(path)?;
 			Ok(WalkMeta {
-				symlink: meta.file_type().is_symlink(),
+				symlink: meta.file_type().is_symlink() || is_reparse_point(&meta),
 				dir: meta.is_dir(),
 				file: meta.is_file(),
 				len: meta.len(),
@@ -752,6 +766,27 @@ mod tests {
 		if !try_symlink(&dir.path().join("real"), &dir.path().join("linked"), true) {
 			return;
 		}
+		let err = walk_err(dir.path());
+		assert!(err.contains("linked is a symlink"), "{err}");
+	}
+
+	/// A junction is a reparse point that `FileType::is_symlink` reports as
+	/// false, and `mklink /J` needs no privilege, so this never skips.
+	#[cfg(windows)]
+	#[test]
+	fn the_walk_fails_on_a_junction() {
+		let dir = tempfile::tempdir().expect("tempdir");
+		std::fs::create_dir(dir.path().join("real")).expect("mkdir");
+		let status = std::process::Command::new("cmd")
+			.arg("/C")
+			.arg("mklink")
+			.arg("/J")
+			.arg(dir.path().join("linked"))
+			.arg(dir.path().join("real"))
+			.stdout(std::process::Stdio::null())
+			.status()
+			.expect("run cmd");
+		assert!(status.success(), "mklink /J failed: {status}");
 		let err = walk_err(dir.path());
 		assert!(err.contains("linked is a symlink"), "{err}");
 	}

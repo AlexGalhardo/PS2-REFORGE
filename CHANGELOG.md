@@ -14,6 +14,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `reforge-core` compatibility report (EPIC-006): levels C1 to C9 as evidence-backed records (C1 to C3 measured from identity, analysis and build; C4 to C9 only from attested evidence validated against the level table), cumulative evaluation that names the first failing level, `Core::report` and `Core::attest`, `compat-report.json` with a deterministic Markdown rendering built from an allow-list (no host paths, hashes or names of the user or machine), and the game-state transitions a report causes. An emulator fallback never counts as a static recompilation.
 - SDD-000 section 8.3 registers the analysis warning codes `RF-ELF-W01` to `RF-ELF-W06`.
 
+### Fixed
+
+- BUG-002: a `reforge-core` stress test could turn a failure into an endless hang under heavy load; every wait in the core tests now has a deadline that fails with context, and the test-only shortened presence-lock wait is gone.
+
 ## [0.1.0] - 2026-11-28
 
 ### Added

@@ -17,12 +17,13 @@ def _j(res):
 
 
 class Builder:
-    def __init__(self, fc, key):
+    def __init__(self, fc, key, mode=None):
         self.fc = fc
         self.key = key
         self.d = DS[key]
         self.sets = {}
-        self.mode0 = self.d["modes"][0]
+        # Mode used for literal colours (focus ring effects); frames switch modes with variable.setMode.
+        self.mode0 = mode or self.d["modes"][0]
 
     # -- primitives -------------------------------------------------------
     def rc(self, cmd, params):
@@ -524,8 +525,9 @@ class Builder:
         k = self.key
         p = self.frame(parent, "ButtonPrompt", layout="horizontal", gap=8, cross="center")
         if device == "Gamepad":
-            g = self.frame(p, "Key", layout="horizontal", w={"a": 32, "b": 22, "c": 24}[k], h={"a": 32, "b": 22, "c": 24}[k],
-                           sh="fixed", sv="fixed", align="center", cross="center", radius=999, fill="text/primary")
+            side = {"a": 32, "b": 22, "c": 24}[k]
+            g = self.frame(p, "Key", layout="horizontal", pad=[0, 6, 0, 6], h=side, sv="fixed", align="center",
+                           cross="center", radius=999, fill="text/primary", minWidth=side)
         else:
             g = self.frame(p, "Key", layout="horizontal", pad=[2, 8, 2, 8], h={"a": 32, "b": 22, "c": 24}[k], sv="fixed",
                            cross="center", radius={"a": 6, "b": 4, "c": 0}[k], stroke="text/secondary", sw=1)
@@ -542,6 +544,43 @@ class Builder:
         self.text(t, "●" if k != "c" else "■", "caption", col, name="Dot")
         self.text(t, label, "caption" if k != "c" else "mono", col, name="Label")
         return t
+
+    def slider(self, parent, state, value=0.7, label="70 %", width=None):
+        k = self.key
+        w = width or {"a": 360, "b": 220, "c": 220}[k]
+        rail_h = {"a": 8, "b": 4, "c": 6}[k]
+        knob = {"a": 28, "b": 16, "c": 14}[k]
+        s = self.frame(parent, "Slider", layout="horizontal", gap=12, cross="center")
+        # Auto layout keeps the knob after the fill, so an instance only overrides Fill's width.
+        tr = self.frame(s, "Track", layout="horizontal", gap=0, w=w, h=knob + 8, sh="fixed", sv="fixed", cross="center")
+        on = "accent/default" if state != "Disabled" else "text/disabled"
+        rr = rail_h if k != "c" else 0
+        self.rect(tr, "Fill", max(int((w - knob) * value), 1), rail_h, fill=on, radius=rr)
+        kn = self.node("ellipse" if k != "c" else "rectangle", tr, "Knob", width=knob, height=knob,
+                       props={"fill": self.var("text/primary" if state != "Disabled" else "text/disabled")})
+        rest = self.rect(tr, "Rest", 10, rail_h, fill="surface/pressed", radius=rr)
+        self.set(rest, sizingH="fill")
+        if state == "Focus":
+            self.set(kn, effects=self.focus_fx())
+        self.text(s, label, "body-strong" if k != "c" else "mono", "text/primary" if state != "Disabled" else "text/disabled",
+                  name="Value")
+        return s
+
+    def select(self, parent, state, value="Option"):
+        k = self.key
+        st = self.btn_style()
+        s = self.frame(parent, "Select", layout="horizontal", gap=8, pad=st["pad"], w={"a": 360, "b": 240, "c": 240}[k],
+                       h=st["h"], sh="fixed", sv="fixed", cross="center",
+                       fill="surface/default" if state != "Hover" else "surface/hover",
+                       radius=min(st["radius"], 12), stroke="accent/default" if state == "Open" else
+                       ("border/subtle" if state == "Disabled" else "border/strong"), sw=1)
+        v = self.text(s, value, "body" if k != "c" else "mono", "text/disabled" if state == "Disabled" else "text/primary",
+                      name="Value")
+        self.set(v, sizingH="fill")
+        self.text(s, "▾" if state != "Open" else "▴", "body", "text/secondary", name="Chevron")
+        if state == "Focus":
+            self.focus(s)
+        return s
 
     def dialog(self, parent):
         k = self.key
@@ -597,6 +636,10 @@ class Builder:
             ("Device=Keyboard", lambda p: self.prompt(p, "Keyboard", "Enter", "Select"))], 2)
         go("Toast", "Transient notice; never the only place an error is reported.", "Toast",
            [(f"Kind={t}", (lambda t: lambda p: self.toast(p, t))(t)) for t in ("Info", "Success", "Warning", "Danger")], 2)
+        go("Slider", "Continuous value (volume, scale). Left/Right or D-pad changes it in steps; the value is always printed.", "Slider",
+           [(f"State={s}", (lambda s: lambda p: self.slider(p, s))(s)) for s in ("Default", "Focus", "Disabled")], 3)
+        go("Select", "Choice from a list; opens a listbox. Unavailable options stay visible, disabled, with a reason.", "Select",
+           [(f"State={s}", (lambda s: lambda p: self.select(p, s, "FSR 1"))(s)) for s in ("Default", "Hover", "Focus", "Open", "Disabled")], 5)
         b = self.board(P, "Dialog", "Modal dialog; Escape or gamepad B always closes it (FR-INPUT-003). Focus starts on the safe action.")
         dlg = self.dialog(b)
         self.rc("component.create", {"ids": [dlg]})

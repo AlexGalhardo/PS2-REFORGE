@@ -149,3 +149,73 @@ Consulted on 2026-11-28. Text sources only: no screenshots, logos or cover art w
 - RPCS3 list colours and in-app compatibility column (official page HTTP 403).
 - PCSX2 Qt big-picture mode (none found) and its grid behaviour.
 - RetroArch XMB (guide not opened). 2Ship2Harkinian launcher (not opened).
+
+## In-game menu (F1)
+
+Consulted on 2026-11-28 for EPIC-021 (the settings menu opened with F1 during play). The same marking applies: **read**, **snippet**, **inference**. No screenshots were used.
+
+### Products
+
+- **Ship of Harkinian and 2Ship2Harkinian (ImGui).**
+  - F1 toggles a menu bar (read, 2Ship2Harkinian README), and the Shipwright README lists a menu toggle key (read).
+  - The menus include Settings, Enhancements and Controller (snippet). An option, "Menubar Controller Navigation", lets the D-pad move and A select, and a tooltip warns that game input is disabled while the menu bar is visible (snippet, source mirror).
+  - Some settings, such as the graphics backend, need a restart (snippet).
+  - Borrow: gamepad navigation of the menu, with an explicit statement that game input is captured.
+  - Avoid: mixing restart-only options with live ones without marking them.
+  - Sources: <https://github.com/HarbourMasters/2ship2harkinian>, <https://github.com/HarbourMasters/Shipwright> (read).
+- **Zelda 64: Recompiled (RmlUi).**
+  - The menus work "with mouse, controller, or keyboard" (read).
+  - A derived project documents an F1 overlay with General, Graphics, Controls and Audio tabs. Graphics changes are staged until Apply, Discard reverts them, and closing with pending changes asks first (read, fork README; that the official project shares this is an inference).
+  - Borrow: tabs by topic; Apply and Discard for changes that are costly to apply.
+  - Avoid: hotkeys that behave differently with the menu open and closed.
+  - Sources: <https://github.com/Zelda64Recomp/Zelda64Recomp>, <https://github.com/fliperama86/cvlod_recomp/blob/master/README.md> (read).
+- **sm64ex and Render96.**
+  - An Options menu inside the pause menu includes button remapping. A cheats menu is reached with a command-line flag or by pressing L three times (read, sm64ex README).
+  - The Render96 README covers only installation (read).
+  - Borrow: settings reached from pause.
+  - Avoid: hidden gestures nobody can discover.
+  - Sources: <https://github.com/sm64pc/sm64ex>, <https://github.com/Render96/Render96ex>.
+- **Perfect Dark port.**
+  - The frame rate is controlled by VSync or `Video.FramerateLimit`, there is an uncapped-tickrate option, and controls are rebindable in `pd.ini`. Menu and overlay are not described (read).
+  - Borrow: show the config key name for power users.
+  - Avoid: essential settings available only in a file.
+  - Source: <https://github.com/fgsfdsfgs/perfect_dark>.
+- **PCSX2.** The OSD and performance overlay options could not be confirmed. The docs pages opened do not describe them, and the wiki refused automated access (HTTP 403). Sources: <https://pcsx2.net/docs/>, <https://pcsx2.net/docs/configuration/general>.
+- **RPCS3.**
+  - The performance overlay has detail levels and a frame-time graph, settings are per game, and a toggle hotkey has been requested (snippet, issue tracker).
+  - A handheld-oriented UI turns the overlay on through Start + Select (snippet).
+  - Sources: <https://github.com/RPCS3/rpcs3/issues/9153>, <https://www.pcgamer.com/hardware/handheld-gaming-pcs/playstation-3-emulator-gets-shiny-new-ui-for-handheld-pcs-like-the-steam-deck> (snippets).
+- **Dolphin.**
+  - On-Screen Display statistics (speed, FPS and VPS, frame time, graph) sit behind one "Show Statistics" switch, and their position is not configurable (snippets, bug tracker).
+  - Borrow: show FPS next to VPS, so emulation speed is separated from dropped frames.
+  - Sources: <https://bugs.dolphin-emu.org/issues/13335>, <https://bugs.dolphin-emu.org/issues/13951> (snippets).
+- **MangoHud.**
+  - Options include `fps`, `frame_timing`, `dynamic_frame_timing` (graph scales to min and max), `position` (eight positions, default top-left), `offset_x/y`, `fps_limit` (a list, 0 means unlimited), `background_alpha`, `alpha`, `font_size`, `font_scale` and `hud_compact`.
+  - Hotkeys are `toggle_hud` Shift_R+F12, `toggle_fps_limit` Shift_L+F1, `toggle_hud_position` Shift_R+F11 and `reset_fps_metrics` (read).
+  - Borrow: corner positions, an FPS-cap list with an explicit "unlimited", background opacity and font scale as settings.
+  - Avoid: modifier + F-key chords that can collide with game input (inference).
+  - Source: <https://github.com/flightlessmango/MangoHud>.
+- **Steam overlay performance monitor.**
+  - Set to Off or a corner. Detail levels range from FPS only to a panel with CPU, GPU, VRAM, temperature and generated frames, with contrast, saturation and background-opacity options. Big Picture has its own overlay-level control, top-left by default (snippets; the support page refused access).
+  - Borrow: progressive detail levels.
+  - Avoid: two places to configure the same overlay.
+  - Sources: <https://www.tomshardware.com/pc-components/gpus/how-to-use-steams-in-game-performance-monitor-to-display-real-fps-with-dlss-or-fsr-frame-generation-active>, <https://www.neowin.net/news/steam-overlays-fps-counter-gets-major-upgrade-to-show-cpu-and-vram-usage-temps-and-more/> (snippets).
+
+### Patterns
+
+1. A dedicated key opens the menu (F1 or Escape), separate from overlay hotkeys. A gamepad chord (Back, or Start + Select) does the same on controllers.
+2. The HUD sits in a preset corner, top-left by default, with background opacity and scale as settings.
+3. Detail levels are progressive: FPS, then frame time and graph, then hardware sensors.
+4. The frame-time graph scales to recent min and max, and spikes stand out. FPS and VPS together separate speed from drops.
+5. While the menu is open, game input is captured and the user is told so. Costly changes (backend, resolution) are staged or marked "applies after reload". No opened source states whether the game pauses on open; for a recompiled single-player game we treat pause as the default (inference).
+
+### Principles for the F1 menu
+
+| # | Principle | Grounded in |
+| --- | --- | --- |
+| F1-P1 | One key, one chord, always: F1 and a gamepad chord the game does not use, both shown in a first-launch hint | Pattern 1; Ship of Harkinian |
+| F1-P2 | Opening pauses the game and captures all input; closing restores both. The state is always labelled "Paused" | Pattern 5; Ship of Harkinian tooltip |
+| F1-P3 | Legible over any frame: an opaque-enough panel and a scrim, with a measured worst case over white and black pixels | MangoHud and Steam background opacity |
+| F1-P4 | Live where cheap, marked where costly: HUD and volume apply at once; internal resolution says "applies after a short reload" | Zelda 64: Recompiled staging; Ship of Harkinian restart options |
+| F1-P5 | Unavailable options stay visible, disabled, with the reason (DLSS without an RTX GPU, save states without engine support) | Inference from discoverability |
+| F1-P6 | Progressive HUD: FPS, then frame time and graph, then full, in four corners | MangoHud, Steam, RPCS3 |

@@ -107,6 +107,20 @@
 			"$type": "color",
 			"$value": "#05060ACC"
 		},
+		"overlay": {
+			"scrim": {
+				"$type": "color",
+				"$value": "#05060AB8"
+			},
+			"panel": {
+				"$type": "color",
+				"$value": "#121622EB"
+			},
+			"hud": {
+				"$type": "color",
+				"$value": "#0A0C12E6"
+			}
+		},
 		"compat": {
 			"C0": {
 				"$description": "C0 Unknown (glyph ?)",

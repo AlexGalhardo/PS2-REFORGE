@@ -6,7 +6,7 @@ Status: proposal for the maintainers' choice (EPIC-008, section 6). Nothing here
 
 - Three design systems (A Arena, B Shelf, C Phosphor) and three launcher models built on them, one model per system.
 - They map onto the three directions the roadmap names: A is the **console experience**, B the **modern gaming launcher**, C the **technical recompilation studio**.
-- Each system has colour tokens (semantic plus a C0–C9 compatibility palette), a type scale, spacing, radius, elevation and motion. It also has 14 core components with default, hover, focus, pressed and disabled states. Every text token pair passes WCAG AA (204 of 204 checked pairs; details in each system document).
+- Each system has colour tokens (semantic plus a C0–C9 compatibility palette), a type scale, spacing, radius, elevation and motion. It also has 16 core components with default, hover, focus, pressed and disabled states. Every text token pair passes WCAG AA (204 of 204 checked pairs; details in each system document).
 - Built in FigCraft 0.18.1 through its stdio MCP server, driven by the scripts in `tools/`. The screens were exported to PNG with `figcraft-cli export`. OpenPencil was not needed. The `.figcraft` files and PNGs are in the local-only folder `development/launcher-ui/`; this folder keeps the documents, the DTCG tokens and the build scripts.
 - Recommendation (details and trade-offs in `launcher-models.md`): **B as the base, with A's console layer as a full-screen mode on the same tokens and components**. C's ideas (status line, evidence ladder, inverse-block focus) are worth borrowing even if C is not chosen.
 
@@ -19,6 +19,7 @@ Status: proposal for the maintainers' choice (EPIC-008, section 6). Nothing here
 | `launcher-models.md` | The three models side by side: rationale, navigation map, focus order, accessibility and the recommendation |
 | `tokens/<a\|b\|c>/*.json` | W3C DTCG tokens: `color.<mode>.json`, `typography.json`, `dimension.json`, `shadow.json`, `motion.json` |
 | `tokens/<a\|b\|c>/figcraft-variables.css` | The same variables exported back from the FigCraft files (`variable.export`), as a round-trip check |
+| `f1-menu.md` | Three designs for the in-game F1 settings menu (EPIC-021), the overlay contrast worst case and the recommendation |
 | `tools/` | The driver and builders (Python, standard library only) |
 
 The FigCraft files and PNG exports are kept out of the repository, in the local-only, git-ignored folder `development/launcher-ui/` (owner instruction). Rebuild them with the commands below.
@@ -28,6 +29,7 @@ The FigCraft files and PNG exports are kept out of the repository, in the local-
 | `development/launcher-ui/ds-<a\|b\|c>/ds-<k>.figcraft` | Each design system: variable collections `color` (one mode per theme), `dimension` and `motion` (default and reduced); text and effect styles; a Components page and a Tokens page |
 | `development/launcher-ui/ds-<a\|b\|c>/*.png` | `Components.png` and `Tokens — <mode>.png`, one per colour mode |
 | `development/launcher-ui/launcher-<a\|b\|c>/launcher-<k>.figcraft` | Each launcher model: the same variables, styles and component sets, plus a Screens page of instances |
+| `development/launcher-ui/f1-menu/f1-menu-<1\|2\|3>.figcraft` and `f1-menu/<n>/*.png` | The in-game F1 menu designs and their seven screens each |
 | `development/launcher-ui/launcher-<a\|b\|c>/*.png` | Every screen at 1920×1080 plus a 1280×720 check (B also has a dark-mode library), named `<Model> — <Screen>.png` |
 
 ## The three systems compared
@@ -65,6 +67,7 @@ Requires FigCraft 0.18.1 at `C:\Program Files\ArtCraft\FigCraft\` and Python 3 (
 python -I tools/tokens.py                      # DTCG token files + contrast report
 python -I tools/build_ds.py a                  # also b, c: development/launcher-ui/ds-<k>/ds-<k>.figcraft
 python -I tools/build_launcher.py a            # also b, c: development/launcher-ui/launcher-<k>/launcher-<k>.figcraft
+python -I tools/build_f1.py 1                   # also 2, 3: development/launcher-ui/f1-menu/f1-menu-<n>.figcraft
 python -I tools/export_vars.py                 # tokens/<k>/figcraft-variables.css
 python -I tools/gen_ds_docs.py                 # design-system-<k>.md
 UI=../../development/launcher-ui

@@ -39,6 +39,9 @@ Status: proposal for the GUI design gate. Nothing here is implemented. Token val
 | `status/danger` | #B42335 | #FF8590 | #FF6B6B |
 | `status/info` | #1F5FA8 | #6FB6F2 | #00E5FF |
 | `scrim` | #14171F66 | #000000A6 | #000000E6 |
+| `overlay/scrim` | #14171F66 | #0B0D12A3 | #000000CC |
+| `overlay/panel` | #FFFFFFF0 | #171A20EB | #000000F5 |
+| `overlay/hud` | #FFFFFFF2 | #0B0D12D9 | #000000E6 |
 
 ### Compatibility levels
 
@@ -167,10 +170,12 @@ Names are the Slint component names to use. Each is a FigCraft component set who
 | SearchField | State (Default, Hover, Focus, Filled, Disabled) | `Placeholder`, `Shortcut` |
 | Toggle | State (Off, On, Focus, Disabled) | n/a (system C shows `[ON ]` / `[OFF]` text) |
 | ButtonPrompt | Device (Gamepad, Keyboard) | `Glyph`, `Label` |
+| Slider | State (Default, Focus, Disabled) | `Fill` width and `Knob` x = value, `Value` text |
+| Select | State (Default, Hover, Focus, Open, Disabled) | `Value`, `Chevron` |
 
 ## Contrast
 
-Computed by `tools/tokens.py` with the WCAG 2.x relative-luminance formula. Alpha tokens (`scrim`, `scanline`) are not text and are excluded.
+Computed by `tools/tokens.py` with the WCAG 2.x relative-luminance formula. Alpha tokens (`scrim`, `scanline`, `overlay/*`) are not text and are excluded here; the worst case of text over the translucent F1-menu layers is checked in `f1-menu.md`.
 
 | Pair | Use | light | dark | high-contrast | Minimum |
 | --- | --- | --- | --- | --- | --- |

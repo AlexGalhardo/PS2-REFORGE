@@ -66,6 +66,8 @@ COMPONENTS = [
     ("SearchField", "State (Default, Hover, Focus, Filled, Disabled)", "`Placeholder`, `Shortcut`"),
     ("Toggle", "State (Off, On, Focus, Disabled)", "n/a (system C shows `[ON ]` / `[OFF]` text)"),
     ("ButtonPrompt", "Device (Gamepad, Keyboard)", "`Glyph`, `Label`"),
+    ("Slider", "State (Default, Focus, Disabled)", "`Fill` width and `Knob` x = value, `Value` text"),
+    ("Select", "State (Default, Hover, Focus, Open, Disabled)", "`Value`, `Chevron`"),
 ]
 
 
@@ -126,7 +128,7 @@ def doc(key):
     L += ["## Components", "",
           "Names are the Slint component names to use. Each is a FigCraft component set whose variant properties map to Slint `in` properties (for example `Button { variant: primary; state: focus; }` becomes `variant` and the focus state comes from `has-focus`).", ""]
     L += [table(["Component", "Variants", "Overridable parts"], COMPONENTS), ""]
-    L += ["## Contrast", "", "Computed by `tools/tokens.py` with the WCAG 2.x relative-luminance formula. Alpha tokens (`scrim`, `scanline`) are not text and are excluded.", ""]
+    L += ["## Contrast", "", "Computed by `tools/tokens.py` with the WCAG 2.x relative-luminance formula. Alpha tokens (`scrim`, `scanline`, `overlay/*`) are not text and are excluded here; the worst case of text over the translucent F1-menu layers is checked in `f1-menu.md`.", ""]
     rows = contrast_report(key)
     byp = {}
     for mode, fg, bg, kind, r, need in rows:

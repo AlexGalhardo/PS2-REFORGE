@@ -24,6 +24,9 @@
   --status-danger: #B42335;
   --status-info: #1F5FA8;
   --scrim: rgba(20, 23, 31, 0.40);
+  --overlay-scrim: rgba(20, 23, 31, 0.40);
+  --overlay-panel: rgba(255, 255, 255, 0.94);
+  --overlay-hud: rgba(255, 255, 255, 0.95);
   --compat-c0-bg: #ECEEF2;
   --compat-c0-fg: #4A5160;
   --compat-c1-bg: #E8ECF4;
@@ -71,6 +74,9 @@
   --status-danger: #FF8590;
   --status-info: #6FB6F2;
   --scrim: rgba(0, 0, 0, 0.65);
+  --overlay-scrim: rgba(11, 13, 18, 0.64);
+  --overlay-panel: rgba(23, 26, 32, 0.92);
+  --overlay-hud: rgba(11, 13, 18, 0.85);
   --compat-c0-bg: #262A33;
   --compat-c0-fg: #B4BAC6;
   --compat-c1-bg: #232A38;
@@ -118,6 +124,9 @@
   --status-danger: #FF6B6B;
   --status-info: #00E5FF;
   --scrim: rgba(0, 0, 0, 0.90);
+  --overlay-scrim: rgba(0, 0, 0, 0.80);
+  --overlay-panel: rgba(0, 0, 0, 0.96);
+  --overlay-hud: rgba(0, 0, 0, 0.90);
   --compat-c0-bg: #000000;
   --compat-c0-fg: #FFFFFF;
   --compat-c1-bg: #000000;

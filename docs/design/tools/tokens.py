@@ -62,6 +62,10 @@ DS = {
             "status/danger": {"dark": "#FF6B78", "high-contrast": "#FF6B6B"},
             "status/info": {"dark": "#38D6F5", "high-contrast": "#00E5FF"},
             "scrim": {"dark": "#05060ACC", "high-contrast": "#000000E6"},
+            # In-game F1 menu (TV variant): translucent layers over an arbitrary game frame.
+            "overlay/scrim": {"dark": "#05060AB8", "high-contrast": "#000000D9"},
+            "overlay/panel": {"dark": "#121622EB", "high-contrast": "#000000F5"},
+            "overlay/hud": {"dark": "#0A0C12E6", "high-contrast": "#000000E6"},
         },
         # Solid chip with dark text in every mode.
         "compat": {
@@ -137,6 +141,10 @@ DS = {
             "status/danger": {"light": "#B42335", "dark": "#FF8590", "high-contrast": "#FF6B6B"},
             "status/info": {"light": "#1F5FA8", "dark": "#6FB6F2", "high-contrast": "#00E5FF"},
             "scrim": {"light": "#14171F66", "dark": "#000000A6", "high-contrast": "#000000E6"},
+            # In-game F1 menu: translucent layers over an arbitrary game frame (EPIC-021).
+            "overlay/scrim": {"light": "#14171F66", "dark": "#0B0D12A3", "high-contrast": "#000000CC"},
+            "overlay/panel": {"light": "#FFFFFFF0", "dark": "#171A20EB", "high-contrast": "#000000F5"},
+            "overlay/hud": {"light": "#FFFFFFF2", "dark": "#0B0D12D9", "high-contrast": "#000000E6"},
         },
         # Tinted chip: (background, foreground) per mode.
         "compat": {
@@ -293,6 +301,38 @@ def compat_pairs(key, mode):
             fg = v if mode != "high-contrast" else "#FFFFFF"
             out.append((lvl, fg, d["color"]["surface/default"][mode]))
     return out
+
+
+def composite(fg_rgba, bg_hex):
+    """Alpha-blend an #RRGGBBAA colour over an opaque #RRGGBB colour."""
+    h = fg_rgba.lstrip("#")
+    a = int(h[6:8], 16) / 255 if len(h) == 8 else 1.0
+    b = bg_hex.lstrip("#")[:6]
+    out = []
+    for i in (0, 2, 4):
+        out.append(round(int(h[i:i + 2], 16) * a + int(b[i:i + 2], 16) * (1 - a)))
+    return "#" + "".join(f"{c:02X}" for c in out)
+
+
+OVERLAY_TEXT = ["text/primary", "text/secondary", "text/muted", "accent/default", "status/success",
+                "status/warning", "status/danger", "focus/ring"]
+
+
+def overlay_report(key):
+    """Worst case for the F1 menu: each translucent layer composited directly over a pure white and a
+    pure black game pixel, with no scrim and no blur counted (both only add contrast)."""
+    d = DS[key]
+    rows = []
+    for mode in d["modes"]:
+        if "overlay/panel" not in d["color"]:
+            return rows
+        for layer in ("overlay/panel", "overlay/hud"):
+            for backdrop in ("#FFFFFF", "#000000"):
+                bg = composite(d["color"][layer][mode], backdrop)
+                for tok in OVERLAY_TEXT:
+                    need = 3.0 if tok == "focus/ring" else 4.5
+                    rows.append((mode, layer, backdrop, tok, bg, contrast(d["color"][tok][mode], bg), need))
+    return rows
 
 
 def contrast_report(key):

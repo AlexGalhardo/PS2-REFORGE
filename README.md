@@ -27,7 +27,7 @@ PS2-REFORGE is a desktop platform, written in Rust, that turns a PlayStation 2 d
 > **Still experimental.** The command line can identify a disc, analyse its main executable and drive the build and run steps, but the real engine pin is still being set up and **nothing is playable yet**. The few results so far come from a spike with a third-party engine and are listed in the [compatibility matrix](docs/compatibility/matrix.md). No platform is declared supported until a real test on it passes.
 
 > [!IMPORTANT]
-> **No game data is included.** You need your own disc and must make the image yourself. The project does not distribute, and will never distribute, disc images, BIOS, firmware, keys, game assets or recompiled game binaries. PS2-REFORGE is not affiliated with, endorsed by or sponsored by Sony Interactive Entertainment or any game publisher.
+> **No game data is included.** You need your own disc and must make the image yourself. The project does not distribute, and will never distribute, disc images, BIOS, firmware, keys, game assets or recompiled game binaries. PS2-REFORGE is not affiliated with, endorsed by or sponsored by Sony Interactive Entertainment, any game publisher, or the owner of any console, game or emulator, and it uses no product name or mark as its own.
 <!-- markdownlint-enable MD028 -->
 
 ## Install

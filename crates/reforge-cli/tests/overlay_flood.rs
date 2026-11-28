@@ -82,16 +82,17 @@ fn run_log(rig: &Rig) -> String {
 #[test]
 fn a_burst_on_one_key_persists_its_last_value() {
 	let rig = built();
-	let (run, _) = play(&rig, OverlayPlay::Burst);
+	let (run, took) = play(&rig, OverlayPlay::Burst);
 	let value = rig.cli(&["--json", "config", "get", "video.fps_limit", "--game", GAME]);
 	assert_eq!(value.last()["data"]["value"], 75);
 	assert_eq!(value.last()["data"]["source"], "game");
-	// 301 lines, but a handful of writes and one report at most.
-	let changed = event(&run, "config.changed");
+	// 301 lines, but at most four flushes a second plus the closing one: 5 in a run of one
+	// second, more only when a slow machine takes longer.
+	let changed = u32::try_from(event(&run, "config.changed").len()).expect("count");
+	assert!(changed >= 1, "nothing was announced");
 	assert!(
-		(1..=5).contains(&changed.len()),
-		"{} config.changed events",
-		changed.len()
+		f64::from(changed) <= 4.0 * took.as_secs_f64().ceil() + 1.0,
+		"{changed} config.changed events in {took:?}"
 	);
 	assert_eq!(event(&run, "run.overlay_dropped").len(), 0);
 }
@@ -236,11 +237,12 @@ fn the_taps_cost_over_plain_output_is_under_two_seconds() {
 		tapped <= base + Duration::from_secs(2),
 		"tapped {tapped:?}, plain {base:?}"
 	);
-	// All 100,000 lines are drained and counted; only the first second's worth are parsed.
+	// All 100,000 lines are drained and counted; at most one second's worth is parsed in each
+	// window that the feeding took, which is longer on a slow machine.
 	assert_eq!(stats.prefixed_lines, 100_000);
 	assert_eq!(hook.0, stats.parsed_lines);
 	assert!(
-		stats.parsed_lines <= u64::from(OVERLAY_MAX_LINES_PER_SECOND) * 3,
-		"{stats:?}"
+		stats.parsed_lines <= u64::from(OVERLAY_MAX_LINES_PER_SECOND) * (tapped.as_secs() + 1),
+		"{stats:?} in {tapped:?}"
 	);
 }

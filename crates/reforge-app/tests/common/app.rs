@@ -47,17 +47,30 @@ impl App {
 	/// Opens a data directory in a scratch folder; `prepared` says whether the fake engine is
 	/// prepared. `reduced` turns reduced motion on.
 	pub fn new(prepared: bool, reduced: bool) -> Self {
+		Self::custom(prepared, reduced, false, true)
+	}
+
+	/// No engine is pinned: the core resolves the (empty) built-in pin set.
+	pub fn unpinned() -> Self {
+		Self::custom(false, false, false, false)
+	}
+
+	pub fn custom(prepared: bool, reduced: bool, offline: bool, with_engine: bool) -> Self {
 		super::init();
 		let dir = TempDir::new("app");
 		let engine = Arc::new(FakeEngine::new(prepared));
+		let deps = CoreDeps::default().with_lock_timeout(Duration::from_millis(300));
+		let deps = if with_engine {
+			deps.with_engine(engine.clone())
+		} else {
+			deps
+		};
 		let core = Core::open_with(
 			CoreOptions {
 				data_dir: dir.path().join("data"),
-				offline: false,
+				offline,
 			},
-			CoreDeps::default()
-				.with_engine(engine.clone())
-				.with_lock_timeout(Duration::from_millis(300)),
+			deps,
 		)
 		.expect("open");
 		let backend = Arc::new(CoreBackend::new(core));

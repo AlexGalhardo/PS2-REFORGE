@@ -1,0 +1,16 @@
+//! Read-only PINE oracle client and differential state comparison harness.
+//!
+//! Developer tooling that runs as a separate process and is never shipped.
+//! Reports hold addresses, lengths and counts only, never memory contents.
+
+mod error;
+
+pub use error::OracleError;
+
+#[cfg(test)]
+mod tests {
+	#[test]
+	fn crate_links() {
+		assert_eq!(env!("CARGO_PKG_NAME"), "reforge-oracle");
+	}
+}

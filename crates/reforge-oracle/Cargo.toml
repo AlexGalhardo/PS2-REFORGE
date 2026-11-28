@@ -1,0 +1,15 @@
+[package]
+name = "reforge-oracle"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Read-only PINE oracle client and differential state comparison harness (developer tooling, never shipped)"
+
+[features]
+# Exposes the in-process fake PINE server and snapshot builders to tests.
+test-support = []
+
+[lints]
+workspace = true

@@ -27,7 +27,9 @@ use crate::records::{
 	IdentityRecord, LibraryEntry, LibraryFile, RECORD_POLICY, RECORD_SCHEMA_VERSION,
 };
 use crate::scheduler::log_is_unfinished;
-use crate::schema::{Extra, read_version, read_versioned, write_versioned};
+use crate::schema::{
+	Extra, read_version, read_versioned, read_versioned_readonly, write_versioned,
+};
 use crate::state::{GameEvent, GameState, JobKind};
 use crate::time::utc_now;
 
@@ -109,7 +111,7 @@ impl LibraryStore {
 				continue;
 			}
 			let identity: Result<IdentityRecord, CoreError> =
-				read_versioned(&identity_path, &RECORD_POLICY);
+				read_versioned_readonly(&identity_path, &RECORD_POLICY);
 			match identity {
 				Ok(record) if record.game_id == id.as_str() => {
 					let mut entry = entry_from(&record)?;
@@ -136,7 +138,8 @@ impl LibraryStore {
 /// leaves the entry at C1. Higher levels need build and run records with an engine
 /// reference and are not derived here.
 fn analysis_proves_c2(layout: &DataDirLayout, id: &GameId, identity: &IdentityRecord) -> bool {
-	let Ok(doc) = read_versioned::<Value>(&layout.analysis_path(id), &RECORD_POLICY) else {
+	let Ok(doc) = read_versioned_readonly::<Value>(&layout.analysis_path(id), &RECORD_POLICY)
+	else {
 		return false;
 	};
 	doc.get("game_id").and_then(Value::as_str) == Some(id.as_str())
@@ -401,6 +404,7 @@ mod tests {
 	use crate::layout::DataDirLayout;
 	use crate::process::lock_registry;
 	use crate::records::{BootExecutable, ImageInfo};
+	use crate::schema::MAX_STORED_READ;
 	use std::time::Duration;
 
 	const SHA_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -535,18 +539,42 @@ mod tests {
 	}
 
 	fn plant_analysis(layout: &DataDirLayout, game: &str, sha: &str, satisfied: bool) {
+		plant_analysis_doc(
+			layout,
+			game,
+			&json!({
+				"schema_version": RECORD_POLICY.current,
+				"game_id": game,
+				"image_sha256": sha,
+				"evidence": { "satisfied": satisfied },
+			}),
+		);
+	}
+
+	fn plant_analysis_doc(layout: &DataDirLayout, game: &str, doc: &Value) {
 		let id = GameId::new(game).expect("id");
-		let doc = json!({
-			"schema_version": 1,
-			"game_id": game,
-			"image_sha256": sha,
-			"evidence": { "satisfied": satisfied },
-		});
 		fs::write(
 			layout.analysis_path(&id),
-			serde_json::to_vec(&doc).expect("json"),
+			serde_json::to_vec(doc).expect("json"),
 		)
 		.expect("analysis");
+	}
+
+	/// What `analysis.json` of SLUS-21672 must be to prove C2.
+	fn good_doc() -> Value {
+		json!({
+			"schema_version": RECORD_POLICY.current,
+			"game_id": "SLUS-21672",
+			"image_sha256": SHA_A,
+			"evidence": { "satisfied": true },
+		})
+	}
+
+	fn assert_c1_for_both(store: &LibraryStore, layout: &DataDirLayout) {
+		assert_eq!(
+			rebuilt_levels(store, layout),
+			[("SCUS-97481".to_owned(), 1), ("SLUS-21672".to_owned(), 1)]
+		);
 	}
 
 	fn rebuilt_levels(store: &LibraryStore, layout: &DataDirLayout) -> Vec<(String, u8)> {
@@ -588,6 +616,128 @@ mod tests {
 		assert_eq!(
 			rebuilt_levels(&store, &layout),
 			[("SCUS-97481".to_owned(), 1), ("SLUS-21672".to_owned(), 1)]
+		);
+	}
+
+	#[test]
+	fn a_rebuild_does_not_trust_an_analysis_with_a_wrong_game_or_without_evidence() {
+		let (_dir, layout, store) = setup();
+		two_games(&store);
+		let mut other_game = good_doc();
+		other_game["game_id"] = json!("SCUS-97481");
+		plant_analysis_doc(&layout, "SLUS-21672", &other_game);
+		assert_c1_for_both(&store, &layout);
+
+		let mut no_evidence = good_doc();
+		no_evidence
+			.as_object_mut()
+			.expect("object")
+			.remove("evidence");
+		plant_analysis_doc(&layout, "SLUS-21672", &no_evidence);
+		assert_c1_for_both(&store, &layout);
+	}
+
+	#[test]
+	fn a_rebuild_does_not_trust_an_analysis_from_a_newer_version() {
+		let (_dir, layout, store) = setup();
+		two_games(&store);
+		let mut newer = good_doc();
+		newer["schema_version"] = json!(RECORD_POLICY.current + 1);
+		plant_analysis_doc(&layout, "SLUS-21672", &newer);
+		assert_c1_for_both(&store, &layout);
+	}
+
+	#[test]
+	fn a_rebuild_does_not_read_an_oversized_analysis() {
+		let (_dir, layout, store) = setup();
+		two_games(&store);
+		let mut big = good_doc();
+		let pad = usize::try_from(MAX_STORED_READ).expect("fits") + 1;
+		big["pad"] = json!("x".repeat(pad));
+		plant_analysis_doc(&layout, "SLUS-21672", &big);
+		assert_c1_for_both(&store, &layout);
+	}
+
+	#[test]
+	fn a_rebuild_does_not_read_a_sparse_file_above_the_cap() {
+		let (_dir, layout, store) = setup();
+		two_games(&store);
+		let id = GameId::new("SLUS-21672").expect("id");
+		let file = File::create(layout.analysis_path(&id)).expect("create");
+		file.set_len(MAX_STORED_READ * 1024).expect("sparse");
+		assert_c1_for_both(&store, &layout);
+	}
+
+	#[test]
+	fn a_rebuild_skips_an_oversized_identity() {
+		let (_dir, layout, store) = setup();
+		two_games(&store);
+		let id = GameId::new("SCUS-97481").expect("id");
+		let file = File::create(layout.identity_path(&id)).expect("create");
+		file.set_len(MAX_STORED_READ * 1024).expect("sparse");
+		fs::write(layout.library_path(), b"x").expect("corrupt");
+		fs::remove_file(layout.root().join("library.json.bak")).expect("rm bak");
+		assert_eq!(
+			store.recover_index().expect("recover"),
+			RecoveryOutcome::Rebuilt {
+				entries: 1,
+				skipped: 1
+			}
+		);
+	}
+
+	/// Links a file in place of `link`; `None` when the platform refuses to create links.
+	fn try_symlink(target: &Path, link: &Path) -> Option<()> {
+		#[cfg(unix)]
+		let made = std::os::unix::fs::symlink(target, link);
+		#[cfg(windows)]
+		let made = std::os::windows::fs::symlink_file(target, link);
+		match made {
+			Ok(()) => Some(()),
+			// 1314 is ERROR_PRIVILEGE_NOT_HELD, which std does not map to PermissionDenied.
+			Err(e)
+				if e.kind() == std::io::ErrorKind::PermissionDenied
+					|| e.raw_os_error() == Some(1314) =>
+			{
+				eprintln!("skipped: symbolic links need a privilege here ({e})");
+				None
+			}
+			Err(e) => panic!("symlink: {e}"),
+		}
+	}
+
+	#[test]
+	fn a_rebuild_does_not_follow_a_symlinked_analysis() {
+		let (dir, layout, store) = setup();
+		two_games(&store);
+		let real = dir.path().join("elsewhere.json");
+		fs::write(&real, serde_json::to_vec(&good_doc()).expect("json")).expect("real");
+		let id = GameId::new("SLUS-21672").expect("id");
+		if try_symlink(&real, &layout.analysis_path(&id)).is_none() {
+			return;
+		}
+		assert_c1_for_both(&store, &layout);
+	}
+
+	#[test]
+	fn a_rebuild_skips_a_symlinked_identity() {
+		let (dir, layout, store) = setup();
+		two_games(&store);
+		let id = GameId::new("SCUS-97481").expect("id");
+		let real = dir.path().join("identity-elsewhere.json");
+		fs::copy(layout.identity_path(&id), &real).expect("copy");
+		fs::remove_file(layout.identity_path(&id)).expect("rm");
+		if try_symlink(&real, &layout.identity_path(&id)).is_none() {
+			return;
+		}
+		fs::write(layout.library_path(), b"x").expect("corrupt");
+		fs::remove_file(layout.root().join("library.json.bak")).expect("rm bak");
+		assert_eq!(
+			store.recover_index().expect("recover"),
+			RecoveryOutcome::Rebuilt {
+				entries: 1,
+				skipped: 1
+			}
 		);
 	}
 

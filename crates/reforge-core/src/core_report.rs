@@ -35,12 +35,10 @@ use crate::report::{
 };
 use crate::report::{plain_word, plan_transition};
 use crate::scheduler::{JobCtx, JobHandle};
-use crate::schema::read_versioned;
+use crate::schema::{MAX_STORED_READ, read_versioned};
 use crate::state::JobKind;
 use crate::time::utc_now;
 
-/// Most bytes read from `analysis.json` or `runs.jsonl`.
-const MAX_STORED_READ: u64 = 8 * 1024 * 1024;
 /// Not measured: no probe exists yet.
 const NOT_MEASURED: &str = "not measured";
 

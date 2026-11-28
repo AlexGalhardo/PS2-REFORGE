@@ -5,7 +5,8 @@
 //! file, the original bytes are kept as `<name>.bak.v<N>`. Records keep fields they do not
 //! know through a flattened [`Extra`] map, so a rewrite never drops them.
 
-use std::fs;
+use std::fs::{self, File};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -19,6 +20,10 @@ use crate::error::{CoreError, ErrorCode};
 pub type Extra = Map<String, Value>;
 
 const VERSION_KEY: &str = "schema_version";
+
+/// Most bytes read from a stored file that the user's data directory could have been
+/// tampered with (index rebuild, report inputs). Far above any real record.
+pub const MAX_STORED_READ: u64 = 8 * 1024 * 1024;
 
 /// One migration step, from version `from` to `from + 1`, as a pure function.
 #[derive(Clone, Copy)]
@@ -98,7 +103,62 @@ pub fn read_versioned<T: DeserializeOwned>(
 	policy: &SchemaPolicy,
 ) -> Result<T, CoreError> {
 	let bytes = fs::read(path).map_err(|e| read_error(&e))?;
-	let mut value: Value = serde_json::from_slice(&bytes).map_err(|_| corrupt("not valid JSON"))?;
+	let (typed, migrated) = parse_versioned(&bytes, policy)?;
+	if let Some((found, value)) = migrated {
+		write_atomic(&backup_path(path, found)?, &bytes)?;
+		write_atomic(path, &to_pretty_bytes(&value)?)?;
+	}
+	Ok(typed)
+}
+
+/// Reads at most `cap` bytes of `path`, which must be a regular file: a symbolic link, a
+/// FIFO, a device or a directory is refused without being opened, and a longer file is
+/// refused rather than truncated.
+///
+/// # Errors
+/// `RF-LIB-003` for a refused file; an `RF-IO-*` code when it cannot be read.
+pub fn read_regular_capped(path: &Path, cap: u64) -> Result<Vec<u8>, CoreError> {
+	let meta = fs::symlink_metadata(path).map_err(|e| read_error(&e))?;
+	if !meta.file_type().is_file() {
+		return Err(corrupt("not a regular file"));
+	}
+	if meta.len() > cap {
+		return Err(corrupt("file is larger than the read limit"));
+	}
+	let mut bytes = Vec::new();
+	File::open(path)
+		.map_err(|e| read_error(&e))?
+		.take(cap.saturating_add(1))
+		.read_to_end(&mut bytes)
+		.map_err(|e| read_error(&e))?;
+	if bytes.len() as u64 > cap {
+		return Err(corrupt("file is larger than the read limit"));
+	}
+	Ok(bytes)
+}
+
+/// Like [`read_versioned`], but for a file that may be hostile: a bounded read of a regular
+/// file ([`read_regular_capped`], at most [`MAX_STORED_READ`] bytes), migrations applied in
+/// memory only, and nothing ever written, not even a backup.
+///
+/// # Errors
+/// As [`read_versioned`] without the write errors, plus the refusals of
+/// [`read_regular_capped`].
+pub fn read_versioned_readonly<T: DeserializeOwned>(
+	path: &Path,
+	policy: &SchemaPolicy,
+) -> Result<T, CoreError> {
+	let bytes = read_regular_capped(path, MAX_STORED_READ)?;
+	parse_versioned(&bytes, policy).map(|(typed, _)| typed)
+}
+
+/// Parses and migrates `bytes`; the second item is the original version and the migrated
+/// document when a migration ran, for a caller that persists it.
+fn parse_versioned<T: DeserializeOwned>(
+	bytes: &[u8],
+	policy: &SchemaPolicy,
+) -> Result<(T, Option<(u32, Value)>), CoreError> {
+	let mut value: Value = serde_json::from_slice(bytes).map_err(|_| corrupt("not valid JSON"))?;
 	let found = version_of(&value)?;
 
 	if found > policy.current {
@@ -112,31 +172,31 @@ pub fn read_versioned<T: DeserializeOwned>(
 		)));
 	}
 
-	if found < policy.current {
-		let mut version = found;
-		while version < policy.current {
-			let step = policy
-				.migrations
-				.iter()
-				.find(|m| m.from == version)
-				.ok_or_else(|| corrupt("no migration for this schema_version"))?;
-			value = (step.apply)(value)?;
-			version += 1;
-			if let Some(object) = value.as_object_mut() {
-				object.insert(VERSION_KEY.to_owned(), Value::from(version));
-			} else {
-				return Err(corrupt("migration did not produce an object"));
-			}
-		}
-		// The shape must load before the original is replaced.
-		let typed: T = serde_json::from_value(value.clone())
-			.map_err(|_| corrupt("fields do not match the schema"))?;
-		write_atomic(&backup_path(path, found)?, &bytes)?;
-		write_atomic(path, &to_pretty_bytes(&value)?)?;
-		return Ok(typed);
+	if found == policy.current {
+		let typed =
+			serde_json::from_value(value).map_err(|_| corrupt("fields do not match the schema"))?;
+		return Ok((typed, None));
 	}
 
-	serde_json::from_value(value).map_err(|_| corrupt("fields do not match the schema"))
+	let mut version = found;
+	while version < policy.current {
+		let step = policy
+			.migrations
+			.iter()
+			.find(|m| m.from == version)
+			.ok_or_else(|| corrupt("no migration for this schema_version"))?;
+		value = (step.apply)(value)?;
+		version += 1;
+		if let Some(object) = value.as_object_mut() {
+			object.insert(VERSION_KEY.to_owned(), Value::from(version));
+		} else {
+			return Err(corrupt("migration did not produce an object"));
+		}
+	}
+	// The shape must load before a caller replaces the original.
+	let typed: T = serde_json::from_value(value.clone())
+		.map_err(|_| corrupt("fields do not match the schema"))?;
+	Ok((typed, Some((found, value))))
 }
 
 fn to_pretty_bytes(value: &Value) -> Result<Vec<u8>, CoreError> {
@@ -353,5 +413,28 @@ mod tests {
 			Some("RF-IO-001")
 		);
 		assert_eq!(code(read_version(&missing)), Some("RF-IO-001"));
+	}
+
+	#[test]
+	fn the_readonly_read_migrates_in_memory_and_writes_nothing() {
+		let (dir, path) = put(r#"{"schema_version":0,"title":"old"}"#);
+		let record: Record = read_versioned_readonly(&path, &POLICY).expect("read");
+		assert_eq!(record.name, "old");
+		assert_eq!(
+			fs::read_to_string(&path).expect("file"),
+			r#"{"schema_version":0,"title":"old"}"#
+		);
+		assert_eq!(fs::read_dir(dir.path()).expect("dir").count(), 1);
+	}
+
+	#[test]
+	fn the_capped_read_refuses_a_longer_file_and_a_directory() {
+		let (dir, path) = put("0123456789");
+		assert_eq!(read_regular_capped(&path, 10).expect("fits").len(), 10);
+		assert_eq!(code(read_regular_capped(&path, 9)), Some("RF-LIB-003"));
+		assert_eq!(
+			code(read_regular_capped(dir.path(), 100)),
+			Some("RF-LIB-003")
+		);
 	}
 }

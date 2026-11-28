@@ -111,13 +111,31 @@ pub fn backend_failure(error: &BackendError, json: bool, streams: &mut Streams<'
 	}
 }
 
+/// How the result of a job is shown to people.
+#[derive(Clone, Copy)]
+enum ResultText {
+	/// The generic aligned value text.
+	Value,
+	/// The rows and totals of `library scan`.
+	Scan,
+}
+
+impl ResultText {
+	fn render(self, result: &Value) -> String {
+		match self {
+			Self::Value => human::value_text(result),
+			Self::Scan => human::scan_text(result),
+		}
+	}
+}
+
 enum Done {
 	/// A one-document command: the `data` value.
 	Document(Value),
 	/// A handler result with both renderings.
 	Rendered(Rendered),
-	/// A job command: its events went to the sink.
-	Job,
+	/// A job command: its events went to the sink; the final result is shown with this text.
+	Job(ResultText),
 }
 
 fn execute(
@@ -135,10 +153,18 @@ fn execute(
 		})
 	};
 	match inv.command.as_str() {
-		"identify" => backend.identify(arg(0)?, sink).map(|()| Done::Job),
-		"analyze" => backend.analyze(arg(0)?, sink).map(|()| Done::Job),
-		"library add" => backend.library_add(arg(0)?, sink).map(|()| Done::Job),
-		"library scan" => backend.library_scan(sink).map(|()| Done::Job),
+		"identify" => backend
+			.identify(arg(0)?, sink)
+			.map(|()| Done::Job(ResultText::Value)),
+		"analyze" => backend
+			.analyze(arg(0)?, sink)
+			.map(|()| Done::Job(ResultText::Value)),
+		"library add" => backend
+			.library_add(arg(0)?, sink)
+			.map(|()| Done::Job(ResultText::Value)),
+		"library scan" => backend
+			.library_scan(sink)
+			.map(|()| Done::Job(ResultText::Scan)),
 		"library list" => backend.library_list().map(Done::Document),
 		"library show" => backend.library_show(arg(0)?).map(Done::Document),
 		"library remove" => {
@@ -146,13 +172,21 @@ fn execute(
 			backend.library_remove(arg(0)?).map(Done::Document)
 		}
 		"engine status" => backend.engine_status().map(Done::Document),
-		"engine prepare" => backend.engine_prepare(sink).map(|()| Done::Job),
-		"engine verify" => backend.engine_verify(sink).map(|()| Done::Job),
-		"build" => backend.build(arg(0)?, sink).map(|()| Done::Job),
+		"engine prepare" => backend
+			.engine_prepare(sink)
+			.map(|()| Done::Job(ResultText::Value)),
+		"engine verify" => backend
+			.engine_verify(sink)
+			.map(|()| Done::Job(ResultText::Value)),
+		"build" => backend
+			.build(arg(0)?, sink)
+			.map(|()| Done::Job(ResultText::Value)),
 		"run" => backend
 			.run(arg(0)?, inv.build.as_deref(), sink)
-			.map(|()| Done::Job),
-		"report" => backend.report(arg(0)?, sink).map(|()| Done::Job),
+			.map(|()| Done::Job(ResultText::Value)),
+		"report" => backend
+			.report(arg(0)?, sink)
+			.map(|()| Done::Job(ResultText::Value)),
 		"config get" => config::get(backend, arg(0)?, inv.game.as_ref()).map(Done::Rendered),
 		"config set" => {
 			config::set(backend, arg(0)?, arg(1)?, inv.game.as_ref()).map(Done::Rendered)
@@ -351,7 +385,7 @@ pub fn run(inv: &Invocation, backend: &dyn Backend, streams: &mut Streams<'_>) -
 				ExitStatus::from_code(i32::from(rendered.exit_code)).unwrap_or(ExitStatus::Failure),
 			)
 		}
-		Ok(Done::Job) => finish_job(&facts, json, streams, &inv.command),
+		Ok(Done::Job(text)) => finish_job(&facts, json, streams, text),
 		Err(error) => {
 			let (report, status) = error_report(&error);
 			if json && facts.terminal_seen {
@@ -387,7 +421,7 @@ fn finish_job(
 	facts: &StreamFacts,
 	json: bool,
 	streams: &mut Streams<'_>,
-	command: &str,
+	result_text: ResultText,
 ) -> ExitStatus {
 	if let Some(problem) = &facts.problem {
 		return after(
@@ -413,11 +447,7 @@ fn finish_job(
 	match &facts.result {
 		// In JSON mode the result is already the last line of the stream.
 		Some(result) if !json => {
-			let text = if command == "library scan" {
-				human::scan_text(result)
-			} else {
-				human::value_text(result)
-			};
+			let text = result_text.render(result);
 			after(streams.out.write_all(text.as_bytes()), ExitStatus::Success)
 		}
 		_ => ExitStatus::Success,

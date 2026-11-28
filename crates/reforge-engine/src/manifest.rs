@@ -32,23 +32,31 @@ pub(crate) struct Artifacts {
 /// process that could plant links to files outside the tree.
 fn is_dir_or_refuse(kind: fs::FileType, path: &Path) -> std::io::Result<bool> {
 	if kind.is_symlink() || !(kind.is_file() || kind.is_dir()) {
-		return Err(std::io::Error::other(format!(
-			"build output is not a regular file or directory: {}",
-			path.display()
-		)));
+		return Err(refusal(path));
 	}
 	Ok(kind.is_dir())
 }
 
-fn copy_tree(src: &Path, dst: &Path) -> std::io::Result<()> {
+/// The error for a refused entry; `rel` is relative to the tree root so that the message
+/// never carries the user's directories (SDD-000 section 7).
+fn refusal(rel: &Path) -> std::io::Error {
+	std::io::Error::other(format!(
+		"build output is not a regular file or directory: {}",
+		rel.display()
+	))
+}
+
+/// `rel` is the position of `src` below the tree root, used only in messages.
+fn copy_tree(src: &Path, dst: &Path, rel: &Path) -> std::io::Result<()> {
 	fs::create_dir_all(dst)?;
 	for entry in fs::read_dir(src)? {
 		let entry = entry?;
 		let to = dst.join(entry.file_name());
 		let path = entry.path();
+		let rel = rel.join(entry.file_name());
 		// `DirEntry::file_type` does not follow links.
-		if is_dir_or_refuse(entry.file_type()?, &path)? {
-			copy_tree(&path, &to)?;
+		if is_dir_or_refuse(entry.file_type()?, &rel)? {
+			copy_tree(&path, &to, &rel)?;
 		} else {
 			fs::copy(&path, &to)?;
 		}
@@ -56,7 +64,7 @@ fn copy_tree(src: &Path, dst: &Path) -> std::io::Result<()> {
 	Ok(())
 }
 
-fn trees_match(a: &Path, b: &Path) -> std::io::Result<bool> {
+fn trees_match(a: &Path, b: &Path, rel: &Path) -> std::io::Result<bool> {
 	let mut names_a: Vec<_> = fs::read_dir(a)?
 		.map(|e| e.map(|e| e.file_name()))
 		.collect::<Result<_, _>>()?;
@@ -72,12 +80,13 @@ fn trees_match(a: &Path, b: &Path) -> std::io::Result<bool> {
 		let (pa, pb) = (a.join(&name), b.join(&name));
 		let ka = fs::symlink_metadata(&pa)?.file_type();
 		let kb = fs::symlink_metadata(&pb)?.file_type();
-		let dir_a = is_dir_or_refuse(ka, &pa)?;
-		if dir_a != is_dir_or_refuse(kb, &pb)? {
+		let rel = rel.join(&name);
+		let dir_a = is_dir_or_refuse(ka, &rel)?;
+		if dir_a != is_dir_or_refuse(kb, &rel)? {
 			return Ok(false);
 		}
 		let ok = if dir_a {
-			trees_match(&pa, &pb)?
+			trees_match(&pa, &pb, &rel)?
 		} else {
 			sha256_file(&pa)? == sha256_file(&pb)?
 		};
@@ -100,11 +109,11 @@ pub(crate) fn relocate_dir(src: &Path, dst: &Path, force_copy: bool) -> std::io:
 	if !force_copy && fs::rename(src, dst).is_ok() {
 		return Ok(());
 	}
-	if let Err(e) = copy_tree(src, dst) {
+	if let Err(e) = copy_tree(src, dst, Path::new("")) {
 		let _ = fs::remove_dir_all(dst);
 		return Err(e);
 	}
-	if !trees_match(src, dst)? {
+	if !trees_match(src, dst, Path::new(""))? {
 		let _ = fs::remove_dir_all(dst);
 		return Err(std::io::Error::other(
 			"copied tree does not match its source",
@@ -457,8 +466,8 @@ mod tests {
 		let file = dir.path().join("f");
 		fs::write(&file, b"x").unwrap();
 		let kind = |p: &Path| fs::symlink_metadata(p).unwrap().file_type();
-		assert!(!is_dir_or_refuse(kind(&file), &file).unwrap());
-		assert!(is_dir_or_refuse(kind(dir.path()), dir.path()).unwrap());
+		assert!(!is_dir_or_refuse(kind(&file), Path::new("f")).unwrap());
+		assert!(is_dir_or_refuse(kind(dir.path()), Path::new("d")).unwrap());
 	}
 
 	/// Creates a symlink, or returns false when the platform or the privileges forbid it.
@@ -470,6 +479,57 @@ mod tests {
 		#[cfg(not(any(windows, unix)))]
 		let made: std::io::Result<()> = Err(std::io::Error::other("no symlinks"));
 		made.is_ok()
+	}
+
+	#[test]
+	fn refusal_names_only_the_relative_path() {
+		let err = refusal(&Path::new("sub").join("link"));
+		let text = err.to_string();
+		assert!(text.contains("sub"), "{text}");
+		assert!(!text.contains(":\\") && !text.starts_with('/'), "{text}");
+	}
+
+	/// Creates a directory link: a junction on Windows (needs no privilege), a symlink
+	/// elsewhere. Returns false when it cannot be made.
+	fn try_dir_link(target: &Path, link: &Path) -> bool {
+		#[cfg(windows)]
+		{
+			std::process::Command::new("cmd")
+				.args(["/C", "mklink", "/J"])
+				.arg(link)
+				.arg(target)
+				.stdout(std::process::Stdio::null())
+				.stderr(std::process::Stdio::null())
+				.status()
+				.is_ok_and(|s| s.success())
+		}
+		#[cfg(unix)]
+		{
+			std::os::unix::fs::symlink(target, link).is_ok()
+		}
+		#[cfg(not(any(windows, unix)))]
+		{
+			let _ = (target, link);
+			false
+		}
+	}
+
+	#[test]
+	fn a_directory_link_in_a_nested_output_is_refused_without_the_root_prefix() {
+		let dir = tempfile::tempdir().unwrap();
+		let outside = dir.path().join("outside");
+		fs::create_dir_all(&outside).unwrap();
+		let src = dir.path().join("src");
+		fs::create_dir_all(src.join("sub")).unwrap();
+		if !try_dir_link(&outside, &src.join("sub").join("jlink")) {
+			return;
+		}
+		let dst = dir.path().join("dst");
+		let text = relocate_dir(&src, &dst, true).unwrap_err().to_string();
+		let prefix = dir.path().to_string_lossy().into_owned();
+		assert!(text.contains("not a regular file"), "{text}");
+		assert!(!text.contains(&prefix), "absolute path leaked: {text}");
+		assert!(text.contains("jlink"), "{text}");
 	}
 
 	#[test]
@@ -486,7 +546,11 @@ mod tests {
 		}
 		let dst = dir.path().join("dst");
 		let err = relocate_dir(&src, &dst, true).unwrap_err();
-		assert!(err.to_string().contains("not a regular file"), "{err}");
+		let text = err.to_string();
+		assert!(text.contains("not a regular file"), "{text}");
+		let prefix = dir.path().to_string_lossy().into_owned();
+		assert!(!text.contains(&prefix), "absolute path leaked: {text}");
+		assert!(text.contains("link"), "{text}");
 		assert!(!dst.exists());
 		assert!(fs::symlink_metadata(src.join("link")).is_ok());
 	}

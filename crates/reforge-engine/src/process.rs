@@ -70,7 +70,10 @@ impl ProcessSpec {
 		if !self.program.is_absolute() {
 			return Err(format!(
 				"the program must be given by absolute path: {}",
-				self.program.display()
+				self.program
+					.file_name()
+					.unwrap_or_default()
+					.to_string_lossy()
 			));
 		}
 		let mut cmd = Command::new(&self.program);
@@ -297,13 +300,18 @@ fn run_utility(program: &Path, args: &[&str]) -> Result<(), String> {
 		.stdout(Stdio::null())
 		.stderr(Stdio::null())
 		.status()
-		.map_err(|e| format!("{}: {e}", program.display()))?;
+		.map_err(|e| {
+			format!(
+				"{}: {e}",
+				program.file_name().unwrap_or_default().to_string_lossy()
+			)
+		})?;
 	if status.success() {
 		Ok(())
 	} else {
 		Err(format!(
 			"{} {} exited with {status}",
-			program.display(),
+			program.file_name().unwrap_or_default().to_string_lossy(),
 			args.join(" ")
 		))
 	}

@@ -132,6 +132,34 @@ impl CurlSource {
 	}
 }
 
+/// Builds the transfer error text from curl's exit code and stderr lines. curl echoes the
+/// `--output` path and its working directory, so every occurrence of a known host path is
+/// replaced by its last component (SDD-000 section 7: no host paths in messages).
+fn curl_failure_detail(exit_code: Option<i32>, stderr: &[String], host_paths: &[&Path]) -> String {
+	let mut text = stderr.join(" | ");
+	let mut paths: Vec<&Path> = host_paths.to_vec();
+	// Longest first, so a path is not partly rewritten through its own parent.
+	paths.sort_by_key(|p| std::cmp::Reverse(p.as_os_str().len()));
+	for p in paths {
+		let full = p.to_string_lossy();
+		if full.is_empty() || full == "." {
+			continue;
+		}
+		let name = p
+			.file_name()
+			.map_or_else(|| "<path>".to_owned(), |n| n.to_string_lossy().into_owned());
+		text = text.replace(full.as_ref(), &name);
+		// curl on Windows may print the path with the other separator.
+		let alt = if full.contains('\\') {
+			full.replace('\\', "/")
+		} else {
+			full.replace('/', "\\")
+		};
+		text = text.replace(&alt, &name);
+	}
+	format!("curl exited with {exit_code:?}: {text}")
+}
+
 impl ArtifactSource for CurlSource {
 	fn needs_network(&self) -> bool {
 		true
@@ -146,6 +174,7 @@ impl ArtifactSource for CurlSource {
 	) -> Result<(), EngineError> {
 		let args = Self::command_args(item, dest)?;
 		let cwd = dest.parent().unwrap_or(Path::new(".")).to_path_buf();
+		let cwd_for_detail = cwd.clone();
 		let spec = ProcessSpec {
 			program: self.curl.clone(),
 			args,
@@ -176,10 +205,10 @@ impl ArtifactSource for CurlSource {
 				progress(size, size);
 				Ok(())
 			}
-			Ok(o) => Err(EngineError::Transfer(format!(
-				"curl exited with {:?}: {}",
+			Ok(o) => Err(EngineError::Transfer(curl_failure_detail(
 				o.exit_code,
-				errors.join(" | ")
+				&errors,
+				&[dest, cwd_for_detail.as_path()],
 			))),
 			Err(SuperviseError::Cancelled) => Err(EngineError::Cancelled),
 			Err(e) => Err(EngineError::Transfer(e.to_string())),
@@ -416,6 +445,32 @@ mod tests {
 			sha256: "0".repeat(64),
 			size_bytes: size,
 		}
+	}
+
+	#[test]
+	fn curl_failure_detail_carries_no_host_paths() {
+		let dest = std::env::temp_dir()
+			.join("user-profile")
+			.join("downloads")
+			.join("fork.tar.part");
+		let cwd = dest.parent().unwrap().to_path_buf();
+		let slash = dest.to_string_lossy().replace('\\', "/");
+		let stderr = vec![
+			format!(
+				"curl: (23) Failure writing output to destination {}",
+				dest.display()
+			),
+			format!("curl: (23) cannot write {slash}"),
+			format!("cwd was {}", cwd.display()),
+		];
+		let text = curl_failure_detail(Some(23), &stderr, &[&dest, &cwd]);
+		let root = std::env::temp_dir().to_string_lossy().into_owned();
+		assert!(!text.contains(&root), "{text}");
+		assert!(!text.contains("user-profile\\"), "{text}");
+		assert!(!text.contains("user-profile/"), "{text}");
+		assert!(text.contains("curl exited with Some(23)"), "{text}");
+		assert!(text.contains("Failure writing output"), "{text}");
+		assert!(text.contains("fork.tar.part"), "{text}");
 	}
 
 	#[test]

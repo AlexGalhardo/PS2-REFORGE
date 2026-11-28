@@ -5,7 +5,7 @@
 - The order of the work: ten numbered phases, twenty epics, what each depends on, what runs side by side, what blocks, and which epic delivers each requirement of the first release. One epic is one file of this folder (`NNN-<slug>.md`, format of `templates/epic.md`).
 - The first release train is `release/v0.1.0`: milestone M1a, the vertical slice through the command line (identify, analyse, prepare the engine, build, run, report), with no GUI. Milestone M1b, the GUI import and build flow, is unblocked: the GUI design gate was resolved on 2026-11-28 (model B with model A as TV mode) and EPIC-008 is detailed; `reforge-app` does not exist yet.
 - Wave A (parallel, disjoint crates): EPIC-002 `reforge-disc`, EPIC-003 `reforge-analysis`, EPIC-004 `reforge-engine`, EPIC-007 delivery 1 `reforge-core`, EPIC-005 delivery 1 `reforge-cli`. Wave B follows Wave A and has an internal order (section 6.2).
-- Detailed epics: 001 (done), 002 to 009, 014 (008 detailed on 2026-11-28 after the GUI design gate). Summary-form epics: 010 to 013 and 015 to 020. The eight detailed epics carry 106 tasks, 97 of them still to do (`TASK-001` to `TASK-132`, blocks in section 5).
+- Detailed epics: 001 (done), 002 to 009, 014 (008 detailed on 2026-11-28 after the GUI design gate). Summary-form epics: 010 to 013 and 015 to 020. The eight detailed epics carry 106 tasks, 97 of them still to do (`TASK-001` to `TASK-132`, blocks in section 5). EPIC-016 is also detailed from 2026-11-28 (`TASK-290` to `TASK-309`, twenty tasks of which five are manual, local-smoke or blocked).
 - Nothing here claims that code exists beyond the foundation workspace (28 passing tests). No platform is claimed as supported; "supported" means proven by a real test on that platform.
 
 ## 1. How the work runs
@@ -100,7 +100,7 @@ Task identifiers are globally unique and never reused.
 | 008 | `TASK-210` to `TASK-229` | 17 (`210` to `226`); `227` to `229` reserved, waiting | delivery 1; delivery 2 (TV mode) takes the next free block when detailed |
 | 012 | `TASK-230` to `TASK-249` | 18 (`230` to `247`); `248` and `249` reserved, blocked | detailed plan; `v0.6.0` train |
 | 015 | `TASK-270` to `TASK-289` | 0 | assigned, not yet detailed |
-| 016 | `TASK-290` to `TASK-309` | 0 | assigned, not yet detailed |
+| 016 | `TASK-290` to `TASK-309` | 20 (all) | `290`, `292` to `305` automated or document tasks, `291` and `309` orchestrator push steps, `306` and `307` local smokes, `308` owner-only disc smoke |
 | 017 | `TASK-310` to `TASK-329` | 0 | assigned, not yet detailed |
 | 019 | `TASK-350` to `TASK-369` | 16 (`350` to `365`) | detailed plan; after the GUI gate |
 | 020 | `TASK-410` to `TASK-429` | 0 | moved from `TASK-390` to `TASK-409`, which EPIC-022 (website) uses; not yet detailed |

@@ -94,6 +94,35 @@ fn cancelling_a_hung_process_tree_stops_the_child_process() {
 }
 
 #[test]
+fn a_descendant_holding_the_pipes_does_not_hang_the_run() {
+	let dir = tempfile::tempdir().unwrap();
+	let marker = dir.path().join("heartbeat.txt");
+	let marker_arg = marker.to_string_lossy().into_owned();
+	let cancel = AtomicBool::new(false);
+	let sup = Supervision {
+		limits: ProcessLimits::default(),
+		log_path: None,
+		cancel: &cancel,
+		overflow: LogOverflow::Terminate,
+		pid_record: None,
+	};
+	let start = Instant::now();
+	let out = supervise(
+		&spec(dir.path(), &["leave-child", &marker_arg]),
+		&sup,
+		&mut |_| {},
+		&mut |_, _| {},
+	)
+	.unwrap();
+	assert_eq!(out.exit_code, Some(0));
+	// The heartbeat itself would run for 60 s; the call must not wait for it.
+	assert!(start.elapsed() < Duration::from_secs(30));
+	// The orphan cannot be stopped once its leader is gone (see `supervise`); the test
+	// tells it to stop so that no process outlives it.
+	std::fs::write(format!("{marker_arg}.stop"), "").unwrap();
+}
+
+#[test]
 fn wall_clock_timeout_terminates_the_process() {
 	const BUDGET: Duration = Duration::from_millis(1500);
 	let dir = tempfile::tempdir().unwrap();

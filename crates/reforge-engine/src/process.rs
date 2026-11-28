@@ -414,6 +414,22 @@ fn write_pid_record(path: &Path, pid: u32) -> Result<(), SuperviseError> {
 	.map_err(|e| SuperviseError::Io(format!("pid record: {e}")))
 }
 
+/// Waits up to [`GRACE`] for every reader to finish, discarding what they still deliver.
+fn pipes_closed(rx: &LineReceiver) -> bool {
+	let end = Instant::now() + GRACE;
+	loop {
+		if matches!(
+			rx.recv_timeout(POLL),
+			Err(mpsc::RecvTimeoutError::Disconnected)
+		) {
+			return true;
+		}
+		if Instant::now() >= end {
+			return false;
+		}
+	}
+}
+
 type LineReceiver = mpsc::Receiver<(LogStream, String)>;
 
 /// Spawns the child, records its pid and starts one reader thread per pipe.
@@ -526,19 +542,28 @@ pub fn supervise(
 			Err(mpsc::RecvTimeoutError::Disconnected) => drained = true,
 		}
 	}
+	// The leader exited but a descendant still holds the pipes after the drain window.
+	// It cannot be stopped from here: without a job object (needs `unsafe`) Windows
+	// cannot reach the orphans of an exited process (`taskkill /T` fails once the leader
+	// is gone), and on Unix the group of an already reaped leader is never signalled
+	// because its id may have been recycled. The run's own result stands.
+	let lingering = failure.is_none() && status.is_some() && !drained;
 	if failure.is_some()
 		&& let Err(detail) = terminate_tree(&mut child, status.is_some())
 	{
 		failure =
 			failure.map(|f| SuperviseError::Io(format!("{f}; termination incomplete: {detail}")));
 	}
+	let closed = drained || (!lingering && pipes_closed(&rx));
 	drop(rx);
-	if drained || failure.is_some() {
+	if closed {
 		for r in readers {
 			// A reader only ends by returning; a panic would be a bug in this module.
 			let _ = r.join();
 		}
 	}
+	// Otherwise a descendant still holds a pipe: the reader threads are detached and end
+	// when it lets go, instead of blocking the caller.
 	if let Some(p) = sup.pid_record {
 		let _ = fs::remove_file(p);
 	}

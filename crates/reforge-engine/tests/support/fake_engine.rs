@@ -131,11 +131,27 @@ fn main() -> ExitCode {
 			std::thread::sleep(Duration::from_secs(120));
 			ExitCode::SUCCESS
 		}
+		"leave-child" => {
+			// Exits at once while a descendant keeps the output pipes open.
+			let marker = args.next().unwrap_or_default();
+			let started = std::env::current_exe().map_err(|_| ()).and_then(|exe| {
+				Command::new(exe)
+					.args(["heartbeat", &marker])
+					.spawn()
+					.map_err(|_| ())
+			});
+			if started.is_err() {
+				return ExitCode::from(3);
+			}
+			println!("leader exits");
+			ExitCode::SUCCESS
+		}
 		"heartbeat" => {
 			let marker = args.next().unwrap_or_default();
 			let end = Instant::now() + Duration::from_secs(60);
 			let mut n = 0_u64;
-			while Instant::now() < end {
+			while Instant::now() < end && !std::path::Path::new(&format!("{marker}.stop")).exists()
+			{
 				n += 1;
 				if std::fs::write(&marker, n.to_string()).is_err() {
 					return ExitCode::from(4);

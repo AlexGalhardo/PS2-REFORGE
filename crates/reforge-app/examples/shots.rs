@@ -269,7 +269,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 			"--theme" => {
 				theme = it
 					.next()
-					.ok_or("--theme needs light, dark or high-contrast")?
+					.ok_or("--theme needs light, dark or high-contrast")?;
 			}
 			other => return Err(format!("unknown argument {other}").into()),
 		}
@@ -347,6 +347,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 		"high-contrast" => reforge_app::ui::ThemeMode::HighContrast,
 		_ => reforge_app::ui::ThemeMode::Dark,
 	});
+	backend.settings_set("ui.theme", &theme, None)?;
 	let controller = Controller::new(&window, backend, false);
 	controller.start_timer();
 	window.show()?;

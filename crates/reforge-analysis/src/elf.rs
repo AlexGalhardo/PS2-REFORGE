@@ -289,9 +289,37 @@ fn parse_segments(
 	Ok(out)
 }
 
-/// Loadable segments must not intersect in memory; file overlap is allowed and
-/// empty segments occupy no address.
+/// Executable segments must not share file bytes: the sweep then reads each
+/// byte at most once and its work is bounded by the file size (D-2 treats the
+/// aliasing of code as an illegal overlap). Reported as an invalid segment
+/// naming the later index so that the public error type is unchanged.
+fn check_executable_file_ranges(segments: &[SegmentInfo]) -> Result<(), ElfError> {
+	for (i, a) in segments.iter().enumerate() {
+		if !a.is_executable() || a.file_size == 0 {
+			continue;
+		}
+		let a_end = u64::from(a.file_offset) + u64::from(a.file_size);
+		for b in segments.iter().skip(i + 1) {
+			if !b.is_executable() || b.file_size == 0 {
+				continue;
+			}
+			let b_end = u64::from(b.file_offset) + u64::from(b.file_size);
+			if u64::from(a.file_offset) < b_end && u64::from(b.file_offset) < a_end {
+				return Err(ElfError::InvalidSegment {
+					index: b.index,
+					reason: "executable segments share file bytes",
+				});
+			}
+		}
+	}
+	Ok(())
+}
+
+/// Loadable segments must not intersect in memory, and executable ones must
+/// not share file bytes; other file overlap is allowed and empty segments
+/// occupy no address.
 fn check_overlap(segments: &[SegmentInfo]) -> Result<(), ElfError> {
+	check_executable_file_ranges(segments)?;
 	for (i, a) in segments.iter().enumerate() {
 		if a.mem_size == 0 {
 			continue;

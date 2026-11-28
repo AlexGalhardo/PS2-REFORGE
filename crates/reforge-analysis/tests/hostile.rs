@@ -429,3 +429,72 @@ fn iop_module_name_scans_are_bounded_across_planted_candidates() {
 	assert_fast("analyze_boot_executable", started);
 	assert_eq!(a.iop_modules.len(), 0);
 }
+
+/// `count` executable segments of `size` bytes at disjoint addresses, then
+/// every program header after the first pointed at the first one's bytes.
+fn executable_segments_sharing_bytes(count: u32, size: usize) -> Vec<u8> {
+	let mut b = ElfBuilder::new();
+	for i in 0..count {
+		b = b.segment(0x0010_0000 + i * 0x0100_0000, vec![0; size], 0, PF_R | 1);
+	}
+	let mut file = b.build();
+	let phoff = usize::try_from(u32::from_le_bytes(
+		file[offsets::PHOFF..offsets::PHOFF + 4]
+			.try_into()
+			.unwrap_or_default(),
+	))
+	.unwrap_or(0);
+	let first = u32::from_le_bytes(file[phoff + 4..phoff + 8].try_into().unwrap_or_default());
+	for i in 1..count as usize {
+		patch_u32(&mut file, phoff + i * 32 + 4, first);
+	}
+	file
+}
+
+#[test]
+fn executable_segments_sharing_file_bytes_are_rejected_fast() {
+	let file = executable_segments_sharing_bytes(16, 2 * 1024 * 1024);
+	let started = std::time::Instant::now();
+	let e = run(&file).unwrap_err();
+	assert_fast("analysis", started);
+	assert_eq!(e.code(), Some("RF-ELF-004"));
+	assert!(
+		matches!(e, ElfError::InvalidSegment { index: 1, .. }),
+		"{e:?}"
+	);
+	assert!(e.to_string().contains("share file bytes"), "{e}");
+}
+
+#[test]
+fn partial_file_overlap_of_executable_segments_is_rejected() {
+	let mut file = executable_segments_sharing_bytes(2, 64);
+	let phoff = usize::try_from(u32::from_le_bytes(
+		file[offsets::PHOFF..offsets::PHOFF + 4]
+			.try_into()
+			.unwrap_or_default(),
+	))
+	.unwrap_or(0);
+	let first = u32::from_le_bytes(file[phoff + 4..phoff + 8].try_into().unwrap_or_default());
+	patch_u32(&mut file, phoff + 32 + 4, first + 60);
+	assert_eq!(run(&file).unwrap_err().code(), Some("RF-ELF-004"));
+	// Exactly adjacent file ranges are fine.
+	patch_u32(&mut file, phoff + 32 + 4, first + 64);
+	assert!(run(&file).is_ok());
+}
+
+#[test]
+fn a_data_segment_may_share_file_bytes_with_an_executable_one() {
+	let mut file = ElfBuilder::new()
+		.exec_segment(0x0010_0000, &[asm::nop(); 4])
+		.segment(0x0020_0000, vec![0; 16], 0, PF_R)
+		.build();
+	let phoff = usize::try_from(u32::from_le_bytes(
+		file[offsets::PHOFF..offsets::PHOFF + 4]
+			.try_into()
+			.unwrap_or_default(),
+	))
+	.unwrap_or(0);
+	let first = u32::from_le_bytes(file[phoff + 4..phoff + 8].try_into().unwrap_or_default());
+	patch_u32(&mut file, phoff + 32 + 4, first);
+	assert!(run(&file).is_ok());
+}

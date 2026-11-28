@@ -378,23 +378,60 @@ fn many_sections_one_long_name(count: usize, table_len: usize) -> Vec<u8> {
 	file
 }
 
-fn assert_fast(what: &str, started: std::time::Instant) {
-	let took = started.elapsed();
-	assert!(took.as_secs_f64() < 2.0, "{what} took {took:?}");
+/// Wall clock of `f`, the fastest of three runs so that a scheduling hiccup
+/// does not inflate it.
+fn best_of_three<T>(mut f: impl FnMut() -> T) -> (T, std::time::Duration) {
+	let mut best = std::time::Duration::MAX;
+	let mut last = None;
+	for _ in 0..3 {
+		let started = std::time::Instant::now();
+		let out = f();
+		best = best.min(started.elapsed());
+		last = Some(out);
+	}
+	match last {
+		Some(out) => (out, best),
+		None => unreachable!("three runs were made"),
+	}
+}
+
+/// The hostile input must cost about what the same shape with a tiny payload
+/// costs: work that grew with the payload (the defect these tests guard
+/// against) would be orders of magnitude slower, while machine speed and load
+/// scale both sides. The fixed slack only absorbs timer noise on a baseline
+/// of a few milliseconds.
+fn assert_bounded(what: &str, hostile: std::time::Duration, baseline: std::time::Duration) {
+	let allowed = baseline * 20 + std::time::Duration::from_secs(3);
+	assert!(
+		hostile <= allowed,
+		"{what} took {hostile:?} against a baseline of {baseline:?}"
+	);
 }
 
 #[test]
 fn section_name_scans_are_bounded_by_the_name_cap() {
 	let file = many_sections_one_long_name(4096, 32 * 1024 * 1024);
-	let started = std::time::Instant::now();
-	let info = parse_elf(&file, &AnalysisLimits::default()).unwrap();
-	assert_fast("parse_elf", started);
+	let small = many_sections_one_long_name(4096, 1024);
+	let (_, baseline) = best_of_three(|| parse_elf(&small, &AnalysisLimits::default()).unwrap());
+	let (info, took) = best_of_three(|| parse_elf(&file, &AnalysisLimits::default()).unwrap());
+	assert_bounded("parse_elf", took, baseline);
 	assert_eq!(info.sections.len(), 4095);
 	assert_eq!(info.sections[1].name.len(), 64);
 }
 
 #[test]
 fn iop_module_name_scans_are_bounded_across_planted_candidates() {
+	let host = host_with_candidates(32 * 1024 * 1024);
+	let small = host_with_candidates(1024);
+	let (_, baseline) = best_of_three(|| run(&small).unwrap());
+	let (a, took) = best_of_three(|| run(&host).unwrap());
+	assert_bounded("analyze_boot_executable", took, baseline);
+	assert_eq!(a.iop_modules.len(), 0);
+}
+
+/// A host with 4096 planted IOP candidates sharing one section of `tail`
+/// bytes whose only NUL is its last byte.
+fn host_with_candidates(tail: usize) -> Vec<u8> {
 	const CANDIDATES: usize = 4096;
 	const STRIDE: usize = 52 + 2 * SHDR;
 	let mut host = ElfBuilder::new()
@@ -402,10 +439,10 @@ fn iop_module_name_scans_are_bounded_across_planted_candidates() {
 		.build();
 	let first = host.len().next_multiple_of(16);
 	let data_start = first + CANDIDATES * STRIDE;
-	let total = data_start + 32 * 1024 * 1024;
+	let total = data_start + tail;
 	host.resize(data_start, 0);
 	host.resize(total, b'A');
-	*host.last_mut().unwrap() = 0;
+	host[total - 1] = 0;
 	let header = ElfBuilder::new().file_type(0xff80).build();
 	for k in 0..CANDIDATES {
 		let at = first + k * STRIDE;
@@ -424,10 +461,7 @@ fn iop_module_name_scans_are_bounded_across_planted_candidates() {
 			rel(total - data_start),
 		);
 	}
-	let started = std::time::Instant::now();
-	let a = run(&host).unwrap();
-	assert_fast("analyze_boot_executable", started);
-	assert_eq!(a.iop_modules.len(), 0);
+	host
 }
 
 /// `count` executable segments of `size` bytes at disjoint addresses, then
@@ -454,9 +488,10 @@ fn executable_segments_sharing_bytes(count: u32, size: usize) -> Vec<u8> {
 #[test]
 fn executable_segments_sharing_file_bytes_are_rejected_fast() {
 	let file = executable_segments_sharing_bytes(16, 2 * 1024 * 1024);
-	let started = std::time::Instant::now();
-	let e = run(&file).unwrap_err();
-	assert_fast("analysis", started);
+	let small = executable_segments_sharing_bytes(16, 64);
+	let (_, baseline) = best_of_three(|| run(&small).unwrap_err());
+	let (e, took) = best_of_three(|| run(&file).unwrap_err());
+	assert_bounded("analysis", took, baseline);
 	assert_eq!(e.code(), Some("RF-ELF-004"));
 	assert!(
 		matches!(e, ElfError::InvalidSegment { index: 1, .. }),

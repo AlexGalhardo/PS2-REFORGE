@@ -1,0 +1,495 @@
+//! The command tree as data: help text and the command reference are rendered from it, and the
+//! parser reads arity and allowed flags from it.
+
+use std::fmt::Write as _;
+
+/// How the parser validates a positional argument.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArgKind {
+	/// Taken as given; the backend decides what it means.
+	Text,
+	/// Must parse as a `GameId`.
+	GameId,
+}
+
+/// One positional argument.
+#[derive(Debug, Clone, Copy)]
+pub struct Arg {
+	pub name: &'static str,
+	pub kind: ArgKind,
+}
+
+/// A flag accepted by some commands only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CommandFlag {
+	pub long: &'static str,
+	/// Placeholder of the value, `None` for a switch.
+	pub value: Option<&'static str>,
+	pub help: &'static str,
+}
+
+/// `run --build <BuildId>`.
+pub const FLAG_BUILD: CommandFlag = CommandFlag {
+	long: "--build",
+	value: Some("BuildId"),
+	help: "Run this build instead of the latest successful one",
+};
+
+/// A command or subcommand that takes arguments and runs.
+#[derive(Debug, Clone, Copy)]
+pub struct Leaf {
+	pub args: &'static [Arg],
+	pub flags: &'static [CommandFlag],
+	pub summary: &'static str,
+}
+
+/// Either a command that runs, or a group of subcommands.
+#[derive(Debug, Clone, Copy)]
+pub enum Shape {
+	Leaf(Leaf),
+	Group(&'static [(&'static str, Leaf)]),
+}
+
+/// A top-level command.
+#[derive(Debug, Clone, Copy)]
+pub struct Command {
+	pub name: &'static str,
+	/// The line shown in `--help`.
+	pub summary: &'static str,
+	pub shape: Shape,
+}
+
+const fn text(name: &'static str) -> Arg {
+	Arg {
+		name,
+		kind: ArgKind::Text,
+	}
+}
+
+const fn game_id() -> Arg {
+	Arg {
+		name: "GameId",
+		kind: ArgKind::GameId,
+	}
+}
+
+const fn leaf(args: &'static [Arg], summary: &'static str) -> Leaf {
+	Leaf {
+		args,
+		flags: &[],
+		summary,
+	}
+}
+
+/// Every command of the command-line interface (SDD-000 section 6.2) and nothing else.
+pub const COMMANDS: &[Command] = &[
+	Command {
+		name: "identify",
+		summary: "Print serial, region, version, boot executable and image hash",
+		shape: Shape::Leaf(leaf(
+			&[text("image")],
+			"Read the disc and print its identity; writes nothing",
+		)),
+	},
+	Command {
+		name: "analyze",
+		summary: "Produce analysis.json (level C2 evidence)",
+		shape: Shape::Leaf(leaf(
+			&[text("image|GameId")],
+			"Produce analysis.json for a game in the library",
+		)),
+	},
+	Command {
+		name: "library",
+		summary: "Manage the library",
+		shape: Shape::Group(&[
+			(
+				"add",
+				leaf(&[text("image")], "Identify a disc image and add the game"),
+			),
+			(
+				"list",
+				leaf(&[], "List games with state and compatibility level"),
+			),
+			("show", leaf(&[text("GameId")], "Show one entry")),
+			(
+				"remove",
+				leaf(&[text("GameId")], "Remove the game from the library"),
+			),
+		]),
+	},
+	Command {
+		name: "engine",
+		summary: "Show, prepare or re-verify the pinned engine and toolchain",
+		shape: Shape::Group(&[
+			(
+				"status",
+				leaf(&[], "Show the pinned engine and toolchain state"),
+			),
+			(
+				"prepare",
+				leaf(&[], "Download and verify the pinned engine and toolchain"),
+			),
+			(
+				"verify",
+				leaf(&[], "Re-verify every file of the prepared engine"),
+			),
+		]),
+	},
+	Command {
+		name: "build",
+		summary: "Recompile through the engine",
+		shape: Shape::Leaf(leaf(&[game_id()], "Recompile a game through the engine")),
+	},
+	Command {
+		name: "run",
+		summary: "Start the built game",
+		shape: Shape::Leaf(Leaf {
+			args: &[game_id()],
+			flags: &[FLAG_BUILD],
+			summary: "Start the latest successful build, or the one named by --build",
+		}),
+	},
+	Command {
+		name: "report",
+		summary: "Write the compatibility report",
+		shape: Shape::Leaf(leaf(
+			&[game_id()],
+			"Write the compatibility report from the recorded evidence",
+		)),
+	},
+	Command {
+		name: "config",
+		summary: "Settings",
+		shape: Shape::Group(&[
+			("get", leaf(&[text("key")], "Print one setting")),
+			(
+				"set",
+				leaf(
+					&[text("key"), text("value")],
+					"Validate and store a setting",
+				),
+			),
+			(
+				"list",
+				leaf(&[], "Print all settings with defaults and sources"),
+			),
+		]),
+	},
+	Command {
+		name: "doctor",
+		summary: "Environment diagnosis and local diagnostic bundle",
+		shape: Shape::Leaf(leaf(&[], "Diagnose the environment")),
+	},
+];
+
+/// A global flag, accepted by every command.
+#[derive(Debug, Clone, Copy)]
+pub struct GlobalFlag {
+	pub long: &'static str,
+	pub short: Option<&'static str>,
+	pub value: Option<&'static str>,
+	pub help: &'static str,
+}
+
+/// Global flags (SDD-000 section 6.1).
+pub const GLOBAL_FLAGS: &[GlobalFlag] = &[
+	GlobalFlag {
+		long: "--json",
+		short: None,
+		value: None,
+		help: "Machine-readable output (JSON Lines for events)",
+	},
+	GlobalFlag {
+		long: "--data-dir",
+		short: None,
+		value: Some("path"),
+		help: "Data directory",
+	},
+	GlobalFlag {
+		long: "--offline",
+		short: None,
+		value: None,
+		help: "Never use the network",
+	},
+	GlobalFlag {
+		long: "--verbose",
+		short: None,
+		value: None,
+		help: "More output",
+	},
+	GlobalFlag {
+		long: "--quiet",
+		short: None,
+		value: None,
+		help: "Less output",
+	},
+	GlobalFlag {
+		long: "--help",
+		short: Some("-h"),
+		value: None,
+		help: "Print this help",
+	},
+	GlobalFlag {
+		long: "--version",
+		short: Some("-V"),
+		value: None,
+		help: "Print the version",
+	},
+];
+
+/// Exit codes (SDD-000 section 6.3) with their meaning.
+pub const EXIT_CODES: &[(u8, &str)] = &[
+	(0, "success"),
+	(1, "failure"),
+	(2, "usage error"),
+	(10, "invalid image"),
+	(11, "unsupported image format"),
+	(12, "not a PS2 disc"),
+	(20, "engine not prepared"),
+	(21, "engine build failed"),
+	(22, "engine run failed"),
+	(30, "I/O error"),
+	(40, "cancelled"),
+	(50, "network needed but disabled"),
+];
+
+/// Finds a top-level command by name.
+pub fn find(name: &str) -> Option<&'static Command> {
+	COMMANDS.iter().find(|c| c.name == name)
+}
+
+/// Placeholder syntax of a leaf: `<a> <b> [--flag <v>]`.
+fn leaf_syntax(leaf: &Leaf) -> String {
+	let mut out = String::new();
+	for arg in leaf.args {
+		let _ = write!(out, " <{}>", arg.name);
+	}
+	for flag in leaf.flags {
+		match flag.value {
+			Some(v) => {
+				let _ = write!(out, " [{} <{v}>]", flag.long);
+			}
+			None => {
+				let _ = write!(out, " [{}]", flag.long);
+			}
+		}
+	}
+	out
+}
+
+/// Usage text of a command as shown in `--help`, for example `library add|list|show|remove`.
+fn help_usage(command: &Command) -> String {
+	match command.shape {
+		Shape::Leaf(l) => format!("{}{}", command.name, leaf_syntax(&l)),
+		Shape::Group(subs) => {
+			let names: Vec<&str> = subs.iter().map(|(n, _)| *n).collect();
+			format!("{} {}", command.name, names.join("|"))
+		}
+	}
+}
+
+fn flag_label(flag: &GlobalFlag) -> String {
+	let mut label = match flag.short {
+		Some(short) => format!("{short}, {}", flag.long),
+		None => flag.long.to_owned(),
+	};
+	if let Some(v) = flag.value {
+		let _ = write!(label, " <{v}>");
+	}
+	label
+}
+
+fn wrapped_exit_codes() -> String {
+	const WIDTH: usize = 92;
+	let mut out = String::new();
+	let mut line = String::from("   ");
+	for (i, (code, meaning)) in EXIT_CODES.iter().enumerate() {
+		let sep = if i + 1 == EXIT_CODES.len() { "" } else { "," };
+		let item = format!(" {code} {meaning}{sep}");
+		if line.len() + item.len() > WIDTH {
+			out.push_str(&line);
+			out.push('\n');
+			line = String::from("   ");
+		}
+		line.push_str(&item);
+	}
+	out.push_str(&line);
+	out.push('\n');
+	out
+}
+
+/// Renders the text printed by `--help`.
+pub fn render_help() -> String {
+	let mut out = String::from(
+		"reforge - turn a PlayStation 2 disc image you own into a native program\n\n\
+		 USAGE:\n    reforge [GLOBAL FLAGS] <COMMAND>\n\nCOMMANDS:\n",
+	);
+	for command in COMMANDS {
+		let _ = writeln!(out, "    {:<38}{}", help_usage(command), command.summary);
+	}
+	out.push_str("\nGLOBAL FLAGS:\n");
+	for flag in GLOBAL_FLAGS {
+		let _ = writeln!(out, "    {:<23}{}", flag_label(flag), flag.help);
+	}
+	out.push_str("\nEXIT CODES:\n");
+	out.push_str(&wrapped_exit_codes());
+	out
+}
+
+/// Renders the command reference as Markdown, generated from the same table as `--help`.
+pub fn reference_markdown() -> String {
+	let mut out = String::from("# Command reference\n\n## Commands\n\n");
+	out.push_str("| Command | Purpose |\n| --- | --- |\n");
+	for command in COMMANDS {
+		match command.shape {
+			Shape::Leaf(l) => {
+				let _ = writeln!(
+					out,
+					"| `reforge {}{}` | {} |",
+					command.name,
+					leaf_syntax(&l),
+					l.summary
+				);
+			}
+			Shape::Group(subs) => {
+				for (sub, l) in subs {
+					let _ = writeln!(
+						out,
+						"| `reforge {} {sub}{}` | {} |",
+						command.name,
+						leaf_syntax(l),
+						l.summary
+					);
+				}
+			}
+		}
+	}
+	out.push_str("\n## Global flags\n\n| Flag | Meaning |\n| --- | --- |\n");
+	for flag in GLOBAL_FLAGS {
+		let _ = writeln!(out, "| `{}` | {} |", flag_label(flag), flag.help);
+	}
+	out.push_str("\n## Exit codes\n\n| Code | Meaning |\n| --- | --- |\n");
+	for (code, meaning) in EXIT_CODES {
+		let _ = writeln!(out, "| {code} | {meaning} |");
+	}
+	out
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	fn paths() -> Vec<String> {
+		let mut v = Vec::new();
+		for c in COMMANDS {
+			match c.shape {
+				Shape::Leaf(_) => v.push(c.name.to_owned()),
+				Shape::Group(subs) => {
+					v.extend(subs.iter().map(|(s, _)| format!("{} {s}", c.name)));
+				}
+			}
+		}
+		v
+	}
+
+	#[test]
+	fn commands_match_sdd_000_section_6_2_exactly() {
+		let expected = [
+			"identify",
+			"analyze",
+			"library add",
+			"library list",
+			"library show",
+			"library remove",
+			"engine status",
+			"engine prepare",
+			"engine verify",
+			"build",
+			"run",
+			"report",
+			"config get",
+			"config set",
+			"config list",
+			"doctor",
+		];
+		assert_eq!(paths(), expected);
+	}
+
+	#[test]
+	fn only_run_takes_a_command_flag_in_this_table() {
+		let with_flags: Vec<&str> = COMMANDS
+			.iter()
+			.filter(|c| matches!(c.shape, Shape::Leaf(l) if !l.flags.is_empty()))
+			.map(|c| c.name)
+			.collect();
+		assert_eq!(with_flags, ["run"]);
+	}
+
+	#[test]
+	fn help_contains_every_command_global_flag_and_exit_code() {
+		let help = render_help();
+		for p in paths() {
+			let first = p.split(' ').next().unwrap_or_default();
+			assert!(help.contains(first), "help is missing {first}");
+		}
+		for flag in GLOBAL_FLAGS {
+			assert!(help.contains(flag.long), "help is missing {}", flag.long);
+			if let Some(short) = flag.short {
+				assert!(help.contains(short));
+			}
+		}
+		for (code, meaning) in EXIT_CODES {
+			assert!(help.contains(&format!("{code} {meaning}")), "{code}");
+		}
+		assert!(help.contains("run <GameId> [--build <BuildId>]"));
+		assert!(help.contains("library add|list|show|remove"));
+		assert!(help.contains("config get|set|list"));
+	}
+
+	#[test]
+	fn help_lines_stay_within_104_columns() {
+		for line in render_help().lines() {
+			assert!(line.len() <= 104, "{line}");
+		}
+	}
+
+	#[test]
+	fn exit_codes_are_the_twelve_fixed_values() {
+		let codes: Vec<u8> = EXIT_CODES.iter().map(|(c, _)| *c).collect();
+		assert_eq!(codes, [0, 1, 2, 10, 11, 12, 20, 21, 22, 30, 40, 50]);
+	}
+
+	#[test]
+	fn reference_lists_every_command_flag_and_code() {
+		let md = reference_markdown();
+		for p in paths() {
+			assert!(md.contains(&format!("`reforge {p}")), "{p}");
+		}
+		for flag in GLOBAL_FLAGS {
+			assert!(md.contains(flag.long));
+		}
+		assert!(md.contains("| 50 | network needed but disabled |"));
+		assert!(md.contains("`reforge run <GameId> [--build <BuildId>]`"));
+	}
+
+	#[test]
+	fn no_unregistered_flag_appears_anywhere() {
+		let all = format!("{}{}", render_help(), reference_markdown());
+		for proposed in [
+			"--recursive",
+			"--state",
+			"--everything",
+			"--jobs",
+			"--rounds",
+			"--frames",
+			"--no-explore",
+			"--attest",
+			"--note",
+			"--include-image-hash",
+			"--bundle",
+		] {
+			assert!(!all.contains(proposed), "{proposed}");
+		}
+	}
+}

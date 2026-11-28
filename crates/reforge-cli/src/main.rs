@@ -1,6 +1,14 @@
 //! `reforge` command-line entry point.
 
 mod args;
+#[cfg_attr(
+	not(test),
+	expect(
+		dead_code,
+		reason = "the reference renderer has no consumer until a docs step uses it"
+	)
+)]
+mod commands;
 
 use std::process::ExitCode;
 
@@ -17,7 +25,7 @@ fn main() -> ExitCode {
 			ExitCode::SUCCESS
 		}
 		Ok(Action::Help) => {
-			print!("{}", args::HELP);
+			print!("{}", commands::render_help());
 			ExitCode::SUCCESS
 		}
 		Ok(Action::Command(invocation)) => {

@@ -5,37 +5,7 @@ use std::path::PathBuf;
 
 use reforge_core::GameId;
 
-pub const HELP: &str = "\
-reforge - turn a PlayStation 2 disc image you own into a native program
-
-USAGE:
-    reforge [GLOBAL FLAGS] <COMMAND>
-
-COMMANDS:
-    identify <image>                      Print serial, region, version, boot executable and image hash
-    analyze <image|GameId>                Produce analysis.json (level C2 evidence)
-    library add|list|show|remove          Manage the library
-    engine status|prepare|verify          Show, prepare or re-verify the pinned engine and toolchain
-    build <GameId>                        Recompile through the engine
-    run <GameId> [--build <BuildId>]      Start the built game
-    report <GameId>                       Write the compatibility report
-    config get|set|list                   Settings
-    doctor                                Environment diagnosis and local diagnostic bundle
-
-GLOBAL FLAGS:
-    --json                 Machine-readable output (JSON Lines for events)
-    --data-dir <path>      Data directory
-    --offline              Never use the network
-    --verbose              More output
-    --quiet                Less output
-    -h, --help             Print this help
-    -V, --version          Print the version
-
-EXIT CODES:
-    0 success, 1 failure, 2 usage error, 10 invalid image, 11 unsupported image format,
-    12 not a PS2 disc, 20 engine not prepared, 21 engine build failed, 22 engine run failed,
-    30 I/O error, 40 cancelled, 50 network needed but disabled
-";
+use crate::commands::{self, ArgKind, Leaf, Shape};
 
 #[derive(Debug, Default, PartialEq, Eq)]
 // Independent on/off switches mirroring the CLI flags; an enum per flag would add nothing.
@@ -109,28 +79,22 @@ pub fn parse(argv: &[String]) -> Result<Action, UsageError> {
 	let Some((&name, rest)) = positional.split_first() else {
 		return usage("no command given");
 	};
-	if build.is_some() && name != "run" {
-		return usage("--build is only valid for 'run'");
-	}
-
-	let (path, cmd_args): (String, &[&str]) = match name {
-		"identify" | "analyze" | "build" | "run" | "report" | "doctor" => {
-			let want = usize::from(name != "doctor");
-			check_arity(name, rest, want)?;
-			if matches!(name, "build" | "run" | "report") {
-				validate_game_id(rest[0])?;
-			}
-			(name.to_owned(), rest)
-		}
-		"library" => subcommand(
-			name,
-			rest,
-			&[("add", 1), ("list", 0), ("show", 1), ("remove", 1)],
-		)?,
-		"engine" => subcommand(name, rest, &[("status", 0), ("prepare", 0), ("verify", 0)])?,
-		"config" => subcommand(name, rest, &[("get", 1), ("set", 2), ("list", 0)])?,
-		other => return usage(format!("unknown command: {other}")),
+	let Some(command) = commands::find(name) else {
+		return usage(format!("unknown command: {name}"));
 	};
+	let (path, leaf, cmd_args) = match command.shape {
+		Shape::Leaf(leaf) => (name.to_owned(), leaf, rest),
+		Shape::Group(subs) => subcommand(name, rest, subs)?,
+	};
+	if build.is_some() && !leaf.flags.contains(&commands::FLAG_BUILD) {
+		return usage(format!("--build is not valid for '{path}'"));
+	}
+	check_arity(&path, cmd_args, leaf.args.len())?;
+	for (arg, value) in leaf.args.iter().zip(cmd_args) {
+		if arg.kind == ArgKind::GameId {
+			validate_game_id(value)?;
+		}
+	}
 
 	Ok(Action::Command(Invocation {
 		command: path,
@@ -160,19 +124,18 @@ fn validate_game_id(raw: &str) -> Result<(), UsageError> {
 fn subcommand<'a>(
 	name: &str,
 	rest: &'a [&'a str],
-	table: &[(&str, usize)],
-) -> Result<(String, &'a [&'a str]), UsageError> {
+	table: &'static [(&'static str, Leaf)],
+) -> Result<(String, Leaf, &'a [&'a str]), UsageError> {
 	let names = table.iter().map(|(n, _)| *n).collect::<Vec<_>>().join("|");
 	let Some((&sub, args)) = rest.split_first() else {
 		return usage(format!("'{name}' needs a subcommand: {names}"));
 	};
-	let Some(&(_, want)) = table.iter().find(|(n, _)| *n == sub) else {
+	let Some(&(_, leaf)) = table.iter().find(|(n, _)| *n == sub) else {
 		return usage(format!(
 			"unknown subcommand '{name} {sub}': expected {names}"
 		));
 	};
-	check_arity(&format!("{name} {sub}"), args, want)?;
-	Ok((format!("{name} {sub}"), args))
+	Ok((format!("{name} {sub}"), leaf, args))
 }
 
 #[cfg(test)]

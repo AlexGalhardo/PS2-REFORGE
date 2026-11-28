@@ -134,7 +134,11 @@ enum Inner {
 }
 
 /// An open, timeout-protected byte stream to a PINE server.
-pub struct Connection {
+///
+/// Crate-private on purpose: it implements `Read` and `Write`, and raw writes
+/// must not be reachable from outside the crate (epic D-3). Only
+/// [`crate::PineClient`] owns one.
+pub(crate) struct Connection {
 	inner: Inner,
 }
 
@@ -172,7 +176,10 @@ impl Write for Connection {
 ///
 /// [`OracleError::Setup`] for a non-loopback address; [`OracleError::Transport`]
 /// when the connection fails or times out.
-pub fn connect_tcp(addr: SocketAddr, timeouts: &Timeouts) -> Result<Connection, OracleError> {
+pub(crate) fn connect_tcp(
+	addr: SocketAddr,
+	timeouts: &Timeouts,
+) -> Result<Connection, OracleError> {
 	if !addr.ip().is_loopback() {
 		return Err(OracleError::Setup(
 			"only loopback addresses are accepted".into(),
@@ -193,7 +200,7 @@ pub fn connect_tcp(addr: SocketAddr, timeouts: &Timeouts) -> Result<Connection, 
 ///
 /// [`OracleError::Transport`] when the connection fails, times out or the
 /// endpoint kind is not supported on this platform.
-pub fn connect(endpoint: &Endpoint, timeouts: &Timeouts) -> Result<Connection, OracleError> {
+pub(crate) fn connect(endpoint: &Endpoint, timeouts: &Timeouts) -> Result<Connection, OracleError> {
 	match endpoint {
 		Endpoint::Tcp { port } => connect_tcp(
 			SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), *port),

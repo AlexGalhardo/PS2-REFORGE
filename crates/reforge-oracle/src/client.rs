@@ -60,7 +60,10 @@ impl PineClient {
 	/// Wraps an already open connection; `exchange_limit` bounds one whole
 	/// request and answer.
 	#[must_use]
-	pub const fn from_connection(conn: Connection, exchange_limit: std::time::Duration) -> Self {
+	pub(crate) const fn from_connection(
+		conn: Connection,
+		exchange_limit: std::time::Duration,
+	) -> Self {
 		Self {
 			conn,
 			exchange_limit,
@@ -431,5 +434,98 @@ mod tests {
 			}
 		}
 		assert!(seen > 20, "the guard must actually see the methods");
+	}
+
+	/// Library source files, without their `#[cfg(test)]` modules.
+	fn library_sources() -> Vec<(&'static str, &'static str)> {
+		[
+			("checkpoint.rs", include_str!("checkpoint.rs")),
+			("client.rs", include_str!("client.rs")),
+			("diff.rs", include_str!("diff.rs")),
+			("error.rs", include_str!("error.rs")),
+			("fake.rs", include_str!("fake.rs")),
+			("harness.rs", include_str!("harness.rs")),
+			("report.rs", include_str!("report.rs")),
+			("snapshot.rs", include_str!("snapshot.rs")),
+			("source.rs", include_str!("source.rs")),
+			("transport.rs", include_str!("transport.rs")),
+			("wire.rs", include_str!("wire.rs")),
+		]
+		.into_iter()
+		.map(|(n, s)| {
+			(
+				n,
+				s.split(
+					"
+#[cfg(test)]",
+				)
+				.next()
+				.unwrap_or(s),
+			)
+		})
+		.collect()
+	}
+
+	/// Raw I/O must not be reachable from outside the crate (epic D-3). A
+	/// negative trait bound cannot be tested in stable Rust, so this scans
+	/// every `impl ... Write for T` in the library and requires that `T` is
+	/// declared without a plain `pub`, so that it is not nameable by users.
+	#[test]
+	fn no_public_type_implements_io_write() {
+		let sources = library_sources();
+		let mut impls = 0;
+		for (file, src) in &sources {
+			for line in src.lines().map(str::trim_start) {
+				if !line.starts_with("impl") {
+					continue;
+				}
+				let Some((_, tail)) = line.split_once("Write for ") else {
+					continue;
+				};
+				impls += 1;
+				let ty = tail
+					.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+					.next()
+					.unwrap_or("");
+				assert!(!ty.is_empty(), "{file}: cannot read the type of `{line}`");
+				let mut declared = false;
+				for (_, other) in &sources {
+					for decl in other.lines().map(str::trim_start) {
+						let rest = decl
+							.strip_prefix("pub(crate) ")
+							.or_else(|| decl.strip_prefix("pub(super) "))
+							.or_else(|| decl.strip_prefix("pub "))
+							.unwrap_or(decl);
+						let is_decl = ["struct ", "enum ", "type "].iter().any(|k| {
+							rest.strip_prefix(k).is_some_and(|r| {
+								r.split(|c: char| !(c.is_alphanumeric() || c == '_')).next()
+									== Some(ty)
+							})
+						});
+						if is_decl {
+							declared = true;
+							assert!(
+								!decl.starts_with("pub "),
+								"{ty} implements io::Write and must not be public, found `{decl}`"
+							);
+						}
+					}
+				}
+				assert!(declared, "{file}: no declaration found for {ty}");
+			}
+		}
+		assert!(impls > 0, "the guard must actually see the Write impls");
+	}
+
+	/// No public function may take or return the raw connection type.
+	#[test]
+	fn public_functions_do_not_expose_the_connection() {
+		for (file, src) in library_sources() {
+			for line in src.lines().map(str::trim_start) {
+				if line.starts_with("pub ") && line.contains("fn ") {
+					assert!(!line.contains("Connection"), "{file}: {line}");
+				}
+			}
+		}
 	}
 }

@@ -19,7 +19,12 @@ serde_json = "=1.0.154"
 toml = "=1.2.3"
 ulid = "=3.0.0"
 
+[features]
+# Test-only helper binaries (the cross-process lock holder).
+test-support = []
+
 [dev-dependencies]
+reforge-core = { path = ".", features = ["test-support"] }
 proptest = "=1.12.0"
 tempfile = "=3.27.0"
 reforge-disc = { path = "../reforge-disc", features = ["test-support"] }
@@ -29,3 +34,5 @@ reforge-analysis = { path = "../reforge-analysis", features = ["test-support"] }
 name = "lock_holder"
 path = "tests/support/lock_holder.rs"
 test = false
+required-features = ["test-support"]
+doc = false

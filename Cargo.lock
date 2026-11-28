@@ -486,6 +486,7 @@ version = "0.1.0"
 dependencies = [
  "proptest",
  "reforge-analysis",
+ "reforge-core",
  "reforge-disc",
  "reforge-engine",
  "serde",

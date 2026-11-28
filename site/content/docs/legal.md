@@ -26,7 +26,7 @@ REFORGEON is not affiliated with, endorsed by or sponsored by Sony Interactive E
 
 ## Privacy
 
-The program has no telemetry. This site has no analytics, no cookies, no third-party scripts or embeds, and loads no font from another server (its Inter font files are served by this site, see below). Your choice of theme is stored in your browser only.
+The program has no telemetry. This site has no analytics, no cookies, no third-party scripts or embeds, and loads no font from another server (its Inter font files are served by this site, see below). Three small choices are kept in your browser and are never sent anywhere: the theme you pick (light, dark or system), whether you turned the embers on the landing page on or off (written only when you press that button), and, for the current tab only, which groups of the documentation menu you opened. If your browser blocks storage, the site still works and forgets them.
 
 ## Third-party licences of this website
 

@@ -1,7 +1,11 @@
 //! IOP module inspection.
 //!
-//! Layout assumed here (decision D-9 of EPIC-003, from the public PS2
-//! developer documentation of the IOP relocatable module format): the file is
+//! Layout assumed here (decision D-9 of EPIC-003). Source: the IRX module
+//! format as publicly documented for the open-source PS2SDK (the `.iopmod`
+//! section of type `0x70000080`, `e_type` `0xFF80`); only these layout facts
+//! are used, no SDK code was read or copied, and no document revision is
+//! pinned (the layout is unverified against real modules until calibrated
+//! locally, see the risk register of the plan). The file is
 //! an ELF32 little-endian MIPS file whose `e_type` is `0xFF80`; a section of
 //! type `0x70000080` (named `.iopmod`) holds, little-endian,
 //! `moduleinfo u32, entry u32, gp u32, text_size u32, data_size u32,
@@ -13,7 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use sha2::{Digest, Sha256};
 
-use crate::elf::{ElfHeader, ElfInfo, SegmentInfo, parse_elf, sanitise_name};
+use crate::elf::{ElfHeader, ElfInfo, SegmentInfo, name_len, parse_elf, sanitise_name};
 use crate::error::ElfError;
 use crate::limits::AnalysisLimits;
 use crate::reader::Reader;
@@ -145,21 +149,19 @@ pub fn inspect_iop_module(
 		.ok_or(truncated)?;
 	let mut r = Reader::at(data, layout::VERSION_OFFSET).map_err(|_| truncated)?;
 	let version = r.u16().map_err(|_| truncated)?;
-	let name_bytes = data.get(layout::NAME_OFFSET..).ok_or(truncated)?;
-	let name_len = name_bytes
-		.iter()
-		.position(|&b| b == 0)
-		.unwrap_or(name_bytes.len());
-	let name = sanitise_name(
-		name_bytes.get(..name_len).unwrap_or_default(),
-		limits.max_name_len,
-	);
 	let size_bytes = extent(bytes.len(), &elf);
 	if size_bytes > limits.max_module_bytes {
 		return Err(ElfError::LimitExceeded {
 			limit: "max_module_bytes",
 		});
 	}
+	let name_bytes = data.get(layout::NAME_OFFSET..).ok_or(truncated)?;
+	// An unterminated name is accepted up to the end of the section.
+	let name_len = name_len(name_bytes, limits.max_name_len).unwrap_or(name_bytes.len());
+	let name = sanitise_name(
+		name_bytes.get(..name_len).unwrap_or_default(),
+		limits.max_name_len,
+	);
 	let image = usize::try_from(size_bytes)
 		.ok()
 		.and_then(|n| bytes.get(..n))

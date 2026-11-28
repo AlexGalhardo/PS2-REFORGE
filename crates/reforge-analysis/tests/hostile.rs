@@ -4,7 +4,7 @@ use std::sync::atomic::AtomicBool;
 
 use reforge_analysis::test_support::{
 	ElfBuilder, HostileElf, IopModuleBuilder, PF_R, SHT_PROGBITS, asm, offsets, patch_u16,
-	rich_fixture,
+	patch_u32, rich_fixture,
 };
 use reforge_analysis::{
 	Analysis, AnalysisInput, AnalysisLimits, ElfError, ModuleFile, analyze_boot_executable,
@@ -325,4 +325,107 @@ fn adjacent_and_empty_segments_do_not_overlap() {
 	// A zero-size segment inside another one occupies nothing.
 	assert!(run(&two_segments((0x0010_0000, 16, 0), (0x0010_0008, 0, 0))).is_ok());
 	assert!(run(&two_segments((0x0010_0008, 0, 0), (0x0010_0000, 16, 0))).is_ok());
+}
+
+// Denial-of-service shapes from the security review of 8ce53bd.
+
+const SHDR: usize = 40;
+
+fn put32(bytes: &mut [u8], at: usize, value: u32) {
+	bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+}
+
+/// Writes a section header (name 0, the given type, offset and size).
+fn put_shdr(bytes: &mut [u8], at: usize, section_type: u32, offset: u32, size: u32) {
+	put32(bytes, at + 4, section_type);
+	put32(bytes, at + 16, offset);
+	put32(bytes, at + 20, size);
+}
+
+/// `count` sections all naming offset 0 of a `table_len`-byte string table
+/// whose only NUL is its last byte.
+fn many_sections_one_long_name(count: usize, table_len: usize) -> Vec<u8> {
+	let mut file = ElfBuilder::new().build();
+	file.truncate(52);
+	let shoff = 52;
+	let table_at = shoff + count * SHDR;
+	file.resize(table_at, 0);
+	file.resize(table_at + table_len, b'A');
+	patch_u16(&mut file, offsets::PHNUM, 0);
+	file[table_at + table_len - 1] = 0;
+	patch_u32(
+		&mut file,
+		offsets::SHOFF,
+		u32::try_from(shoff).unwrap_or(u32::MAX),
+	);
+	patch_u16(&mut file, offsets::SHENTSIZE, 40);
+	patch_u16(
+		&mut file,
+		offsets::SHNUM,
+		u16::try_from(count).unwrap_or(u16::MAX),
+	);
+	patch_u16(&mut file, offsets::SHSTRNDX, 1);
+	put_shdr(
+		&mut file,
+		shoff + SHDR,
+		3,
+		u32::try_from(table_at).unwrap_or(u32::MAX),
+		u32::try_from(table_len).unwrap_or(u32::MAX),
+	);
+	for i in 2..count {
+		put_shdr(&mut file, shoff + i * SHDR, SHT_PROGBITS, 0, 0);
+	}
+	file
+}
+
+fn assert_fast(what: &str, started: std::time::Instant) {
+	let took = started.elapsed();
+	assert!(took.as_secs_f64() < 2.0, "{what} took {took:?}");
+}
+
+#[test]
+fn section_name_scans_are_bounded_by_the_name_cap() {
+	let file = many_sections_one_long_name(4096, 32 * 1024 * 1024);
+	let started = std::time::Instant::now();
+	let info = parse_elf(&file, &AnalysisLimits::default()).unwrap();
+	assert_fast("parse_elf", started);
+	assert_eq!(info.sections.len(), 4095);
+	assert_eq!(info.sections[1].name.len(), 64);
+}
+
+#[test]
+fn iop_module_name_scans_are_bounded_across_planted_candidates() {
+	const CANDIDATES: usize = 4096;
+	const STRIDE: usize = 52 + 2 * SHDR;
+	let mut host = ElfBuilder::new()
+		.exec_segment(0x0010_0000, &[asm::nop(); 4])
+		.build();
+	let first = host.len().next_multiple_of(16);
+	let data_start = first + CANDIDATES * STRIDE;
+	let total = data_start + 32 * 1024 * 1024;
+	host.resize(data_start, 0);
+	host.resize(total, b'A');
+	*host.last_mut().unwrap() = 0;
+	let header = ElfBuilder::new().file_type(0xff80).build();
+	for k in 0..CANDIDATES {
+		let at = first + k * STRIDE;
+		host[at..at + 52].copy_from_slice(&header[..52]);
+		let rel = |x: usize| u32::try_from(x).unwrap_or(u32::MAX);
+		patch_u32(&mut host[at..], offsets::SHOFF, 52);
+		patch_u16(&mut host[at..], offsets::SHENTSIZE, 40);
+		patch_u16(&mut host[at..], offsets::SHNUM, 2);
+		patch_u16(&mut host[at..], offsets::PHNUM, 0);
+		patch_u16(&mut host[at..], offsets::SHSTRNDX, 0);
+		put_shdr(
+			&mut host[at..],
+			52 + SHDR,
+			0x7000_0080,
+			rel(data_start - at),
+			rel(total - data_start),
+		);
+	}
+	let started = std::time::Instant::now();
+	let a = run(&host).unwrap();
+	assert_fast("analyze_boot_executable", started);
+	assert_eq!(a.iop_modules.len(), 0);
 }

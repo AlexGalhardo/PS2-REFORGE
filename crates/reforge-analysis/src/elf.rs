@@ -190,6 +190,20 @@ fn check_table(
 }
 
 /// Replaces non-printable bytes and caps the length.
+/// Length of the NUL-terminated name at the start of `tail`, looking at no
+/// more than `max_len + 1` bytes so that the scan is bounded by the name cap
+/// and not by the table size. A name longer than the cap yields the cap (the
+/// caller truncates anyway); `None` means `tail` ends before any NUL within
+/// the window, that is, the name is unterminated.
+pub(crate) fn name_len(tail: &[u8], max_len: usize) -> Option<usize> {
+	let window = tail.get(..max_len.saturating_add(1)).unwrap_or(tail);
+	match window.iter().position(|&b| b == 0) {
+		Some(n) => Some(n),
+		None if tail.len() > window.len() => Some(max_len),
+		None => None,
+	}
+}
+
 pub(crate) fn sanitise_name(raw: &[u8], max_len: usize) -> String {
 	raw.iter()
 		.take(max_len)
@@ -403,13 +417,10 @@ fn parse_sections(
 					reason: "name offset outside string table",
 				},
 			)?;
-			let n = tail
-				.iter()
-				.position(|&b| b == 0)
-				.ok_or(ElfError::InvalidSection {
-					index,
-					reason: "section name not terminated",
-				})?;
+			let n = name_len(tail, limits.max_name_len).ok_or(ElfError::InvalidSection {
+				index,
+				reason: "section name not terminated",
+			})?;
 			sanitise_name(tail.get(..n).unwrap_or_default(), limits.max_name_len)
 		};
 		out.push(SectionInfo {
@@ -796,5 +807,32 @@ mod tests {
 		b[18..20].copy_from_slice(&62u16.to_le_bytes());
 		assert_eq!(ElfHeader::parse(&b), Err(ElfError::UnsupportedMachine(62)));
 		assert_eq!(ElfHeader::parse(b"MZ"), Err(ElfError::BadMagic));
+	}
+}
+
+#[cfg(test)]
+mod name_len_tests {
+	use super::name_len;
+
+	#[test]
+	fn finds_a_nul_inside_the_window() {
+		assert_eq!(name_len(b"abc\0def", 8), Some(3));
+		assert_eq!(name_len(b"\0abc", 8), Some(0));
+		assert_eq!(name_len(b"abcd\0", 4), Some(4));
+	}
+
+	#[test]
+	fn long_names_are_capped_without_scanning_further() {
+		let mut tail = vec![b'a'; 1000];
+		tail.push(0);
+		assert_eq!(name_len(&tail, 4), Some(4));
+		assert_eq!(name_len(b"abcdef", 4), Some(4));
+	}
+
+	#[test]
+	fn short_unterminated_tails_are_rejected() {
+		assert_eq!(name_len(b"abcde", 4), None);
+		assert_eq!(name_len(b"", 4), None);
+		assert_eq!(name_len(b"abc", 4), None);
 	}
 }

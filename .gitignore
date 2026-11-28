@@ -24,3 +24,8 @@
 /site/node_modules/
 /site/dist/
 /site/.astro/
+
+# Release tooling output and Python bytecode
+/dist/
+__pycache__/
+*.pyc

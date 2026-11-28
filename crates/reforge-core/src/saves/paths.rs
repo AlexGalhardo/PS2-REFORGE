@@ -105,14 +105,28 @@ pub(crate) fn require_local_disk(canonical: &Path) -> Result<(), CoreError> {
 /// file, no reparse attribute, length within `cap`). Every later read shall go through
 /// [`bounded`], so a file that grows is cut off.
 ///
+/// On Unix the open follows links (std offers no portable `O_NOFOLLOW`) and `fstat` never
+/// reports one, so the handle must also be the very file the pre-check saw (same device and
+/// inode): a path swapped for a link between the two is refused.
+///
 /// Residual (Unix): between the pre-check and the open a regular file can be swapped for a
 /// FIFO, and opening it blocks until a writer appears; std offers no portable `O_NONBLOCK`.
 /// The effect is a hang the user interrupts, never data loss.
 ///
 /// # Errors
 /// `RF-IO-007` for a file that is not acceptable (a link or placeholder, a directory, a special
-/// file, over `cap`); the `RF-IO-001` family when it is missing or cannot be opened.
+/// file, over `cap`, swapped after the pre-check); the `RF-IO-001` family when it is missing or
+/// cannot be opened.
 pub(crate) fn open_regular(path: &Path, cap: u64) -> Result<(File, u64), CoreError> {
+	open_regular_with(path, cap, &|| {})
+}
+
+/// [`open_regular`] with a hook between the pre-check and the open, for the swap tests.
+fn open_regular_with(
+	path: &Path,
+	cap: u64,
+	after_precheck: &dyn Fn(),
+) -> Result<(File, u64), CoreError> {
 	let meta = fs::symlink_metadata(path).map_err(|e| open_error(&e))?;
 	if is_link(&meta) {
 		return Err(invalid_file(PLACEHOLDER_HINT));
@@ -130,10 +144,18 @@ pub(crate) fn open_regular(path: &Path, cap: u64) -> Result<(File, u64), CoreErr
 		use std::os::windows::fs::OpenOptionsExt;
 		options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
 	}
+	after_precheck();
 	let file = options.open(path).map_err(|e| open_error(&e))?;
 	let opened = file.metadata().map_err(|e| open_error(&e))?;
 	if is_link(&opened) {
 		return Err(invalid_file(PLACEHOLDER_HINT));
+	}
+	#[cfg(unix)]
+	{
+		use std::os::unix::fs::MetadataExt;
+		if (meta.dev(), meta.ino()) != (opened.dev(), opened.ino()) {
+			return Err(invalid_file(PLACEHOLDER_HINT));
+		}
 	}
 	if !opened.is_file() {
 		return Err(invalid_file("not a regular file"));
@@ -215,6 +237,10 @@ mod tests {
 		let made = std::os::unix::fs::symlink(&real, &link);
 		if made.is_err() {
 			eprintln!("skipped: cannot create a symlink here");
+			assert!(
+				std::env::var_os("CI").is_none(),
+				"the link test cannot run under CI"
+			);
 			return;
 		}
 		let err = open_regular(&link, 8).expect_err("link");
@@ -223,6 +249,35 @@ mod tests {
 			err.detail()
 				.is_some_and(|d| d.contains("cloud placeholder"))
 		);
+	}
+
+	#[test]
+	fn a_file_swapped_for_a_link_after_the_precheck_is_refused() {
+		let dir = tempfile::tempdir().expect("tempdir");
+		let other = dir.path().join("other.bin");
+		fs::write(&other, b"not the card").expect("other");
+		let path = dir.path().join("card.ps2");
+		fs::write(&path, b"card").expect("card");
+		let made = std::cell::Cell::new(None);
+		let swap = || {
+			fs::remove_file(&path).expect("remove");
+			#[cfg(windows)]
+			let link = std::os::windows::fs::symlink_file(&other, &path);
+			#[cfg(unix)]
+			let link = std::os::unix::fs::symlink(&other, &path);
+			made.set(Some(link.is_ok()));
+		};
+		let result = open_regular_with(&path, 64, &swap);
+		if made.get() != Some(true) {
+			eprintln!("skipped: cannot create a symlink here");
+			assert!(
+				std::env::var_os("CI").is_none(),
+				"the swap test cannot run under CI"
+			);
+			return;
+		}
+		let err = result.expect_err("the swapped path is refused");
+		assert_eq!(err.code(), Some("RF-IO-007"));
 	}
 
 	#[test]

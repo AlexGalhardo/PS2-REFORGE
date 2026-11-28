@@ -6,7 +6,7 @@
 //! is touched. An index written by a newer version is refused, not rebuilt.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::Write;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 
 use reforge_disc::GameId;
@@ -26,7 +26,7 @@ use crate::records::{
 };
 use crate::scheduler::log_is_unfinished;
 use crate::schema::{Extra, read_version, read_versioned, write_versioned};
-use crate::state::GameState;
+use crate::state::{GameEvent, GameState, JobKind};
 use crate::time::utc_now;
 
 /// What [`LibraryStore::recover_index`] did.
@@ -169,6 +169,9 @@ fn move_aside(path: &Path) -> Result<PathBuf, CoreError> {
 	Ok(target)
 }
 
+/// Most bytes read for the first line of a job log.
+const FIRST_LINE_LIMIT: u64 = 64 * 1024;
+
 /// What start-up did about one job whose process is gone.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InterruptedJob {
@@ -215,11 +218,46 @@ fn find_owner(layout: &DataDirLayout, id: &JobId) -> Owner {
 	}
 }
 
-/// The `game_id` of a job from the first line of its log.
-fn game_of_log(layout: &DataDirLayout, id: &JobId) -> Option<String> {
-	let text = fs::read_to_string(layout.logs_dir().join(format!("{}.jsonl", id.as_str()))).ok()?;
-	let first: Value = serde_json::from_str(text.lines().next()?).ok()?;
-	first.get("game_id")?.as_str().map(str::to_owned)
+/// The first line of a job's log (`job.started`), read with a bound.
+fn first_log_line(layout: &DataDirLayout, id: &JobId) -> Option<Value> {
+	let file = File::open(layout.logs_dir().join(format!("{}.jsonl", id.as_str()))).ok()?;
+	let mut line = String::new();
+	BufReader::new(file.take(FIRST_LINE_LIMIT))
+		.read_line(&mut line)
+		.ok()?;
+	serde_json::from_str(&line).ok()
+}
+
+/// A game left in `analysis-pending` by an analysis that died returns to `imported`, with
+/// `RF-LIB-006` (detail `interrupted`) kept as its last error (SDD-000 section 3.2).
+/// `building` and `running` are derived, never stored, so only an analysis can be stuck.
+/// False when the game could not be repaired now and the job should be tried again.
+fn reset_interrupted_analysis(library: &LibraryStore, game: &str) -> bool {
+	let Ok(id) = GameId::new(game) else {
+		return true;
+	};
+	let stored = match library.get(&id) {
+		Ok(entry) => entry.state,
+		Err(e) => {
+			// A game that is gone, or an index that cannot be read at all, cannot be repaired
+			// and must not keep the job's files for ever.
+			return matches!(
+				e.code(),
+				Some(c) if c == ErrorCode::LIB_NOT_FOUND.as_str()
+					|| c == ErrorCode::LIB_STORED_FILE.as_str()
+			);
+		}
+	};
+	if stored != GameState::AnalysisPending {
+		return true;
+	}
+	if library.set_state(&id, GameEvent::AnalyzeFailed).is_err() {
+		return false;
+	}
+	let code = ErrorCode::LIB_CONFLICT.as_str().to_owned();
+	library
+		.update_entry(&id, |e| e.last_error = Some(code))
+		.is_ok()
 }
 
 fn append_interrupted(layout: &DataDirLayout, id: &JobId, game: Option<String>) -> bool {
@@ -250,6 +288,7 @@ fn append_interrupted(layout: &DataDirLayout, id: &JobId, game: Option<String>) 
 pub(crate) fn recover_jobs(
 	layout: &DataDirLayout,
 	processes: &dyn ProcessOps,
+	library: &LibraryStore,
 ) -> Vec<InterruptedJob> {
 	let mut recovered = Vec::new();
 	for id in job_ids_in_locks(layout) {
@@ -267,10 +306,30 @@ pub(crate) fn recover_jobs(
 
 		let unfinished = log_is_unfinished(layout, &id);
 		if unfinished {
+			let first = first_log_line(layout, &id);
+			let field = |name: &str| {
+				first
+					.as_ref()
+					.and_then(|l| l.get(name))
+					.and_then(Value::as_str)
+					.map(str::to_owned)
+			};
 			let game = record
 				.as_ref()
 				.and_then(|r| r.game_id.clone())
-				.or_else(|| game_of_log(layout, &id));
+				.or_else(|| field("game_id"));
+			let kind = record
+				.as_ref()
+				.map(|r| r.kind.clone())
+				.or_else(|| field("kind"));
+			// The game goes back first: if that fails, the files stay and the next start
+			// repairs both.
+			if kind.as_deref() == Some(JobKind::Analyze.as_str())
+				&& let Some(game) = &game
+				&& !reset_interrupted_analysis(library, game)
+			{
+				continue;
+			}
 			if !append_interrupted(layout, &id, game) {
 				// Keep the files so that the next start tries again.
 				continue;

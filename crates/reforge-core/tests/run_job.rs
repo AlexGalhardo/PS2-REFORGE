@@ -12,8 +12,9 @@ use std::time::Duration;
 
 use reforge_analysis::test_support::ElfBuilder;
 use reforge_core::{
-	Core, CoreDeps, CoreOptions, DataDirLayout, Event, EventBody, GameId, GameRef, GameState,
-	HasErrorCode, JobId, JobKind, LockManager, LockName, ProcessOps, RemoveScope, Subscription,
+	Core, CoreDeps, CoreOptions, DataDirLayout, Event, EventBody, GameEvent, GameId, GameRef,
+	GameState, HasErrorCode, JobId, JobKind, LockManager, LockName, ProcessOps, RemoveScope,
+	Subscription,
 };
 use reforge_disc::test_support::IsoBuilder;
 use serde_json::{Value, json};
@@ -377,6 +378,10 @@ struct Orphan {
 /// What a crashed process leaves: an unfinished log, a pid record, a lock file nobody holds
 /// and a cancel marker.
 fn plant_orphan(layout: &DataDirLayout, child: Option<(u32, &str)>) -> Orphan {
+	plant_orphan_of(layout, JobKind::Run, child)
+}
+
+fn plant_orphan_of(layout: &DataDirLayout, kind: JobKind, child: Option<(u32, &str)>) -> Orphan {
 	let job = JobId::new();
 	fs::create_dir_all(layout.logs_dir()).expect("logs");
 	fs::create_dir_all(layout.locks_dir()).expect("locks");
@@ -384,7 +389,7 @@ fn plant_orphan(layout: &DataDirLayout, child: Option<(u32, &str)>) -> Orphan {
 		Some(job.as_str().to_owned()),
 		Some(GAME.to_owned()),
 		EventBody::JobStarted {
-			kind: JobKind::Run,
+			kind,
 			args: json!({}),
 		},
 	)
@@ -399,7 +404,7 @@ fn plant_orphan(layout: &DataDirLayout, child: Option<(u32, &str)>) -> Orphan {
 		json!({
 			"schema_version": 1,
 			"job_id": job.as_str(),
-			"kind": "run",
+			"kind": kind.as_str(),
 			"game_id": GAME,
 			"host_pid": 999_999,
 			"started_at": "2026-11-28T12:00:00Z",
@@ -571,4 +576,42 @@ fn doctor_reports_no_stale_locks_after_recovery() {
 		.find(|c| c.id == "stale-locks")
 		.expect("check");
 	assert_eq!(locks.status, reforge_core::CheckStatus::Ok);
+}
+
+#[test]
+fn a_game_whose_analysis_died_returns_to_imported_with_the_interruption_kept() {
+	let env = env(false);
+	let layout = DataDirLayout::new(env.core.data_dir());
+	env.core
+		.library()
+		.set_state(&env.id, GameEvent::AnalyzeQueued)
+		.expect("queued");
+	let stored = |core: &Core| core.library().get(&env.id).expect("entry");
+	assert_eq!(stored(&env.core).state, GameState::AnalysisPending);
+	// The process died while the analysis ran: unfinished log, pid record, lock nobody holds.
+	let orphan = plant_orphan_of(&layout, JobKind::Analyze, None);
+
+	let core = reopen(&env);
+	assert_eq!(core.open_report().interrupted_jobs.len(), 1);
+	let entry = stored(&core);
+	assert_eq!(entry.state, GameState::Imported);
+	assert_eq!(entry.last_error.as_deref(), Some("RF-LIB-006"));
+	assert_eq!(last_line(&orphan.log)["detail"]["detail"], "interrupted");
+	// The game can be built and analysed again.
+	core.analyze(&GameRef::Id(env.id.clone()))
+		.expect("queue")
+		.wait()
+		.expect("analysed");
+	assert_eq!(stored(&core).state, GameState::Imported);
+}
+
+#[test]
+fn a_game_that_is_not_pending_is_not_touched_by_the_recovery_of_its_analysis() {
+	let env = env(true);
+	let layout = DataDirLayout::new(env.core.data_dir());
+	plant_orphan_of(&layout, JobKind::Analyze, None);
+	let before = env.core.library().get(&env.id).expect("entry");
+	let core = reopen(&env);
+	assert_eq!(core.open_report().interrupted_jobs.len(), 1);
+	assert_eq!(core.library().get(&env.id).expect("entry"), before);
 }

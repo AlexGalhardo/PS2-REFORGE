@@ -62,7 +62,6 @@ pub struct CoreDeps {
 	/// The engine to use instead of the one the release pins (tests, other front ends).
 	pub engine: Option<Arc<dyn Engine>>,
 	/// Lock wait of jobs; the default is [`crate::DEFAULT_LOCK_TIMEOUT`].
-	/// Lock wait of jobs; the default is [`crate::DEFAULT_LOCK_TIMEOUT`].
 	pub lock_timeout: Option<Duration>,
 	/// The operating-system process calls of crash recovery; the default is the real ones.
 	pub processes: Option<Arc<dyn ProcessOps>>,
@@ -151,7 +150,6 @@ impl Core {
 		let stale_temps_removed = cleanup_stale_temps(layout.root())?;
 		let processes: Arc<dyn ProcessOps> =
 			deps.processes.unwrap_or_else(|| Arc::new(SystemProcessOps));
-		let interrupted_jobs = recover_jobs(&layout, processes.as_ref());
 
 		let settings = SettingsStore::new(&layout, options.offline)?;
 		let library = LibraryStore::unchecked(&layout);
@@ -162,6 +160,7 @@ impl Core {
 			}
 			Err(e) => return Err(e),
 		};
+		let interrupted_jobs = recover_jobs(&layout, processes.as_ref(), &library);
 		let bus = EventBus::new();
 		let scheduler = Scheduler::with_processes(&layout, &bus, processes);
 		Ok(Self {

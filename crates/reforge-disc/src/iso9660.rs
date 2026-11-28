@@ -123,6 +123,257 @@ fn parse_pvd(sector: &[u8; SECTOR], limits: &DiscLimits) -> Result<Pvd, DiscErro
 	})
 }
 
+/// One directory record that survived sanitising.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RawEntry {
+	pub(crate) name: String,
+	pub(crate) is_dir: bool,
+	pub(crate) extent: Extent,
+}
+
+/// Checks that `extent` lies inside an image of `total_sectors` sectors.
+pub(crate) fn check_extent(extent: Extent, total_sectors: u64) -> Result<(), DiscError> {
+	let end = u64::from(extent.lba) + u64::from(extent.len).div_ceil(SECTOR as u64);
+	if end > total_sectors {
+		return Err(DiscError::MalformedIso(
+			"extent lies beyond the end of the image",
+		));
+	}
+	Ok(())
+}
+
+fn entry_name(raw: &[u8]) -> Option<String> {
+	let base = match raw.iter().rposition(|&b| b == b';') {
+		Some(i) => raw.get(..i)?,
+		None => raw,
+	};
+	if base.is_empty()
+		|| !base
+			.iter()
+			.all(|&b| (0x20..0x7f).contains(&b) && b != b'/' && b != b'\\')
+	{
+		return None;
+	}
+	Some(String::from_utf8_lossy(base).into_owned())
+}
+
+/// Reads every record of one directory under the entry and size bounds.
+///
+/// `budget` counts records over the whole operation and is decremented here.
+pub(crate) fn read_dir(
+	source: &mut dyn SectorSource,
+	dir: Extent,
+	limits: &DiscLimits,
+	budget: &mut u32,
+) -> Result<Vec<RawEntry>, DiscError> {
+	if dir.len > limits.max_dir_extent_bytes {
+		return Err(DiscError::LimitExceeded(
+			"directory extent exceeds the limit",
+		));
+	}
+	check_extent(dir, source.logical_sectors())?;
+	let mut out = Vec::new();
+	let mut count = 0u32;
+	let mut sector = [0u8; SECTOR];
+	for s in 0..u64::from(dir.len).div_ceil(SECTOR as u64) {
+		source.read_sector(u64::from(dir.lba) + s, &mut sector)?;
+		let mut pos = 0usize;
+		while let Some(&rl) = sector.get(pos) {
+			let rl = usize::from(rl);
+			if rl == 0 {
+				break;
+			}
+			let rec = pos
+				.checked_add(rl)
+				.and_then(|end| sector.get(pos..end))
+				.filter(|_| rl >= 33)
+				.ok_or(DiscError::MalformedIso(
+					"directory record overflows its sector",
+				))?;
+			count += 1;
+			if count > limits.max_entries_per_dir || *budget == 0 {
+				return Err(DiscError::LimitExceeded("too many directory entries"));
+			}
+			*budget -= 1;
+			let name_len = usize::from(rec.get(32).copied().unwrap_or(0));
+			let name = rec
+				.get(33..33 + name_len)
+				.ok_or(DiscError::MalformedIso("directory record name overflows"))?;
+			let special = name_len == 1 && matches!(name.first(), Some(0 | 1));
+			if !special && let Some(name) = entry_name(name) {
+				out.push(RawEntry {
+					name,
+					is_dir: rec.get(25).is_some_and(|f| f & 2 != 0),
+					extent: Extent {
+						lba: both_u32(rec, 2)?,
+						len: both_u32(rec, 10)?,
+					},
+				});
+			}
+			pos += rl;
+		}
+	}
+	Ok(out)
+}
+
+/// Resolves a `/`-separated path from the root; `None` when a component is absent.
+///
+/// Walks iteratively with an ancestor set so directory loops fail instead of spinning.
+pub(crate) fn resolve(
+	source: &mut dyn SectorSource,
+	root: Extent,
+	path: &str,
+	limits: &DiscLimits,
+) -> Result<Option<RawEntry>, DiscError> {
+	let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
+	if parts.len() > usize::from(limits.max_dir_depth) {
+		return Err(DiscError::LimitExceeded("path is deeper than the limit"));
+	}
+	let mut budget = limits.max_entries_visited;
+	let mut ancestors = vec![root.lba];
+	let mut current = RawEntry {
+		name: String::new(),
+		is_dir: true,
+		extent: root,
+	};
+	for part in parts {
+		if !current.is_dir {
+			return Ok(None);
+		}
+		let wanted = part.split(';').next().unwrap_or(part);
+		let entries = read_dir(source, current.extent, limits, &mut budget)?;
+		let Some(next) = entries
+			.into_iter()
+			.find(|e| e.name.eq_ignore_ascii_case(wanted))
+		else {
+			return Ok(None);
+		};
+		if next.is_dir {
+			if ancestors.contains(&next.extent.lba) {
+				return Err(DiscError::MalformedIso("directory loop"));
+			}
+			ancestors.push(next.extent.lba);
+		}
+		current = next;
+	}
+	Ok(Some(current))
+}
+
+#[cfg(test)]
+mod dir {
+	use super::*;
+	use crate::source::MemSource;
+	use crate::test_support::{Corruption, IsoBuilder};
+
+	fn setup(b: &IsoBuilder) -> (MemSource, Pvd) {
+		let mut src = MemSource::new(b.build());
+		let pvd = read_pvd(&mut src, &DiscLimits::default()).unwrap();
+		(src, pvd)
+	}
+
+	fn find(
+		b: &IsoBuilder,
+		path: &str,
+		limits: &DiscLimits,
+	) -> Result<Option<RawEntry>, DiscError> {
+		let (mut src, pvd) = setup(b);
+		resolve(&mut src, pvd.root, path, limits)
+	}
+
+	#[test]
+	fn lookup_by_path_is_case_insensitive_and_drops_versions() {
+		let b = IsoBuilder::new().file_in(&["MODULES", "SUB"], "A.IRX", vec![9; 10]);
+		let d = DiscLimits::default();
+		let e = find(&b, "/modules/sub/a.irx;1", &d).unwrap().unwrap();
+		assert_eq!(
+			(e.name.as_str(), e.is_dir, e.extent.len),
+			("A.IRX", false, 10)
+		);
+		assert!(find(&b, "MODULES/NOPE", &d).unwrap().is_none());
+		assert!(find(&b, "SYSTEM.CNF/X", &d).unwrap().is_none());
+		assert!(find(&b, "", &d).unwrap().unwrap().is_dir);
+	}
+
+	#[test]
+	fn directory_loop_is_malformed() {
+		let b = IsoBuilder::new().corrupt(Corruption::DirectoryLoop);
+		let d = DiscLimits::default();
+		for p in ["LOOP", "LOOP/X", "SUB/BACK/X"] {
+			assert_eq!(
+				find(&b, p, &d).unwrap_err().code(),
+				Some("RF-DISC-004"),
+				"{p}"
+			);
+		}
+	}
+
+	#[test]
+	fn extent_beyond_end_is_malformed() {
+		let b = IsoBuilder::new().corrupt(Corruption::ExtentBeyondEnd);
+		let (_, pvd) = setup(&b);
+		let e = find(&b, "SLUS_216.72", &DiscLimits::default())
+			.unwrap()
+			.unwrap();
+		let total = u64::from(pvd.volume_sectors);
+		assert_eq!(
+			check_extent(e.extent, total).unwrap_err().code(),
+			Some("RF-DISC-004")
+		);
+	}
+
+	#[test]
+	fn entry_caps_stop_large_directories() {
+		let b = IsoBuilder::new().corrupt(Corruption::ManyEntries(40_000));
+		let e = find(&b, "SYSTEM.CNF", &DiscLimits::default()).unwrap_err();
+		assert_eq!(e.code(), Some("RF-DISC-007"));
+		let b = IsoBuilder::new().corrupt(Corruption::ManyEntries(500));
+		let tight = DiscLimits {
+			max_dir_extent_bytes: 4096,
+			..DiscLimits::default()
+		};
+		assert_eq!(
+			find(&b, "SYSTEM.CNF", &tight).unwrap_err().code(),
+			Some("RF-DISC-007")
+		);
+		let few = DiscLimits {
+			max_entries_visited: 10,
+			..DiscLimits::default()
+		};
+		assert_eq!(
+			find(&b, "SYSTEM.CNF", &few).unwrap_err().code(),
+			Some("RF-DISC-007")
+		);
+	}
+
+	#[test]
+	fn depth_cap_applies() {
+		let limits = DiscLimits {
+			max_dir_depth: 2,
+			..DiscLimits::default()
+		};
+		let b = IsoBuilder::new();
+		assert!(find(&b, "A/B", &limits).is_ok());
+		assert_eq!(
+			find(&b, "A/B/C", &limits).unwrap_err().code(),
+			Some("RF-DISC-007")
+		);
+	}
+
+	#[test]
+	fn unsafe_names_are_not_returned() {
+		let b = IsoBuilder::new().corrupt(Corruption::SeparatorNames);
+		let (mut src, pvd) = setup(&b);
+		let mut budget = u32::MAX;
+		let names: Vec<String> = read_dir(&mut src, pvd.root, &DiscLimits::default(), &mut budget)
+			.unwrap()
+			.into_iter()
+			.map(|e| e.name)
+			.collect();
+		assert!(names.contains(&"GOOD.TXT".to_owned()));
+		assert_eq!(names.len(), 3, "SYSTEM.CNF, boot, GOOD.TXT: {names:?}");
+	}
+}
+
 #[cfg(test)]
 mod pvd {
 	use super::*;

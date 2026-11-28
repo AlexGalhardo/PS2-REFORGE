@@ -50,6 +50,14 @@ pub enum Corruption {
 	MissingTerminator,
 	/// The primary volume descriptor is turned into a supplementary one.
 	NoPrimaryVolume,
+	/// Directories `LOOP` (the root again) and `SUB/BACK` (the root again).
+	DirectoryLoop,
+	/// The boot file's extent lies beyond the end of the image.
+	ExtentBeyondEnd,
+	/// Adds this many empty files to the root directory.
+	ManyEntries(u32),
+	/// Adds root files whose names hold a slash, a backslash, NUL and a control byte, plus `GOOD.TXT`.
+	SeparatorNames,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -57,6 +65,8 @@ struct Node {
 	name: String,
 	files: Vec<(String, Vec<u8>)>,
 	dirs: Vec<Node>,
+	/// Names of entries that are directory records pointing back at the root.
+	loops: Vec<String>,
 }
 
 /// Builds a valid ISO 9660 image holding `SYSTEM.CNF` and a boot file.
@@ -207,6 +217,31 @@ impl IsoBuilder {
 	#[must_use]
 	pub fn build(&self) -> Vec<u8> {
 		let mut root = self.root.clone();
+		let mut broken_boot = false;
+		for c in &self.corruptions {
+			match *c {
+				Corruption::DirectoryLoop => {
+					root.loops.push("LOOP".to_owned());
+					root.dirs.push(Node {
+						name: "SUB".to_owned(),
+						loops: vec!["BACK".to_owned()],
+						..Node::default()
+					});
+				}
+				Corruption::ExtentBeyondEnd => broken_boot = true,
+				Corruption::ManyEntries(n) => {
+					for i in 0..n {
+						root.files.push((format!("E{i:07}"), Vec::new()));
+					}
+				}
+				Corruption::SeparatorNames => {
+					for name in ["A/B", r"C\D", "E\0F", "G\u{1}H", "GOOD.TXT"] {
+						root.files.push((name.to_owned(), vec![1, 2, 3]));
+					}
+				}
+				_ => {}
+			}
+		}
 		root.files
 			.insert(0, ("SYSTEM.CNF".to_owned(), self.system_cnf()));
 		if self.include_boot {
@@ -215,6 +250,9 @@ impl IsoBuilder {
 		}
 		let mut layout = Layout::default();
 		layout.flatten(&root, 0);
+		if broken_boot && self.include_boot {
+			layout.broken_file = Some(root.files.len().saturating_sub(1));
+		}
 		let missing_terminator = self.corruptions.contains(&Corruption::MissingTerminator);
 		layout.assign(if missing_terminator {
 			80
@@ -258,6 +296,7 @@ struct FlatDir {
 struct Layout {
 	dirs: Vec<FlatDir>,
 	files: Vec<(Vec<u8>, usize)>,
+	broken_file: Option<usize>,
 	end: usize,
 }
 
@@ -305,6 +344,9 @@ impl Layout {
 			let child = self.flatten(d, idx);
 			entries.push((d.name.clone(), Entry::Dir(child)));
 		}
+		for name in &node.loops {
+			entries.push((name.clone(), Entry::Dir(0)));
+		}
 		if let Some(dir) = self.dirs.get_mut(idx) {
 			dir.entries = entries;
 		}
@@ -330,7 +372,10 @@ impl Layout {
 		}
 		for (bytes, extent) in &mut self.files {
 			*extent = next;
-			next += bytes.len().div_ceil(SECTOR).max(1);
+			next += bytes.len().div_ceil(SECTOR);
+		}
+		if let Some(f) = self.broken_file.and_then(|i| self.files.get_mut(i)) {
+			f.1 = next + 1000;
 		}
 		self.end = next;
 	}
@@ -424,6 +469,10 @@ fn apply(img: &mut [u8], c: Corruption) {
 		Corruption::EndianMismatch => put(img, pvd + 84, &[0xde, 0xad, 0xbe, 0xef]),
 		Corruption::BlockSize4096 => put(img, pvd + 128, &both16(4096)),
 		Corruption::NoPrimaryVolume => put(img, pvd, &[2]),
+		Corruption::DirectoryLoop
+		| Corruption::ExtentBeyondEnd
+		| Corruption::ManyEntries(_)
+		| Corruption::SeparatorNames => {}
 		Corruption::MissingTerminator => {
 			for lba in 17..80 {
 				let at = lba * SECTOR;

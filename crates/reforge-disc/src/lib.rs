@@ -12,6 +12,6 @@ pub mod test_support;
 
 pub use error::{DiscError, NotPs2Reason};
 pub use game_id::{GameId, GameIdError};
-pub use image::{DiscImage, ImageFormat};
+pub use image::{DirEntry, DiscImage, ImageFormat};
 pub use limits::DiscLimits;
 pub use system_cnf::{SystemCnf, SystemCnfError};

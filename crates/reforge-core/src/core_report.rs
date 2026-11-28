@@ -2,8 +2,12 @@
 //!
 //! A report reads the stored identity, analysis, build manifest, evidence and run records of
 //! the game's latest build, writes `reports/<BuildId>.md` and then `reports/<BuildId>.json`
-//! (a present JSON implies a complete pair), and moves the game state through the table of
-//! SDD-000 section 3.2.
+//! (a present JSON implies a complete pair), and moves the game state through the table of SDD-000 section 3.2.
+//!
+//! Ordering and crashes: the report files are written under the game lock, and the library
+//! state and `compat_level` are updated after the lock is released (library calls rank below
+//! it). A crash between the two leaves files that are ahead of the library entry; the next
+//! report run recomputes both from the stored records and corrects the entry.
 
 use std::fs::File;
 use std::io::Read;

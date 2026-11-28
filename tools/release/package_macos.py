@@ -8,7 +8,7 @@ Stages ps2-reforge-X.Y.Z/ in a private temporary directory:
 PS2-REFORGE.app (launcher bundle), the `reforge` command line, the licences,
 the notices, the third-party licence texts, the SBOM, a README and a
 MANIFEST.json. Writes a deterministic zip
-`ps2-reforge-X.Y.Z-macos-arm64.zip` (or `-macos-x64.zip` for Intel) in --out
+`ps2-reforge-X.Y.Z-macos-arm64-portable.zip` (or `-macos-x64-portable.zip` for Intel) in --out
 and checks the staged tree and the zip with check_content_macos.py.
 
 The programs are signed AD HOC only, never with an identity, and the archive
@@ -286,7 +286,7 @@ def package(version, target_dir, out, sbom, licenses, commit, epoch, rustc, icon
 	statement = (HERE / "non_affiliation.txt").read_text(encoding="utf-8").strip()
 	out = pathlib.Path(out)
 	out.mkdir(parents=True, exist_ok=True)
-	zip_path = out / f"ps2-reforge-{version}-{ARCHES[arch][1]}.zip"
+	zip_path = out / f"ps2-reforge-{version}-{ARCHES[arch][1]}-portable.zip"
 	extra = ["--arch", arch] + (["--require-seal"] if sign else [])
 	with tempfile.TemporaryDirectory(prefix="reforge-stage-") as tmp:
 		top = stage(tmp, version, target_dir, sbom, licenses, commit, repo, rustc, epoch, statement, icon_png, min_os, sign, arch)

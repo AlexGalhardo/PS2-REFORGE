@@ -76,7 +76,7 @@ class Base(unittest.TestCase):
 class PackageCase(Base):
 	def test_the_archive_has_the_exact_entries_names_and_modes(self):
 		path = self.build()
-		self.assertEqual(path.name, f"ps2-reforge-{VERSION}-macos-arm64.zip")
+		self.assertEqual(path.name, f"ps2-reforge-{VERSION}-macos-arm64-portable.zip")
 		with zipfile.ZipFile(path) as zf:
 			self.assertEqual(sorted(zf.namelist()), EXPECTED)
 			for info in zf.infolist():
@@ -212,7 +212,7 @@ class CliCase(Base):
 		try:
 			code, out, err = self.run_main(self.base_args())
 			self.assertEqual((code, err), (0, ""))
-			self.assertIn(f"ps2-reforge-{VERSION}-macos-arm64.zip", out)
+			self.assertIn(f"ps2-reforge-{VERSION}-macos-arm64-portable.zip", out)
 			# synthetic binaries: codesign refuses them on macOS, and elsewhere there is no codesign
 			self.assertEqual(self.run_main(self.base_args() + ["--adhoc-sign"])[0], 1)
 			shutil.rmtree(self.out)

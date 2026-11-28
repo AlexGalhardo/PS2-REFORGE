@@ -26,8 +26,12 @@ pub struct Invocation {
 	pub build: Option<String>,
 	/// `--game`, accepted by `config` only.
 	pub game: Option<GameId>,
-	/// `--yes`, accepted by `library remove` only.
+	/// `--yes`, accepted by `library remove`, `patch remove` and `patch lookup`.
 	pub yes: bool,
+	/// `--description`, accepted by `patch add` only.
+	pub description: Option<String>,
+	/// `--author`, accepted by `patch add` only.
+	pub author: Option<String>,
 	pub flags: GlobalFlags,
 }
 
@@ -81,6 +85,8 @@ struct Given {
 	build: Option<String>,
 	game: Option<String>,
 	yes: bool,
+	description: Option<String>,
+	author: Option<String>,
 }
 
 /// Splits `--flag=value` into the flag and its inline value.
@@ -178,6 +184,10 @@ pub fn parse(argv: &[String]) -> Result<Action, UsageError> {
 				given.build = Some(v.to_owned());
 			}
 			"--game" => given.game = Some(take_value(flag, inline, &mut it)?.to_owned()),
+			"--description" => {
+				given.description = Some(take_value(flag, inline, &mut it)?.to_owned());
+			}
+			"--author" => given.author = Some(take_value(flag, inline, &mut it)?.to_owned()),
 			other if is_negative_number(other) => {
 				negatives.push(positional.len());
 				positional.push(arg);
@@ -214,12 +224,7 @@ pub fn parse(argv: &[String]) -> Result<Action, UsageError> {
 	check_arity(&path, cmd_args, leaf.args.len())?;
 	// FR-CLI-006: the CLI never prompts, so removal needs its explicit flag. Checked here, before
 	// the data directory is opened, so a refused removal leaves the disk untouched.
-	if path == "library remove" && !given.yes {
-		return Err(UsageError(
-			"'library remove' needs --yes to confirm the removal (the image file is never touched)"
-				.to_owned(),
-		));
-	}
+	require_confirmation(&path, given.yes)?;
 	for (arg, value) in leaf.args.iter().zip(cmd_args) {
 		if arg.kind == ArgKind::GameId {
 			validate_game_id(value)?;
@@ -240,8 +245,22 @@ pub fn parse(argv: &[String]) -> Result<Action, UsageError> {
 		build: given.build,
 		game,
 		yes: given.yes,
+		description: given.description,
+		author: given.author,
 		flags,
 	}))
+}
+
+/// FR-CLI-006: a removal needs its explicit flag, checked before the data directory is opened.
+fn require_confirmation(path: &str, yes: bool) -> Result<(), UsageError> {
+	let message = match path {
+		"library remove" => {
+			"'library remove' needs --yes to confirm the removal (the image file is never touched)"
+		}
+		"patch remove" => "'patch remove' needs --yes to confirm deleting the stored patch",
+		_ => return Ok(()),
+	};
+	if yes { Ok(()) } else { usage(message) }
 }
 
 fn check_flags_allowed(path: &str, leaf: &Leaf, given: &Given) -> Result<(), UsageError> {
@@ -249,6 +268,8 @@ fn check_flags_allowed(path: &str, leaf: &Leaf, given: &Given) -> Result<(), Usa
 		(given.build.is_some(), "--build"),
 		(given.game.is_some(), "--game"),
 		(given.yes, "--yes"),
+		(given.description.is_some(), "--description"),
+		(given.author.is_some(), "--author"),
 	];
 	for (present, name) in used {
 		if present && !leaf.flags.iter().any(|f: &CommandFlag| f.long == name) {
@@ -569,5 +590,42 @@ mod tests {
 				"{flag}"
 			);
 		}
+	}
+	#[test]
+	fn patch_flags_are_accepted_only_where_registered() {
+		let add = command(&[
+			"patch",
+			"add",
+			"SLUS-21672",
+			"file.pnach",
+			"--description",
+			"d",
+			"--author=a",
+		]);
+		assert_eq!(add.command, "patch add");
+		assert_eq!(add.description.as_deref(), Some("d"));
+		assert_eq!(add.author.as_deref(), Some("a"));
+		assert!(
+			rejected(&["patch", "list", "SLUS-21672", "--description", "d"])
+				.contains("--description is not valid")
+		);
+		assert!(rejected(&["library", "list", "--author", "a"]).contains("--author is not valid"));
+		assert!(
+			rejected(&["patch", "add", "SLUS-21672", "f.pnach", "--description"])
+				.contains("requires a value")
+		);
+	}
+
+	#[test]
+	fn patch_remove_needs_yes_and_lookup_reads_it() {
+		assert!(rejected(&["patch", "remove", "SLUS-21672", "a.pnach"]).contains("needs --yes"));
+		assert!(command(&["patch", "remove", "SLUS-21672", "a.pnach", "--yes"]).yes);
+		assert!(command(&["patch", "lookup", "SLUS-21672", "--yes"]).yes);
+		assert!(!command(&["patch", "lookup", "SLUS-21672"]).yes);
+		assert!(
+			rejected(&["patch", "enable", "SLUS-21672", "a.pnach", "--yes"]).contains("not valid")
+		);
+		assert!(rejected(&["patch", "export", "SLUS-21672", "a.pnach"]).contains("takes 3"));
+		assert!(rejected(&["patch", "list", "not-a-game"]).contains("GameId"));
 	}
 }

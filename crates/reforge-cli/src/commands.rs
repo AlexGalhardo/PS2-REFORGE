@@ -49,6 +49,34 @@ pub const FLAG_YES: CommandFlag = CommandFlag {
 	help: "Confirm the removal; the CLI never prompts",
 };
 
+/// `patch remove --yes`.
+pub const FLAG_YES_PATCH_REMOVE: CommandFlag = CommandFlag {
+	long: "--yes",
+	value: None,
+	help: "Confirm deleting the stored patch",
+};
+
+/// `patch lookup --yes`.
+pub const FLAG_YES_PATCH_LOOKUP: CommandFlag = CommandFlag {
+	long: "--yes",
+	value: None,
+	help: "Confirm sending the game serial and executable CRC to the provider named in the disclosure",
+};
+
+/// `patch add --description <text>`.
+pub const FLAG_DESCRIPTION: CommandFlag = CommandFlag {
+	long: "--description",
+	value: Some("text"),
+	help: "Plain-text description stored with the patch (at most 200 characters)",
+};
+
+/// `patch add --author <text>`.
+pub const FLAG_AUTHOR: CommandFlag = CommandFlag {
+	long: "--author",
+	value: Some("text"),
+	help: "Plain-text author stored with the patch (at most 100 characters)",
+};
+
 /// A command or subcommand that takes arguments and runs.
 #[derive(Debug, Clone, Copy)]
 pub struct Leaf {
@@ -230,6 +258,59 @@ pub const COMMANDS: &[Command] = &[
 		]),
 	},
 	Command {
+		name: "patch",
+		summary: "Manage the patch files of a game",
+		shape: Shape::Group(&[
+			(
+				"list",
+				leaf(
+					&[game_id()],
+					"List the game's patches with status, and unregistered files",
+				),
+			),
+			("show", leaf(&[game_id(), text("name")], "Show one patch")),
+			(
+				"add",
+				leaf_with(
+					&[game_id(), text("file")],
+					&[FLAG_DESCRIPTION, FLAG_AUTHOR],
+					"Validate a text file and store a copy, disabled",
+				),
+			),
+			(
+				"enable",
+				leaf(&[game_id(), text("name")], "Enable a patch for the game"),
+			),
+			(
+				"disable",
+				leaf(&[game_id(), text("name")], "Disable a patch for the game"),
+			),
+			(
+				"remove",
+				leaf_with(
+					&[game_id(), text("name")],
+					&[FLAG_YES_PATCH_REMOVE],
+					"Delete a stored patch and its record; needs --yes",
+				),
+			),
+			(
+				"export",
+				leaf(
+					&[game_id(), text("name"), text("destination")],
+					"Copy a stored patch to a new file; never overwrites",
+				),
+			),
+			(
+				"lookup",
+				leaf_with(
+					&[game_id()],
+					&[FLAG_YES_PATCH_LOOKUP],
+					"Ask the patch provider for candidates; needs both opt-ins and --yes",
+				),
+			),
+		]),
+	},
+	Command {
 		name: "doctor",
 		summary: "Environment diagnosis and local diagnostic bundle",
 		shape: Shape::Leaf(leaf(&[], "Diagnose the environment")),
@@ -343,6 +424,35 @@ fn help_usage(command: &Command) -> String {
 	}
 }
 
+/// Every flag of every leaf, with the command path it belongs to.
+fn command_flags() -> Vec<(String, CommandFlag)> {
+	let mut found = Vec::new();
+	for command in COMMANDS {
+		match command.shape {
+			Shape::Leaf(l) => {
+				found.extend(l.flags.iter().map(|f| (command.name.to_owned(), *f)));
+			}
+			Shape::Group(subs) => {
+				for (sub, l) in subs {
+					found.extend(
+						l.flags
+							.iter()
+							.map(|f| (format!("{} {sub}", command.name), *f)),
+					);
+				}
+			}
+		}
+	}
+	found
+}
+
+fn flag_syntax(flag: &CommandFlag) -> String {
+	match flag.value {
+		Some(v) => format!("{} <{v}>", flag.long),
+		None => flag.long.to_owned(),
+	}
+}
+
 fn flag_label(flag: &GlobalFlag) -> String {
 	let mut label = match flag.short {
 		Some(short) => format!("{short}, {}", flag.long),
@@ -381,7 +491,18 @@ pub fn render_help() -> String {
 		 USAGE:\n    reforge [GLOBAL FLAGS] <COMMAND>\n\nCOMMANDS:\n",
 	);
 	for command in COMMANDS {
-		let _ = writeln!(out, "    {:<38}{}", help_usage(command), command.summary);
+		let usage = help_usage(command);
+		if usage.len() >= 38 {
+			// Too wide for the summary column: the summary goes on the next line.
+			let _ = writeln!(out, "    {usage}\n    {:<38}{}", "", command.summary);
+		} else {
+			let _ = writeln!(out, "    {usage:<38}{}", command.summary);
+		}
+	}
+	out.push_str("\nCOMMAND FLAGS:\n");
+	for (path, flag) in command_flags() {
+		let _ = writeln!(out, "    {path} {}", flag_syntax(&flag));
+		let _ = writeln!(out, "        {}", flag.help);
 	}
 	out.push_str("\nGLOBAL FLAGS:\n");
 	for flag in GLOBAL_FLAGS {
@@ -420,6 +541,15 @@ pub fn reference_markdown() -> String {
 				}
 			}
 		}
+	}
+	out.push_str("\n## Command flags\n\n| Command | Flag | Meaning |\n| --- | --- | --- |\n");
+	for (path, flag) in command_flags() {
+		let _ = writeln!(
+			out,
+			"| `reforge {path}` | `{}` | {} |",
+			flag_syntax(&flag),
+			flag.help
+		);
 	}
 	out.push_str("\n## Global flags\n\n| Flag | Meaning |\n| --- | --- |\n");
 	for flag in GLOBAL_FLAGS {
@@ -469,13 +599,21 @@ mod tests {
 			"config set",
 			"config unset",
 			"config list",
+			"patch list",
+			"patch show",
+			"patch add",
+			"patch enable",
+			"patch disable",
+			"patch remove",
+			"patch export",
+			"patch lookup",
 			"doctor",
 		];
 		assert_eq!(paths(), expected);
 	}
 
 	#[test]
-	fn command_flags_are_exactly_build_game_and_yes_where_registered() {
+	fn command_flags_are_exactly_the_registered_ones() {
 		let mut found = Vec::new();
 		for c in COMMANDS {
 			let leaves: Vec<(String, Leaf)> = match c.shape {
@@ -500,6 +638,10 @@ mod tests {
 				"config set:--game",
 				"config unset:--game",
 				"config list:--game",
+				"patch add:--description",
+				"patch add:--author",
+				"patch remove:--yes",
+				"patch lookup:--yes",
 			]
 		);
 	}
@@ -523,6 +665,11 @@ mod tests {
 		assert!(help.contains("run <GameId> [--build <BuildId>]"));
 		assert!(help.contains("library add|list|show|remove|scan"));
 		assert!(help.contains("config get|set|unset|list"));
+		assert!(help.contains("patch list|show|add|enable|disable|remove|export|lookup"));
+		assert!(help.contains("Confirm deleting the stored patch"));
+		assert!(help.contains(
+			"Confirm sending the game serial and executable CRC to the provider named in the disclosure"
+		));
 	}
 
 	#[test]

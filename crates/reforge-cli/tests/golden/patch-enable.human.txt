@@ -1,0 +1,5 @@
+$ reforge patch enable SLUS-21672 synthetic-a.pnach
+exit: 0
+--- stdout ---
+Enabled synthetic-a.pnach
+--- stderr ---

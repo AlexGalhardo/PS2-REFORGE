@@ -61,6 +61,31 @@ const STEPS: &[(&str, &[&str])] = &[
 	("library-scan", &["library", "scan"]),
 ];
 
+/// Patch steps run while the game is still in the library; they need synthetic files that the
+/// scenario writes (`@patch`) and a destination (`@export`).
+const PATCH_STEPS: &[(&str, &[&str])] = &[
+	(
+		"patch-add",
+		&[
+			"patch",
+			"add",
+			GAME,
+			"@patch",
+			"--description",
+			"synthetic description",
+		],
+	),
+	(
+		"patch-enable",
+		&["patch", "enable", GAME, "synthetic-a.pnach"],
+	),
+	("patch-list", &["patch", "list", GAME]),
+	(
+		"patch-export",
+		&["patch", "export", GAME, "synthetic-a.pnach", "@export"],
+	),
+];
+
 fn golden_dir() -> PathBuf {
 	PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 		.join("tests")
@@ -72,7 +97,24 @@ fn scenario(json: bool) -> (Rig, Vec<(String, Vec<String>, Run)>) {
 	let rig = Rig::new(false, false);
 	let image = rig.game_image();
 	let mut runs = Vec::new();
-	for (name, args) in STEPS {
+	let patch_dir = rig.dir.path().join("user-patches");
+	std::fs::create_dir_all(&patch_dir).expect("patch dir");
+	let patch_file = patch_dir.join("synthetic-a.pnach");
+	std::fs::write(
+		&patch_file,
+		b"synthetic-line-1
+synthetic-line-2
+",
+	)
+	.expect("patch file");
+	let export_file = patch_dir.join("exported.pnach");
+	let steps: Vec<&(&str, &[&str])> = STEPS
+		.iter()
+		.take_while(|(n, _)| *n != "library-remove")
+		.chain(PATCH_STEPS)
+		.chain(STEPS.iter().skip_while(|(n, _)| *n != "library-remove"))
+		.collect();
+	for (name, args) in steps {
 		let mut words: Vec<String> = Vec::new();
 		if json {
 			words.push("--json".to_owned());
@@ -80,6 +122,10 @@ fn scenario(json: bool) -> (Rig, Vec<(String, Vec<String>, Run)>) {
 		words.extend(args.iter().map(|a| {
 			if *a == "@image" {
 				image.clone()
+			} else if *a == "@patch" {
+				patch_file.to_str().expect("utf-8 path").to_owned()
+			} else if *a == "@export" {
+				export_file.to_str().expect("utf-8 path").to_owned()
 			} else if *a == "@dir" {
 				rig.dir.path().to_str().expect("utf-8 path").to_owned()
 			} else {
@@ -172,6 +218,41 @@ impl MapOwned for Vec<&str> {
 	}
 }
 
+/// The hashes a patch command shows about the user's own patch (its file hash and the hash of
+/// the enabled set), read from the output of that command.
+fn patch_hashes(run: &harness::Run, json: bool) -> Vec<String> {
+	fn collect(value: &serde_json::Value, out: &mut Vec<String>) {
+		match value {
+			serde_json::Value::Object(map) => {
+				for (key, v) in map {
+					if matches!(key.as_str(), "sha256" | "patch_set_sha256")
+						&& let Some(text) = v.as_str()
+					{
+						out.push(text.to_owned());
+					}
+					collect(v, out);
+				}
+			}
+			serde_json::Value::Array(items) => items.iter().for_each(|v| collect(v, out)),
+			_ => {}
+		}
+	}
+	let mut out = Vec::new();
+	if json {
+		collect(&run.last(), &mut out);
+	} else {
+		for line in run.stdout.lines() {
+			if let Some(rest) = line.strip_prefix("Enabled set hash:") {
+				out.push(rest.trim().to_owned());
+			}
+			if let Some(rest) = line.strip_prefix("SHA-256") {
+				out.push(rest.trim().to_owned());
+			}
+		}
+	}
+	out
+}
+
 #[test]
 fn no_output_holds_a_host_path_a_foreign_hash_or_a_disc_file_name() {
 	for json in [false, true] {
@@ -204,16 +285,19 @@ fn no_output_holds_a_host_path_a_foreign_hash_or_a_disc_file_name() {
 		for (name, _, run) in &runs {
 			// The image path is what the user typed, so the output may repeat it.
 			let image = rig.dir.path().join("game.iso");
+			let export = rig.dir.path().join("user-patches").join("exported.pnach");
 			let mut typed = vec![image.to_str().expect("utf-8 path")];
+			if name == "patch-export" {
+				typed.push(export.to_str().expect("utf-8 path"));
+			}
 			if name == "config-set-library-dirs" {
 				typed.push(rig.dir.path().to_str().expect("utf-8 path"));
 			}
-			let found = privacy::violation(
-				rig.dir.path(),
-				&typed,
-				std::slice::from_ref(&image_hash),
-				run,
-			);
+			let mut allowed = vec![image_hash.clone()];
+			if name.starts_with("patch-") {
+				allowed.extend(patch_hashes(run, json));
+			}
+			let found = privacy::violation(rig.dir.path(), &typed, &allowed, run);
 			assert_eq!(found, None, "{name} ({mode})");
 		}
 	}

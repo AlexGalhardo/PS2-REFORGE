@@ -11,7 +11,7 @@ use crate::commands;
 use crate::env::EnvError;
 use crate::exit::ExitStatus;
 use crate::handlers::Rendered;
-use crate::handlers::{config, doctor};
+use crate::handlers::{config, doctor, patch};
 use crate::render::ErrorReport;
 use crate::render::events::EventWriter;
 use crate::render::human::{self, Clock, Style, Throttle, Tone};
@@ -223,6 +223,22 @@ fn execute(
 		}
 		"config unset" => config::unset(backend, arg(0)?, inv.game.as_ref()).map(Done::Rendered),
 		"config list" => config::list(backend, inv.game.as_ref()).map(Done::Rendered),
+		"patch list" => patch::list(backend, arg(0)?).map(Done::Rendered),
+		"patch show" => patch::show(backend, arg(0)?, arg(1)?).map(Done::Rendered),
+		"patch add" => patch::add(
+			backend,
+			arg(0)?,
+			arg(1)?,
+			inv.description.as_deref(),
+			inv.author.as_deref(),
+		)
+		.map(Done::Rendered),
+		"patch enable" => patch::set_enabled(backend, arg(0)?, arg(1)?, true).map(Done::Rendered),
+		"patch disable" => patch::set_enabled(backend, arg(0)?, arg(1)?, false).map(Done::Rendered),
+		// `--yes` was required by the parser, before the core was opened.
+		"patch remove" => patch::remove(backend, arg(0)?, arg(1)?).map(Done::Rendered),
+		"patch export" => patch::export(backend, arg(0)?, arg(1)?, arg(2)?).map(Done::Rendered),
+		"patch lookup" => patch::lookup(backend, arg(0)?, inv.yes).map(Done::Rendered),
 		"doctor" => doctor::run(backend, style).map(Done::Rendered),
 		other => Err(BackendError::usage(
 			format!("unknown command: {other}"),

@@ -3,6 +3,7 @@
 
 pub mod config;
 pub mod doctor;
+pub mod patch;
 
 use serde_json::Value;
 

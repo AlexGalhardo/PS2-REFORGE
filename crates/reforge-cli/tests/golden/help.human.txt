@@ -15,7 +15,31 @@ COMMANDS:
     run <GameId> [--build <BuildId>]      Start the built game
     report <GameId>                       Write the compatibility report
     config get|set|unset|list             Settings
+    patch list|show|add|enable|disable|remove|export|lookup
+                                          Manage the patch files of a game
     doctor                                Environment diagnosis and local diagnostic bundle
+
+COMMAND FLAGS:
+    library remove --yes
+        Confirm the removal; the CLI never prompts
+    run --build <BuildId>
+        Run this build instead of the latest successful one
+    config get --game <GameId>
+        Use the per-game scope
+    config set --game <GameId>
+        Use the per-game scope
+    config unset --game <GameId>
+        Use the per-game scope
+    config list --game <GameId>
+        Use the per-game scope
+    patch add --description <text>
+        Plain-text description stored with the patch (at most 200 characters)
+    patch add --author <text>
+        Plain-text author stored with the patch (at most 100 characters)
+    patch remove --yes
+        Confirm deleting the stored patch
+    patch lookup --yes
+        Confirm sending the game serial and executable CRC to the provider named in the disclosure
 
 GLOBAL FLAGS:
     --json                 Machine-readable output (JSON Lines for events)

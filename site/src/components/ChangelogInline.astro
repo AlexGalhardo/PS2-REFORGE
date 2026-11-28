@@ -1,0 +1,35 @@
+---
+// Renders the parsed inline nodes of a changelog bullet. Text is escaped by Astro; there is no raw HTML path.
+import type { Inline } from "@/lib/changelog";
+import Self from "./ChangelogInline.astro";
+
+interface Props {
+	nodes: Inline[];
+}
+
+const { nodes } = Astro.props;
+---
+
+{
+	nodes.map((n) =>
+		n.kind === "text" ? (
+			n.text
+		) : n.kind === "code" ? (
+			<code>{n.text}</code>
+		) : n.kind === "strong" ? (
+			<strong>
+				<Self nodes={n.children} />
+			</strong>
+		) : (
+			<a href={n.href} target="_blank" rel="noreferrer">
+				{n.commit ? (
+					<code>
+						<Self nodes={n.children} />
+					</code>
+				) : (
+					<Self nodes={n.children} />
+				)}
+			</a>
+		),
+	)
+}

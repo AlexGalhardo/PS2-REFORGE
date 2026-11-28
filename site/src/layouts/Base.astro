@@ -16,9 +16,11 @@ interface Props {
 	/** Path of the page for the canonical link, for example `/docs/faq`. */
 	canonical?: string;
 	noindex?: boolean;
+	/** The page of the main navbar that is open, for aria-current. */
+	current?: "changelog";
 }
 
-const { title, description = site.description, canonical, noindex = false } = Astro.props;
+const { title, description = site.description, canonical, noindex = false, current } = Astro.props;
 const fullTitle = title.includes(site.name) ? title : `${title} | ${site.name}`;
 const groups = await getNavGroups();
 const canonicalUrl = new URL(withBase(withTrailingSlash(canonical ?? "/")), site.origin).href;
@@ -61,7 +63,7 @@ const canonicalUrl = new URL(withBase(withTrailingSlash(canonical ?? "/")), site
 		>
 			{ui.skipToContent}
 		</a>
-		<Header client:load groups={groups} />
+		<Header client:load groups={groups} current={current} />
 		<slot />
 	</body>
 </html>

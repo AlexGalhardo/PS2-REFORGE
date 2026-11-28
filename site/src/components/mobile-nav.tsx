@@ -8,7 +8,7 @@ import type { NavGroup } from "@/lib/nav-types";
 import { ui as t } from "@/lib/ui-text";
 
 /** Drawer with the sidebar for small screens. */
-export function MobileNav({ groups }: { groups: NavGroup[] }) {
+export function MobileNav({ groups, current }: { groups: NavGroup[]; current?: "changelog" }) {
 	const [open, setOpen] = useState(false);
 
 	return (
@@ -49,9 +49,17 @@ export function MobileNav({ groups }: { groups: NavGroup[] }) {
 						<Link
 							href="/docs/compatibility"
 							onClick={() => setOpen(false)}
-							className="mb-4 flex min-h-[44px] items-center rounded-lg px-3 text-sm font-semibold text-muted transition-colors hover:bg-hover hover:text-fg"
+							className="flex min-h-[44px] items-center rounded-lg px-3 text-sm font-semibold text-muted transition-colors hover:bg-hover hover:text-fg"
 						>
 							{t.compatibility}
+						</Link>
+						<Link
+							href="/changelog"
+							onClick={() => setOpen(false)}
+							aria-current={current === "changelog" ? "page" : undefined}
+							className={`mb-4 flex min-h-[44px] items-center rounded-lg px-3 text-sm font-semibold transition-colors hover:bg-hover hover:text-fg ${current === "changelog" ? "text-fg" : "text-muted"}`}
+						>
+							{t.changelog}
 						</Link>
 						<Sidebar groups={groups} onNavigate={() => setOpen(false)} />
 					</div>

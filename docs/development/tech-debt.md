@@ -137,7 +137,7 @@ Each entry has these fields.
 - Description: `crates/reforge-cli/src/main.rs` carries a crate-wide `#![expect(dead_code)]` while commands are served by the not-wired backend; it hides whether a module is genuinely unused in the shipped binary (EPIC-005 delivery 1 review).
 - Impact: unused code can survive delivery 2 unnoticed.
 - Payment condition: EPIC-005 delivery 2 (`TASK-082`), together with the removal of `RF-CLI-001`.
-- Owner: Senior E. Status: scheduled (EPIC-005 delivery 2).
+- Owner: Senior E. Status: resolved for the crate-wide expectation (`7e50d91`): one item-level `missing_errors_doc` expectation with a reason remains on the `Backend` trait.
 
 ### TD-015: Standard-input guard test is forward-looking and slow to fail
 
@@ -194,6 +194,14 @@ Each entry has these fields.
 - Impact: orphaned game processes on Windows and macOS; rare stuck games after a hard kill; disk pressure from a hostile file.
 - Payment condition: before the GUI uses the job API; the CHD bound and the sweep before the first public release; the engine directory naming with the real pin (EPIC-016).
 - Owner: Senior D. Status: open.
+
+### TD-022: CLI wiring residual items after EPIC-005 delivery 2 first part
+
+- Area: tests. Severity: LOW. Created: 2026-11-28.
+- Description: the CLI tests have no synthetic MIPS ELF, so `analyze` through the CLI is proven only up to admission and an `RF-ELF-001` failure; the "nothing is written" test does not cover an invalid `GameId` or a wrong arity with `--data-dir` (both rejected by the parser); the human rendering of `library list` and `show` is the generic value text until `TASK-082`; `REFORGE_LOG` is not used by the backend yet.
+- Impact: a regression in a successful CLI analysis would be caught only by the core tests.
+- Payment condition: `TASK-082` and `TASK-083`.
+- Owner: Senior C. Status: scheduled (EPIC-005 delivery 2, second part).
 
 ## How to use this register
 

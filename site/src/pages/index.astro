@@ -1,5 +1,6 @@
 ---
 import Base from "@/layouts/Base.astro";
+import Footer from "@/components/Footer.astro";
 import Ladder from "@/components/landing/Ladder.astro";
 import Traces from "@/components/landing/Traces.astro";
 import Workbench from "@/components/landing/Workbench.astro";
@@ -156,8 +157,8 @@ const promises = [
 					<a href={withBase("/docs/in-game-menu/")}>About the in-game menu</a>
 				</p>
 			</div>
-			<figure class="lp-sketch dark" aria-labelledby="lp-sketch-cap">
-				<div class="lp-sketch-ui" aria-hidden="true">
+			<figure class="lp-sketch" aria-labelledby="lp-sketch-cap">
+				<div class="lp-sketch-ui dark" aria-hidden="true">
 					<ul class="lp-sketch-tabs">
 						<li data-on>Performance</li>
 						<li>Graphics</li>
@@ -186,4 +187,5 @@ const promises = [
 			</div>
 		</section>
 	</main>
+	<Footer />
 </Base>

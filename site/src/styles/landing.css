@@ -573,18 +573,15 @@
 /* ---------- F1 menu sketch (placeholder until a real capture exists) ---------- */
 .lp-sketch {
 	margin: 0;
-	padding: 1.25rem;
-	border: 1px dashed var(--border-strong);
-	border-radius: var(--radius-lg);
-	background: var(--surface-sunken);
 }
 .lp-sketch-ui {
 	display: grid;
 	grid-template-columns: minmax(0, 8.5rem) minmax(0, 1fr);
 	gap: 1.25rem;
-	padding: 1rem;
-	border-radius: var(--radius-md);
-	background: var(--overlay-panel);
+	padding: 1.25rem;
+	border: 1px dashed var(--border-strong);
+	border-radius: var(--radius-lg);
+	background: var(--surface-sunken);
 	font-size: var(--text-sm);
 }
 .lp-sketch-tabs li {
@@ -643,4 +640,21 @@
 /* The closing band meets the footer directly on this page only. */
 .lp + footer {
 	margin-top: 0;
+}
+
+/* Windows high contrast strips backgrounds and shadows: keep the selected tab and the heated word readable. */
+@media (forced-colors: active) {
+	.lp-hot {
+		background: none;
+		color: Highlight;
+	}
+	#lp-identify:checked ~ .lp-bench-bar [data-for="identify"],
+	#lp-library:checked ~ .lp-bench-bar [data-for="library"],
+	#lp-analyze:checked ~ .lp-bench-bar [data-for="analyze"] {
+		outline: 2px solid Highlight;
+		outline-offset: -2px;
+	}
+	.lp-button {
+		border: 1px solid ButtonText;
+	}
 }

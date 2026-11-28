@@ -57,7 +57,7 @@ const samples = [
 		<div class="lp-bench-panels">
 			{
 				samples.map((s) => (
-					<pre class="lp-term" data-panel={s.id} tabindex="0" aria-label={`Output of ${s.command}`}><span class="lp-prompt" aria-hidden="true">$ </span><span class="lp-cmd">{s.command}</span>{"\n"}{s.output.join("\n")}</pre>
+					<pre class="lp-term" data-panel={s.id} role="region" tabindex="0" aria-label={`Output of ${s.command}`}><span class="lp-prompt" aria-hidden="true">$ </span><span class="lp-cmd">{s.command}</span>{"\n"}{s.output.join("\n")}</pre>
 				))
 			}
 		</div>

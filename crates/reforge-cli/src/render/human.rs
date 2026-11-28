@@ -646,11 +646,11 @@ mod tests {
 			text.contains("Image       x.iso  (iso, missing)\n"),
 			"{text}"
 		);
-		assert!(text.contains("Title       A\u{1b}B\n"), "{text}");
+		assert!(text.contains("Title       A\\u{1b}B\n"), "{text}");
 		assert!(!text.contains("Last error"), "{text}");
 		assert_eq!(
 			library_remove_text(&json!({ "removed": "A\u{1b}" })),
-			"Removed entry A\u{1b} (identity, analysis, builds and older reports deleted; the image, saves, patches, mods and settings kept)\n"
+			"Removed entry A\\u{1b} (identity, analysis, builds and older reports deleted; the image, saves, patches, mods and settings kept)\n"
 		);
 	}
 

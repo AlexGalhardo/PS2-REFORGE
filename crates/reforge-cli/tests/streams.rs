@@ -276,7 +276,7 @@ fn help_and_version_ignore_a_bad_environment_but_commands_reject_it() {
 }
 
 #[test]
-fn the_flag_wins_over_a_bad_offline_environment_value() {
+fn an_invalid_offline_environment_value_is_rejected_even_with_the_flag() {
 	let work = tempfile::tempdir().unwrap();
 	let out = reforge_in(
 		work.path(),
@@ -287,6 +287,38 @@ fn the_flag_wins_over_a_bad_offline_environment_value() {
 	// value is reported (exit 2). The CLI cannot change that without a core change.
 	assert_eq!(out.status.code(), Some(2), "{}", text(&out.stderr));
 	assert!(text(&out.stderr).contains("RF-CFG-002"));
+}
+
+#[test]
+fn the_flag_wins_over_a_valid_offline_environment_value() {
+	let work = tempfile::tempdir().unwrap();
+	let key = "network.allow_toolchain_download";
+	let set = reforge_in(
+		work.path(),
+		&["--data-dir", "d", "config", "set", key, "true"],
+		&[],
+	);
+	assert_eq!(set.status.code(), Some(0), "{}", text(&set.stderr));
+	let out = reforge_in(
+		work.path(),
+		&[
+			"--json",
+			"--offline",
+			"--data-dir",
+			"d",
+			"config",
+			"get",
+			key,
+		],
+		&[("REFORGE_OFFLINE", "0")],
+	);
+	assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+	let body = text(&out.stdout);
+	assert!(
+		body.contains("false"),
+		"offline must force the key off: {body}"
+	);
+	assert!(body.contains("flag"), "the source must be the flag: {body}");
 }
 
 #[test]

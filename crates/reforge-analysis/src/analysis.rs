@@ -127,6 +127,9 @@ fn file_type_name(t: u16) -> &'static str {
 
 fn entry_in_executable(elf: &ElfInfo) -> bool {
 	let entry = u64::from(elf.header.entry);
+	if entry % 4 != 0 {
+		return false;
+	}
 	elf.segments.iter().filter(|s| s.is_executable()).any(|s| {
 		let start = u64::from(s.vaddr);
 		entry >= start && entry < start + u64::from(s.file_size)
@@ -416,6 +419,18 @@ mod tests {
 		let a = run(&b, &[]).unwrap();
 		assert!(a.evidence.criteria.executable_type && a.evidence.satisfied);
 		assert!(a.warnings.iter().all(|w| w.code != "RF-ELF-W06"));
+	}
+
+	#[test]
+	fn misaligned_entry_is_not_in_the_executable_segment() {
+		let b = ElfBuilder::new()
+			.exec_segment(0x0010_0000, &[asm::nop(); 4])
+			.entry(0x0010_0002)
+			.build();
+		let a = run(&b, &[]).unwrap();
+		assert!(!a.evidence.criteria.entry_in_executable_segment);
+		assert!(!a.evidence.satisfied);
+		assert_eq!(a.warnings[0].code, "RF-ELF-W01");
 	}
 
 	#[test]

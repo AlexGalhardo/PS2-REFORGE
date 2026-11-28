@@ -1,0 +1,531 @@
+//! Synthetic fixtures for tests: an ELF32 little-endian MIPS builder and
+//! small instruction encoders. Nothing here comes from retail software.
+
+const ELF_HEADER_LEN: u32 = 52;
+const PHDR_LEN: u32 = 32;
+const SHDR_LEN: u32 = 40;
+const BLOB_ALIGN: usize = 16;
+
+/// `p_flags` execute bit.
+pub const PF_X: u32 = 1;
+/// `p_flags` write bit.
+pub const PF_W: u32 = 2;
+/// `p_flags` read bit.
+pub const PF_R: u32 = 4;
+/// `PT_LOAD`.
+pub const PT_LOAD: u32 = 1;
+/// `SHT_PROGBITS`.
+pub const SHT_PROGBITS: u32 = 1;
+/// `ET_EXEC`.
+pub const ET_EXEC: u16 = 2;
+
+/// Byte offsets of ELF header fields, for tests that corrupt a file.
+pub mod offsets {
+	/// `e_type`.
+	pub const TYPE: usize = 16;
+	/// `e_machine`.
+	pub const MACHINE: usize = 18;
+	/// `e_entry`.
+	pub const ENTRY: usize = 24;
+	/// `e_phoff`.
+	pub const PHOFF: usize = 28;
+	/// `e_shoff`.
+	pub const SHOFF: usize = 32;
+	/// `e_phentsize`.
+	pub const PHENTSIZE: usize = 42;
+	/// `e_phnum`.
+	pub const PHNUM: usize = 44;
+	/// `e_shentsize`.
+	pub const SHENTSIZE: usize = 46;
+	/// `e_shnum`.
+	pub const SHNUM: usize = 48;
+	/// `e_shstrndx`.
+	pub const SHSTRNDX: usize = 50;
+}
+
+/// Overwrites four bytes at `at` with `value` (little-endian); returns false
+/// when out of range. Used to build hostile files.
+pub fn patch_u32(bytes: &mut [u8], at: usize, value: u32) -> bool {
+	patch(bytes, at, &value.to_le_bytes())
+}
+
+/// Overwrites two bytes at `at` with `value` (little-endian).
+pub fn patch_u16(bytes: &mut [u8], at: usize, value: u16) -> bool {
+	patch(bytes, at, &value.to_le_bytes())
+}
+
+fn patch(bytes: &mut [u8], at: usize, data: &[u8]) -> bool {
+	let Some(end) = at.checked_add(data.len()) else {
+		return false;
+	};
+	match bytes.get_mut(at..end) {
+		Some(dst) => {
+			dst.copy_from_slice(data);
+			true
+		}
+		None => false,
+	}
+}
+
+/// MIPS instruction encoders for building synthetic code.
+pub mod asm {
+	/// `$zero`.
+	pub const ZERO: u32 = 0;
+	/// `$v0`.
+	pub const V0: u32 = 2;
+	/// `$v1`, the kernel-call number register.
+	pub const V1: u32 = 3;
+	/// `$a0`.
+	pub const A0: u32 = 4;
+	/// `$ra`.
+	pub const RA: u32 = 31;
+
+	/// `nop` (`sll $zero, $zero, 0`).
+	#[must_use]
+	pub fn nop() -> u32 {
+		0
+	}
+
+	fn itype(op: u32, rs: u32, rt: u32, imm: i16) -> u32 {
+		(op << 26) | (rs << 21) | (rt << 16) | u32::from(imm.cast_unsigned())
+	}
+
+	/// `addiu rt, rs, imm`.
+	#[must_use]
+	pub fn addiu(rt: u32, rs: u32, imm: i16) -> u32 {
+		itype(0x09, rs, rt, imm)
+	}
+
+	/// `ori rt, rs, imm`.
+	#[must_use]
+	pub fn ori(rt: u32, rs: u32, imm: u16) -> u32 {
+		itype(0x0d, rs, rt, imm.cast_signed())
+	}
+
+	/// `lw rt, imm(base)`.
+	#[must_use]
+	pub fn lw(rt: u32, base: u32, imm: i16) -> u32 {
+		itype(0x23, base, rt, imm)
+	}
+
+	/// `sw rt, imm(base)`.
+	#[must_use]
+	pub fn sw(rt: u32, base: u32, imm: i16) -> u32 {
+		itype(0x2b, base, rt, imm)
+	}
+
+	/// `beq rs, rt, offset` (offset in words).
+	#[must_use]
+	pub fn beq(rs: u32, rt: u32, offset: i16) -> u32 {
+		itype(0x04, rs, rt, offset)
+	}
+
+	/// `j target` (absolute byte address).
+	#[must_use]
+	pub fn j(target: u32) -> u32 {
+		(0x02 << 26) | ((target >> 2) & 0x03ff_ffff)
+	}
+
+	/// `jal target` (absolute byte address).
+	#[must_use]
+	pub fn jal(target: u32) -> u32 {
+		(0x03 << 26) | ((target >> 2) & 0x03ff_ffff)
+	}
+
+	/// `jr rs`.
+	#[must_use]
+	pub fn jr(rs: u32) -> u32 {
+		(rs << 21) | 0x08
+	}
+
+	/// `jalr rd, rs`.
+	#[must_use]
+	pub fn jalr(rd: u32, rs: u32) -> u32 {
+		(rs << 21) | (rd << 11) | 0x09
+	}
+
+	/// `syscall`.
+	#[must_use]
+	pub fn syscall() -> u32 {
+		0x0c
+	}
+
+	/// `addu rd, rs, rt`.
+	#[must_use]
+	pub fn addu(rd: u32, rs: u32, rt: u32) -> u32 {
+		(rs << 21) | (rt << 16) | (rd << 11) | 0x21
+	}
+}
+
+/// Little-endian bytes of `words`.
+#[must_use]
+pub fn words_to_bytes(words: &[u32]) -> Vec<u8> {
+	words.iter().flat_map(|w| w.to_le_bytes()).collect()
+}
+
+#[derive(Debug, Clone)]
+struct SegmentSpec {
+	vaddr: u32,
+	data: Vec<u8>,
+	mem_size: u32,
+	flags: u32,
+}
+
+#[derive(Debug, Clone)]
+struct SectionSpec {
+	name: String,
+	sh_type: u32,
+	flags: u32,
+	addr: u32,
+	data: Vec<u8>,
+}
+
+/// A built file plus where its parts landed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BuiltElf {
+	/// The file bytes.
+	pub bytes: Vec<u8>,
+	/// File offset of each segment's data, in insertion order.
+	pub segment_offsets: Vec<u32>,
+	/// File offset of each section's data, in insertion order.
+	pub section_offsets: Vec<u32>,
+	/// File offset of each raw blob, in insertion order.
+	pub blob_offsets: Vec<u32>,
+}
+
+/// Builds a valid ELF32 little-endian MIPS file.
+#[derive(Debug, Clone)]
+pub struct ElfBuilder {
+	file_type: u16,
+	flags: u32,
+	entry: Option<u32>,
+	segments: Vec<SegmentSpec>,
+	sections: Vec<SectionSpec>,
+	blobs: Vec<Vec<u8>>,
+}
+
+impl Default for ElfBuilder {
+	fn default() -> Self {
+		Self::new()
+	}
+}
+
+impl ElfBuilder {
+	/// Empty executable: no segments, no sections, entry 0.
+	#[must_use]
+	pub fn new() -> Self {
+		Self {
+			file_type: ET_EXEC,
+			flags: 0x2092_4001,
+			entry: None,
+			segments: Vec::new(),
+			sections: Vec::new(),
+			blobs: Vec::new(),
+		}
+	}
+
+	/// Sets `e_type`.
+	#[must_use]
+	pub fn file_type(mut self, file_type: u16) -> Self {
+		self.file_type = file_type;
+		self
+	}
+
+	/// Sets the entry point. Without it the entry is the first executable
+	/// segment's address, or 0 when there is none.
+	#[must_use]
+	pub fn entry(mut self, entry: u32) -> Self {
+		self.entry = Some(entry);
+		self
+	}
+
+	/// Adds a loadable read+execute segment holding `words`.
+	#[must_use]
+	pub fn exec_segment(self, vaddr: u32, words: &[u32]) -> Self {
+		let data = words_to_bytes(words);
+		self.segment(vaddr, data, 0, PF_R | PF_X)
+	}
+
+	/// Adds a loadable read+write segment holding `data` plus `bss` zero bytes
+	/// of memory-only size.
+	#[must_use]
+	pub fn data_segment(self, vaddr: u32, data: &[u8], bss: u32) -> Self {
+		self.segment(vaddr, data.to_vec(), bss, PF_R | PF_W)
+	}
+
+	/// Adds a loadable segment with explicit flags; `extra_mem` is added to the
+	/// file size to obtain the memory size.
+	#[must_use]
+	pub fn segment(mut self, vaddr: u32, data: Vec<u8>, extra_mem: u32, flags: u32) -> Self {
+		let mem_size = u32::try_from(data.len())
+			.unwrap_or(u32::MAX)
+			.saturating_add(extra_mem);
+		self.segments.push(SegmentSpec {
+			vaddr,
+			data,
+			mem_size,
+			flags,
+		});
+		self
+	}
+
+	/// Adds a named section with content stored in the file.
+	#[must_use]
+	pub fn section(mut self, name: &str, sh_type: u32, flags: u32, addr: u32, data: &[u8]) -> Self {
+		self.sections.push(SectionSpec {
+			name: name.to_owned(),
+			sh_type,
+			flags,
+			addr,
+			data: data.to_vec(),
+		});
+		self
+	}
+
+	/// Adds bytes that no header refers to (embedded modules, data islands).
+	#[must_use]
+	pub fn blob(mut self, data: &[u8]) -> Self {
+		self.blobs.push(data.to_vec());
+		self
+	}
+
+	/// Builds the file bytes.
+	#[must_use]
+	pub fn build(&self) -> Vec<u8> {
+		self.build_layout().bytes
+	}
+
+	/// Builds the file and reports where each part was placed.
+	#[must_use]
+	#[expect(
+		clippy::too_many_lines,
+		reason = "one linear layout pass, clearer unsplit"
+	)]
+	pub fn build_layout(&self) -> BuiltElf {
+		let mut out: Vec<u8> = Vec::new();
+		let phnum = u32::try_from(self.segments.len()).unwrap_or(0);
+		let has_sections = !self.sections.is_empty();
+
+		let mut names: Vec<u8> = vec![0];
+		let mut name_offsets = Vec::new();
+		for s in &self.sections {
+			name_offsets.push(u32::try_from(names.len()).unwrap_or(0));
+			names.extend(s.name.bytes());
+			names.push(0);
+		}
+		let shstrtab_name = u32::try_from(names.len()).unwrap_or(0);
+		names.extend_from_slice(b".shstrtab\0");
+
+		let entry = self.entry.unwrap_or_else(|| {
+			self.segments
+				.iter()
+				.find(|s| s.flags & PF_X != 0)
+				.map_or(0, |s| s.vaddr)
+		});
+
+		// Pass 1: place data after the header and program header table.
+		let mut cursor = (ELF_HEADER_LEN + phnum * PHDR_LEN) as usize;
+		let place = |cursor: &mut usize, len: usize| -> u32 {
+			*cursor = cursor.next_multiple_of(BLOB_ALIGN);
+			let at = u32::try_from(*cursor).unwrap_or(u32::MAX);
+			*cursor += len;
+			at
+		};
+		let segment_offsets: Vec<u32> = self
+			.segments
+			.iter()
+			.map(|s| place(&mut cursor, s.data.len()))
+			.collect();
+		let section_offsets: Vec<u32> = self
+			.sections
+			.iter()
+			.map(|s| place(&mut cursor, s.data.len()))
+			.collect();
+		let blob_offsets: Vec<u32> = self
+			.blobs
+			.iter()
+			.map(|b| place(&mut cursor, b.len()))
+			.collect();
+		let strtab_offset = if has_sections {
+			place(&mut cursor, names.len())
+		} else {
+			0
+		};
+		let shoff = if has_sections {
+			place(&mut cursor, 0)
+		} else {
+			0
+		};
+		let shnum = if has_sections {
+			u16::try_from(self.sections.len() + 2).unwrap_or(0)
+		} else {
+			0
+		};
+
+		// Header.
+		out.extend_from_slice(b"\x7fELF");
+		out.extend_from_slice(&[1, 1, 1, 0]);
+		out.extend_from_slice(&[0; 8]);
+		out.extend_from_slice(&self.file_type.to_le_bytes());
+		out.extend_from_slice(&8u16.to_le_bytes());
+		out.extend_from_slice(&1u32.to_le_bytes());
+		out.extend_from_slice(&entry.to_le_bytes());
+		let phoff = if phnum > 0 { ELF_HEADER_LEN } else { 0 };
+		out.extend_from_slice(&phoff.to_le_bytes());
+		out.extend_from_slice(&shoff.to_le_bytes());
+		out.extend_from_slice(&self.flags.to_le_bytes());
+		out.extend_from_slice(&52u16.to_le_bytes());
+		out.extend_from_slice(&32u16.to_le_bytes());
+		out.extend_from_slice(&u16::try_from(phnum).unwrap_or(0).to_le_bytes());
+		out.extend_from_slice(&40u16.to_le_bytes());
+		out.extend_from_slice(&shnum.to_le_bytes());
+		out.extend_from_slice(&shnum.saturating_sub(1).to_le_bytes());
+
+		for (s, off) in self.segments.iter().zip(&segment_offsets) {
+			let filesz = u32::try_from(s.data.len()).unwrap_or(u32::MAX);
+			for v in [
+				PT_LOAD, *off, s.vaddr, s.vaddr, filesz, s.mem_size, s.flags, 16,
+			] {
+				out.extend_from_slice(&v.to_le_bytes());
+			}
+		}
+
+		// Data in placement order, padding with zeros to each offset.
+		let pad_to = |out: &mut Vec<u8>, at: u32| {
+			out.resize(at as usize, 0);
+		};
+		for (s, off) in self.segments.iter().zip(&segment_offsets) {
+			pad_to(&mut out, *off);
+			out.extend_from_slice(&s.data);
+		}
+		for (s, off) in self.sections.iter().zip(&section_offsets) {
+			pad_to(&mut out, *off);
+			out.extend_from_slice(&s.data);
+		}
+		for (b, off) in self.blobs.iter().zip(&blob_offsets) {
+			pad_to(&mut out, *off);
+			out.extend_from_slice(b);
+		}
+		if has_sections {
+			pad_to(&mut out, strtab_offset);
+			out.extend_from_slice(&names);
+			pad_to(&mut out, shoff);
+			out.extend_from_slice(&[0; SHDR_LEN as usize]);
+			for ((s, off), name) in self
+				.sections
+				.iter()
+				.zip(&section_offsets)
+				.zip(&name_offsets)
+			{
+				let size = u32::try_from(s.data.len()).unwrap_or(u32::MAX);
+				for v in [*name, s.sh_type, s.flags, s.addr, *off, size, 0, 0, 4, 0] {
+					out.extend_from_slice(&v.to_le_bytes());
+				}
+			}
+			let strsize = u32::try_from(names.len()).unwrap_or(u32::MAX);
+			for v in [shstrtab_name, 3, 0, 0, strtab_offset, strsize, 0, 0, 1, 0] {
+				out.extend_from_slice(&v.to_le_bytes());
+			}
+		}
+
+		BuiltElf {
+			bytes: out,
+			segment_offsets,
+			section_offsets,
+			blob_offsets,
+		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::ElfHeader;
+
+	fn nops(n: usize) -> Vec<u32> {
+		vec![asm::nop(); n]
+	}
+
+	#[test]
+	fn minimal_executable_parses_with_requested_counts() {
+		let bytes = ElfBuilder::new()
+			.exec_segment(0x0010_0000, &nops(8))
+			.data_segment(0x0020_0000, &[1, 2, 3, 4], 12)
+			.build();
+		let h = ElfHeader::parse(&bytes).unwrap();
+		assert_eq!(h.file_type, ET_EXEC);
+		assert_eq!(h.entry, 0x0010_0000);
+		assert_eq!(h.program_header_count, 2);
+		assert_eq!(h.program_header_entry_size, 32);
+		assert_eq!(h.section_header_count, 0);
+		assert_eq!(h.section_header_offset, 0);
+	}
+
+	#[test]
+	fn explicit_entry_overrides_default() {
+		let bytes = ElfBuilder::new()
+			.exec_segment(0x0010_0000, &nops(2))
+			.entry(0x0010_0004)
+			.build();
+		assert_eq!(ElfHeader::parse(&bytes).unwrap().entry, 0x0010_0004);
+	}
+
+	#[test]
+	fn no_segments_means_zero_program_headers_and_entry() {
+		let h = ElfHeader::parse(&ElfBuilder::new().build()).unwrap();
+		assert_eq!(h.program_header_count, 0);
+		assert_eq!(h.entry, 0);
+	}
+
+	#[test]
+	fn sections_add_null_and_string_table_entries() {
+		let built = ElfBuilder::new()
+			.exec_segment(0x0010_0000, &nops(4))
+			.section(".text", SHT_PROGBITS, 6, 0x0010_0000, &[0; 16])
+			.section(".vudata", SHT_PROGBITS, 2, 0, &[7; 8])
+			.build_layout();
+		let h = ElfHeader::parse(&built.bytes).unwrap();
+		assert_eq!(h.section_header_count, 4);
+		assert_eq!(h.section_name_index, 3);
+		assert_eq!(h.section_header_entry_size, 40);
+		let end = h.section_header_offset as usize + 4 * 40;
+		assert_eq!(built.bytes.len(), end);
+	}
+
+	#[test]
+	fn layout_reports_offsets_of_segments_and_blobs() {
+		let built = ElfBuilder::new()
+			.exec_segment(0x0010_0000, &[0xdead_beef])
+			.blob(b"BLOB")
+			.build_layout();
+		let so = built.segment_offsets[0] as usize;
+		assert_eq!(&built.bytes[so..so + 4], &0xdead_beefu32.to_le_bytes());
+		let bo = built.blob_offsets[0] as usize;
+		assert_eq!(&built.bytes[bo..bo + 4], b"BLOB");
+		assert_eq!(bo % 16, 0);
+	}
+
+	#[test]
+	fn output_is_deterministic() {
+		let b = ElfBuilder::new().exec_segment(0x0010_0000, &nops(3));
+		assert_eq!(b.build(), b.build());
+	}
+
+	#[test]
+	fn patch_helpers_reject_out_of_range() {
+		let mut v = vec![0u8; 4];
+		assert!(patch_u32(&mut v, 0, 0x0102_0304));
+		assert_eq!(v, [4, 3, 2, 1]);
+		assert!(!patch_u32(&mut v, 1, 0));
+		assert!(!patch_u16(&mut v, usize::MAX, 0));
+	}
+
+	#[test]
+	fn encoders_match_known_encodings() {
+		assert_eq!(asm::addiu(asm::V1, asm::ZERO, -60), 0x2403_ffc4);
+		assert_eq!(asm::jr(asm::RA), 0x03e0_0008);
+		assert_eq!(asm::syscall(), 0x0000_000c);
+		assert_eq!(asm::jal(0x0010_0008), 0x0c04_0002);
+		assert_eq!(asm::lw(2, 29, 16), 0x8fa2_0010);
+	}
+}

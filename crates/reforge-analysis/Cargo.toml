@@ -9,3 +9,7 @@ repository.workspace = true
 [lints]
 workspace = true
 
+
+[features]
+# Synthetic ELF and IOP module builders for tests; never needed at run time.
+test-support = []

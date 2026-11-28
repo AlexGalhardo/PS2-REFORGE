@@ -258,9 +258,17 @@ Each entry has these fields.
 ### TD-029: Engine path scrubber residual items
 
 - Area: privacy. Severity: LOW. Created: 2026-11-28.
-- Description: the curl failure scrubber (`crates/reforge-engine/src/prepare.rs`) leaves some forms: the last component of a Unix path with a space (`/home/John Doe: denied` keeps `Doe`), also when the per-line 2 KiB cut splits such a path; paths glued to letters or digits (`xZ:\x`, `1/home/x`); root-relative Windows paths with one backslash (`\Data\x`); percent-encoded paths (`Z%3A%5C...`); a path joined to a URL by a character outside the URL triggers (`https://h/x)/home/x`, `:`, `@`, `+`), and a query token ending at an unmatched closer that resumes URL mode; `scrub_absolute_paths` is quadratic on long whitespace runs when called without the cut (only tests do); the curl scratch directory inside the working directory has a predictable name and accepts an existing entry (used as HOME and TEMP only; `-q` keeps `.curlrc` out); the toolchain extraction scratch sits inside `partial/`.
+- Description: the curl failure scrubber (`crates/reforge-engine/src/prepare.rs`) still leaves some forms: the last component of a Unix path with a space (`/home/John Doe: denied` keeps `Doe`), also when the per-line 2 KiB cut splits such a path; paths glued to letters or digits (`xZ:\x`, `1/home/x`); percent-encoded paths (`Z%3A%5C...`); root-relative Windows paths whose first component is one letter (`\D\x`, kept so that text escapes such as `\n` are not matched), has a space or `$` (`\Program Files\x`, `\Data$\x`), or is followed by `/` (`\Users/x`); a path joined to a URL by `*`, `]`, `}`, a backtick, `!`, `%20` or `\\`, or by `:` or `@` before the first `/` of the URL; a URL with an unopened `)` followed by a path is cut there (readability only); `scrub_absolute_paths` drops everything past 2048 bytes per line without a marker (its only production caller marks the cut); the doc comment of `scrub_absolute_paths` still lists only `|`, `,` and `;` as URL ends; a failure to create the curl scratch is reported as a transfer error, so a full disk is not `RF-IO-003`, and a failure to remove it is ignored silently; the toolchain extraction scratch sits inside `partial/`.
 - Impact: a host path could reach a `job.failed` message only if curl printed it in one of these forms; curl prints manifest-pinned URLs and its own output path, which is replaced exactly first.
 - Payment condition: before the real engine pin (EPIC-016).
+- Owner: Senior C. Status: partly resolved (reviewed by specialist-security): root-relative `\Data\x` paths are scrubbed; a URL ends before a path after `|`, `,`, `;`, `>`, `<`, `(`, `+`, an unopened `)`, and `:` or `@` past the authority, and the scanner leaves URL mode after a query token; the scrubber bounds its own input per line, so it is linear; the curl scratch is created exclusively under a unique name and removed on every path (`0bbd166`..`326e536`). Still open: the forms listed above.
+
+### TD-030: Flaky hung-process cancel test
+
+- Area: tests. Severity: LOW. Created: 2026-11-28.
+- Description: `crates/reforge-engine/tests/cancel.rs`, `cancelling_a_hung_process_tree_stops_the_child_process`, fails now and then with "heartbeat vanished" (2 of 5 local Windows runs during the TD-029 review); the file was not changed by that batch. A likely cause is that the test reads the heartbeat marker while the child is writing it.
+- Impact: a red run that is not a product failure; it can hide a real regression behind a retry.
+- Payment condition: before v0.2.0 is released.
 - Owner: Senior C. Status: open.
 
 ## How to use this register

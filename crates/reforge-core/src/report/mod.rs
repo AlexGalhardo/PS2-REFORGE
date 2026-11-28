@@ -9,6 +9,7 @@ mod attest;
 mod cumulative;
 mod evidence;
 mod levels;
+mod markdown;
 mod state_map;
 mod types;
 
@@ -18,6 +19,7 @@ pub use evidence::{
 	MAX_EVIDENCE_RECORDS, NewEvidence,
 };
 pub use levels::AnalysisFacts;
+pub use markdown::render_markdown;
 pub use types::{
 	AnalysisSummary, BuildSummary, CompatReport, DiscInfo, Environment, FirstFailing, FrameTime,
 	KnownIssue, LevelRecord, Method, REPORT_SCHEMA_VERSION, RunSummary,

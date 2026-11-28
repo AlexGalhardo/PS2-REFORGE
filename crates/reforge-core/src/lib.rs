@@ -57,7 +57,7 @@ pub use report::{
 	AnalysisFacts, AnalysisSummary, BuildSummary, CompatReport, DiscInfo, Environment,
 	EvidenceKind, EvidenceRead, EvidenceRecord, EvidenceStore, FirstFailing, FrameTime, KnownIssue,
 	LevelEvaluation, LevelRecord, MAX_EVIDENCE_LINE, MAX_EVIDENCE_RECORDS, Method, NewEvidence,
-	REPORT_SCHEMA_VERSION, ReportInput, RunSummary, evaluate_levels,
+	REPORT_SCHEMA_VERSION, ReportInput, RunSummary, evaluate_levels, render_markdown,
 };
 pub use scheduler::{JobCtx, JobHandle, JobResult, Scheduler};
 pub use schema::{Extra, Migration, SchemaPolicy, read_version, read_versioned, write_versioned};

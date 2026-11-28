@@ -213,6 +213,9 @@ pub fn validate_member_path(member: &str) -> Result<(), EngineError> {
 	if member.is_empty() || member.contains('\0') {
 		return bad("empty or NUL");
 	}
+	if member.chars().any(char::is_control) {
+		return bad("control character");
+	}
 	if member.starts_with(['/', '\\']) {
 		return bad("absolute path");
 	}
@@ -221,6 +224,39 @@ pub fn validate_member_path(member: &str) -> Result<(), EngineError> {
 	}
 	if member.split(['/', '\\']).any(|c| c == "..") {
 		return bad("parent directory component");
+	}
+	Ok(())
+}
+
+/// Rejects a verbose listing (`tar -tvf`) that holds anything but regular files and
+/// directories: symlinks, hardlinks, devices, fifos and unparseable lines.
+///
+/// The type is the first column of the mode string, which both GNU tar and bsdtar print
+/// first. Every member produces a line that starts with its type, so a hostile member
+/// cannot hide behind a name that contains a newline; the extra lines such a name
+/// produces fail the mode check below.
+///
+/// # Errors
+///
+/// Returns [`EngineError::Unpack`] naming the first offending line.
+pub fn validate_verbose_listing(lines: &[String]) -> Result<(), EngineError> {
+	for line in lines {
+		let mode = line.as_bytes().get(..10);
+		let kind = mode.and_then(|m| m.first()).copied();
+		let well_formed = mode.is_some_and(|m| m.iter().skip(1).all(|b| b"-rwxsStT".contains(b)));
+		match (kind, well_formed) {
+			(Some(b'-' | b'd'), true) => {}
+			(Some(b'l' | b'h'), true) => {
+				return Err(EngineError::Unpack(format!(
+					"archive member is a link: {line:?}"
+				)));
+			}
+			_ => {
+				return Err(EngineError::Unpack(format!(
+					"archive member is not a regular file or directory: {line:?}"
+				)));
+			}
+		}
 	}
 	Ok(())
 }
@@ -254,6 +290,12 @@ impl SystemTarExtractor {
 	#[must_use]
 	pub fn list_args(archive: &Path) -> Vec<OsString> {
 		vec!["-tf".into(), archive.as_os_str().to_owned()]
+	}
+
+	/// Arguments that list the members with their types.
+	#[must_use]
+	pub fn list_verbose_args(archive: &Path) -> Vec<OsString> {
+		vec!["-tvf".into(), archive.as_os_str().to_owned()]
 	}
 
 	/// Arguments that unpack an archive into `dest`.
@@ -316,6 +358,9 @@ impl Extractor for SystemTarExtractor {
 		let cwd = archive.parent().unwrap_or(Path::new("."));
 		let mut lines = Vec::new();
 		self.run(Self::list_args(archive), cwd, cancel, &mut lines)?;
+		let mut verbose = Vec::new();
+		self.run(Self::list_verbose_args(archive), cwd, cancel, &mut verbose)?;
+		validate_verbose_listing(&verbose)?;
 		Ok(lines)
 	}
 
@@ -398,9 +443,73 @@ mod tests {
 		let a = Path::new("dl/fork.tar");
 		assert_eq!(SystemTarExtractor::list_args(a), ["-tf", "dl/fork.tar"]);
 		assert_eq!(
+			SystemTarExtractor::list_verbose_args(a),
+			["-tvf", "dl/fork.tar"]
+		);
+		assert_eq!(
 			SystemTarExtractor::extract_args(a, Path::new("engine/x.partial")),
 			["-xf", "dl/fork.tar", "-C", "engine/x.partial"]
 		);
+	}
+
+	fn lines(text: &[&str]) -> Vec<String> {
+		text.iter().map(|l| (*l).to_owned()).collect()
+	}
+
+	#[test]
+	fn verbose_listings_with_regular_members_pass() {
+		let gnu = [
+			"drwxr-xr-x user/group 0 2024-01-01 00:00 scripts/",
+			"-rwxr-xr-x user/group 1234 2024-01-01 00:00 scripts/port.sh",
+			"-rw-r--r-- user/group 5 2024-01-01 00:00 a b/c d.txt",
+		];
+		let bsd = [
+			"drwxr-xr-x  0 user group       0 Jan  1  2024 scripts/",
+			"-rw-r--r--  0 user group    1234 Jan  1  2024 scripts/port.sh",
+			"-rwsr-xr-t  0 user group       1 Jan  1  2024 odd-bits",
+		];
+		validate_verbose_listing(&lines(&gnu)).unwrap();
+		validate_verbose_listing(&lines(&bsd)).unwrap();
+	}
+
+	#[test]
+	fn link_and_special_members_are_rejected() {
+		for l in [
+			"lrwxrwxrwx user/group 0 2024-01-01 00:00 a -> /etc/passwd",
+			"hrw-r--r-- user/group 0 2024-01-01 00:00 b link to a",
+			"lrwxr-xr-x  0 user group 0 Jan  1  2024 a -> ../x",
+			"hr--r--r--  0 user group 0 Jan  1  2024 b link to a",
+			"crw-rw-rw- user/group 1,3 2024-01-01 00:00 dev",
+			"brw-rw---- user/group 8,0 2024-01-01 00:00 disk",
+			"prw-r--r-- user/group 0 2024-01-01 00:00 fifo",
+			"srwxr-xr-x user/group 0 2024-01-01 00:00 sock",
+		] {
+			let listing = lines(&["-rw-r--r-- u/g 1 2024-01-01 00:00 ok", l]);
+			assert_eq!(
+				validate_verbose_listing(&listing).unwrap_err().code(),
+				Some("RF-ENGINE-003"),
+				"{l}"
+			);
+		}
+	}
+
+	#[test]
+	fn unparseable_verbose_lines_are_rejected() {
+		for l in [
+			"",
+			"short",
+			"continuation of a name with a newline",
+			"-rw-r--r",
+		] {
+			assert!(validate_verbose_listing(&lines(&[l])).is_err(), "{l:?}");
+		}
+	}
+
+	#[test]
+	fn control_characters_in_member_names_are_rejected() {
+		for m in ["a\nb", "a\rb", "a\tb", "a\u{1b}[31mb", "a\u{7f}"] {
+			assert!(validate_member_path(m).is_err(), "{m:?}");
+		}
 	}
 
 	#[test]

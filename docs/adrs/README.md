@@ -4,7 +4,7 @@
 
 - This directory holds the architecture decision records (ADRs) of REFORGEON, the official name the maintainer chose on 2026-11-28; the project was called PS2-REFORGE before, and the ADRs below keep that name where they were written under it.
 - Each ADR has a status: **Accepted** (approved by the maintainers) or **Proposed** (awaiting approval). Where an ADR has both, the part that is Proposed is named in the table.
-- No code exists yet; ADRs describe decisions and planned design, not implemented behaviour.
+- ADRs describe decisions and planned design. They are not a statement of what is implemented or supported; `docs/research/00-estado-atual.md` records the implemented state on 2026-11-28.
 - Names, states, commands and formats are defined in [`../sdds/000-shared-definitions.md`](../sdds/000-shared-definitions.md); research is in [`../research/index.md`](../research/index.md).
 
 ## Index
@@ -23,8 +23,13 @@
 | [0010](0010-slint-generated-unsafe.md) | `unsafe_code` lint level for the Slint application crate | Accepted | `reforge-app` alone uses `deny` instead of `forbid` because Slint-generated code cannot compile under `forbid`; own code stays free of `unsafe` |
 | [0011](0011-distribution-and-updates.md) | Distribution, signing and updates | Accepted | Portable Windows archive first, per-user Inno Setup installer after re-verification, unsigned and labelled, draft-only release; the update flow is EPIC-023 |
 | [0012](0012-launcher-auto-update.md) | Launcher auto-update | Proposed | Opt-in automatic update, off by default; a minisign signature over a small manifest is the one trust root, keys built in, applied at start by a journaled swap with rollback, no telemetry and no new HTTP crate |
-| [0013](0013-gpl-licence-and-native-engine.md) | GPL-3.0 licence and provenance rules for the native engine | Proposed | Proposes GPL-3.0-or-later for project code (`reforge-app` GPL-3.0-only) and provenance rules for any ported code; nothing changes until it is accepted and the switch is done, ADR-0001 applies meanwhile |
-| [0014](0014-native-engine-architecture.md) | Native engine architecture and migration route | Proposed | Staged mix: import the C++ engine unchanged first, keep it a separate child process, add Rust modules and PCSX2 ports later one at a time with a recorded go or no-go; plan in EPIC-026 |
+| [0013](0013-gpl-licence-and-native-engine.md) | GPL-3.0 licence and provenance rules for the native engine | Accepted in part; switch date and first pilot Proposed | GPL-3.0-or-later for project code (`reforge-app` GPL-3.0-only), provenance rules for any ported code, and GPL code ported only as an approved pilot; the code's licence has not changed and ADR-0001 applies until the switch is done |
+| [0014](0014-native-engine-architecture.md) | Native engine architecture and migration route | Accepted; snapshots, prebuilt libraries and the fork's fate Proposed | Staged mix: import the C++ engine unchanged as one import commit, keep it a separate child process, add Rust modules and ports later one at a time with a recorded go or no-go; plan in EPIC-026 |
+| [0015](0015-universal-platform-direction.md) | Universal platform direction, console order and layers | Accepted; contract details fixed by EPIC-031 | PlayStation 2 on Windows first, then Linux and macOS, then Android as a build target, then PlayStation Portable; layered architecture with guest, host and target as separate terms |
+| [0016](0016-psp-runtime-and-user-keys.md) | PlayStation Portable support with an own Rust runtime and user-supplied keys | Accepted | New Rust recompiler and runtime from permissive sources, PPSSPP as oracle only, decryption keys supplied by the user and never stored in the repository |
+| [0017](0017-c-code-in-the-new-runtime.md) | Exceptions to Rust by default: generated C, SDL3 and FFmpeg | Accepted | Rust for all new code; the register of exceptions is the imported C++ engine, generated C game code, and one FFI crate each for SDL3 and FFmpeg |
+| [0018](0018-android-is-a-build-target.md) | Android is a build target, not a launcher platform | Accepted | The desktop launcher cross-builds and exports a package; nothing is compiled or generated on the device; a measured go or no-go comes first |
+| [0019](0019-technical-identifiers.md) | Technical identifiers use the name reforgeon | Accepted; bundle identifier Proposed | Crates, programs, data directory, assets and environment variables are renamed in one mechanical epic with a data-directory migration; published versions keep their names |
 
 ## Deferred decisions
 
@@ -32,9 +37,11 @@ These decisions are not taken. Each one shall get an ADR before the work that de
 
 | Decision | Why deferred | Needed before |
 | --- | --- | --- |
-| Trademark and legal review of the name REFORGEON, and whether to rename technical identifiers | The name was chosen on 2026-11-28; the review has not happened; crate, binary and data-folder names still use the old name | The public-platform phase |
-| Long-term renderer | Frame time is probably dominated by the graphics side, not by CPU translation; needs measurement | Phase 5 (modern runtime) |
+| Trademark and legal review of the name REFORGEON | The name was chosen on 2026-11-28; the review has not happened. The rename of technical identifiers is decided by ADR-0019 | The first release that is announced publicly |
+| Long-term renderer of the PlayStation 2 runtime | Frame time is probably dominated by the graphics side, not by CPU translation; needs measurement | The Android go or no-go of EPIC-034, or the first measured performance target |
 | Plugin model | Depends on the stable contract and on how Slint's licence options constrain a plugin API | Phase 6 (modding and extensions) |
 | Public compatibility database | Needs a data policy and hosting decision; reports are metadata only | The public-platform phase |
-| Own Rust engine gate | The criteria G1 to G8 are proposed in the architecture overview; they need approval as an ADR | Phase 4 (Rust recompilation infrastructure) |
+| Gate for replacing PlayStation 2 engine modules with Rust | The criteria G1 to G8 are proposed in the architecture overview and the parity rule is in ADR-0014; they need approval as an ADR | The first proposed module replacement |
+| Third console | ADR-0015 plans two consoles only | After milestone M-F of ADR-0015 |
+| Signing and notarisation of the macOS launcher | Needs the maintainer's enrolment in the vendor's developer programme | The macOS milestone (EPIC-033) |
 | Own engine back-end choice | Cranelift, emitted C with an embedded compiler, or LLVM; decided by spike S2 and the gate | After the gate is passed |

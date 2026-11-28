@@ -13,7 +13,13 @@ This is an engineering record, not legal advice. Questions for a lawyer are list
 
 ## Status
 
-**Proposed.** The maintainers chose the move to GPL-3.0. The variant, conditions, date and rules below still need their approval.
+**Accepted in part** on 2026-11-28 (maintainer, planning interview).
+
+- **Accepted:** the move to the GPL; the variant of section 1 (`GPL-3.0-or-later` for project code, `GPL-3.0-only` for `reforge-app`); every project crate and `extensions/gh3` move together; the provenance rules of section 4.
+- **Accepted with one added limit:** reimplementation from specifications and permissively licensed sources stays the default. Code under the GPL is ported only as an approved pilot: one named unit per task, at a fixed commit, with its provenance record. This limit also applies after the switch.
+- **Still Proposed:** the date of the switch and whether legal advice comes first (decision 7 of `docs/plans/026-decisions.md`), and the start of the first pilot (decision 8).
+
+The licence of the code has **not** changed. Until the switch conditions below are met, ADR-0001 applies in full, including rule 5.
 
 **Deciders:** the maintainers.
 

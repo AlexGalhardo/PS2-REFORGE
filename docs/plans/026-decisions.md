@@ -4,6 +4,22 @@ The direction is already decided: the engine becomes native project code, the pr
 
 **Only decisions 1 to 3 block Delivery 1.** Delivery 1 adds no PCSX2 code and does not change the project's licence. Today's engine and EPIC-025 keep working. The other decisions can wait until their step.
 
+## Answers of 2026-11-28
+
+The maintainer answered these in the planning interview of 2026-11-28. The questions below stay as the record of what was asked.
+
+| Id | Answer |
+| --- | --- |
+| 1 | **Yes.** The staged plan of ADR-0014 is accepted. |
+| 2 | **C: one import commit** that credits every author and links to the fork's history. |
+| 3 | Not applicable: option C needs no exception to linear history. |
+| 5 | **GPL-3.0-or-later** for project code, **GPL-3.0-only** for the app. |
+| 6 | **Move them all.** |
+| 8 | Reimplementation stays the default. A port of GPL code is allowed only as an approved pilot, one named unit per task (ADR-0013, status section). No pilot is approved yet. |
+| 4, 7, 9, 10 | Open. Each is asked before its own step. |
+
+The checks that must pass before any engine code is imported are unchanged: the credits merged in the fork, the libchdr credit fixed, and the source of the memory-card code cleared.
+
 ## Needed for Delivery 1
 
 | Id | Question | Recommendation |

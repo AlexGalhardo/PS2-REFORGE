@@ -11,7 +11,9 @@
 
 ## Status
 
-**Proposed.** The maintainers chose the direction: native code that the project maintains itself. The route, the import method and the one-time exception to linear history still need their approval.
+**Accepted** on 2026-11-28 (maintainer, planning interview), with one change to section 7: the engine is imported as **one import commit** that credits every author and links to the fork's history (option C of decision 2 in `docs/plans/026-decisions.md`). No history is rewritten, so no exception to linear history is needed and decision 3 does not apply.
+
+**Still Proposed:** publishing engine snapshots from this repository (decision 4), prebuilt engine libraries (decision 9) and freezing or archiving the fork (decision 10). Each is decided before its own step.
 
 **Deciders:** the maintainers.
 
@@ -97,8 +99,8 @@ No effort estimate is given, because no pilot has been measured.
 
 - **Source commit.** Before the import, a new reviewed commit in the fork combines `e3d07ac`, `28dd251` and the notice corrections required by EPIC-026. It gets a new tag. `reforge/base` is never rewritten and existing tags never move.
 - **Content.** The check covers every file version the import would bring in, not only the current files. Game patches, unlicensed files and other disallowed content stay out.
-- **Method.** EPIC-026 section 6.5 compares the methods. The recommended one uses git's own `filter-branch` in a throwaway copy, so it adds no tool. It keeps authors and dates, but changes commit hashes and drops commit signatures. The unchanged fork and its backup bundle keep the originals.
-- **Landing.** Project rules require linear history, and their recorded limit for GitHub rebase merges is 100 commits. The history import therefore needs a one-time, approved merge commit in its own pull request to `main`. It cannot go through a release branch. If this is refused, use one import commit that lists every author and links to the fork's history.
+- **Method.** EPIC-026 section 6.5 compares the methods. The maintainer chose **one import commit** (2026-11-28): it adds the files and notices under `engine/`, lists every author of the fork's history and links to the source commit. Line-by-line history stays in the unchanged fork and its backup bundle. The import commit is never described as the original authorship of the code.
+- **Landing.** The import commit goes through the normal release branch with linear history. The history-preserving methods (`git filter-branch`, `git filter-repo`) and their one-time merge commit are not used.
 - **Pin.** The current format already has a commit, archive URL, size, hash and toolchain. No new source kind or contract version is needed. The new pin names a commit of this repository.
 - **Snapshot.** Archive only the `engine/` tree, with a fixed time (`git archive --mtime=<fixed time>`). Without `--mtime`, git uses the current time when it archives a tree, so the bytes change. The published file and its hash are the reference, because gzip versions can differ.
 - **Release channel.** The launcher updater reads `releases/latest`. Publish engine snapshots as pre-releases with `--latest=false`, use an `engine-*` tag, and then check that `latest` still points to the launcher release. An engine tag must not match `v*.*.*`.

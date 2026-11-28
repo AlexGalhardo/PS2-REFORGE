@@ -22,7 +22,7 @@ The rebuilt program is created on your machine from your disc and stays there. T
 
 ## Trademarks and affiliation
 
-REFORGEON is not affiliated with, endorsed by or sponsored by Sony Interactive Entertainment or any game publisher. PlayStation, PS2 and game titles are trademarks of their owners and appear on this site only as plain text to describe compatibility. The site uses no console or game logos, controller symbols or game art.
+REFORGEON is not affiliated with, endorsed by or sponsored by Sony Interactive Entertainment, Microsoft, Nintendo, Google or any game publisher. PlayStation, PS2, Xbox, Nintendo, Android and game titles are trademarks of their owners. They appear on this site only as plain text, to name things, and never to state or suggest compatibility, support or approval. The site uses no console or game logos, controller symbols or game art.
 
 ## Privacy
 

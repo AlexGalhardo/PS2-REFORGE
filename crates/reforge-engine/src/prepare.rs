@@ -7,8 +7,8 @@
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::error::EngineError;
 use crate::events::LogStream;
@@ -500,12 +500,13 @@ impl SystemTarExtractor {
 		cancel: &AtomicBool,
 		lines: &mut Vec<String>,
 	) -> Result<(), EngineError> {
+		let scratch = tar_scratch_dir(cwd)?;
 		let spec = ProcessSpec {
 			program: self.tar.clone(),
 			args,
 			cwd: cwd.to_path_buf(),
 			path_dirs: Vec::new(),
-			scratch: tar_scratch_dir(cwd),
+			scratch,
 			jobs: None,
 			scale: None,
 		};
@@ -537,17 +538,53 @@ impl SystemTarExtractor {
 	}
 }
 
-/// Scratch directory for one tar run: a sibling of `cwd`, never inside it, so extraction
-/// into `cwd` can neither see nor overwrite it and the destination holds only members.
-fn tar_scratch_dir(cwd: &Path) -> PathBuf {
+/// Creates the scratch directory for one tar run: a sibling of `cwd`, never inside it, so
+/// extraction into `cwd` can neither see nor overwrite it and the destination holds only
+/// members. The directory is created exclusively under a unique name (pid, clock, counter);
+/// an existing entry of any kind, a link included, is never accepted. A destination without
+/// a parent is refused rather than given a predictable scratch in the system temp directory.
+fn tar_scratch_dir(cwd: &Path) -> Result<PathBuf, EngineError> {
+	static COUNTER: AtomicU64 = AtomicU64::new(0);
+	let refuse = |why: &str| EngineError::Unpack(format!("no safe scratch directory: {why}"));
 	let name = cwd
 		.file_name()
-		.map_or_else(|| "root".to_owned(), |n| n.to_string_lossy().into_owned());
+		.ok_or_else(|| refuse("destination has no name"))?
+		.to_string_lossy()
+		.into_owned();
 	let parent = cwd
 		.parent()
 		.filter(|p| !p.as_os_str().is_empty())
-		.map_or_else(std::env::temp_dir, Path::to_path_buf);
-	parent.join(format!("{name}.tar-scratch-{}", std::process::id()))
+		.ok_or_else(|| refuse("destination has no parent directory"))?;
+	let pid = std::process::id();
+	let nanos = SystemTime::now()
+		.duration_since(UNIX_EPOCH)
+		.map_or(0, |d| d.as_nanos());
+	let candidates = (0..SCRATCH_ATTEMPTS).map(|_| {
+		let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+		format!("{name}.tar-scratch-{pid}-{nanos:x}-{n}")
+	});
+	create_exclusive_dir(parent, candidates)
+}
+
+const SCRATCH_ATTEMPTS: usize = 16;
+
+/// Creates the first candidate that does not exist yet, with `create_dir` (which fails on an
+/// existing file, directory or link), and leaves every existing entry untouched.
+fn create_exclusive_dir(
+	parent: &Path,
+	candidates: impl Iterator<Item = String>,
+) -> Result<PathBuf, EngineError> {
+	for candidate in candidates {
+		let path = parent.join(candidate);
+		match fs::create_dir(&path) {
+			Ok(()) => return Ok(path),
+			Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+			Err(e) => return Err(EngineError::io("creating the tar scratch directory", &e)),
+		}
+	}
+	Err(EngineError::Unpack(
+		"no safe scratch directory: every candidate name exists".into(),
+	))
 }
 
 impl Extractor for SystemTarExtractor {
@@ -887,10 +924,37 @@ mod tests {
 	fn tar_scratch_sits_outside_the_destination() {
 		let dir = tempfile::tempdir().unwrap();
 		let dest = dir.path().join("dest");
-		let scratch = tar_scratch_dir(&dest);
+		let scratch = tar_scratch_dir(&dest).unwrap();
+		assert!(scratch.is_dir());
 		assert!(!scratch.starts_with(&dest), "{}", scratch.display());
 		assert_eq!(scratch.parent(), dest.parent());
 		assert_ne!(scratch, dest);
+		let second = tar_scratch_dir(&dest).unwrap();
+		assert_ne!(scratch, second);
+	}
+
+	#[test]
+	fn tar_scratch_refuses_a_destination_without_a_parent() {
+		assert!(tar_scratch_dir(Path::new("")).is_err());
+		assert!(tar_scratch_dir(Path::new("/")).is_err());
+		assert!(tar_scratch_dir(Path::new("rel")).is_err());
+	}
+
+	#[test]
+	fn tar_scratch_never_accepts_an_existing_entry() {
+		let dir = tempfile::tempdir().unwrap();
+		fs::create_dir(dir.path().join("s-a")).unwrap();
+		fs::write(dir.path().join("s-a").join("keep"), b"x").unwrap();
+		fs::write(dir.path().join("s-b"), b"file").unwrap();
+		let made = create_exclusive_dir(
+			dir.path(),
+			["s-a", "s-b", "s-c"].iter().map(|s| (*s).to_owned()),
+		)
+		.unwrap();
+		assert_eq!(made, dir.path().join("s-c"));
+		assert!(dir.path().join("s-a").join("keep").is_file());
+		let none = create_exclusive_dir(dir.path(), ["s-a", "s-b"].iter().map(|s| (*s).to_owned()));
+		assert!(none.is_err());
 	}
 
 	/// One-member ustar archive, built by hand so the test needs no archiver.

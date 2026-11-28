@@ -427,11 +427,13 @@ pub(crate) mod copy {
 			temp: temp_in(dir),
 			size: 0,
 			sha256: String::new(),
-			armed: true,
+			armed: false,
 		};
 		let mut writer = ops
 			.create_temp(&staged.temp)
 			.map_err(|e| write_failure(&e))?;
+		// Only now is the file ours: when the name was taken, the file there is not removed.
+		staged.armed = true;
 		let mut hasher = Sha256::new();
 		let mut buffer = vec![0_u8; COPY_CHUNK];
 		let mut total: u64 = 0;
@@ -841,6 +843,8 @@ mod tests {
 		struct TestOps {
 			/// The temporary writer reports a full disk after this many bytes.
 			disk_full_after: Option<usize>,
+			/// A foreign file takes the temporary name just before it is created.
+			temp_taken: bool,
 			/// `rename` fails.
 			rename_fails: bool,
 			/// `hard_link` fails with this kind.
@@ -887,6 +891,9 @@ mod tests {
 
 		impl CopyOps for TestOps {
 			fn create_temp(&self, path: &Path) -> io::Result<Box<dyn SyncWrite>> {
+				if self.temp_taken {
+					fs::write(path, b"foreign")?;
+				}
 				match self.disk_full_after {
 					Some(left) => {
 						let inner = RealCopyOps.create_new(path)?;
@@ -924,6 +931,24 @@ mod tests {
 			fn sync_dir(&self, dir: &Path) -> io::Result<()> {
 				RealCopyOps.sync_dir(dir)
 			}
+		}
+
+		#[test]
+		fn a_foreign_file_with_the_temporary_name_is_never_removed() {
+			let dir = dir();
+			let ops = TestOps {
+				temp_taken: true,
+				..TestOps::default()
+			};
+			let err = copy_staged_with(&ops, &mut Cursor::new(b"abc"), dir.path(), 64)
+				.expect_err("the name is taken");
+			assert_eq!(err.code(), Some("RF-IO-005"));
+			let names = listing(dir.path());
+			assert_eq!(names.len(), 1, "the foreign file stays: {names:?}");
+			assert_eq!(
+				fs::read(dir.path().join(&names[0])).expect("foreign"),
+				b"foreign"
+			);
 		}
 
 		struct Pattern {

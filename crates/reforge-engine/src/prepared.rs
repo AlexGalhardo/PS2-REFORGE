@@ -36,8 +36,26 @@ pub(crate) struct SnapshotRecord {
 pub(crate) struct ToolchainRecord {
 	pub(crate) name: String,
 	pub(crate) archive_sha256: String,
+	/// `ok` for archives unpacked by this crate; otherwise the path, relative to the engine
+	/// root, of the file the engine's scripts leave behind when the archive is installed.
 	pub(crate) marker: String,
+	/// Seeded copy of the archive under `downloads/`; empty when none was seeded.
+	#[serde(default)]
+	pub(crate) file: String,
+	/// Size of the seeded copy; zero when none was seeded.
+	#[serde(default)]
+	pub(crate) size_bytes: u64,
 }
+
+impl ToolchainRecord {
+	/// Path of the marker relative to the engine root, when the scripts leave one.
+	pub(crate) fn marker_path(&self) -> Option<&str> {
+		(self.marker != "ok").then_some(self.marker.as_str())
+	}
+}
+
+/// Folder of the seeded archives, relative to the engine root.
+pub(crate) const SEED_DIR: &str = "downloads";
 
 /// A translator tool that must exist for the engine to be usable.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -104,13 +122,26 @@ pub(crate) fn read_record(engine_root: &Path) -> Result<Option<PreparedRecord>, 
 		.tree
 		.iter()
 		.map(|e| e.path.as_str())
-		.chain(rec.tools.iter().map(|t| t.path.as_str()));
+		.chain(rec.tools.iter().map(|t| t.path.as_str()))
+		.chain(
+			rec.toolchain
+				.iter()
+				.filter_map(ToolchainRecord::marker_path),
+		);
 	for p in paths {
 		if !is_confined_relative(p) {
 			return Err(EngineError::NotPrepared(
 				"preparation record names a path outside the engine root".into(),
 			));
 		}
+	}
+	// A seeded archive is a plain file name inside `downloads/`.
+	if rec.toolchain.iter().any(|t| {
+		!t.file.is_empty() && (t.file.contains(['/', '\\', ':']) || t.file.starts_with('.'))
+	}) {
+		return Err(EngineError::NotPrepared(
+			"preparation record names a seeded archive outside downloads".into(),
+		));
 	}
 	Ok(Some(rec))
 }

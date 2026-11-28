@@ -8,7 +8,9 @@ use crate::contract::{Engine, EngineRef, RunCtx};
 use crate::disc::link_into_engine_root;
 use crate::error::EngineError;
 use crate::events::{EngineEvent, StageName};
-use crate::launcher::{Launcher, PortScriptLauncher, RunLayout, runner_relative_path};
+use crate::launcher::{
+	Launcher, PortScriptLauncher, RunLayout, SetupScripts, runner_relative_path,
+};
 use crate::manifest::{BuildEnd, MANIFEST_FILE, finalize_outputs, write_manifest};
 use crate::pin::{EnginePin, PinSet};
 use crate::prepare::{ArtifactSource, CurlSource, Extractor, SystemTarExtractor};
@@ -27,6 +29,9 @@ pub struct NativeRecompEngine {
 	pub(crate) launcher: Box<dyn Launcher>,
 	pub(crate) source: Box<dyn ArtifactSource>,
 	pub(crate) extractor: Box<dyn Extractor>,
+	/// The engine's own set-up scripts; `None` unpacks toolchain archives in this crate
+	/// (the fake engines of the test suite).
+	pub(crate) scripts: Option<SetupScripts>,
 }
 
 /// Folders the engine script deletes and rebuilds per game, relative to the engine root.
@@ -132,7 +137,17 @@ impl NativeRecompEngine {
 			launcher,
 			source,
 			extractor,
+			scripts: None,
 		})
+	}
+
+	/// Prepares through the engine's own scripts instead of unpacking toolchain archives here:
+	/// archives are verified, seeded under `downloads/`, then `scripts/portable.ps1` and
+	/// `scripts/setup.sh --native-only` install them with no network use.
+	#[must_use]
+	pub fn with_scripts(mut self, scripts: SetupScripts) -> Self {
+		self.scripts = Some(scripts);
+		self
 	}
 
 	/// The pin this engine was created for.

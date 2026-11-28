@@ -8,13 +8,14 @@ use crate::contract::RunCtx;
 use crate::error::EngineError;
 use crate::events::EngineEvent;
 use crate::hash::sha256_file;
+use crate::launcher::SetupScripts;
 use crate::manifest::now_rfc3339;
 use crate::native::NativeRecompEngine;
-use crate::pin::PinnedArchive;
+use crate::pin::{ArchiveStage, PinnedArchive};
 use crate::prepare::validate_listing;
 use crate::prepared::{
-	EngineRefRecord, PreparedRecord, SnapshotRecord, ToolchainRecord, scan_tree, verify_tree,
-	write_record,
+	EngineRefRecord, PreparedRecord, SEED_DIR, SnapshotRecord, ToolchainRecord, scan_tree,
+	verify_tree, write_record,
 };
 use crate::types::{EngineDirs, EngineState, EngineStatus, PrepareRequest};
 
@@ -121,16 +122,21 @@ impl NativeRecompEngine {
 		let downloads = dirs.cache_root.join("downloads");
 		fs::create_dir_all(&downloads)
 			.map_err(|e| EngineError::io("creating the download cache", &e))?;
-		let toolchain: &[PinnedArchive] = self
-			.pin
-			.toolchain
-			.get(std::env::consts::OS)
-			.map_or(&[], Vec::as_slice);
+		// The engine's scripts only support Windows archives; the fake engines use the host's.
+		let os = if self.scripts.is_some() {
+			"windows"
+		} else {
+			std::env::consts::OS
+		};
+		let toolchain: &[PinnedArchive] = self.pin.toolchain.get(os).map_or(&[], Vec::as_slice);
 		let mut local = Vec::new();
 		for item in std::iter::once(&self.pin.snapshot).chain(toolchain) {
 			local.push(self.obtain(item, &downloads, offline, ctx)?);
 		}
 		let partial = partial_dir(&dirs.engine_root)?;
+		if let Some(scripts) = &self.scripts {
+			return self.prepare_with_scripts(scripts, &local, toolchain, &partial, dirs, ctx);
+		}
 		let built = self.unpack_all(&local, toolchain, &partial, ctx);
 		if built.is_err() {
 			// A partial tree is never kept: it would look like progress.
@@ -237,6 +243,7 @@ impl NativeRecompEngine {
 		let listing = self.extractor.list(snapshot, ctx.cancel)?;
 		validate_listing(&listing)?;
 		self.extractor.extract(snapshot, partial, ctx.cancel)?;
+		hoist_top_directory(partial, &self.snapshot_prefix())?;
 		check_cancel(ctx)?;
 		let tree = scan_tree(partial)?;
 		let mut records = Vec::new();
@@ -251,6 +258,8 @@ impl NativeRecompEngine {
 				name: pinned.name.clone(),
 				archive_sha256: pinned.sha256.clone(),
 				marker: "ok".into(),
+				file: String::new(),
+				size_bytes: 0,
 			});
 		}
 		let record = PreparedRecord {
@@ -265,5 +274,166 @@ impl NativeRecompEngine {
 			tools: Vec::new(),
 		};
 		write_record(partial, &record)
+	}
+}
+
+/// Probe file of a portable archive, relative to its folder under `tools/portable`
+/// (`scripts/portable.ps1` at the pinned commit).
+const PORTABLE_PROBES: [(&str, &str); 6] = [
+	("llvm-mingw", "bin/clang++.exe"),
+	("cmake", "bin/cmake.exe"),
+	("ninja", "ninja.exe"),
+	("python", "python.exe"),
+	("mingit", "usr/bin/sh.exe"),
+	("busybox", "busybox.exe"),
+];
+
+/// File each library archive leaves behind, relative to the engine root
+/// (`scripts/fetch_*.sh` and `scripts/setup.sh` at the pinned commit).
+const SETUP_PROBES: [(&str, &str); 3] = [
+	(
+		"wgpu-native",
+		"third_party/wgpu-native/lib/libwgpu_native.a",
+	),
+	("sdl2", "third_party/sdl2/lib/libSDL2.dll.a"),
+	("dxc", "third_party/dxc/dxcompiler.dll"),
+];
+
+/// Moves the children of `dir/<name>` up into `dir` when that is the only entry of `dir`:
+/// the snapshot archive wraps the tree in one folder named after the commit.
+fn hoist_top_directory(dir: &Path, name: &str) -> Result<(), EngineError> {
+	let top = dir.join(name);
+	if !top.is_dir() {
+		return Ok(());
+	}
+	let count = fs::read_dir(dir)
+		.map_err(|e| EngineError::io("listing the unpacked snapshot", &e))?
+		.count();
+	if count != 1 {
+		return Ok(());
+	}
+	let moving = dir.join(".hoisting");
+	fs::rename(&top, &moving).map_err(|e| EngineError::io("unwrapping the snapshot", &e))?;
+	let children = fs::read_dir(&moving)
+		.map_err(|e| EngineError::io("unwrapping the snapshot", &e))?
+		.collect::<Result<Vec<_>, _>>()
+		.map_err(|e| EngineError::io("unwrapping the snapshot", &e))?;
+	for child in children {
+		fs::rename(child.path(), dir.join(child.file_name()))
+			.map_err(|e| EngineError::io("unwrapping the snapshot", &e))?;
+	}
+	fs::remove_dir(&moving).map_err(|e| EngineError::io("unwrapping the snapshot", &e))
+}
+
+/// The record of one archive installed by the engine's scripts.
+fn script_record(archive: &PinnedArchive) -> Result<ToolchainRecord, EngineError> {
+	let marker = match archive.stage {
+		ArchiveStage::Portable => PORTABLE_PROBES
+			.iter()
+			.find(|(name, _)| *name == archive.name)
+			.map(|_| format!("tools/portable/{}/.installed", archive.name)),
+		ArchiveStage::Setup => SETUP_PROBES
+			.iter()
+			.find(|(name, _)| *name == archive.name)
+			.map(|(_, path)| (*path).to_owned()),
+	}
+	.ok_or_else(|| {
+		EngineError::Unpack(format!(
+			"no install check is known for toolchain archive {}",
+			archive.name
+		))
+	})?;
+	Ok(ToolchainRecord {
+		name: archive.name.clone(),
+		archive_sha256: archive.sha256.clone(),
+		marker,
+		file: archive.file.clone(),
+		size_bytes: archive.size_bytes,
+	})
+}
+
+impl NativeRecompEngine {
+	/// The folder the snapshot archive wraps its files in.
+	fn snapshot_prefix(&self) -> String {
+		format!(
+			"{}-{}",
+			self.pin.snapshot.name,
+			self.pin.commit.get(..7).unwrap_or(&self.pin.commit)
+		)
+	}
+
+	/// Unpacks the snapshot into `partial` and copies every verified toolchain archive to
+	/// `partial/downloads/<file>`, where both engine scripts look for a file saved by hand.
+	/// Returns the tree of the snapshot files (taken before anything else is added).
+	fn stage_and_seed(
+		&self,
+		local: &[PathBuf],
+		toolchain: &[PinnedArchive],
+		partial: &Path,
+		ctx: &mut RunCtx<'_>,
+	) -> Result<Vec<crate::prepared::TreeEntry>, EngineError> {
+		remove_if_present(partial)?;
+		fs::create_dir_all(partial)
+			.map_err(|e| EngineError::io("creating the partial directory", &e))?;
+		let (snapshot, archives) = local
+			.split_first()
+			.ok_or_else(|| EngineError::Unpack("no archives to unpack".into()))?;
+		let listing = self.extractor.list(snapshot, ctx.cancel)?;
+		validate_listing(&listing)?;
+		self.extractor.extract(snapshot, partial, ctx.cancel)?;
+		hoist_top_directory(partial, &self.snapshot_prefix())?;
+		check_cancel(ctx)?;
+		let tree = scan_tree(partial)?;
+		let seed = partial.join(SEED_DIR);
+		fs::create_dir_all(&seed)
+			.map_err(|e| EngineError::io("creating the seeded downloads folder", &e))?;
+		for (path, pinned) in archives.iter().zip(toolchain) {
+			check_cancel(ctx)?;
+			let target = seed.join(&pinned.file);
+			fs::copy(path, &target)
+				.map_err(|e| EngineError::io("seeding a verified archive", &e))?;
+		}
+		Ok(tree)
+	}
+
+	/// Script-driven preparation, after every archive was obtained and verified.
+	fn prepare_with_scripts(
+		&self,
+		_scripts: &SetupScripts,
+		local: &[PathBuf],
+		toolchain: &[PinnedArchive],
+		partial: &Path,
+		dirs: &EngineDirs,
+		ctx: &mut RunCtx<'_>,
+	) -> Result<EngineStatus, EngineError> {
+		let staged = self.stage_and_seed(local, toolchain, partial, ctx);
+		let tree = match staged {
+			Ok(tree) => tree,
+			Err(e) => {
+				// A partial tree is never kept: it would look like progress.
+				let _ = fs::remove_dir_all(partial);
+				return Err(e);
+			}
+		};
+		remove_if_present(&dirs.engine_root)?;
+		fs::rename(partial, &dirs.engine_root)
+			.map_err(|e| EngineError::io("publishing the engine directory", &e))?;
+		let records = toolchain
+			.iter()
+			.map(script_record)
+			.collect::<Result<Vec<_>, _>>()?;
+		let record = PreparedRecord {
+			schema_version: 1,
+			engine_ref: EngineRefRecord::of(&self.engine_ref),
+			prepared_at: now_rfc3339(),
+			snapshot: SnapshotRecord {
+				sha256: self.pin.snapshot.sha256.clone(),
+				tree,
+			},
+			toolchain: records,
+			tools: Vec::new(),
+		};
+		write_record(&dirs.engine_root, &record)?;
+		self.status(dirs)
 	}
 }

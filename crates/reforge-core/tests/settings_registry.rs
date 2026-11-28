@@ -51,6 +51,8 @@ fn parse_row(cells: &[&str]) -> Result<Row, String> {
 		value_type = "text".into();
 	} else if let Some(range) = ty.strip_prefix("integer, ") {
 		value_type = "int".into();
+		// `0 or A to B`: zero is also valid and the registry reports A as the minimum.
+		let range = range.strip_prefix("0 or ").unwrap_or(range);
 		let (lo, hi) = range
 			.split_once(" to ")
 			.ok_or_else(|| format!("{key}: bad range {range}"))?;

@@ -418,6 +418,12 @@ File `config.toml` in the data directory (global) and `games/<GameId>/settings.t
 | `overlay.opacity` | integer, 30 to 100 | `80` | global | Panel opacity, percent |
 | `overlay.reduced_motion` | boolean | `false` | global | No animated transitions or smoothing in the graph |
 | `overlay.high_contrast` | boolean | `false` | global | Opaque panel, strong borders and focus ring |
+| `video.window_mode` | enum `windowed`, `borderless`, `fullscreen` | `"windowed"` | global and per game | Window mode. When set, it wins over `run.fullscreen`, and `config list` shows `run.fullscreen` with the source of `video.window_mode` |
+| `video.resolution` | string | `"1280x720"` | global and per game | Window size in windowed mode, `WxH` in plain decimal digits, 640x480 to 7680x4320 |
+| `video.aspect` | enum `auto`, `4:3`, `16:9`, `stretch` | `"auto"` | global and per game | Output aspect handling; widescreen works only for titles that support it |
+| `video.vsync` | boolean | `true` | global and per game | Vertical sync |
+| `video.fps_limit` | integer, 0 or 20 to 360 | `0` | global and per game | Presentation cap. `0` matches the title rate; below the title rate it is not applied by the runtime; applied only when the runtime confirms the capability |
+| `video.frame_pacing` | enum `auto`, `late`, `early` | `"auto"` | global and per game | When the limiter waits relative to presenting |
 
 `reforge config unset` removes a stored value; the `scan` of `paths.library_dirs` runs only on an explicit `reforge library scan` or from the GUI, never as a side effect of another command.
 

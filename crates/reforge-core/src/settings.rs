@@ -107,10 +107,17 @@ enum Kind {
 		min: i64,
 		max: i64,
 	},
+	/// `0` or `min` to `max`; the registry reports `min` and `max` only.
+	IntOrZero {
+		min: i64,
+		max: i64,
+	},
 	Bool,
 	Choice(&'static [&'static str]),
 	/// `""` or up to three [`CHORD_BUTTONS`] joined by `+`.
 	Chord,
+	/// `WxH` inside the window size limits.
+	Resolution,
 }
 
 /// Gamepad button names a chord may use (`overlay.gamepad_chord`).
@@ -134,6 +141,8 @@ const OVERLAY_HOTKEYS: &[&str] = &[
 	"Tab",
 	"Backquote",
 ];
+const RESOLUTION_WIDTH: (i64, i64) = (640, 7680);
+const RESOLUTION_HEIGHT: (i64, i64) = (480, 4320);
 const CHORD_MAX_BUTTONS: usize = 3;
 
 #[derive(Clone, Copy)]
@@ -319,6 +328,37 @@ const KEYS: &[KeyDef] = &[
 		Default::Bool(false),
 		false,
 	),
+	key(
+		"video.window_mode",
+		Kind::Choice(&["windowed", "borderless", "fullscreen"]),
+		Default::Text("windowed"),
+		true,
+	),
+	key(
+		"video.resolution",
+		Kind::Resolution,
+		Default::Text("1280x720"),
+		true,
+	),
+	key(
+		"video.aspect",
+		Kind::Choice(&["auto", "4:3", "16:9", "stretch"]),
+		Default::Text("auto"),
+		true,
+	),
+	key("video.vsync", Kind::Bool, Default::Bool(true), true),
+	key(
+		"video.fps_limit",
+		Kind::IntOrZero { min: 20, max: 360 },
+		Default::Int(0),
+		true,
+	),
+	key(
+		"video.frame_pacing",
+		Kind::Choice(&["auto", "late", "early"]),
+		Default::Text("auto"),
+		true,
+	),
 ];
 
 /// What a caller needs to know about one settings key (SDD-000 section 9.1).
@@ -327,6 +367,7 @@ pub struct KeyInfo {
 	pub name: &'static str,
 	/// `bool`, `int`, `choice`, `text`, `commit`, `language` or `path-list`.
 	pub value_type: &'static str,
+	/// Lowest value; for a key that also accepts `0` (`video.fps_limit`) the lowest non-zero one.
 	pub minimum: Option<i64>,
 	pub maximum: Option<i64>,
 	pub choices: &'static [&'static str],
@@ -355,10 +396,12 @@ impl KeyDef {
 		let (value_type, minimum, maximum, choices): (_, _, _, &'static [&'static str]) =
 			match self.kind {
 				Kind::PathList => ("path-list", None, None, &[]),
-				Kind::Text(_) | Kind::Chord => ("text", None, None, &[]),
+				Kind::Text(_) | Kind::Chord | Kind::Resolution => ("text", None, None, &[]),
 				Kind::Commit => ("commit", None, None, &[]),
 				Kind::Language => ("language", None, None, &[]),
-				Kind::Int { min, max } => ("int", Some(min), Some(max), &[]),
+				Kind::Int { min, max } | Kind::IntOrZero { min, max } => {
+					("int", Some(min), Some(max), &[])
+				}
 				Kind::Bool => ("bool", None, None, &[]),
 				Kind::Choice(options) => ("choice", None, None, options),
 			};
@@ -442,6 +485,21 @@ impl KeyDef {
 				Some(s) if is_language_tag(s) => Ok(json!(s)),
 				_ => Err(self.invalid("expected a BCP 47 language tag")),
 			},
+			Kind::IntOrZero { min, max } => {
+				let n = value
+					.as_i64()
+					.ok_or_else(|| self.invalid("expected an integer"))?;
+				if n == 0 || (min..=max).contains(&n) {
+					Ok(json!(n))
+				} else {
+					Err(self.invalid(&format!("expected 0 or {min} to {max}")))
+				}
+			}
+			Kind::Resolution => value
+				.as_str()
+				.and_then(parse_resolution)
+				.map(|(w, h)| json!(format!("{w}x{h}")))
+				.ok_or_else(|| self.invalid("expected WxH from 640x480 to 7680x4320")),
 			Kind::Chord => match value.as_str() {
 				Some(s) if is_chord(s) => Ok(json!(s)),
 				_ => Err(self.invalid("expected up to three gamepad buttons joined by +")),
@@ -469,7 +527,7 @@ impl KeyDef {
 				"false" => Ok(json!(false)),
 				_ => Err(self.invalid("expected true or false")),
 			},
-			Kind::Int { .. } => raw
+			Kind::Int { .. } | Kind::IntOrZero { .. } => raw
 				.trim()
 				.parse::<i64>()
 				.map(|n| json!(n))
@@ -497,6 +555,18 @@ fn is_chord(s: &str) -> bool {
 			.iter()
 			.enumerate()
 			.all(|(i, p)| !parts[..i].contains(p))
+}
+
+/// `WxH` in plain decimal digits, inside the window size limits.
+fn parse_resolution(s: &str) -> Option<(i64, i64)> {
+	let (w, h) = s.split_once('x')?;
+	let plain = |t: &str| (1..=5).contains(&t.len()) && t.bytes().all(|b| b.is_ascii_digit());
+	if !plain(w) || !plain(h) || w.starts_with('0') || h.starts_with('0') {
+		return None;
+	}
+	let (w, h): (i64, i64) = (w.parse().ok()?, h.parse().ok()?);
+	let fits = |n: i64, (lo, hi): (i64, i64)| (lo..=hi).contains(&n);
+	(fits(w, RESOLUTION_WIDTH) && fits(h, RESOLUTION_HEIGHT)).then_some((w, h))
 }
 
 /// `language[-subtag]...`: a 2 to 3 letter primary subtag, then 1 to 8 alphanumeric ones.
@@ -970,6 +1040,12 @@ mod registry {
 				"overlay.opacity",
 				"overlay.reduced_motion",
 				"overlay.high_contrast",
+				"video.window_mode",
+				"video.resolution",
+				"video.aspect",
+				"video.vsync",
+				"video.fps_limit",
+				"video.frame_pacing",
 			]
 		);
 		let dir = tempfile::tempdir().expect("tempdir");
@@ -1196,7 +1272,7 @@ mod tests {
 	fn defaults_follow_the_registry() {
 		let rig = rig();
 		let all = store(&rig).list(None).expect("list");
-		assert_eq!(all.len(), 23);
+		assert_eq!(all.len(), 29);
 		assert!(all.iter().all(|r| r.source == Source::Default));
 		let by_key = |k: &str| all.iter().find(|r| r.key == k).expect("key").value.clone();
 		assert_eq!(by_key("paths.library_dirs"), json!([]));

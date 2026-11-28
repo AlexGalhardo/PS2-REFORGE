@@ -82,7 +82,7 @@ fn the_source_goes_default_global_game_and_back() {
 	let listed = rig.cli(&["--json", "config", "list", "--game", GAME]);
 	assert_eq!(listed.code, 0);
 	let rows = listed.last()["data"].as_array().expect("array").clone();
-	assert_eq!(rows.len(), 23);
+	assert_eq!(rows.len(), 29);
 	rows.iter().for_each(shape);
 	let scale = rows.iter().find(|r| r["key"] == "run.scale").expect("row");
 	assert_eq!(scale["source"], "game");

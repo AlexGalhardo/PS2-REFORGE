@@ -136,6 +136,11 @@ impl Core {
 	}
 }
 
+/// The paused time comes from the game process, so it is never more than the run lasted.
+fn believable_pause(reported_ms: u64, duration_ms: u64) -> u64 {
+	reported_ms.min(duration_ms)
+}
+
 struct RunJob {
 	svc: Arc<Services>,
 	engine: Arc<dyn Engine>,
@@ -241,7 +246,9 @@ impl RunJob {
 
 		// The line is written while the game lock is held, in one call (SDD-040 section 10).
 		let exit_code = outcome.as_ref().ok().and_then(|o| o.exit_code);
-		let paused_ms = sink.take_overlay_report().map_or(0, |r| r.paused_ms);
+		let paused_ms = sink
+			.take_overlay_report()
+			.map_or(0, |r| believable_pause(r.paused_ms, duration_ms));
 		if !matches!(outcome, Err(EngineError::Cancelled))
 			&& let Err(e) = self.append_run_record(&began, duration_ms, exit_code, paused_ms)
 		{
@@ -332,5 +339,16 @@ impl RunJob {
 			.open(reports.join("runs.jsonl"))
 			.and_then(|mut file| file.write_all(line.as_bytes()))
 			.map_err(|e| CoreError::from_io(&e, "append to runs.jsonl"))
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::believable_pause;
+
+	#[test]
+	fn a_reported_pause_never_exceeds_the_run() {
+		assert_eq!(believable_pause(1200, 60_000), 1200);
+		assert_eq!(believable_pause(u64::MAX, 60_000), 60_000);
 	}
 }

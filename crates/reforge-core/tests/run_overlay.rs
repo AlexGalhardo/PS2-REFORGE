@@ -191,7 +191,9 @@ fn a_run_applies_a_valid_event_and_reports_it() {
 	let runs = fs::read_to_string(env.core.layout().reports_dir(&env.id).join("runs.jsonl"))
 		.expect("runs.jsonl");
 	let line: Value = serde_json::from_str(runs.lines().last().expect("a line")).expect("json");
-	assert_eq!(line["paused_ms"], 1200);
+	// The fake says 1200 ms; the record never claims more than the run lasted.
+	let duration = line["duration_ms"].as_u64().expect("duration");
+	assert_eq!(line["paused_ms"], duration.min(1200));
 }
 
 #[test]

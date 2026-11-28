@@ -21,3 +21,7 @@ test-support = []
 [[test]]
 name = "golden"
 required-features = ["test-support"]
+
+[[test]]
+name = "privacy"
+required-features = ["test-support"]

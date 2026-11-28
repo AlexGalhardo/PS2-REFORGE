@@ -225,7 +225,31 @@ pub fn validate_member_path(member: &str) -> Result<(), EngineError> {
 	if member.split(['/', '\\']).any(|c| c == "..") {
 		return bad("parent directory component");
 	}
+	for comp in member.split(['/', '\\']) {
+		if comp != "." && (comp.ends_with('.') || comp.ends_with(' ')) {
+			return bad("component ends in a dot or space");
+		}
+		if is_windows_device_name(comp) {
+			return bad("Windows device name");
+		}
+	}
 	Ok(())
+}
+
+/// Reserved Windows device names, with or without an extension, in any case.
+fn is_windows_device_name(component: &str) -> bool {
+	let stem = component
+		.split('.')
+		.next()
+		.unwrap_or_default()
+		.to_ascii_uppercase();
+	matches!(
+		stem.as_str(),
+		"CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+	) || stem
+		.strip_prefix("COM")
+		.or_else(|| stem.strip_prefix("LPT"))
+		.is_some_and(|n| matches!(n.as_bytes(), [b'1'..=b'9']))
 }
 
 /// Rejects a verbose listing (`tar -tvf`) that holds anything but regular files and
@@ -525,6 +549,16 @@ mod tests {
 			"c:/x",
 			"a/b:stream",
 			"nul\0byte",
+			"con",
+			"a/NUL",
+			"a/aux.txt",
+			"COM1",
+			"lpt9.log",
+			"x/Prn.tar.gz",
+			"dir./x",
+			"a/b ",
+			"trailing.",
+			"a /b",
 		] {
 			assert_eq!(
 				validate_member_path(m).unwrap_err().code(),
@@ -538,6 +572,11 @@ mod tests {
 			"dir/",
 			"..hidden/x",
 			"a/b..c",
+			"./scripts/port.sh",
+			"console/x",
+			"com10",
+			"com0.txt",
+			"lpt/x",
 		] {
 			validate_member_path(m).unwrap();
 		}

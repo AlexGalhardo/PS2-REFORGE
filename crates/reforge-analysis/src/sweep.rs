@@ -4,6 +4,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crate::classify::{InstructionClass, classify_word};
 use crate::elf::ElfInfo;
 use crate::error::ElfError;
+use crate::limits::AnalysisLimits;
+use crate::syscall::{StubCollector, StubDetector, SyscallStubs};
 
 /// Bytes swept between cancellation checks.
 const CANCEL_CHECK_BYTES: usize = 64 * 1024;
@@ -94,6 +96,10 @@ impl InstructionStats {
 pub struct SweepResult {
 	/// Class counts and call/return evidence.
 	pub stats: InstructionStats,
+	/// Kernel-call stubs.
+	pub stubs: SyscallStubs,
+	/// Names of limits that truncated a listing.
+	pub limits_hit: Vec<&'static str>,
 }
 
 fn in_ranges(ranges: &[ExecutableRange], addr: u32) -> bool {
@@ -133,10 +139,13 @@ fn sweep_inner(
 	bytes: &[u8],
 	ranges: &[ExecutableRange],
 	cancel: &AtomicBool,
+	limits: &AnalysisLimits,
 	checkpoint: &mut dyn FnMut(),
 ) -> Result<SweepResult, ElfError> {
 	let mut stats = InstructionStats::default();
 	let mut targets = HashSet::new();
+	let mut detector = StubDetector::default();
+	let mut collector = StubCollector::new(limits.max_syscall_stubs);
 	for range in ranges {
 		let start = usize::try_from(range.file_offset).unwrap_or(usize::MAX);
 		let len = usize::try_from(range.len).unwrap_or(usize::MAX);
@@ -151,6 +160,7 @@ fn sweep_inner(
 			size: bytes.len(),
 		})?;
 		let mut pc = range.vaddr;
+		detector.reset();
 		for block in data.chunks(CANCEL_CHECK_BYTES) {
 			checkpoint();
 			if cancel.load(Ordering::Relaxed) {
@@ -158,7 +168,11 @@ fn sweep_inner(
 			}
 			let (words, _) = block.as_chunks::<4>();
 			for w in words {
-				record(&mut stats, &mut targets, u32::from_le_bytes(*w), pc);
+				let word = u32::from_le_bytes(*w);
+				record(&mut stats, &mut targets, word, pc);
+				if let Some(stub) = detector.push(word, pc) {
+					collector.add(stub);
+				}
 				pc = pc.wrapping_add(4);
 			}
 		}
@@ -167,12 +181,23 @@ fn sweep_inner(
 		.iter()
 		.filter(|&&t| t.is_multiple_of(4) && in_ranges(ranges, t))
 		.count() as u64;
-	Ok(SweepResult { stats })
+	let limits_hit = if collector.capped {
+		vec!["max_syscall_stubs"]
+	} else {
+		Vec::new()
+	};
+	let stubs = collector.finish(stats.syscall_words);
+	Ok(SweepResult {
+		stats,
+		stubs,
+		limits_hit,
+	})
 }
 
 /// Sweeps every executable range of `elf` word by word.
 ///
-/// `cancel` is checked every 64 KiB.
+/// `cancel` is checked every 64 KiB. Stub listing is capped by
+/// `limits.max_syscall_stubs`.
 ///
 /// # Errors
 ///
@@ -182,9 +207,10 @@ fn sweep_inner(
 pub fn sweep_executable_ranges(
 	bytes: &[u8],
 	elf: &ElfInfo,
+	limits: &AnalysisLimits,
 	cancel: &AtomicBool,
 ) -> Result<SweepResult, ElfError> {
-	sweep_inner(bytes, &executable_ranges(elf), cancel, &mut || {})
+	sweep_inner(bytes, &executable_ranges(elf), cancel, limits, &mut || {})
 }
 
 #[cfg(test)]
@@ -198,9 +224,14 @@ mod tests {
 	fn run(words: &[u32]) -> InstructionStats {
 		let bytes = ElfBuilder::new().exec_segment(0x0010_0000, words).build();
 		let elf = parse_elf(&bytes, &AnalysisLimits::default()).unwrap();
-		sweep_executable_ranges(&bytes, &elf, &AtomicBool::new(false))
-			.unwrap()
-			.stats
+		sweep_executable_ranges(
+			&bytes,
+			&elf,
+			&AnalysisLimits::default(),
+			&AtomicBool::new(false),
+		)
+		.unwrap()
+		.stats
 	}
 
 	#[test]
@@ -252,7 +283,13 @@ mod tests {
 			.data_segment(0x0020_0000, &[0xff; 16], 0)
 			.build();
 		let elf = parse_elf(&bytes, &AnalysisLimits::default()).unwrap();
-		let r = sweep_executable_ranges(&bytes, &elf, &AtomicBool::new(false)).unwrap();
+		let r = sweep_executable_ranges(
+			&bytes,
+			&elf,
+			&AnalysisLimits::default(),
+			&AtomicBool::new(false),
+		)
+		.unwrap();
 		assert_eq!(r.stats.words_swept, 0);
 	}
 
@@ -306,7 +343,13 @@ mod tests {
 			.segment(0x0010_0000, words_to_bytes(&[0, 0]), 4096, PF_R | 1)
 			.build();
 		let elf = parse_elf(&bytes, &AnalysisLimits::default()).unwrap();
-		let r = sweep_executable_ranges(&bytes, &elf, &AtomicBool::new(false)).unwrap();
+		let r = sweep_executable_ranges(
+			&bytes,
+			&elf,
+			&AnalysisLimits::default(),
+			&AtomicBool::new(false),
+		)
+		.unwrap();
 		assert_eq!(r.stats.words_swept, 2);
 	}
 
@@ -315,7 +358,12 @@ mod tests {
 		let bytes = ElfBuilder::new().exec_segment(0x0010_0000, &[0; 8]).build();
 		let elf = parse_elf(&bytes, &AnalysisLimits::default()).unwrap();
 		assert_eq!(
-			sweep_executable_ranges(&bytes, &elf, &AtomicBool::new(true)),
+			sweep_executable_ranges(
+				&bytes,
+				&elf,
+				&AnalysisLimits::default(),
+				&AtomicBool::new(true)
+			),
 			Err(ElfError::Cancelled)
 		);
 	}
@@ -327,12 +375,18 @@ mod tests {
 		let elf = parse_elf(&bytes, &AnalysisLimits::default()).unwrap();
 		let cancel = AtomicBool::new(false);
 		let mut checkpoints = 0;
-		let r = sweep_inner(&bytes, &executable_ranges(&elf), &cancel, &mut || {
-			checkpoints += 1;
-			if checkpoints == 3 {
-				cancel.store(true, Ordering::Relaxed);
-			}
-		});
+		let r = sweep_inner(
+			&bytes,
+			&executable_ranges(&elf),
+			&cancel,
+			&AnalysisLimits::default(),
+			&mut || {
+				checkpoints += 1;
+				if checkpoints == 3 {
+					cancel.store(true, Ordering::Relaxed);
+				}
+			},
+		);
 		assert_eq!(r, Err(ElfError::Cancelled));
 		assert_eq!(checkpoints, 3);
 	}
@@ -343,7 +397,12 @@ mod tests {
 		let elf = parse_elf(&bytes, &AnalysisLimits::default()).unwrap();
 		let short = bytes.get(..60).unwrap_or_default();
 		assert!(matches!(
-			sweep_executable_ranges(short, &elf, &AtomicBool::new(false)),
+			sweep_executable_ranges(
+				short,
+				&elf,
+				&AnalysisLimits::default(),
+				&AtomicBool::new(false)
+			),
 			Err(ElfError::OutOfRange { .. })
 		));
 	}
@@ -362,9 +421,73 @@ mod tests {
 		let bytes = ElfBuilder::new().exec_segment(0x0010_0000, &words).build();
 		let elf = parse_elf(&bytes, &AnalysisLimits::default()).unwrap();
 		let t = std::time::Instant::now();
-		let r = sweep_executable_ranges(&bytes, &elf, &AtomicBool::new(false)).unwrap();
+		let r = sweep_executable_ranges(
+			&bytes,
+			&elf,
+			&AnalysisLimits::default(),
+			&AtomicBool::new(false),
+		)
+		.unwrap();
 		assert!(t.elapsed().as_secs() < 10, "took {:?}", t.elapsed());
 		assert_eq!(r.stats.words_swept, 4_000_000);
 		assert_eq!(r.stats.distinct_call_targets, 200);
+	}
+
+	#[test]
+	fn sweep_reports_stubs_histogram_and_unmatched_syscalls() {
+		let words = [
+			asm::addiu(asm::V1, asm::ZERO, -60),
+			asm::syscall(),
+			asm::jr(asm::RA),
+			asm::nop(),
+			asm::syscall(), // inline: no stub
+			asm::addiu(asm::V1, asm::ZERO, -60),
+			asm::jr(asm::RA),
+			asm::syscall(),
+		];
+		let bytes = ElfBuilder::new().exec_segment(0x0010_0000, &words).build();
+		let elf = parse_elf(&bytes, &AnalysisLimits::default()).unwrap();
+		let r = sweep_executable_ranges(
+			&bytes,
+			&elf,
+			&AnalysisLimits::default(),
+			&AtomicBool::new(false),
+		)
+		.unwrap();
+		assert_eq!(r.stubs.count, 2);
+		assert_eq!(r.stubs.items[0].address, 0x0010_0000);
+		assert_eq!(r.stubs.items[1].address, 0x0010_0014);
+		assert_eq!(r.stubs.histogram, [(-60, 2)]);
+		assert_eq!(r.stubs.unmatched_syscall_words, 1);
+		assert_eq!(r.stats.syscall_words, 3);
+		assert_eq!(r.limits_hit.len(), 0);
+		let tight = AnalysisLimits {
+			max_syscall_stubs: 1,
+			..AnalysisLimits::default()
+		};
+		let r = sweep_executable_ranges(&bytes, &elf, &tight, &AtomicBool::new(false)).unwrap();
+		assert_eq!((r.stubs.count, r.stubs.items.len()), (2, 1));
+		assert_eq!(r.limits_hit, ["max_syscall_stubs"]);
+	}
+
+	#[test]
+	fn stubs_do_not_span_ranges() {
+		let bytes = ElfBuilder::new()
+			.exec_segment(
+				0x0010_0000,
+				&[asm::addiu(asm::V1, asm::ZERO, 3), asm::syscall()],
+			)
+			.exec_segment(0x0020_0000, &[asm::jr(asm::RA), asm::nop()])
+			.build();
+		let elf = parse_elf(&bytes, &AnalysisLimits::default()).unwrap();
+		let r = sweep_executable_ranges(
+			&bytes,
+			&elf,
+			&AnalysisLimits::default(),
+			&AtomicBool::new(false),
+		)
+		.unwrap();
+		assert_eq!(r.stubs.count, 0);
+		assert_eq!(r.stubs.unmatched_syscall_words, 1);
 	}
 }

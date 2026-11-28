@@ -2,7 +2,11 @@
 
 ## Summary
 
-- The order of the work: ten numbered phases, twenty-six epics, what each depends on, what runs side by side, what blocks, and which epic delivers each requirement of the first release. One epic is one file of this folder (`NNN-<slug>.md`, format of `templates/epic.md`).
+- **Direction since 2026-11-28 ([ADR-0015](../adrs/0015-universal-platform-direction.md)):** REFORGEON is a universal recompilation platform by architecture. The work is ordered by milestones M-A to M-G (section 2.1): PlayStation 2 playable on Windows, then the in-game menu and the launcher update, then PlayStation 2 on Linux and macOS, then console-independent contracts, then PlayStation 2 as an Android build, then PlayStation Portable, then PlayStation Portable on the other targets.
+- **Active queue, in order:** EPIC-028 (rename, alone and first), then EPIC-026 deliveries 0 and 1, EPIC-025, EPIC-030 and EPIC-029 towards M-A. Section 6.4 has the graph and what runs side by side. Epics 028 to 039 were planned on 2026-11-28; none is started.
+- **Deferred until M-A is done:** EPIC-012 (mods), EPIC-015 and EPIC-020 (rhythm title), EPIC-018 (accessibility and localisation), EPIC-019 (MCP server). EPIC-021 (runtime half) and EPIC-023 follow M-A directly.
+- The bullets below and sections 2.2, 3 and 9 to 11 are the record of the plan up to `release/v0.6.0`.
+- Record of the plan up to `release/v0.6.0`: ten numbered phases, twenty-six epics (thirty-eight with 028 to 039), what each depends on, what runs side by side, what blocks, and which epic delivers each requirement of the first release. One epic is one file of this folder (`NNN-<slug>.md`, format of `templates/epic.md`).
 - The first release train is `release/v0.1.0`: milestone M1a, the vertical slice through the command line (identify, analyse, prepare the engine, build, run, report), with no GUI. Milestone M1b, the GUI import and build flow, is unblocked: the GUI design gate was resolved on 2026-11-28 (model B with model A as TV mode) and EPIC-008 is detailed and its delivery 1 is integrated, so `reforge-app` exists (`release/v0.5.0`).
 - Wave A (parallel, disjoint crates): EPIC-002 `reforge-disc`, EPIC-003 `reforge-analysis`, EPIC-004 `reforge-engine`, EPIC-007 delivery 1 `reforge-core`, EPIC-005 delivery 1 `reforge-cli`. Wave B follows Wave A and has an internal order (section 6.2).
 - Detailed epics: 001 (done), 002 to 009, 014 (008 detailed on 2026-11-28 after the GUI design gate). No summary-form epic remains (010 to 023 are all detailed; EPIC-023 launcher auto-update detailed on 2026-11-28, `TASK-430` to `TASK-449`; EPIC-020 detailed on 2026-11-28, `TASK-410` to `TASK-429`). EPIC-025 (simple build flow, `TASK-470` to `TASK-489`) and EPIC-026 (native engine, `TASK-490` to `TASK-529`) are draft plans of 2026-11-28; neither is started and both are `TODO`. The task blocks and their state are in section 5. EPIC-016 is also detailed from 2026-11-28 (`TASK-290` to `TASK-309`, twenty tasks of which five are manual, local-smoke or blocked).
@@ -20,6 +24,26 @@
 - Commit budget: the release branch holds about 90 commits (verify the platform limit when cutting). The first release adds EPIC-002 to 007 to the foundation: 84 task commits plus integration commits, under the cap. EPIC-014 (13 commits) goes to the next train unless the count allows it.
 
 ## 2. Phases
+
+### 2.1 Current direction: milestones M-A to M-G
+
+Decided by ADR-0015. A milestone is reached only with the evidence named in its last column. A step starts when the one before it is done or blocked with a recorded reason; work in new crates with a disjoint file scope may start early when capacity is idle, but never takes priority over an earlier step.
+
+| Milestone | Outcome | Epics | Evidence that closes it |
+| --- | --- | --- | --- |
+| M-A | One PlayStation 2 title playable on Windows through the launcher's simple flow | 028, 026 (deliveries 0 and 1), 025, 030, 029 | The maintainer's 15-minute play session with a controller, and a report at level C6 (`TASK-585`, `TASK-586`) |
+| M-B | In-game menu works in games; the launcher updates itself when the user turns it on | 021 (runtime half), 023 | The acceptance criteria of both epics |
+| M-C | PlayStation 2 builds and runs on Linux, then on macOS | 032, 033, 024 (phase 2) | A play session and a C6 report on each system (`TASK-655`, `TASK-675`) |
+| M-D | Console-independent contracts: console registry, engine contract version 2 | 031 | A fake second console and a fake export target work end to end; an existing data directory migrates |
+| M-E | PlayStation 2 exported as an Android package | 034 | First a measured go or no-go (`TASK-687`); after a go, a play session on the phone and a C6 report for `android-arm64` |
+| M-F | One PlayStation Portable title playable on Windows | 035, 036, 037, 038 | A play session and a C6 report (`TASK-816`, `TASK-817`) |
+| M-G | PlayStation Portable on Linux, macOS and Android | 039 | A play session and a C6 report per target |
+
+No third console is planned; it needs a new ADR after M-F. A no-go in M-E is a recorded result: Android then starts with PlayStation Portable in M-G.
+
+### 2.2 Previous phases (record up to `release/v0.6.0`)
+
+These ten phases organised the work until 2026-11-28. They are superseded by section 2.1 and kept because the epic table and older documents refer to them.
 
 | Phase | Name | Goal | Exit criteria | Epics |
 | --- | --- | --- | --- | --- |
@@ -66,21 +90,33 @@ Owner roles follow the senior profiles of the agent workflow. Sizes: S up to one
 | [EPIC-009](009-settings.md) | Settings | 2 | M2 | P1 | M | Rust systems, Slint UI | 007, 004, 005; GUI parts 008 | core, cli (app after the GUI gate) | DONE for the library and CLI parts (2026-11-28, `release/v0.2.0`, `c143ab8` to `523886a`); TASK-204 to TASK-209 blocked (D-033, SDD-030 O-10, GUI) | v0.2.0 (library and CLI); GUI later |
 | [EPIC-010](010-saves.md) | Saves | 2 | M3 | P2 | M | Rust systems | 007, 004, 005 | core, cli | DONE for the core and CLI parts (`release/v0.6.0`, `TASK-150` to `TASK-167`, `fb90fc6` to `254958f`, later fixes up to `63d2e76`; the plan has no app task; no save was checked on a real engine run) | v0.6.0 |
 | [EPIC-011](011-cheats-and-patches.md) | Cheats and patches | 2 | M4 | P2 | L | Rust systems | 007, 004, 005 | core, cli | DONE for the core and CLI parts (2026-11-28, `release/v0.4.0`, `d3877c3` to `749c790`; GUI, engine consumption and online provider stay blocked: B-1 to B-8 of the plan) | v0.4.0 |
-| [EPIC-012](012-mods.md) | Mods | 2 and 6 | M5 | P3 | L | Rust systems, security | 007, 011, 010, 004; real engine application needs 016 | core, engine, cli | TODO (detailed plan reviewed and finalized by specialist-security 2026-11-28, `TASK-230` to `TASK-247`; archive install, plugins and hooks, real-engine application blocked; not scheduled) | v0.6.0 |
+| [EPIC-012](012-mods.md) | Mods | 2 and 6 | M5 | P3 | L | Rust systems, security | 007, 011, 010, 004; real engine application needs 016 | core, engine, cli | DEFERRED until M-A is done (ADR-0015, 2026-11-28). Before: TODO (detailed plan reviewed and finalized by specialist-security 2026-11-28, `TASK-230` to `TASK-247`; archive install, plugins and hooks, real-engine application blocked; not scheduled) | v0.6.0 |
 | [EPIC-013](013-input-and-controller-navigation.md) | Input and controller navigation | 2 | M2 | P2 | L | Slint UI and input, Rust systems | 008 delivery 1, 009, 004, 005; linked 021, 018 | `reforge-app`, core (profiles, keys, recording format), cli (`input` commands), engine tests | PARTLY DONE (`release/v0.6.0`, app part only: `TASK-250` to `TASK-255`, `262`, `264`, `265`, `57bb151` to `d501c5a`; the shell navigates by pad events through a fake pad, there is no real controller support; `TASK-256` to `TASK-261`, `263` and `266` to `269` are open; the gamepad adapter waits for owner question Q-1) | v0.6.0 (app part); the rest not assigned |
 | [EPIC-014](014-oracle-and-differential-harness.md) | Oracle and differential test harness | 3 | none | P2 | M | Rust systems | 001 | `reforge-oracle` (new) | DONE (2026-11-28, `release/v0.2.0`, `da613a8` to `63d8225`, `d33e9e3`) | v0.2.0 (v0.1.0 if the commit cap allows) |
-| [EPIC-015](015-gh3-runtime-investigation.md) | Guitar Hero III runtime investigation | 3 | none | P2 | L | Runtime | 004, 006, 014, 016 | core, engine, oracle, cli (the fork is outside the workspace) | TODO (detailed plan 2026-11-28, `TASK-270` to `TASK-289`; `270` to `283` startable on the fake engine; `284` to `289` are manual sessions for the owner, BLOCKED on B-1 and the disc smoke check) | not assigned |
+| [EPIC-015](015-gh3-runtime-investigation.md) | Guitar Hero III runtime investigation | 3 | none | P2 | L | Runtime | 004, 006, 014, 016 | core, engine, oracle, cli (the fork is outside the workspace) | DEFERRED until M-A is done (ADR-0015, 2026-11-28). Before: TODO (detailed plan 2026-11-28, `TASK-270` to `TASK-289`; `270` to `283` startable on the fake engine; `284` to `289` are manual sessions for the owner, BLOCKED on B-1 and the disc smoke check) | not assigned |
 | [EPIC-016](016-engine-fork-maintenance-and-attribution.md) | Engine fork maintenance and attribution | 1 and 3 | M1a (pin) | P1 | M | Platform, C++ | maintainer decisions | fork repository, notices | PIN DONE (`release/v0.5.0`, `TASK-290` to `TASK-307`: the fork snapshot is pinned and a real `engine prepare` passed on Windows without a disc); `TASK-308` is a manual owner session; `TASK-309` waits for the review of the fork branches after they are pushed | before the v0.1.0 smoke check |
 | [EPIC-017](017-distribution-and-installer.md) | Distribution and installer | 9 (parts earlier) | M2, phase 9 | P3 | L | Platform | 008, 016 | packaging, `tools/release/`, workflows, no crate | PARTLY DONE (`release/v0.5.0`, `TASK-310` to `TASK-322`; `release/v0.6.0`, `TASK-324`, `6d3cca8` to `719ab32`: the per-user installer is built and tested only on the GitHub runner, never on a real Windows machine; `TASK-328` replaced by EPIC-023 `TASK-430`); `TASK-323` is open; `TASK-325` and `TASK-326` are manual | v0.5.0 (checks and portable archive, planned); installer at phase 9; updates in EPIC-023 |
-| [EPIC-018](018-accessibility-and-localisation.md) | Accessibility and localisation | 2 | M2 | P2 | L | Slint UI and UX | 008 delivery 1, 009, 013; linked 021, 020 | `reforge-app`, core (three keys) | TODO (detailed plan, reviewed by specialist-ui; startable after EPIC-008 delivery 1, EPIC-013 `TASK-255` and the SDD-000 additions; owner questions Q-2 and Q-3 open, only for the `.po` reader and the extraction tool) | v0.5.0 (planned) |
-| [EPIC-019](019-mcp-server.md) | MCP server | 6 | phase 6 | P3 | L | Rust systems | 005, 007, 006; `rmcp` and `tokio` approved (D-038, 2026-11-28); 011 for `library_add` (`reforge_core::user_path::screen`) | `reforge-mcp` (new), narrow edits to core and cli | TODO (detailed plan reviewed and finalized by specialist-security 2026-11-28, `TASK-350` to `TASK-365`; not scheduled before the GUI, D-038) | not assigned |
-| [EPIC-020](020-gh3-extension.md) | Guitar Hero III extension | 7 | phase 7 | P3 | L | Runtime, UI | 015, 012, 008; linked 009, 018, 021 | extension (`extensions/gh3/`, outside the core workspace) | PARTLY DONE (`release/v0.5.0`, `TASK-410` to `TASK-415`, `420`, `423` to `425`); `416` to `419` wait for precondition P-1, the rest as in the plan | not assigned |
+| [EPIC-018](018-accessibility-and-localisation.md) | Accessibility and localisation | 2 | M2 | P2 | L | Slint UI and UX | 008 delivery 1, 009, 013; linked 021, 020 | `reforge-app`, core (three keys) | DEFERRED until M-A is done (ADR-0015, 2026-11-28). Before: TODO (detailed plan, reviewed by specialist-ui; startable after EPIC-008 delivery 1, EPIC-013 `TASK-255` and the SDD-000 additions; owner questions Q-2 and Q-3 open, only for the `.po` reader and the extraction tool) | v0.5.0 (planned) |
+| [EPIC-019](019-mcp-server.md) | MCP server | 6 | phase 6 | P3 | L | Rust systems | 005, 007, 006; `rmcp` and `tokio` approved (D-038, 2026-11-28); 011 for `library_add` (`reforge_core::user_path::screen`) | `reforge-mcp` (new), narrow edits to core and cli | DEFERRED until M-A is done (ADR-0015, 2026-11-28). Before: TODO (detailed plan reviewed and finalized by specialist-security 2026-11-28, `TASK-350` to `TASK-365`; not scheduled before the GUI, D-038) | not assigned |
+| [EPIC-020](020-gh3-extension.md) | Guitar Hero III extension | 7 | phase 7 | P3 | L | Runtime, UI | 015, 012, 008; linked 009, 018, 021 | extension (`extensions/gh3/`, outside the core workspace) | DEFERRED until M-A is done (ADR-0015, 2026-11-28); integrated code stays. Before: PARTLY DONE (`release/v0.5.0`, `TASK-410` to `TASK-415`, `420`, `423` to `425`); `416` to `419` wait for precondition P-1, the rest as in the plan | not assigned |
 | [EPIC-021](021-in-game-menu.md) | In-game menu (F1 overlay) | 2 and 5 | after M2 | P2 | L | Rust systems (launcher half), runtime and C++ (runtime half) | 009, 004, 005, 007; runtime half 016 (B-1); linked 013, 018, 008 | core, engine (request, fake engine), cli tests; fork repository (runtime half) | PARTLY DONE (`release/v0.6.0`, launcher half only: `TASK-370` to `TASK-384`; the menu does not open in games and its 29 settings are not applied yet; runtime half `TASK-385` to `TASK-389` BLOCKED on B-1) | v0.6.0 (launcher half); runtime half not assigned |
 | [EPIC-022](022-website.md) | Project website (landing page and documentation) | cross-cutting | none | P2 | M | Documentation | none | none (`site/`, workflows) | DONE (2026-11-28, `release/v0.4.0`; site live at <https://alexgalhardo.github.io/reforgeon/> since the rename of 2026-11-28; it was at `.../PS2-REFORGE/` before; landing redesign, changelog page and the rename, `TASK-405` to `TASK-409`, in `release/v0.6.0`) | v0.5.0 (planned) |
 | [EPIC-023](023-launcher-auto-update.md) | Launcher auto-update | 9 | phase 9 | P3 | L | Runtime and platform; Slint UI for the two app tasks | 008 delivery 1 (app tasks), 009, 004, 007; 017 `TASK-321` (sign job); supersedes 017 Q-5 and Q-6 | `reforge-core` (update module), `reforge-engine` (HTTPS fetch helper), `reforge-app`, `tools/release/`, `release.yml`; `minisign-verify` approved for core | PARTLY DONE (`release/v0.6.0`: only `TASK-430`, ADR-0012 and the update design, `09fc0e6`, and `TASK-447`, the manifest and the update key file check, `8a5fe47` to `6a84cf8`; the update module, the app tasks and the key ceremony do not exist; detailed plan 2026-11-28, owner questions Q-1 to Q-9 closed as recommended, `TASK-430` to `TASK-449`; `431` to `444` startable, `445` and `446` after EPIC-008 delivery 1, `448` after 017 `TASK-321`, `449` manual owner session; default off, offline wins) | not assigned (planned after v0.5.0) |
 | [EPIC-024](024-macos-support.md) | A download for every system and architecture (macOS Apple Silicon first) | 9 (CI earlier) | after `v0.6.0` M1 session | P2 | M | Platform and infrastructure | 017 (`tools/release`), 008 (app); takes over 017 `TASK-329` (Linux and macOS packages) | none in delivery 1 (CI jobs, new files in `tools/release/`, `docs/release/`); crate patches routed to 004 and 008 owners | PARTLY DONE (`release/v0.6.0`, delivery 1 only, `TASK-450` to `TASK-464`, `7d91ed7` to `01cda9b`; delivery 1: plan, six-target assessment, deployment target, Mach-O/PE/ELF checkers, native CI jobs for the five new targets, three packagers with content checks, M1 checklist; phase 2 `TASK-465` and `TASK-466` waits for other agents; every new target is "experimental, untested on real hardware", never "supported") | `v0.6.0` |
 | [EPIC-025](025-simple-build-flow.md) | Simple build flow in the launcher | 2 | M1b follow-up (planning label) | P1 | L | Rust systems (core and CLI), Slint UI and input (app) | 004, 005, 007, 008 delivery 1, 009, 010, 016; 021 (core, engine and CLI files free); 023 core tasks (shared `settings.rs`, `error.rs`, SDD-000); 013 (app files free); linked 018, 022, 024, 026 | `reforge-core` and `reforge-cli` (`TASK-471` to `TASK-479`), then `reforge-app` (`TASK-480` to `TASK-488`); `TASK-470` touches no crate | TODO (draft plan 2026-11-28, reviewed; nothing implemented; `TASK-470` is a synthetic smoke check startable now; the launcher half of EPIC-021 and the app part of EPIC-013 are integrated; the core part waits for the EPIC-023 core tasks; the app part waits for the core part; the maintainer's open decision D-15 applies only if `TASK-470` fails) | v0.7.0 (planning label) |
-| [EPIC-026](026-native-engine.md) | Native engine | engine maintenance, then 4 | none | P1 for deliveries 0 and 1 | set per task | Compiler and runtime, separate specialist review | deliveries 0 and 1: ADR-0014, ADR-0001, ADR-0003, notice work of 016; independent of 025 | none in deliveries 0 and 1; delivery 2: `reforge-engine`, then `reforge-core` | TODO (draft plan 2026-11-28, reviewed; nothing implemented; waits for maintainer decisions 1 to 3; ADR-0013 and ADR-0014 are Proposed; the project licence has not changed and no PCSX2 code is ported) | not assigned |
+| [EPIC-026](026-native-engine.md) | Native engine | engine maintenance, then 4 | none | P1 for deliveries 0 and 1 | set per task | Compiler and runtime, separate specialist review | deliveries 0 and 1: ADR-0014, ADR-0001, ADR-0003, notice work of 016; independent of 025 | none in deliveries 0 and 1; delivery 2: `reforge-engine`, then `reforge-core` | TODO (draft plan 2026-11-28, reviewed; nothing implemented; maintainer decisions 1 to 3 answered on 2026-11-28 (one import commit, see `026-decisions.md`); ADR-0014 is Accepted and ADR-0013 is accepted in part; the project licence has not changed and no PCSX2 code is ported) | not assigned |
+| [EPIC-028](028-rename-to-reforgeon.md) | Rename technical identifiers to reforgeon | M-A | M-A | P0 | M | Platform and infrastructure | an empty queue | all crates, `extensions/gh3`, `tools/`, workflows, `site/`, `docs/` | TODO (planned 2026-11-28; runs alone and first) | next minor version |
+| [EPIC-029](029-first-playable-ps2-title.md) | First playable PlayStation 2 title on Windows | M-A | M-A | P0 | L | Runtime and hardware; Rust systems | 028; 025 for the play session; 016; 026 deliveries 0 and 1 only if an engine fix is needed | core, engine, cli, app (narrow), engine source | TODO (planned 2026-11-28) | the release that follows EPIC-025 |
+| [EPIC-030](030-launcher-ui-redesign.md) | Launcher redesign in FigCraft, evolving model B | M-A | M-A | P1 | M | Slint UI and UX | 008 delivery 1, the plan of 025; 028 for delivery 2 | delivery 1: none (`docs/design/`); delivery 2: `reforgeon-app` tokens and components | TODO (planned 2026-11-28; delivery 2 waits for the maintainer's approval of the screens) | with EPIC-025 |
+| [EPIC-031](031-console-registry-and-engine-contract-v2.md) | Console registry and engine contract version 2 | M-D | M-D | P1 | L | Rust systems; compiler and recompilation | 028, 029; 026 delivery 1 for the engine-side emitter | disc, analysis, engine, core, cli, app; `engine/` | TODO (planned 2026-11-28) | after M-C |
+| [EPIC-032](032-ps2-engine-on-linux.md) | PlayStation 2 engine on Linux | M-C | M-C | P1 | M | Platform and infrastructure | 029, 028, 024 delivery 1 | engine, core (doctor), `tools/release/`, workflows | TODO (planned 2026-11-28) | after M-B |
+| [EPIC-033](033-ps2-engine-on-macos.md) | PlayStation 2 engine on macOS (Apple Silicon) | M-C | M-C | P1 | M to L | Platform and infrastructure | 032 through `TASK-646`, 029, 024 | engine, core (doctor), `tools/release/macos/`, workflows, engine source | TODO (planned 2026-11-28; maintainer question Q-1 on notarisation open) | after EPIC-032 |
+| [EPIC-034](034-android-export-ps2.md) | Android export for PlayStation 2 | M-E | M-E | P1 | L, uncertain | Platform and infrastructure; runtime | M-C, 031 delivery 2, 026 delivery 1 | engine, core, cli, app (narrow), `engine/`, `platforms/android/` | TODO (planned 2026-11-28; starts with a measured go or no-go) | not assigned |
+| [EPIC-035](035-psp-disc-identity-and-decryption.md) | PlayStation Portable disc images, identity and decryption | M-F | M-F | P2 | M | Rust systems; security review mandatory | 031 delivery 1, 028 | disc (new modules), new `reforgeon-psp-crypto`, core | TODO (planned 2026-11-28; may start early when capacity is idle) | not assigned |
+| [EPIC-036](036-mips-recompilation-kit.md) | MIPS recompilation kit in Rust (Allegrex first) | M-F | M-F | P2 | L | Compiler and recompilation | 028; 035 for the end-to-end test | new `reforgeon-mips`, `reforgeon-recomp`, `reforgeon-interp` | TODO (planned 2026-11-28; may start early when capacity is idle) | not assigned |
+| [EPIC-037](037-psp-runtime-and-host.md) | PlayStation Portable runtime: system services and host layer | M-F | M-F | P2 | L | Runtime and hardware; platform | 031, 035, 036; ADR-0006 Proposed part accepted | new `reforgeon-psp-runtime`, `reforgeon-host-sdl`, `reforgeon-psp-runner`, `reforgeon-psp-engine`; oracle; core registration | TODO (planned 2026-11-28) | not assigned |
+| [EPIC-038](038-psp-graphics-and-audio.md) | PlayStation Portable graphics, audio and the first playable title | M-F | M-F | P2 | L, uncertain | Runtime and hardware; platform | 037 | new `reforgeon-psp-ge`, `reforgeon-host-ffmpeg`; PSP runtime and runner | TODO (planned 2026-11-28) | not assigned |
+| [EPIC-039](039-psp-on-linux-macos-android.md) | PlayStation Portable on Linux, macOS and Android | M-G | M-G | P2 | L | Platform and infrastructure; runtime | 038, 032, 033, 034 (or its no-go record) | PSP engine adapter, the two FFI crates, PSP runtime, `platforms/android/`, `tools/release/`, workflows | TODO (planned 2026-11-28) | not assigned |
 
 EPIC-005 and EPIC-007 are delivered in two parts each (section 6) and keep one epic number, one branch name per delivery, and one status that becomes DONE when the second part is integrated.
 
@@ -116,6 +152,19 @@ Task identifiers are globally unique and never reused.
 | 024 | `TASK-450` to `TASK-469` | 20 (all) | `450` to `464` integrated in `release/v0.6.0`; `465` and `466` phase 2 (wiring after the installer branch, crate patches); `467` manual (owner, M1 session first); `468` BLOCKED (Apple Developer account, Q-1); `469` reserved (the engine on other platforms) |
 | 025 | `TASK-470` to `TASK-489` | 20 (all) | `470` smoke check with a synthetic ELF, no crate; `471` to `479` core and CLI; `480` to `488` app; `489` manual (the maintainer's machine); `EPIC-027` (one-file pack, from `TASK-530`) is a planning label only and has no row |
 | 026 | `TASK-490` to `TASK-529` | 40 (all) | deliveries 0 and 1 first (source and notice preparation, import, repeatable build and test commands); later deliveries (licence switch, security and measurements, PCSX2 pilots) each need their own approval |
+| 027 | `TASK-530` to `TASK-549` | none yet | planning label of the one-file pack (EPIC-025 section 6.12); no plan file |
+| 028 | `TASK-550` to `TASK-569` | 18 (`550` to `567`); `568`, `569` spare | all startable when the queue is empty; `567` is the maintainer's manual check |
+| 029 | `TASK-570` to `TASK-589` | 17 (`570` to `586`); `587` to `589` reserved for findings | `570` to `577` do not need EPIC-025; `585` is the maintainer's play session |
+| 030 | `TASK-590` to `TASK-609` | 16 (`590` to `605`); `606` to `609` spare | `590` to `601` design; `600` is the maintainer's approval; `602` to `605` Slint, after approval |
+| 031 | `TASK-610` to `TASK-639` | 21 (`610` to `630`); `631` to `639` reserved | `610` to `619` delivery 1; `620` to `630` delivery 2; `628`, `629` wait for the engine import |
+| 032 | `TASK-640` to `TASK-659` | 17 (`640` to `656`); `657` to `659` spare | `655` is the maintainer's play session on Linux |
+| 033 | `TASK-660` to `TASK-679` | 17 (`660` to `676`); `677` to `679` spare | `665` manual experiment on a Mac; `673` only if Q-1 is "yes"; `675` play session |
+| 034 | `TASK-680` to `TASK-709` | 26 (`680` to `705`); `706` to `709` spare | `680` to `687` go or no-go; `688` to `705` only after a go |
+| 035 | `TASK-710` to `TASK-729` | 17 (`710` to `726`); `727` to `729` spare | `711` is a dependency request that can stop the epic |
+| 036 | `TASK-730` to `TASK-759` | 23 (`730` to `752`); `753` to `759` reserved | `730` to `741` delivery 1; `742` to `752` delivery 2 |
+| 037 | `TASK-760` to `TASK-789` | 26 (`760` to `785`); `786` to `789` reserved | three deliveries: kernel, host, engine |
+| 038 | `TASK-790` to `TASK-819` | 28 (`790` to `817`); `818`, `819` spare | three deliveries: software, hardware, audio and media; `816` play session |
+| 039 | `TASK-820` to `TASK-839` | 19 (`820` to `838`); `839` spare | three deliveries, one per target |
 
 ## 6. Dependencies, critical path and parallelism
 
@@ -213,6 +262,56 @@ Never two agents in the same crate at the same time: EPIC-006 and EPIC-007 both 
 
 `EPIC-001` then, in parallel, EPIC-004 (largest Wave A epic), EPIC-002 and EPIC-007 delivery 1, then EPIC-007 delivery 2, then EPIC-006, then EPIC-005 report wiring and the matrix, then the acceptance smoke check, which also needs the pin from EPIC-016. The longest chain through code is 004 and 002 and 003 into 007 delivery 2 into 006 into 005 delivery 2. EPIC-016 is the longest chain overall because it depends on maintainer decisions, not on agents.
 
+### 6.4 Queue of the current direction
+
+Sections 6.1 to 6.3 describe the first release train and are a record. This section is the queue since 2026-11-28.
+
+```mermaid
+flowchart LR
+    E028[028 rename] --> E026[026 engine import<br/>deliveries 0 and 1]
+    E028 --> E025[025 simple build flow]
+    E028 --> E029[029 first playable title]
+    E030[030 redesign, delivery 1] --> E025
+    E025 --> E029
+    E026 -. engine fixes .-> E029
+    E029 --> MA((M-A))
+    MA --> E021[021 in-game menu, runtime half]
+    MA --> E023[023 auto-update]
+    MA --> E032[032 Linux]
+    E032 --> E033[033 macOS]
+    E021 --> MB((M-B))
+    E023 --> MB
+    E033 --> MC((M-C))
+    MA --> E031[031 registry and contract v2]
+    E026 --> E031
+    E031 --> MD((M-D))
+    MC --> E034[034 Android export, PlayStation 2]
+    MD --> E034
+    E034 --> ME((M-E))
+    E031 --> E035[035 PSP disc and keys]
+    E028 --> E036[036 MIPS kit]
+    E035 --> E037[037 PSP runtime]
+    E036 --> E037
+    E037 --> E038[038 PSP graphics and audio]
+    E038 --> MF((M-F))
+    MF --> E039[039 PSP other targets]
+    E034 -. pipeline or no-go .-> E039
+    E039 --> MG((M-G))
+```
+
+| Step | Runs side by side | Must be sequenced | Why |
+| --- | --- | --- | --- |
+| Start | 028 alone; 030 delivery 1 (documents only) | everything else waits for 028 | The rename touches every file |
+| Towards M-A | 026 deliveries 0 and 1 (engine repository and `engine/`), 025 core tasks, 029 tasks `570` to `573`, 030 delivery 1 | 025 app tasks after 030 delivery 2; 029 `TASK-585` after 025; shared files `settings.rs`, `error.rs` and the shared definitions one epic at a time | Disjoint crates, shared core files |
+| After M-A | 021 runtime half (engine source), 023, 032, 036 (new crates) | 032 before 033 in the preparation code; 023 and 032 around the engine crate's fetch helper | Same files in `reforgeon-engine` |
+| Towards M-D | 031 delivery 1, 033, 036 | 031 delivery 2 after 032 and 033 are integrated; 035 after 031 delivery 1 | The contract and the preparation code share the engine crate |
+| Towards M-E and M-F | 034 delivery 0 (one engineer and the maintainer), 035, 036, 037 delivery 1 and 2 | 037 delivery 3 after 031; 038 after 037 | New crates are free; the registry is shared |
+| M-G | the three deliveries of 039 | their shared pin file and mapping module | One table per target |
+
+Critical path to M-A: 028, then 025 (with 030 feeding its app tasks), then the play session of 029. EPIC-026 is on the path only if the control title needs an engine fix that should land in the imported tree.
+
+At most five seniors work at once, never two on one crate or shared file (`.agents/rules/orchestration.md`).
+
 ## 7. Dependency pins
 
 Versions observed on the crates.io index on 2026-11-28 as the latest stable releases. Each senior verifies that the version is still the latest stable on the day of the work (never a pre-release) and uses it in an exact form in the manifest of the crate that needs it; the same version is used by every crate.
@@ -251,6 +350,21 @@ Record format as in `.agents/rules/plans.md`: reason, options, recommendation. A
 | B-9 | The `chd` crate may not read a synthetic CHD or a CD-style CHD as SDD-010 expects (open question O-1) | EPIC-002 | Fixture produced locally with a trusted tool from synthetic data; own minimal reader as a separate epic | Decide after the EPIC-002 hand-off |
 | B-10 | Diagnostic bundle archive format (a directory is written until decided) | EPIC-007 `doctor` | Approve an archive crate or use a system tool | Directory until needed |
 | B-11 | Core accessors needed by the GUI that do not exist: set a display name and a cover from a local file (`FR-LIB-008`), several builds with an active build and deletion of an inactive build with disk usage (`FR-LIB-009`), and a read-only download plan of the engine (archives, origins, sizes) for the consent dialog (`FR-DIST-002`) | EPIC-008 (these GUI parts, moved out in its section 4.3), and the core and CLI side that the CLI-first rule requires | One core and CLI epic or task block for the three accessors; or one each when the need arises | Schedule one small core and CLI task block after EPIC-008 delivery 1 starts, in the order download plan (unblocks `TASK-229`), then builds, then title and cover; until then the three requirements are open and the GUI shows no control for them |
+
+### 8.1 Decisions and approvals needed for the current direction
+
+Recorded on 2026-11-28. Each blocks only the work named in its row.
+
+| Id | Decision or approval | Blocks | Recommendation |
+| --- | --- | --- | --- |
+| N-1 | Confirm the go or no-go criterion of the Android measurement (EPIC-034 section 6.1) | EPIC-034 `TASK-680` | Accept the proposed table: 90 percent of full speed is a go, below 50 percent is a no-go |
+| N-2 | Enrol in the vendor's developer programme to sign and notarise the macOS launcher (EPIC-033 Q-1) | EPIC-033 `TASK-673`; the first release that calls macOS supported | Yes, before that release |
+| N-3 | Bundle identifier (EPIC-024 Q-3; Proposed in ADR-0019) | EPIC-028 `TASK-561` final value | `io.github.alexgalhardo.reforgeon` |
+| N-4 | Accept the Proposed part of ADR-0006 (`unsafe` in runtime and FFI crates) | EPIC-037 `TASK-771` | Accept with the rules ADR-0017 restates |
+| N-5 | Dependency approvals, each with its record: cipher and integrity-code crates (035), an independent decoder as development-only oracle (036), SDL3 (037), `wgpu` and FFmpeg (038), the Android NDK and packaging tools (034) | the named tasks | Approve after each dependency review |
+| N-6 | Decisions 4, 7, 9 and 10 of `026-decisions.md` (engine snapshots, date of the licence switch and legal advice, prebuilt libraries, the fork's fate) | The later deliveries of EPIC-026 | As recommended there |
+| N-7 | Choice of the PlayStation Portable control title, from measured statistics | EPIC-038 `TASK-813` | The title with the least missing work |
+| N-8 | A spending or time limit for unattended work sessions | every unattended session | Set one before the first session of this queue |
 
 ## 9. First release: `release/v0.1.0`
 

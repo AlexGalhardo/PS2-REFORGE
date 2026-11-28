@@ -303,3 +303,14 @@ body {
 .prose.changelog li a code {
 	color: inherit;
 }
+/* A touch screen has no hover: keep the release link of each heading visible and large enough to press. */
+@media (hover: none) {
+	.prose.changelog .changelog-release .anchor {
+		opacity: 1;
+		display: inline-flex;
+		min-width: 2rem;
+		min-height: 2rem;
+		align-items: center;
+		justify-content: center;
+	}
+}

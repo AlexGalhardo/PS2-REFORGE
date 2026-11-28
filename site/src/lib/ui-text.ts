@@ -7,7 +7,7 @@ export const ui = {
 	changelog: "Changelog",
 	changelogTitle: "Changelog",
 	changelogDescription: "Every release of PS2-REFORGE, with a link to the commit behind each change.",
-	changelogNote: "Release notes are written in English.",
+	changelogNote: "Release notes are written in English. Source:",
 	releases: "Releases",
 	jumpToRelease: "Jump to a release",
 	githubTooltip: "GitHub repository",

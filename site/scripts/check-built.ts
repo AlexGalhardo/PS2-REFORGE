@@ -1,7 +1,9 @@
-// Checks the built site: base path on every internal reference, no third-party host, no tracking words.
-import { BASE, DIST, pages, references } from "./html";
+// Checks the built site: the right base path on every address, no third-party host, no tracking words.
+import { existsSync, readFileSync } from "node:fs";
+import { join, relative } from "node:path";
 import config from "../site.config.json";
-import { existsSync } from "node:fs";
+import { addressProblems, canonicalProblems, configProblems, indexProblems } from "./base-check";
+import { BASE, DIST, pages, references, walk } from "./html";
 
 const ALLOWED_HOSTS = new Set(["github.com", new URL(config.origin).hostname, "rustup.rs"]);
 const failures: string[] = [];
@@ -11,10 +13,19 @@ if (!existsSync(DIST)) {
 	process.exit(1);
 }
 
+failures.push(...configProblems(config, process.env.GITHUB_REPOSITORY));
+for (const file of walk(DIST).filter((f) => /\.(html|css|js|xml|json|txt)$/.test(f))) {
+	failures.push(...addressProblems(relative(DIST, file), readFileSync(file, "utf8"), config));
+}
+
 const all = pages();
+const built = (name: string): string => readFileSync(join(DIST, name), "utf8");
+const indexable = all.filter((p) => !/<meta name="robots" content="noindex"/.test(p.html)).map((p) => p.url);
+failures.push(...indexProblems(built("sitemap.xml"), built("robots.txt"), built("search-index.json"), indexable, config));
 for (const page of all) {
 	if (!/<title>[^<]+<\/title>/.test(page.html)) failures.push(`${page.file}: no <title>`);
 	if (!/<h1[\s>]/.test(page.html)) failures.push(`${page.file}: no <h1>`);
+	failures.push(...canonicalProblems(page.file, page.url, page.html, config.origin));
 	for (const ref of references(page.html)) {
 		if (ref.startsWith("//")) failures.push(`${page.file}: protocol-relative reference ${ref}`);
 		else if (ref.startsWith("/") && !ref.startsWith(`${BASE}/`)) failures.push(`${page.file}: ${ref} lacks ${BASE}`);

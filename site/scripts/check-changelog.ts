@@ -46,6 +46,7 @@ Intro paragraph with [a link](https://keepachangelog.com/).
 - **core:** Add a thing ([abcdef1](https://github.com/AlexGalhardo/PS2-REFORGE/commit/abcdef1234567890abcdef1234567890abcdef12))
 - A bullet without a scope that
   continues on a second line ([1234567](https://github.com/AlexGalhardo/ps2-reforge/commit/1234567890abcdef1234567890abcdef12345678))
+- **site:** Move the site ([fedcba9](https://github.com/AlexGalhardo/reforgeon/commit/fedcba9876543210fedcba9876543210fedcba98))
 
 ### Fixed
 
@@ -70,7 +71,7 @@ test("versions and dates come out in file order, the empty Unreleased is not lis
 
 test("every bullet is kept, a continuation line joins its bullet", () => {
 	const r = parseChangelog(SAMPLE);
-	assert.deepEqual(r[0].groups.map((g) => [g.title, g.items.length]), [["Added", 2], ["Fixed", 1]]);
+	assert.deepEqual(r[0].groups.map((g) => [g.title, g.items.length]), [["Added", 3], ["Fixed", 1]]);
 	assert.match(text(r[0].groups[0].items[1]), /^A bullet without a scope that continues on a second line/);
 });
 
@@ -81,11 +82,12 @@ test("link definitions become the release links and never appear as text", () =>
 	for (const rel of r) for (const g of rel.groups) for (const item of g.items) assert.doesNotMatch(text(item), /\]:|compare\//);
 });
 
-test("both repository spellings give commit links", () => {
+test("every repository name gives commit links: both old spellings and the new one", () => {
 	const r = parseChangelog(SAMPLE);
 	const hosts = r[0].groups.flatMap((g) => g.items.flatMap((i) => links(i))).map((l) => (l.kind === "link" ? l.href : ""));
 	assert.ok(hosts.some((h) => h.includes("/PS2-REFORGE/commit/")));
 	assert.ok(hosts.some((h) => h.includes("/ps2-reforge/commit/")));
+	assert.ok(hosts.some((h) => h.includes("/reforgeon/commit/")));
 	assert.ok(links(r[0].groups[0].items[0]).every((l) => l.kind === "link" && l.commit));
 });
 

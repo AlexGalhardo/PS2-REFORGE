@@ -8,15 +8,15 @@
 <p align="center"><b>Your own PS2 discs, rebuilt as native PC programs by static recompilation.</b></p>
 
 <p align="center">
-  <a href="https://github.com/AlexGalhardo/PS2-REFORGE/actions/workflows/ci.yml"><img src="https://github.com/AlexGalhardo/PS2-REFORGE/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/AlexGalhardo/reforgeon/actions/workflows/ci.yml"><img src="https://github.com/AlexGalhardo/reforgeon/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/status-experimental-orange" alt="Status: experimental">
-  <a href="https://github.com/AlexGalhardo/PS2-REFORGE/releases/tag/v0.5.0"><img src="https://img.shields.io/badge/release-v0.5.0-blue" alt="Release: v0.5.0"></a>
+  <a href="https://github.com/AlexGalhardo/reforgeon/releases/tag/v0.5.0"><img src="https://img.shields.io/badge/release-v0.5.0-blue" alt="Release: v0.5.0"></a>
   <img src="https://img.shields.io/badge/target-Windows%2010%2F11%20x64-informational" alt="Target platform: Windows 10/11 x64">
   <a href="LICENSE.md"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-green" alt="License: MIT OR Apache-2.0"></a>
   <img src="https://img.shields.io/badge/rust-1.100.1-b7410e" alt="Rust toolchain 1.100.1">
 </p>
 
-<p align="center"><a href="https://alexgalhardo.github.io/PS2-REFORGE/">Website and documentation</a></p>
+<p align="center"><a href="https://alexgalhardo.github.io/reforgeon/">Website and documentation</a></p>
 
 ---
 
@@ -32,9 +32,9 @@ PS2-REFORGE is a desktop platform, written in Rust, that turns a PlayStation 2 d
 
 ## Install
 
-PS2-REFORGE is experimental and nothing is playable yet. For Windows x64 there is a portable archive with the desktop launcher and the `reforge` command line on the [releases page](https://github.com/AlexGalhardo/PS2-REFORGE/releases). It is unsigned and has not been tested on a clean Windows profile yet. There is no installer; you can also build from source. See the [installation guide](https://alexgalhardo.github.io/PS2-REFORGE/docs/install/) and the [command line reference](https://alexgalhardo.github.io/PS2-REFORGE/docs/cli/).
+PS2-REFORGE is experimental and nothing is playable yet. For Windows x64 there is a portable archive with the desktop launcher and the `reforge` command line on the [releases page](https://github.com/AlexGalhardo/reforgeon/releases). It is unsigned and has not been tested on a clean Windows profile yet. There is no installer; you can also build from source. See the [installation guide](https://alexgalhardo.github.io/reforgeon/docs/install/) and the [command line reference](https://alexgalhardo.github.io/reforgeon/docs/cli/).
 
-New here? Start with the [introduction](https://alexgalhardo.github.io/PS2-REFORGE/docs/introduction/) and the [getting started guide](https://alexgalhardo.github.io/PS2-REFORGE/docs/getting-started/).
+New here? Start with the [introduction](https://alexgalhardo.github.io/reforgeon/docs/introduction/) and the [getting started guide](https://alexgalhardo.github.io/reforgeon/docs/getting-started/).
 
 ## Stability
 

@@ -51,6 +51,10 @@ pub struct JobResult(pub Value);
 
 type Work = Box<dyn FnOnce(&JobCtx<'_>) -> Result<Value, CoreError> + Send + 'static>;
 type Outcome = Result<JobResult, CoreError>;
+/// Runs when a job ends without its work having settled the job's own bookkeeping: it was
+/// cancelled or failed to start, or its work panicked. It must tolerate bookkeeping that is
+/// already settled.
+pub(crate) type Settle = Arc<dyn Fn(&CoreError) + Send + Sync>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Class {
@@ -73,6 +77,7 @@ struct Queued {
 	game: Option<GameId>,
 	args: Value,
 	work: Work,
+	settle: Option<Settle>,
 	cancel: Arc<AtomicBool>,
 	tx: Sender<Outcome>,
 }
@@ -390,6 +395,23 @@ impl Scheduler {
 	where
 		F: FnOnce(&JobCtx<'_>) -> Result<Value, CoreError> + Send + 'static,
 	{
+		self.submit_settled(kind, game, args, work, None)
+	}
+
+	/// Like [`Scheduler::submit_with_args`]; `settle` runs when the job ends without its
+	/// work having reported, so that state a caller stored when it queued the job is not
+	/// left behind.
+	pub(crate) fn submit_settled<F>(
+		&self,
+		kind: JobKind,
+		game: Option<GameId>,
+		args: Value,
+		work: F,
+		settle: Option<Settle>,
+	) -> Result<JobHandle, CoreError>
+	where
+		F: FnOnce(&JobCtx<'_>) -> Result<Value, CoreError> + Send + 'static,
+	{
 		let id = JobId::new();
 		let cancel = Arc::new(AtomicBool::new(false));
 		let (tx, rx) = channel();
@@ -411,6 +433,7 @@ impl Scheduler {
 				game,
 				args,
 				work: Box::new(work),
+				settle,
 				cancel,
 				tx,
 			});
@@ -460,6 +483,9 @@ fn cancel(shared: &Arc<Shared>, id: &JobId) -> Result<(), CoreError> {
 		}
 	};
 	if let Some(queued) = removed {
+		if let Some(settle) = &queued.settle {
+			settle(&CoreError::Cancelled);
+		}
 		let emitter = Emitter::new(shared, &queued.id, queued.game.as_ref());
 		emitter.emit(EventBody::JobFinished {
 			state: FinishState::Cancelled,
@@ -540,11 +566,15 @@ where
 	let game = job.game.clone();
 	let kind = job.kind;
 	let args = job.args.clone();
+	let settle = job.settle.clone();
 	let tx = job.tx.clone();
 	let worker_shared = Arc::clone(shared);
 	let name = format!("reforge-{}", id.as_str());
 	if spawn(name, Box::new(move || run_job(&worker_shared, job))).is_err() {
 		let err = CoreError::scheduler(ErrorCode::IO_GENERIC, "could not start a worker thread");
+		if let Some(settle) = &settle {
+			settle(&err);
+		}
 		let emitter = Emitter::new(shared, &id, game.as_ref());
 		emitter.emit(EventBody::JobStarted { kind, args });
 		finish_failed(&emitter, &err, 0);
@@ -578,6 +608,7 @@ fn run_job(shared: &Arc<Shared>, job: Queued) {
 		game,
 		args,
 		work,
+		settle,
 		cancel,
 		tx,
 	} = job;
@@ -600,6 +631,9 @@ fn run_job(shared: &Arc<Shared>, job: Queued) {
 		cancel.store(true, Ordering::Relaxed);
 	}
 	let outcome = if cancel.load(Ordering::Relaxed) {
+		if let Some(settle) = &settle {
+			settle(&CoreError::Cancelled);
+		}
 		Ok(Err(CoreError::Cancelled))
 	} else {
 		run_work(&id, &emitter, &cancel, &marker, presence.as_ref(), work)
@@ -630,6 +664,9 @@ fn run_job(shared: &Arc<Shared>, job: Queued) {
 		Err(_) => {
 			let err = CoreError::scheduler(ErrorCode::LIB_CONFLICT, "job panicked")
 				.with_detail("job panicked");
+			if let Some(settle) = &settle {
+				settle(&err);
+			}
 			finish_failed(&emitter, &err, duration_ms);
 			Err(err)
 		}
@@ -1083,6 +1120,7 @@ mod tests {
 			game: Some(game(1)),
 			args: json!({ "mode": "test" }),
 			work: Box::new(|_| Ok(json!({}))),
+			settle: None,
 			cancel: Arc::new(AtomicBool::new(false)),
 			tx,
 		};
@@ -1229,5 +1267,44 @@ mod tests {
 			.submit(JobKind::Build, Some(game(1)), |_| Ok(json!("fine")))
 			.expect("submit");
 		assert_eq!(good.wait(), Ok(JobResult(json!("fine"))));
+	}
+
+	#[test]
+	fn settle_runs_for_a_panic_and_for_a_cancel_before_the_start_but_not_after_success() {
+		let rig = rig();
+		let seen: Arc<Mutex<Vec<bool>>> = Arc::new(Mutex::new(Vec::new()));
+		let settle = |seen: &Arc<Mutex<Vec<bool>>>| -> Option<Settle> {
+			let seen = Arc::clone(seen);
+			Some(Arc::new(move |err: &CoreError| {
+				seen.lock()
+					.expect("seen")
+					.push(matches!(err, CoreError::Cancelled));
+			}))
+		};
+		let ok = rig
+			.scheduler
+			.submit_settled(
+				JobKind::Report,
+				None,
+				json!({}),
+				|_| Ok(json!(1)),
+				settle(&seen),
+			)
+			.expect("submit");
+		ok.wait().expect("ok");
+		assert!(seen.lock().expect("seen").is_empty());
+
+		let boom = rig
+			.scheduler
+			.submit_settled(
+				JobKind::Report,
+				None,
+				json!({}),
+				|_| -> Result<Value, CoreError> { std::panic::resume_unwind(Box::new("boom")) },
+				settle(&seen),
+			)
+			.expect("submit");
+		boom.wait().expect_err("panicked");
+		assert_eq!(*seen.lock().expect("seen"), [false]);
 	}
 }

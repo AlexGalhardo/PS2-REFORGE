@@ -289,3 +289,53 @@ fn identify_and_add_leave_the_image_untouched() {
 	finish(env.core.library_add(&env.image).expect("submit"));
 	assert_unchanged(&env.image, &before);
 }
+
+fn stored_state(env: &Env) -> GameState {
+	env.core
+		.library()
+		.get(&GameId::new("SLUS-21672").expect("id"))
+		.expect("entry")
+		.state
+}
+
+#[test]
+fn an_analysis_cancelled_while_queued_returns_the_game_to_imported() {
+	use reforge_core::JobKind;
+	use std::sync::mpsc::channel;
+
+	let env = default_env();
+	finish(env.core.library_add(&env.image).expect("add"));
+	// Two light jobs fill the light class, so the analysis has to wait in the queue.
+	let (release, gate) = channel::<()>();
+	let gate = std::sync::Arc::new(std::sync::Mutex::new(gate));
+	let blockers: Vec<JobHandle> = (0..2)
+		.map(|_| {
+			let gate = std::sync::Arc::clone(&gate);
+			env.core
+				.scheduler()
+				.submit(JobKind::Report, None, move |_| {
+					let _ = gate.lock().expect("gate").recv();
+					Ok(serde_json::json!({}))
+				})
+				.expect("blocker")
+		})
+		.collect();
+
+	let analysis = env
+		.core
+		.analyze(&GameRef::Id(GameId::new("SLUS-21672").expect("id")))
+		.expect("queued");
+	assert_eq!(stored_state(&env), GameState::AnalysisPending);
+	analysis.cancel().expect("cancel");
+	assert_eq!(
+		analysis.wait().expect_err("cancelled"),
+		reforge_core::CoreError::Cancelled
+	);
+	assert_eq!(stored_state(&env), GameState::Imported);
+
+	drop(release);
+	for blocker in blockers {
+		let _ = blocker.wait();
+	}
+	assert_eq!(stored_state(&env), GameState::Imported);
+}

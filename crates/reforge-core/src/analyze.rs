@@ -16,7 +16,7 @@ use crate::core::{Core, Services};
 use crate::error::{CoreError, ErrorCode, HasErrorCode};
 use crate::identify::{absolute, image_sha256};
 use crate::records::{LibraryEntry, RECORD_POLICY};
-use crate::scheduler::{JobCtx, JobHandle};
+use crate::scheduler::{JobCtx, JobHandle, Settle};
 use crate::schema::write_versioned;
 use crate::state::{GameEvent, GameState, JobKind};
 use crate::time::utc_now;
@@ -60,11 +60,19 @@ impl Core {
 			svc.library.set_state(&id, GameEvent::AnalyzeQueued)?;
 		}
 		let job_id = id.clone();
-		let submitted = self.scheduler().submit_with_args(
+		// A job that is cancelled before it starts, cannot start or panics never reaches
+		// `run_analysis`; this puts the game back to `imported` for it (SDD-000 section 3.2).
+		let settle: Option<Settle> = tracked.then(|| {
+			let svc = Arc::clone(&svc);
+			let id = id.clone();
+			Arc::new(move |err: &CoreError| settle_analysis(&svc, &id, err)) as Settle
+		});
+		let submitted = self.scheduler().submit_settled(
 			JobKind::Analyze,
 			Some(id.clone()),
 			json!({}),
 			move |ctx| run_analysis(&svc, &job_id, tracked, ctx),
+			settle,
 		);
 		if submitted.is_err() && tracked {
 			let _ = self
@@ -94,6 +102,22 @@ pub(crate) fn resolve_entry(svc: &Services, game: &GameRef) -> Result<LibraryEnt
 				.ok_or_else(|| CoreError::library(ErrorCode::LIB_NOT_FOUND, "game not found"))
 		}
 	}
+}
+
+/// Returns a game that is still `analysis-pending` to `imported` after its job ended without
+/// running to its own conclusion. Does nothing when the state was already settled.
+fn settle_analysis(svc: &Services, id: &GameId, err: &CoreError) {
+	let cancelled = matches!(err, CoreError::Cancelled);
+	let event = if cancelled {
+		GameEvent::AnalyzeCancelled
+	} else {
+		GameEvent::AnalyzeFailed
+	};
+	if svc.library.set_state(id, event).is_err() || cancelled {
+		return;
+	}
+	let code = err.code().unwrap_or("RF-LIB-006").to_owned();
+	let _ = svc.library.update_entry(id, |e| e.last_error = Some(code));
 }
 
 fn run_analysis(

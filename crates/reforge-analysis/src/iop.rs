@@ -256,8 +256,8 @@ pub(crate) fn collect_iop_modules(
 			}
 			Err(ElfError::Cancelled) => return Err(ElfError::Cancelled),
 			Err(e) => {
-				if matches!(e, ElfError::LimitExceeded { .. }) {
-					note_limit(&mut inv, "max_module_bytes");
+				if let ElfError::LimitExceeded { limit } = e {
+					note_limit(&mut inv, limit);
 				}
 				sink.push(
 					W04_IOP_MODULE_MALFORMED,
@@ -278,8 +278,8 @@ pub(crate) fn collect_iop_modules(
 				inv.modules.push(m);
 			}
 			Err(e) => {
-				if matches!(e, ElfError::LimitExceeded { .. }) {
-					note_limit(&mut inv, "max_module_bytes");
+				if let ElfError::LimitExceeded { limit } = e {
+					note_limit(&mut inv, limit);
 				}
 				sink.push(
 					W04_IOP_MODULE_MALFORMED,
@@ -596,6 +596,26 @@ mod iop_scan_tests {
 		};
 		let inv = collect_iop_modules(&host, &[], &l, &no_cancel()).unwrap();
 		assert_eq!((inv.modules.len(), inv.limits_hit.len()), (2, 0));
+	}
+
+	#[test]
+	fn skipped_module_names_the_limit_that_was_exceeded() {
+		let a = m("big", 64);
+		let (host, _) = host_with(&[&a]);
+		let l = AnalysisLimits {
+			max_program_headers: 0,
+			..limits()
+		};
+		let inv = collect_iop_modules(&host, &[], &l, &no_cancel()).unwrap();
+		assert_eq!(inv.modules.len(), 0);
+		assert_eq!(inv.limits_hit, ["max_program_headers"]);
+		let file = [ModuleFile {
+			name: "A.IRX",
+			bytes: &a,
+		}];
+		let inv = collect_iop_modules(&[0u8; 64], &file, &l, &no_cancel()).unwrap();
+		assert_eq!(inv.limits_hit, ["max_program_headers"]);
+		assert_eq!(inv.warnings[0].code, "RF-ELF-W04");
 	}
 
 	#[test]

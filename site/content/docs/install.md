@@ -14,7 +14,7 @@ You can use the portable Windows archive or build from source. **No game is play
 
 The files are **not signed**, so Windows may show a SmartScreen warning. The archive has not been tested on a clean Windows profile yet. No game, BIOS or engine is inside it: the engine is a separate, verified download that you start ([Getting started](../getting-started/), step 4).
 
-An installer is planned and does not exist yet.
+An installer is planned, but it is not available to download. So far it has been built and tested only by the project's automated checks.
 
 ## Build from source
 

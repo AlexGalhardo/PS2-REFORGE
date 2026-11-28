@@ -37,6 +37,12 @@ The program is called `reforge`. Every command prints plain text by default and 
 | `reforge build <serial>` | Rebuilds the game as a native program |
 | `reforge run <serial>` | Starts the rebuilt game |
 | `reforge report <serial>` | Writes the compatibility report |
+| `reforge saves list <serial>` | Lists the save files and backups of a game |
+| `reforge saves backup <serial>` | Makes a backup of the saves |
+| `reforge saves export <serial> <name> <file>` | Copies a save file out; add `--overwrite` to replace an existing file |
+| `reforge saves import <serial> <file>` | Adds a save file |
+| `reforge saves restore <serial> <backup> --yes` | Restores a backup; the current files are backed up first |
+| `reforge saves delete <serial> <name or backup> --yes` | Deletes a save file or a backup; a save file is backed up first |
 | `reforge config get`, `set`, `unset`, `list` | Reads and changes settings, globally or per game with `--game <serial>` |
 | `reforge doctor` | Checks the environment |
 

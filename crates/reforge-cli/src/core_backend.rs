@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use reforge_core::engine::BuildId;
 use reforge_core::{
-	CheckStatus as CoreCheck, Core, CoreError, CoreOptions, GameId, GameRef, HasErrorCode,
-	JobHandle, RemoveScope, Subscription, status_json,
+	CheckStatus as CoreCheck, Core, CoreError, CoreOptions, ErrorCode, GameId, GameRef,
+	HasErrorCode, JobHandle, NewPatch, RemoveScope, Subscription, status_json,
 };
 use serde_json::{Value, json};
 
@@ -28,6 +28,23 @@ fn hint_for(code: &str) -> Option<&'static str> {
 		"RF-DISC-002" => "Convert the dump to a plain ISO or to CHD.",
 		"RF-LIB-001" => "Run 'reforge library list' to see the games in the library.",
 		"RF-LIB-004" => "Run 'reforge build <GameId>' first.",
+		"RF-LIB-006" => "A build or another patch change is running; retry when it ends.",
+		"RF-PATCH-001" => {
+			"A patch is a plain-text file of at most 1048576 bytes, 20000 lines and 2048 bytes per line, without control or bidirectional characters, named like name.pnach (7 to 96 characters: letters, digits, dot, underscore, hyphen); the path must be on a local drive."
+		}
+		"RF-PATCH-002" => "Run 'reforge patch list <GameId>' to see the stored patches.",
+		"RF-PATCH-003" => {
+			"Rename the file, or run 'reforge patch remove <GameId> <name> --yes' first; a file in the patch directory that is not listed also blocks the name."
+		}
+		"RF-PATCH-004" => {
+			"This build has no online patch provider; add patches with 'reforge patch add'."
+		}
+		"RF-PATCH-005" => {
+			"Choose a destination that does not exist, in an existing folder on a local drive."
+		}
+		"RF-PATCH-006" => {
+			"Run 'reforge patch list <GameId>' to see the status; a changed or missing file must be removed and added again."
+		}
 		_ => return None,
 	})
 }
@@ -140,6 +157,12 @@ impl CoreBackend {
 			.map_err(|e| convert(&e))
 	}
 
+	/// The patch provider of this build: none. A real one needs a network client, which is
+	/// blocked (EPIC-011 B-5).
+	fn provider() -> Option<&'static dyn reforge_core::PatchProvider> {
+		None
+	}
+
 	/// Wraps an already opened core; tests use it to inject a fake engine through
 	/// `Core::open_with`. The binary never calls it.
 	#[must_use]
@@ -223,6 +246,16 @@ impl CoreBackend {
 			.and_then(|v| v.get("region").cloned())
 			.unwrap_or(Value::Null)
 	}
+}
+
+fn to_value<T: serde::Serialize>(value: &T) -> Result<Value, BackendError> {
+	serde_json::to_value(value).map_err(|_| BackendError {
+		code: Some("RF-IO-001".to_owned()),
+		message: "the result could not be serialised".to_owned(),
+		hint: None,
+		exit_code: 30,
+		kind: ErrorKind::Failed,
+	})
 }
 
 fn view(value: &reforge_core::ResolvedValue) -> ConfigEntryView {
@@ -351,6 +384,121 @@ impl Backend for CoreBackend {
 			.map_err(|e| convert(&e))
 	}
 
+	fn patch_list(&self, game: &str) -> Result<Value, BackendError> {
+		let id = game_id(game)?;
+		let listing = self.core.patches().list(&id).map_err(|e| convert(&e))?;
+		to_value(&listing)
+	}
+
+	fn patch_show(&self, game: &str, name: &str) -> Result<Value, BackendError> {
+		let id = game_id(game)?;
+		let view = self
+			.core
+			.patches()
+			.show(&id, name)
+			.map_err(|e| convert(&e))?;
+		to_value(&view)
+	}
+
+	fn patch_add(
+		&self,
+		game: &str,
+		file: &str,
+		description: Option<&str>,
+		author: Option<&str>,
+	) -> Result<Value, BackendError> {
+		let id = game_id(game)?;
+		let meta = NewPatch {
+			description: description.unwrap_or_default().to_owned(),
+			author: author.unwrap_or_default().to_owned(),
+		};
+		let view = self
+			.core
+			.patches()
+			.add(&id, Path::new(file), meta)
+			.map_err(|e| convert(&e))?;
+		to_value(&view)
+	}
+
+	fn patch_set_enabled(
+		&self,
+		game: &str,
+		name: &str,
+		enabled: bool,
+	) -> Result<Value, BackendError> {
+		let id = game_id(game)?;
+		let view = self
+			.core
+			.patches()
+			.set_enabled(&id, name, enabled)
+			.map_err(|e| convert(&e))?;
+		to_value(&view)
+	}
+
+	fn patch_remove(&self, game: &str, name: &str) -> Result<Value, BackendError> {
+		let id = game_id(game)?;
+		let patches = self.core.patches();
+		let stored = patches.show(&id, name).map_err(|e| convert(&e))?;
+		patches.remove(&id, name).map_err(|e| convert(&e))?;
+		Ok(json!({ "game_id": id.as_str(), "removed": stored.name }))
+	}
+
+	fn patch_export(
+		&self,
+		game: &str,
+		name: &str,
+		destination: &str,
+	) -> Result<Value, BackendError> {
+		let id = game_id(game)?;
+		let patches = self.core.patches();
+		let stored = patches.show(&id, name).map_err(|e| convert(&e))?;
+		let bytes = patches
+			.export(&id, name, Path::new(destination))
+			.map_err(|e| convert(&e))?;
+		Ok(json!({ "game_id": id.as_str(), "name": stored.name, "bytes": bytes }))
+	}
+
+	fn patch_lookup(&self, game: &str, yes: bool) -> Result<Value, BackendError> {
+		let id = game_id(game)?;
+		let patches = self.core.patches();
+		patches.lookup_gate(&id).map_err(|e| {
+			let mut error = convert(&e);
+			if e.code() == Some("RF-NET-001") {
+				error.hint = Some(
+					"Run without --offline, and enable network.allow_patch_lookup globally and for this game ('reforge config set network.allow_patch_lookup true', with and without --game)."
+						.to_owned(),
+				);
+			}
+			error
+		})?;
+		// No provider exists in this build, so the command stops before the confirmation and
+		// before any network use. A provider, once one exists, is called after `--yes`.
+		let Some(provider) = Self::provider() else {
+			return Err(convert(&CoreError::library(
+				ErrorCode::PATCH_NO_PROVIDER,
+				"no patch provider is available in this build",
+			)));
+		};
+		if !yes {
+			return Err(BackendError::usage(
+				"'patch lookup' needs --yes to confirm sending the game serial and executable CRC to the provider",
+				None,
+			));
+		}
+		let outcome = patches
+			.lookup(&id, provider, "00000000")
+			.map_err(|e| convert(&e))?;
+		Ok(json!({
+			"game_id": id.as_str(),
+			"stored": outcome.stored,
+			"rejected": outcome
+				.rejected
+				.iter()
+				.map(|r| json!({ "name": r.name, "code": r.code }))
+				.collect::<Vec<_>>(),
+		}))
+	}
+
 	fn identify(&self, image: &str, sink: &mut dyn EventSink) -> Result<(), BackendError> {
 		check_image_arg(image)?;
 		self.run_job(|core| core.identify(Path::new(image)), sink)
@@ -439,5 +587,37 @@ impl Backend for CoreBackend {
 	fn report(&self, game: &str, sink: &mut dyn EventSink) -> Result<(), BackendError> {
 		let id = game_id(game)?;
 		self.run_job(|core| core.report(&id), sink)
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn every_patch_code_maps_to_exit_1_with_a_hint_and_net_001_to_50() {
+		for n in 1..=6 {
+			let code = ErrorCode::parse(&format!("RF-PATCH-00{n}")).expect("registered");
+			let e = convert(&CoreError::library(code, "m").with_detail("d"));
+			assert_eq!(e.exit_code, 1, "{code}");
+			assert_eq!(e.code.as_deref(), Some(code.as_str()));
+			assert!(e.hint.is_some(), "{code} has a hint");
+			assert_eq!(e.message, "m (d)");
+		}
+		let net = convert(&CoreError::library(ErrorCode::NET_DISABLED, "m"));
+		assert_eq!(net.exit_code, 50);
+		assert!(net.hint.is_some());
+		let busy = convert(&CoreError::library(ErrorCode::LIB_CONFLICT, "m"));
+		assert!(busy.hint.expect("hint").contains("retry"));
+	}
+
+	#[test]
+	fn a_lookup_for_an_unknown_game_is_refused_before_the_gates() {
+		let dir = tempfile::tempdir().expect("tempdir");
+		let backend = CoreBackend::open(dir.path().join("data"), true).expect("open");
+		let gate = backend
+			.patch_lookup("SLUS-21672", true)
+			.expect_err("offline or unknown game");
+		assert!(matches!(gate.code.as_deref(), Some("RF-LIB-001")));
 	}
 }

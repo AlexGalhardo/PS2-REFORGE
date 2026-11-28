@@ -86,6 +86,33 @@ impl Backend for Fake {
 	fn engine_status(&self) -> Result<Value, BackendError> {
 		self.doc.clone()
 	}
+	fn patch_list(&self, _: &str) -> Result<Value, BackendError> {
+		self.doc.clone()
+	}
+	fn patch_show(&self, _: &str, _: &str) -> Result<Value, BackendError> {
+		self.doc.clone()
+	}
+	fn patch_add(
+		&self,
+		_: &str,
+		_: &str,
+		_: Option<&str>,
+		_: Option<&str>,
+	) -> Result<Value, BackendError> {
+		self.doc.clone()
+	}
+	fn patch_set_enabled(&self, _: &str, _: &str, _: bool) -> Result<Value, BackendError> {
+		self.doc.clone()
+	}
+	fn patch_remove(&self, _: &str, _: &str) -> Result<Value, BackendError> {
+		self.doc.clone()
+	}
+	fn patch_export(&self, _: &str, _: &str, _: &str) -> Result<Value, BackendError> {
+		self.doc.clone()
+	}
+	fn patch_lookup(&self, _: &str, _: bool) -> Result<Value, BackendError> {
+		self.doc.clone()
+	}
 	fn analyze(&self, _: &str, sink: &mut dyn EventSink) -> Result<(), BackendError> {
 		self.emit(sink)
 	}

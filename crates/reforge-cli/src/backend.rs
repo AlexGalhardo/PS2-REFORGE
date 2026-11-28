@@ -119,6 +119,31 @@ pub trait Backend {
 	fn library_remove(&self, game: &str) -> Result<Value, BackendError>;
 	fn engine_status(&self) -> Result<Value, BackendError>;
 
+	fn patch_list(&self, game: &str) -> Result<Value, BackendError>;
+	fn patch_show(&self, game: &str, name: &str) -> Result<Value, BackendError>;
+	fn patch_add(
+		&self,
+		game: &str,
+		file: &str,
+		description: Option<&str>,
+		author: Option<&str>,
+	) -> Result<Value, BackendError>;
+	fn patch_set_enabled(
+		&self,
+		game: &str,
+		name: &str,
+		enabled: bool,
+	) -> Result<Value, BackendError>;
+	fn patch_remove(&self, game: &str, name: &str) -> Result<Value, BackendError>;
+	fn patch_export(
+		&self,
+		game: &str,
+		name: &str,
+		destination: &str,
+	) -> Result<Value, BackendError>;
+	/// The patch lookup: the gates first, then the provider, then the confirmation `yes`.
+	fn patch_lookup(&self, game: &str, yes: bool) -> Result<Value, BackendError>;
+
 	fn identify(&self, image: &str, sink: &mut dyn EventSink) -> Result<(), BackendError>;
 	fn analyze(&self, target: &str, sink: &mut dyn EventSink) -> Result<(), BackendError>;
 	fn library_add(&self, image: &str, sink: &mut dyn EventSink) -> Result<(), BackendError>;
@@ -167,6 +192,76 @@ macro_rules! unused_documents {
 		fn engine_status(&self) -> Result<serde_json::Value, $crate::backend::BackendError> {
 			Err($crate::backend::BackendError::usage(
 				"unused: engine status",
+				None,
+			))
+		}
+		fn patch_list(&self, _: &str) -> Result<serde_json::Value, $crate::backend::BackendError> {
+			Err($crate::backend::BackendError::usage(
+				"unused: patch list",
+				None,
+			))
+		}
+		fn patch_show(
+			&self,
+			_: &str,
+			_: &str,
+		) -> Result<serde_json::Value, $crate::backend::BackendError> {
+			Err($crate::backend::BackendError::usage(
+				"unused: patch show",
+				None,
+			))
+		}
+		fn patch_add(
+			&self,
+			_: &str,
+			_: &str,
+			_: Option<&str>,
+			_: Option<&str>,
+		) -> Result<serde_json::Value, $crate::backend::BackendError> {
+			Err($crate::backend::BackendError::usage(
+				"unused: patch add",
+				None,
+			))
+		}
+		fn patch_set_enabled(
+			&self,
+			_: &str,
+			_: &str,
+			_: bool,
+		) -> Result<serde_json::Value, $crate::backend::BackendError> {
+			Err($crate::backend::BackendError::usage(
+				"unused: patch enable",
+				None,
+			))
+		}
+		fn patch_remove(
+			&self,
+			_: &str,
+			_: &str,
+		) -> Result<serde_json::Value, $crate::backend::BackendError> {
+			Err($crate::backend::BackendError::usage(
+				"unused: patch remove",
+				None,
+			))
+		}
+		fn patch_export(
+			&self,
+			_: &str,
+			_: &str,
+			_: &str,
+		) -> Result<serde_json::Value, $crate::backend::BackendError> {
+			Err($crate::backend::BackendError::usage(
+				"unused: patch export",
+				None,
+			))
+		}
+		fn patch_lookup(
+			&self,
+			_: &str,
+			_: bool,
+		) -> Result<serde_json::Value, $crate::backend::BackendError> {
+			Err($crate::backend::BackendError::usage(
+				"unused: patch lookup",
 				None,
 			))
 		}

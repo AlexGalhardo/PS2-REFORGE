@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ChangelogError, parseChangelog, parseInline, readChangelog, type Inline, type Release } from "../src/lib/changelog";
+import { ChangelogError, isCalendarDate, parseChangelog, parseInline, readChangelog, type Inline, type Release } from "../src/lib/changelog";
 
 let failed = 0;
 function test(name: string, fn: () => void): void {
@@ -125,6 +125,42 @@ test("failure: malformed headings, versions and dates", () => {
 	throwsChangelog(SAMPLE.replace("[0.1.0] - 2026-11-27", "[0.3.0] - 2026-11-27"), "not older");
 	throwsChangelog(SAMPLE.replace("[0.1.0] - 2026-11-27", "[0.2.0] - 2026-11-27"), "duplicate");
 	throwsChangelog(SAMPLE.replace("[0.1.0] - 2026-11-27", "[0.1.0] - 2026-12-01"), "dated after");
+});
+
+test("failure: an impossible calendar date is rejected, not rolled over", () => {
+	for (const date of ["2026-02-31", "2026-02-30", "2026-04-31", "2025-02-29", "0000-00-00"]) {
+		throwsChangelog(`# Changelog\n\n## [0.1.0] - ${date}\n\n### Added\n\n- x\n`, "invalid date");
+	}
+	assert.equal(isCalendarDate("2028-02-29"), true);
+});
+
+test("failure: input that would be lost silently is rejected", () => {
+	const head = "# Changelog\n\n## [0.1.0] - 2026-01-01\n\n### Added\n\n- x\n";
+	// A mistyped release heading in the intro or inside a release.
+	throwsChangelog("# Changelog\n\n##[0.2.0] - 2026-02-01\n\n### Added\n\n- lost\n\n" + head.split("\n\n").slice(1).join("\n\n"), "before the first release");
+	throwsChangelog(head + "\n##[0.0.9] - 2025-12-01\n", "unexpected line");
+	// Malformed, duplicate and non-https link definitions.
+	throwsChangelog(head + "\n[0.1.0]: https://example.com/a b\n", "unexpected line");
+	throwsChangelog(head + "\n[0.1.0]: https://example.com/a\n[0.1.0]: https://example.com/b\n", "second link definition");
+	throwsChangelog(head + "\n[0.1.0]: http://example.com/a\n", "not an https");
+	throwsChangelog(head + "\n[0.1.0]: javascript:alert(1)\n", "not an https");
+	// Nested bullets and empty bullets.
+	throwsChangelog(head + "  - nested\n", "nested");
+	throwsChangelog(head.replace("- x", "- "), "empty bullet");
+	assert.equal(parseChangelog(head).length, 1);
+});
+
+test("pre-releases of one version are ordered", () => {
+	const doc = (a: string, b: string): string =>
+		`# Changelog\n\n## [${a}] - 2026-02-01\n\n### Added\n\n- x\n\n## [${b}] - 2026-01-01\n\n### Added\n\n- y\n`;
+	assert.deepEqual(parseChangelog(doc("1.0.0-rc.2", "1.0.0-rc.1")).map((r) => r.version), ["1.0.0-rc.2", "1.0.0-rc.1"]);
+	assert.deepEqual(parseChangelog(doc("1.0.0", "1.0.0-rc.10")).map((r) => r.version), ["1.0.0", "1.0.0-rc.10"]);
+	throwsChangelog(doc("1.0.0-rc.1", "1.0.0-rc.2"), "not older");
+});
+
+test("a link with an empty label shows its address, not an empty anchor", () => {
+	const nodes = parseInline("[](https://example.com/x)");
+	assert.equal(text(nodes), "https://example.com/x");
 });
 
 test("failure: structure out of place and empty releases", () => {

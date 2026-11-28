@@ -81,7 +81,9 @@ export function parseInline(source: string): Inline[] {
 			const m = /^\[([^\]]*)\]\(((?:[^()\s]|\([^()\s]*\))*)\)/.exec(rest);
 			if (m) {
 				flush();
-				const children = parseInline(m[1]);
+				const parsed = parseInline(m[1]);
+				// An empty label would give an anchor with no name: show the address instead.
+				const children: Inline[] = parsed.length > 0 ? parsed : [{ kind: "text", text: m[2] }];
 				// A link that is not https is dropped and its label kept as text.
 				if (isHttps(m[2])) out.push({ kind: "link", href: m[2], commit: COMMIT_PATH.test(new URL(m[2]).pathname), children });
 				else out.push(...children);
@@ -103,8 +105,29 @@ function compareVersions(a: string, b: string): number {
 	const pa = a.split("-")[0].split(".").map(Number);
 	const pb = b.split("-")[0].split(".").map(Number);
 	for (let k = 0; k < 3; k++) if (pa[k] !== pb[k]) return pa[k] - pb[k];
-	// A pre-release sorts before its release.
-	return (a.includes("-") ? 0 : 1) - (b.includes("-") ? 0 : 1);
+	// A pre-release sorts before its release; two pre-releases compare identifier by identifier (SemVer 11).
+	const ra = a.includes("-") ? a.slice(a.indexOf("-") + 1).split(".") : null;
+	const rb = b.includes("-") ? b.slice(b.indexOf("-") + 1).split(".") : null;
+	if (!ra || !rb) return (ra ? 0 : 1) - (rb ? 0 : 1);
+	for (let k = 0; k < Math.max(ra.length, rb.length); k++) {
+		if (ra[k] === undefined) return -1;
+		if (rb[k] === undefined) return 1;
+		const na = /^\d+$/.test(ra[k]);
+		const nb = /^\d+$/.test(rb[k]);
+		if (na && nb && Number(ra[k]) !== Number(rb[k])) return Number(ra[k]) - Number(rb[k]);
+		if (na !== nb) return na ? -1 : 1;
+		if (!na && ra[k] !== rb[k]) return ra[k] < rb[k] ? -1 : 1;
+	}
+	return 0;
+}
+
+/** True for a real calendar date written as YYYY-MM-DD (2026-02-31 is not one; Date.parse would roll it over). */
+export function isCalendarDate(value: string): boolean {
+	const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+	if (!m) return false;
+	const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+	const date = new Date(Date.UTC(y, mo - 1, d));
+	return date.getUTCFullYear() === y && date.getUTCMonth() === mo - 1 && date.getUTCDate() === d;
 }
 
 /**
@@ -136,6 +159,8 @@ export function parseChangelog(raw: string): Release[] {
 		const def = DEFINITION.exec(line);
 		if (def) {
 			closeBullet();
+			if (definitions.has(def[1])) throw new ChangelogError(`${where}: a second link definition for [${def[1]}]`);
+			if (!isHttps(def[2])) throw new ChangelogError(`${where}: the link definition for [${def[1]}] is not an https address`);
 			definitions.set(def[1], def[2]);
 			continue;
 		}
@@ -160,7 +185,7 @@ export function parseChangelog(raw: string): Release[] {
 				}
 				if (previous.date && m[2] > previous.date) throw new ChangelogError(`${where}: ${m[1]} is dated after ${previous.version}`);
 			}
-			if (Number.isNaN(Date.parse(m[2]))) throw new ChangelogError(`${where}: invalid date ${m[2]}`);
+			if (!isCalendarDate(m[2])) throw new ChangelogError(`${where}: invalid date ${m[2]}`);
 			current = { version: m[1], date: m[2], url: null, groups: [] };
 			releases.push(current);
 			continue;
@@ -177,9 +202,11 @@ export function parseChangelog(raw: string): Release[] {
 		if (line.startsWith("- ")) {
 			closeBullet();
 			if (!group) throw new ChangelogError(`${where}: a bullet outside a group`);
+			if (line.slice(2).trim() === "") throw new ChangelogError(`${where}: an empty bullet`);
 			lastBullet = [line.slice(2).trim()];
 			continue;
 		}
+		if (/^\s+[-*+] /.test(line)) throw new ChangelogError(`${where}: nested lists are not supported: ${line.trim().slice(0, 80)}`);
 		if (/^\s{2,}\S/.test(line) && lastBullet) {
 			lastBullet.push(line.trim());
 			continue;
@@ -188,7 +215,13 @@ export function parseChangelog(raw: string): Release[] {
 			closeBullet();
 			continue;
 		}
-		if (!seenFirstRelease) continue; // the intro paragraphs are not shown
+		// The intro paragraphs are not shown, but a mistyped heading or bullet there must not hide a release.
+		if (!seenFirstRelease) {
+			if (line.startsWith("#") || /^\s*[-*+] /.test(line) || line.startsWith("[")) {
+				throw new ChangelogError(`${where}: unexpected line before the first release: ${line.slice(0, 80)}`);
+			}
+			continue;
+		}
 		throw new ChangelogError(`${where}: unexpected line: ${line.slice(0, 80)}`);
 	}
 	closeBullet();

@@ -16,8 +16,8 @@ use super::names::{BackupId, fold, plain_save_name};
 use super::paths::{bounded, invalid_file, is_inside, open_regular, require_local_disk, user_path};
 use super::scan::{ScannedFile, scan_saves};
 use super::{
-	BackupReason, BackupSummary, CARD_FILE, ExportSummary, ImportSummary, MAX_BACKUP_BYTES,
-	MAX_BACKUP_FILES, MAX_MANIFEST_BYTES, MAX_SAVE_FILE_BYTES, RestoreSummary,
+	BackupReason, BackupSummary, CARD_FILE, DeleteSummary, ExportSummary, ImportSummary,
+	MAX_BACKUP_BYTES, MAX_BACKUP_FILES, MAX_MANIFEST_BYTES, MAX_SAVE_FILE_BYTES, RestoreSummary,
 };
 use crate::atomic::STALE_TEMP_AGE;
 use crate::atomic::copy::{
@@ -680,6 +680,100 @@ pub(crate) fn restore(
 		kept,
 		previous_backup: previous_id,
 		pruned,
+	})
+}
+
+/// Deletes one save file or one backup (D-9, D-13, D-16, D-19): the confirmation must repeat
+/// the name, a save file is backed up first with reason `pre-delete` (only that file, and
+/// skipped only when the file itself is over the size cap), and a backup directory goes
+/// through the guarded removal.
+///
+/// # Errors
+/// `RF-CFG-004` when the confirmation differs or a backup id is malformed; `RF-IO-004` for a
+/// name that fails the plain-name rule; `RF-LIB-001`, `RF-LIB-006`; `RF-SAVE-001` for an
+/// unknown name or backup; `RF-IO-007` for a backup directory that is a link or holds a real
+/// subdirectory; the errors of the pre-delete backup, which abort the deletion.
+pub(crate) fn delete(
+	svc: &Services,
+	game: &GameId,
+	name: &str,
+	confirmed_name: &str,
+) -> Result<DeleteSummary, CoreError> {
+	if name != confirmed_name {
+		return Err(CoreError::config(
+			ErrorCode::CFG_USAGE,
+			"the confirmation does not repeat the name to delete",
+		));
+	}
+	if let Some(rest) = name.strip_prefix("backups/") {
+		let id = BackupId::parse(rest)?;
+		let lock = lock_game(svc, game)?;
+		return delete_backup(svc, game, &lock, &id, name);
+	}
+	plain_save_name(name)?;
+	let lock = lock_game(svc, game)?;
+	delete_file(svc, game, &lock, name)
+}
+
+fn delete_backup(
+	svc: &Services,
+	game: &GameId,
+	lock: &LockGuard,
+	id: &BackupId,
+	name: &str,
+) -> Result<DeleteSummary, CoreError> {
+	let dir = svc.layout.backup_dir(game, id);
+	match fs::symlink_metadata(&dir) {
+		Ok(_) => {}
+		Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+			return Err(CoreError::library(
+				ErrorCode::SAVE_NOT_FOUND,
+				"no such backup",
+			));
+		}
+		Err(e) => return Err(CoreError::from_io(&e, "inspect the backup")),
+	}
+	remove_backup_dir(lock, &dir)?;
+	Ok(DeleteSummary {
+		deleted: name.to_owned(),
+		backup: None,
+	})
+}
+
+fn delete_file(
+	svc: &Services,
+	game: &GameId,
+	lock: &LockGuard,
+	name: &str,
+) -> Result<DeleteSummary, CoreError> {
+	let scan = scan_saves(&svc.layout.saves_dir(game))?;
+	let Some(file) = scan.files.iter().find(|f| f.name == name) else {
+		return Err(CoreError::library(
+			ErrorCode::SAVE_NOT_FOUND,
+			"no such save file",
+		));
+	};
+	let backup = if file.size > MAX_SAVE_FILE_BYTES {
+		None
+	} else {
+		Some(backup_locked(
+			svc,
+			game,
+			lock,
+			BackupReason::PreDelete,
+			None,
+			Some(name),
+		)?)
+	};
+	fs::remove_file(svc.layout.saves_dir(game).join(name))
+		.map_err(|e| CoreError::from_io(&e, "delete the save file"))?;
+	let backup_id = backup.map(|b| b.backup_id);
+	if let Some(id) = &backup_id {
+		prune(svc, game, lock, std::slice::from_ref(id));
+	}
+	Ok(DeleteSummary {
+		deleted: name.to_owned(),
+		backup: backup_id,
 	})
 }
 

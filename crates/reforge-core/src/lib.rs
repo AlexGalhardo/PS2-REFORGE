@@ -90,9 +90,9 @@ pub use report::{
 pub use saves::SavesFaults;
 pub use saves::{
 	BackupFile, BackupId, BackupInfo, BackupReason, BackupSummary, CARD_FILE, CardPolicy,
-	ExportSummary, ImportSummary, MAX_BACKUP_BYTES, MAX_BACKUP_FILES, MAX_MANIFEST_BYTES,
-	MAX_SAVE_FILE_BYTES, MAX_SCANNED_ENTRIES, RestoreSummary, SaveEntry, SaveKind, SavesApi,
-	SavesListing,
+	DeleteSummary, ExportSummary, ImportSummary, MAX_BACKUP_BYTES, MAX_BACKUP_FILES,
+	MAX_MANIFEST_BYTES, MAX_SAVE_FILE_BYTES, MAX_SCANNED_ENTRIES, RestoreSummary, SaveEntry,
+	SaveKind, SavesApi, SavesListing,
 };
 pub use scheduler::{JobCtx, JobHandle, JobResult, Scheduler};
 pub use schema::{Extra, Migration, SchemaPolicy, read_version, read_versioned, write_versioned};

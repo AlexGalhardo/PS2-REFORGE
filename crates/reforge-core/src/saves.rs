@@ -159,6 +159,16 @@ pub struct RestoreSummary {
 	pub pruned: Vec<BackupId>,
 }
 
+/// The result of [`SavesApi::delete`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DeleteSummary {
+	/// The name that was deleted (`backups/<BackupId>` for a backup).
+	pub deleted: String,
+	/// The `pre-delete` backup of a deleted save file; `None` for a backup, or when the
+	/// file was over the size cap and no backup was made.
+	pub backup: Option<BackupId>,
+}
+
 /// The result of [`SavesApi::backup`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct BackupSummary {
@@ -289,6 +299,26 @@ impl SavesApi<'_> {
 	/// `RF-IO-005`.
 	pub fn restore(&self, game: &GameId, backup: &BackupId) -> Result<RestoreSummary, CoreError> {
 		ops::restore(self.svc, game, backup)
+	}
+
+	/// Deletes the save file `name`, or the backup `backups/<BackupId>`.
+	///
+	/// `confirmed_name` must equal `name`, so a front end cannot delete without naming the
+	/// entry. A save file is backed up first (only that file) with reason `pre-delete`; the
+	/// backup is skipped only when the file itself is over [`MAX_SAVE_FILE_BYTES`], and the
+	/// result then has no `backup`. A backup is removed without following links and without
+	/// recursion; one that holds a real subdirectory is left in place.
+	///
+	/// # Errors
+	/// `RF-CFG-004`, `RF-IO-004`, `RF-LIB-001`, `RF-LIB-006` (while the game is in use),
+	/// `RF-SAVE-001`, `RF-IO-007`.
+	pub fn delete(
+		&self,
+		game: &GameId,
+		name: &str,
+		confirmed_name: &str,
+	) -> Result<DeleteSummary, CoreError> {
+		ops::delete(self.svc, game, name, confirmed_name)
 	}
 
 	/// Backs up every save file now, then applies the retention limit.

@@ -39,7 +39,7 @@ impl Core {
 	/// # Errors
 	/// `RF-LIB-001` when no game matches.
 	pub fn resolve_game(&self, game: &GameRef) -> Result<LibraryEntry, CoreError> {
-		resolve(&self.services, game)
+		resolve_entry(&self.services, game)
 	}
 
 	/// Analyses the boot executable of a library game. The job's result is the
@@ -49,7 +49,7 @@ impl Core {
 	/// `RF-LIB-001` when the game is not in the library. The job itself fails with
 	/// `RF-DISC-*`, `RF-ELF-*`, `RF-LIB-007` (the image changed) or `RF-IO-*`.
 	pub fn analyze(&self, game: &GameRef) -> Result<JobHandle, CoreError> {
-		let entry = resolve(&self.services, game)?;
+		let entry = resolve_entry(&self.services, game)?;
 		let id = GameId::new(&entry.game_id)
 			.map_err(|_| CoreError::library(ErrorCode::LIB_NOT_FOUND, "game not found"))?;
 		let svc = Arc::clone(&self.services);
@@ -76,7 +76,7 @@ impl Core {
 	}
 }
 
-fn resolve(svc: &Services, game: &GameRef) -> Result<LibraryEntry, CoreError> {
+pub(crate) fn resolve_entry(svc: &Services, game: &GameRef) -> Result<LibraryEntry, CoreError> {
 	match game {
 		GameRef::Id(id) => svc.library.get(id),
 		GameRef::Path(path) => {

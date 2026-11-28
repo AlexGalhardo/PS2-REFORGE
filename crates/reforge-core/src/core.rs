@@ -3,12 +3,16 @@
 use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
+
+use reforge_engine::Engine;
 
 use crate::atomic::cleanup_stale_temps;
 use crate::bus::{EventBus, Subscription};
 use crate::error::{CoreError, ErrorCode, HasErrorCode};
 use crate::layout::DataDirLayout;
 use crate::library::LibraryStore;
+use crate::locks::DEFAULT_LOCK_TIMEOUT;
 use crate::recovery::RecoveryOutcome;
 use crate::scheduler::Scheduler;
 use crate::settings::SettingsStore;
@@ -41,6 +45,35 @@ pub(crate) struct Services {
 	pub(crate) layout: DataDirLayout,
 	pub(crate) library: LibraryStore,
 	pub(crate) settings: SettingsStore,
+	/// An engine supplied by the caller; without one the pinned engine is resolved on use.
+	pub(crate) engine: Option<Arc<dyn Engine>>,
+	/// How long a job waits for a lock another job or process holds.
+	pub(crate) lock_timeout: Duration,
+}
+
+/// What a caller may replace when it opens a [`Core`]; the default is the real behaviour.
+#[derive(Default)]
+pub struct CoreDeps {
+	/// The engine to use instead of the one the release pins (tests, other front ends).
+	pub engine: Option<Arc<dyn Engine>>,
+	/// Lock wait of jobs; the default is [`crate::DEFAULT_LOCK_TIMEOUT`].
+	pub lock_timeout: Option<Duration>,
+}
+
+impl CoreDeps {
+	/// Uses `engine` instead of the pinned engine.
+	#[must_use]
+	pub fn with_engine(mut self, engine: Arc<dyn Engine>) -> Self {
+		self.engine = Some(engine);
+		self
+	}
+
+	/// Makes jobs wait at most `timeout` for a lock.
+	#[must_use]
+	pub fn with_lock_timeout(mut self, timeout: Duration) -> Self {
+		self.lock_timeout = Some(timeout);
+		self
+	}
 }
 
 /// One opened data directory.
@@ -83,6 +116,14 @@ impl Core {
 	/// `RF-IO-006` when the directory cannot be created or written; `RF-CFG-002` when
 	/// `REFORGE_OFFLINE` is invalid; `RF-IO-*` when the index cannot be repaired.
 	pub fn open(options: CoreOptions) -> Result<Self, CoreError> {
+		Self::open_with(options, CoreDeps::default())
+	}
+
+	/// Like [`Core::open`] with some collaborators replaced.
+	///
+	/// # Errors
+	/// As [`Core::open`].
+	pub fn open_with(options: CoreOptions, deps: CoreDeps) -> Result<Self, CoreError> {
 		let layout = DataDirLayout::new(options.data_dir);
 		layout.ensure_dirs().map_err(|e| {
 			if e.code() == Some(ErrorCode::IO_DATA_DIR.as_str()) {
@@ -110,6 +151,8 @@ impl Core {
 				layout,
 				library,
 				settings,
+				engine: deps.engine,
+				lock_timeout: deps.lock_timeout.unwrap_or(DEFAULT_LOCK_TIMEOUT),
 			}),
 			bus,
 			scheduler,

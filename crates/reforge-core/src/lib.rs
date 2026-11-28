@@ -3,10 +3,12 @@
 mod adapters;
 mod analyze;
 mod atomic;
+mod build;
 mod bus;
 mod compat;
 mod core;
 mod doctor;
+mod engine_service;
 mod error;
 mod events;
 mod identify;
@@ -28,10 +30,12 @@ pub use analyze::GameRef;
 pub use atomic::{
 	FileOps, RealFileOps, STALE_TEMP_AGE, cleanup_stale_temps, write_atomic, write_atomic_with,
 };
+pub use build::{BuildManifest, ManifestEngine, ManifestStage};
 pub use bus::{DEFAULT_BLOCK_TIMEOUT, DEFAULT_CAPACITY, EventBus, PROGRESS_INTERVAL, Subscription};
 pub use compat::{CompatLevel, CompatLevelError};
-pub use core::{Core, CoreOptions, OpenReport};
+pub use core::{Core, CoreDeps, CoreOptions, OpenReport};
 pub use doctor::{CheckStatus, DoctorCheck, DoctorReport};
+pub use engine_service::status_json;
 pub use error::{CoreError, ErrorBody, ErrorCode, HasErrorCode};
 pub use events::{
 	EVENT_SCHEMA_VERSION, Event, EventBody, FinishState, LogLevel, LogSource, StageStatus,

@@ -1,0 +1,427 @@
+//! The engine service and the build job against an in-process fake engine.
+
+#![expect(clippy::expect_used, reason = "test helpers fail loudly by design")]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, SystemTime};
+
+use reforge_analysis::test_support::ElfBuilder;
+use reforge_core::{
+	Core, CoreDeps, CoreOptions, DataDirLayout, GameId, GameRef, GameState, HasErrorCode,
+	JobHandle, LockManager, LockName,
+};
+use reforge_disc::test_support::IsoBuilder;
+use serde_json::Value;
+use tempfile::TempDir;
+
+#[path = "support/fake_engine.rs"]
+#[allow(dead_code, reason = "shared with the run tests")]
+mod fake_engine;
+use fake_engine::{BuildScript, FakeEngine};
+
+const GAME: &str = "SLUS-21672";
+
+struct Env {
+	_dir: TempDir,
+	core: Core,
+	engine: Arc<FakeEngine>,
+	image: PathBuf,
+	id: GameId,
+}
+
+fn env(prepared: bool, lock_timeout: Option<Duration>) -> Env {
+	let dir = tempfile::tempdir().expect("temp dir");
+	let user = dir.path().join("user files");
+	fs::create_dir_all(&user).expect("user dir");
+	let image = user.join("my game.iso");
+	let iso = IsoBuilder::new()
+		.boot_bytes(
+			ElfBuilder::new()
+				.exec_segment(0x0010_0000, &[0; 32])
+				.build(),
+		)
+		.build();
+	fs::write(&image, iso).expect("image");
+	let engine = Arc::new(FakeEngine::new(prepared));
+	let mut deps = CoreDeps::default().with_engine(engine.clone());
+	if let Some(timeout) = lock_timeout {
+		deps = deps.with_lock_timeout(timeout);
+	}
+	let core = Core::open_with(
+		CoreOptions {
+			data_dir: dir.path().join("data"),
+			offline: false,
+		},
+		deps,
+	)
+	.expect("open");
+	core.library_add(&image)
+		.expect("submit")
+		.wait()
+		.expect("added");
+	Env {
+		_dir: dir,
+		core,
+		engine,
+		image,
+		id: GameId::new(GAME).expect("id"),
+	}
+}
+
+fn game(env: &Env) -> GameRef {
+	GameRef::Id(env.id.clone())
+}
+
+fn state(env: &Env) -> GameState {
+	env.core.library().get(&env.id).expect("entry").state
+}
+
+/// Every event of the job, in order, as JSON objects.
+fn collect(sub: &reforge_core::Subscription, job: &str) -> Vec<Value> {
+	let mut out = Vec::new();
+	while let Some(event) = sub.recv_timeout(Duration::from_millis(500)) {
+		let json = event.to_json();
+		if json["job_id"] != job {
+			continue;
+		}
+		let end = matches!(json["event"].as_str(), Some("job.finished" | "job.failed"));
+		out.push(json);
+		if end {
+			break;
+		}
+	}
+	out
+}
+
+fn names(events: &[Value]) -> Vec<&str> {
+	events
+		.iter()
+		.filter_map(|e| e["event"].as_str())
+		.filter(|n| *n != "job.progress")
+		.collect()
+}
+
+fn run_build(env: &Env) -> (Result<Value, reforge_core::CoreError>, Vec<Value>) {
+	let sub = env.core.subscribe();
+	let handle = env.core.build(&game(env), None).expect("submit");
+	let id = handle.id().as_str().to_owned();
+	let result = handle.wait().map(|r| r.0);
+	(result, collect(&sub, &id))
+}
+
+#[test]
+fn a_successful_build_emits_the_stages_and_leaves_the_game_built() {
+	let env = env(true, None);
+	let (result, events) = run_build(&env);
+	let manifest = result.expect("build succeeds");
+
+	let names = names(&events);
+	assert_eq!(names.first(), Some(&"job.started"));
+	assert_eq!(names.last(), Some(&"job.finished"));
+	let stages: Vec<_> = events
+		.iter()
+		.filter(|e| e["event"] == "build.stage")
+		.map(|e| {
+			(
+				e["stage"].as_u64().expect("n"),
+				e["status"].as_str().expect("s"),
+			)
+		})
+		.collect();
+	let mut want = Vec::new();
+	for n in 1..=6u64 {
+		want.push((n, "started"));
+		want.push((n, "ok"));
+	}
+	assert_eq!(stages, want, "six stage pairs in order");
+	assert_eq!(events.last().expect("last")["state"], "succeeded");
+
+	assert_eq!(state(&env), GameState::Built);
+	let entry = env.core.library().get(&env.id).expect("entry");
+	assert_eq!(manifest["outcome"], "succeeded");
+	assert_eq!(manifest["game_id"], GAME);
+	assert_eq!(
+		entry.latest_build_id.as_deref(),
+		manifest["build_id"].as_str()
+	);
+	assert_eq!(entry.compat_level.number(), 3, "C3: a succeeded manifest");
+	assert!(entry.last_error.is_none());
+	let layout = env.core.layout();
+	assert!(
+		layout
+			.builds_dir(&env.id)
+			.join(manifest["build_id"].as_str().expect("id"))
+			.join("build-manifest.json")
+			.is_file()
+	);
+}
+
+#[test]
+fn a_stage_three_failure_gives_the_engine_code_and_build_failed() {
+	let env = env(true, None);
+	env.engine.set_build(BuildScript::FailAtStage(3));
+	let (result, events) = run_build(&env);
+	let err = result.expect_err("build fails");
+	assert_eq!(err.code(), Some("RF-ENGINE-004"));
+	assert_eq!(err.exit_code(), 21);
+
+	let last = events.last().expect("last");
+	assert_eq!(last["event"], "job.failed");
+	assert_eq!(last["code"], "RF-ENGINE-004");
+	let stages: Vec<_> = events
+		.iter()
+		.filter(|e| e["event"] == "build.stage")
+		.map(|e| {
+			(
+				e["stage"].as_u64().expect("n"),
+				e["status"].as_str().expect("s"),
+			)
+		})
+		.collect();
+	assert_eq!(
+		stages,
+		[
+			(1, "started"),
+			(1, "ok"),
+			(2, "started"),
+			(2, "ok"),
+			(3, "started"),
+			(3, "failed")
+		]
+	);
+	assert_eq!(state(&env), GameState::BuildFailed);
+	let entry = env.core.library().get(&env.id).expect("entry");
+	assert_eq!(entry.last_error.as_deref(), Some("RF-ENGINE-004"));
+	assert!(entry.latest_build_id.is_none());
+
+	// The next build starts clean and can succeed from build-failed.
+	env.engine.set_build(BuildScript::Succeed);
+	let (second, _) = run_build(&env);
+	second.expect("rebuild succeeds");
+	assert_eq!(state(&env), GameState::Built);
+}
+
+#[test]
+fn an_engine_that_is_not_prepared_gives_exit_20_and_changes_nothing() {
+	let env = env(false, None);
+	let (result, _) = run_build(&env);
+	let err = result.expect_err("refused");
+	assert_eq!(err.code(), Some("RF-ENGINE-001"));
+	assert_eq!(err.exit_code(), 20);
+	assert_eq!(state(&env), GameState::Imported);
+	assert_eq!(env.engine.builds_started.load(Ordering::SeqCst), 0);
+
+	// Preparing is a job with events; afterwards the build goes through.
+	let sub = env.core.subscribe();
+	let handle = env.core.engine_prepare().expect("submit");
+	let id = handle.id().as_str().to_owned();
+	let prepared = handle.wait().expect("prepared").0;
+	assert_eq!(prepared["state"], "prepared");
+	let events = collect(&sub, &id);
+	assert!(
+		events
+			.iter()
+			.any(|e| e["event"] == "engine.download.progress"),
+		"engine events are mapped"
+	);
+	let (result, _) = run_build(&env);
+	result.expect("build after prepare");
+}
+
+#[test]
+fn verify_is_a_job_with_a_result_and_verify_events() {
+	let env = env(true, None);
+	let sub = env.core.subscribe();
+	let handle = env.core.engine_verify().expect("submit");
+	let id = handle.id().as_str().to_owned();
+	let result = handle.wait().expect("verified").0;
+	assert_eq!(result["ok"], true);
+	assert!(
+		collect(&sub, &id)
+			.iter()
+			.any(|e| e["event"] == "engine.verify.result")
+	);
+	let status = env.core.engine_status().expect("status");
+	assert_eq!(reforge_core::status_json(&status)["state"], "prepared");
+}
+
+fn mtime(path: &Path) -> SystemTime {
+	fs::metadata(path).expect("meta").modified().expect("mtime")
+}
+
+#[test]
+fn the_original_image_is_unchanged_and_never_reaches_the_engine() {
+	let env = env(true, None);
+	let before_bytes = fs::read(&env.image).expect("read");
+	let before_time = mtime(&env.image);
+	let (result, _) = run_build(&env);
+	result.expect("build succeeds");
+
+	assert_eq!(fs::read(&env.image).expect("read"), before_bytes);
+	assert_eq!(
+		fs::metadata(&env.image).expect("meta").len(),
+		before_bytes.len() as u64
+	);
+	assert_eq!(mtime(&env.image), before_time);
+
+	let requests = env.engine.recorded();
+	assert_eq!(requests.len(), 1);
+	let text = &requests[0];
+	for needle in ["my game", "user files"] {
+		assert!(!text.contains(needle), "{needle} leaked into {text}");
+	}
+	let original = env.image.to_string_lossy().into_owned();
+	assert!(!text.contains(&original));
+	assert!(!text.contains(&original.replace('\\', "\\\\")));
+
+	// The engine saw a sealed copy under cache/disc with the same bytes.
+	let cache_disc = env.core.layout().cache_dir().join("disc");
+	let copies: Vec<_> = fs::read_dir(&cache_disc)
+		.expect("cache/disc")
+		.map(|e| e.expect("entry").path())
+		.collect();
+	assert_eq!(copies.len(), 1, "no temporary file is left behind");
+	assert_eq!(fs::read(&copies[0]).expect("copy"), before_bytes);
+	assert!(
+		fs::metadata(&copies[0])
+			.expect("meta")
+			.permissions()
+			.readonly()
+	);
+	assert!(text.contains("cache"), "the request names the private copy");
+}
+
+#[test]
+fn a_second_build_reuses_the_private_copy() {
+	let env = env(true, None);
+	run_build(&env).0.expect("first");
+	let cache_disc = env.core.layout().cache_dir().join("disc");
+	let copy = fs::read_dir(&cache_disc)
+		.expect("dir")
+		.next()
+		.expect("one")
+		.expect("entry")
+		.path();
+	let first = mtime(&copy);
+	run_build(&env).0.expect("second");
+	assert_eq!(mtime(&copy), first, "the sealed copy was reused");
+	assert_eq!(fs::read_dir(&cache_disc).expect("dir").count(), 1);
+}
+
+#[test]
+fn a_changed_image_is_refused_before_the_engine_is_called() {
+	let env = env(true, None);
+	let mut bytes = fs::read(&env.image).expect("read");
+	bytes.extend_from_slice(&[9; 2048]);
+	fs::write(&env.image, bytes).expect("change");
+	let (result, _) = run_build(&env);
+	let err = result.expect_err("refused");
+	assert_eq!(err.code(), Some("RF-LIB-007"));
+	assert_eq!(env.engine.builds_started.load(Ordering::SeqCst), 0);
+	assert_eq!(state(&env), GameState::Imported);
+}
+
+#[test]
+fn cancelling_a_running_build_ends_it_cancelled() {
+	let env = env(true, None);
+	env.engine.set_build(BuildScript::WaitForCancel);
+	let handle = env.core.build(&game(&env), None).expect("submit");
+	env.engine.wait_in_operation();
+	handle.cancel().expect("cancel");
+	let err = handle.wait().expect_err("cancelled");
+	assert_eq!(err.exit_code(), 40);
+	assert_eq!(err.code(), None);
+	// SDD-000 section 3.2: a cancelled build with no earlier success is `build-failed`.
+	assert_eq!(state(&env), GameState::BuildFailed);
+	assert!(
+		env.core
+			.library()
+			.get(&env.id)
+			.expect("entry")
+			.last_error
+			.is_none(),
+		"a cancellation records no error code"
+	);
+}
+
+#[test]
+fn a_build_holds_the_engine_and_game_locks_while_it_runs() {
+	let env = env(true, None);
+	env.engine.set_build(BuildScript::Gate);
+	let handle: JobHandle = env.core.build(&game(&env), None).expect("submit");
+	env.engine.wait_in_operation();
+
+	let layout = DataDirLayout::new(env.core.data_dir());
+	let short = LockManager::new(&layout).with_timeout(Duration::from_millis(150));
+	let err = short
+		.acquire(&LockName::Engine)
+		.expect_err("engine lock is held");
+	assert_eq!(err.code(), Some("RF-LIB-006"));
+	let err = short
+		.acquire(&LockName::Game(env.id.clone()))
+		.expect_err("game lock is held");
+	assert_eq!(err.code(), Some("RF-LIB-006"));
+
+	env.engine.open_gate();
+	handle.wait().expect("build succeeds");
+	short
+		.acquire(&LockName::Engine)
+		.expect("released after the build");
+}
+
+#[test]
+fn a_build_waits_for_a_heavy_job_of_another_process_and_gives_up() {
+	let env = env(true, Some(Duration::from_millis(200)));
+	let layout = DataDirLayout::new(env.core.data_dir());
+	// Another thread holds the engine lock, as another process would; the lock order check
+	// is per thread, so the test thread itself must not hold it while it calls into core.
+	let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+	let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+	let holder = std::thread::spawn(move || {
+		let guard = LockManager::new(&layout)
+			.acquire(&LockName::Engine)
+			.expect("take the engine lock");
+		ready_tx.send(()).expect("ready");
+		let _ = release_rx.recv();
+		drop(guard);
+	});
+	ready_rx.recv().expect("lock taken");
+	let (result, _) = run_build(&env);
+	let err = result.expect_err("lock not acquired in time");
+	assert_eq!(err.code(), Some("RF-LIB-006"));
+	assert_eq!(env.engine.builds_started.load(Ordering::SeqCst), 0);
+	assert_eq!(
+		state(&env),
+		GameState::Imported,
+		"a refusal is not a failed build"
+	);
+	release_tx.send(()).expect("release");
+	holder.join().expect("holder thread");
+	run_build(&env).0.expect("builds once the lock is free");
+}
+
+#[test]
+fn an_unpinned_engine_is_reported_as_unknown() {
+	let dir = tempfile::tempdir().expect("temp dir");
+	let core = Core::open(CoreOptions {
+		data_dir: dir.path().join("data"),
+		offline: false,
+	})
+	.expect("open");
+	let err = core.engine_status().expect_err("no pin exists yet");
+	assert_eq!(err.code(), Some("RF-ENGINE-008"));
+	assert_eq!(err.exit_code(), 20);
+}
+
+#[test]
+fn a_game_that_cannot_build_is_refused_at_submission() {
+	let env = env(true, None);
+	let missing = GameRef::Id(GameId::new("SLES-50001").expect("id"));
+	assert_eq!(
+		env.core.build(&missing, None).err().and_then(|e| e.code()),
+		Some("RF-LIB-001")
+	);
+}

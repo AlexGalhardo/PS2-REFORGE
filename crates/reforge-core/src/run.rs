@@ -28,9 +28,6 @@ use crate::scheduler::{JobCtx, JobHandle};
 use crate::state::{GameEvent, JobKind};
 use crate::time::utc_now;
 
-/// File name of the memory card the engine uses, inside `games/<GameId>/saves/`.
-const MEMORY_CARD: &str = "card.ps2";
-
 fn no_build() -> CoreError {
 	CoreError::library(ErrorCode::LIB_NO_BUILD, "no successful build to run")
 }
@@ -164,7 +161,7 @@ impl RunJob {
 			game_id: self.id.clone(),
 			build_id: self.build_id.clone(),
 			disc,
-			memory_card: saves.join(MEMORY_CARD),
+			memory_card: saves.join(crate::saves::CARD_FILE),
 			options: self.options,
 		};
 		let command_id = format!(

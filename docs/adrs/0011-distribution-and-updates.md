@@ -5,7 +5,7 @@
 - The first release train ships one portable Windows x64 archive built by repository scripts, with licence texts, third-party notices, a software bill of materials (SBOM), `SHA256SUMS` and a build provenance attestation.
 - A per-user installer built with Inno Setup follows once the tool is re-verified (done below, 2026-11-28). No offline installer for now; the toolchain stays downloaded at prepare time (ADR-0005).
 - Every artefact is shipped unsigned and labelled `unsigned`; nothing is claimed signed until a signature is verified.
-- Updates are a manual check against a signed manifest. Nothing is coded; the signature primitive and the HTTP client are a later decision.
+- Updates are out of scope of this ADR: owner questions Q-5 and Q-6 were superseded on 2026-11-28 by EPIC-023 (launcher auto-update), which records its own decisions in ADR-0012. This epic only provides the release workflow that EPIC-023 extends with a signing job.
 - Release workflows use only actions published by GitHub, pinned by full commit SHA, and a draft-only release that the owner publishes.
 
 ## Status
@@ -26,8 +26,8 @@ The project is bring-your-own-disc. Its most damaging possible mistake is shippi
 | Q-2 | Offline installer | Not for now. The engine snapshot and the nine toolchain archives are downloaded and SHA-256 verified on the user's machine and are not distributed (ADR-0005). Reopening needs the redistribution review of EPIC-016 `TASK-305` rows set to `allowed` after counsel review, and a new owner decision |
 | Q-3 | Signing | Ship unsigned and labelled `unsigned`. Apply to the SignPath Foundation before the public phase. Apple Developer ID only if a macOS package is wanted. No credential is placed in a file, a log or a prompt |
 | Q-4 | Provenance | `actions/attest-build-provenance`, pinned by full SHA, in a job with only `id-token: write` and `attestations: write`. The attestation is never called a signature |
-| Q-5 | Update policy | Manual check only. One HTTPS GET for a small manifest carrying the application version and the platform and no other identifier; the manifest has the version, artefact URLs, SHA-256 values and a detached signature, verified before anything is used; a failed check keeps the current installation; the previous version is kept for rollback; user data is never touched except by the backed-up migration of `NFR-LIB-002`. No timer and no background check. Design in [`../release/update-design.md`](../release/update-design.md); nothing is coded |
-| Q-6 | Signature primitive for updates | Decided together with Q-5 later. Follow-up, not blocking. It needs an HTTP client and a signature primitive, both outside the dependency allow-list |
+| Q-5 | Update policy | Superseded by EPIC-023 (launcher auto-update, ADR-0012 and `docs/release/update-design.md`, written by EPIC-023 `TASK-430`). Nothing about updates is decided or built here |
+| Q-6 | Signature primitive for updates | Superseded by EPIC-023 (a minisign signature verified by an approved crate). Nothing is decided here |
 | Q-7 | SBOM | Own generator from `cargo metadata --locked`, CycloneDX 1.5 JSON. No `cargo-cyclonedx` |
 | Q-8 | Portable data location | Keep the `%LOCALAPPDATA%\ps2-reforge` default and document `--data-dir` and `REFORGE_DATA_DIR`. A mode that keeps data next to the executable would be a core change and is not part of this decision |
 
@@ -77,7 +77,7 @@ No tool is added to the build by this record. In particular Inno Setup is not pa
 | A third-party SBOM tool | A new tool for a small, stable output; the own generator is tested structurally |
 | MSI or MSIX first | Per-user portable archive and an Inno Setup installer are enough; MSIX needs a trusted signature |
 | Offline installer with the toolchain | Redistribution licences unreviewed; GPL-2.0 components would need a source offer (ADR-0005, EPIC-016) |
-| Auto-update in the first releases | Needs an HTTP client and a signature primitive that are not approved; privacy rule (`NFR-PRIV-001`) |
+| Auto-update in the first releases | Moved to EPIC-023, which owns the update flow and its approvals |
 | Publishing the release from the workflow | The owner must read the draft; tagging and publishing are human decisions |
 
 ## Trade-offs
@@ -90,7 +90,7 @@ No tool is added to the build by this record. In particular Inno Setup is not pa
 
 - `tools/release/` (standard-library Python) holds the checks and generators; two workflows use them.
 - `LICENSE-GPL-3.0` and a notices table that must agree with the dependency graph become release gates.
-- Update requirements `FR-UPD-001` to `FR-UPD-004` and offline installer `FR-DIST-009` stay open and are not claimed.
+- Update requirements `FR-UPD-001` to `FR-UPD-004` belong to EPIC-023 and are not claimed here; offline installer `FR-DIST-009` stays open.
 
 ## Risks
 
@@ -111,7 +111,6 @@ No tool is added to the build by this record. In particular Inno Setup is not pa
 - Inno Setup changes its licence terms, or its download hash cannot be verified.
 - SignPath rejects the project or a signing path becomes available.
 - The owner reopens the offline installer after the redistribution review.
-- An HTTP client and a signature primitive are approved (Q-6).
 
 ## References
 

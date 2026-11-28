@@ -17,11 +17,15 @@ COMMANDS:
     config get|set|unset|list             Settings
     patch list|show|add|enable|disable|remove|export|lookup
                                           Manage the patch files of a game
+    saves list|backup|export|import|restore|delete
+                                          Back up, export, import, restore and delete saves
     doctor                                Environment diagnosis and local diagnostic bundle
 
 COMMAND FLAGS:
     library remove --yes
         Confirm the removal; the CLI never prompts
+    library remove --everything
+        Also delete the game's saves, patches, mods, settings and reports; needs --yes
     run --build <BuildId>
         Run this build instead of the latest successful one
     config get --game <GameId>
@@ -40,6 +44,12 @@ COMMAND FLAGS:
         Confirm deleting the stored patch
     patch lookup --yes
         Confirm sending the game serial and executable CRC to the provider named in the disclosure
+    saves export --overwrite
+        Replace an existing destination file
+    saves restore --yes
+        Confirm the restore; the current files are backed up first
+    saves delete --yes
+        Confirm deleting the save file or backup; a save file is backed up first
 
 GLOBAL FLAGS:
     --json                 Machine-readable output (JSON Lines for events)

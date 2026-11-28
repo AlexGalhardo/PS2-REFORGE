@@ -26,8 +26,13 @@ pub struct Invocation {
 	pub build: Option<String>,
 	/// `--game`, accepted by `config` only.
 	pub game: Option<GameId>,
-	/// `--yes`, accepted by `library remove`, `patch remove` and `patch lookup`.
+	/// `--yes`, accepted by every command whose table row lists it: `library remove`,
+	/// `patch remove`, `patch lookup`, `saves restore` and `saves delete`.
 	pub yes: bool,
+	/// `--overwrite`, accepted by `saves export` only.
+	pub overwrite: bool,
+	/// `--everything`, accepted by `library remove` only.
+	pub everything: bool,
 	/// `--description`, accepted by `patch add` only.
 	pub description: Option<String>,
 	/// `--author`, accepted by `patch add` only.
@@ -85,6 +90,8 @@ struct Given {
 	build: Option<String>,
 	game: Option<String>,
 	yes: bool,
+	overwrite: bool,
+	everything: bool,
 	description: Option<String>,
 	author: Option<String>,
 }
@@ -161,7 +168,8 @@ pub fn parse(argv: &[String]) -> Result<Action, UsageError> {
 		match flag {
 			"-h" | "--help" => return Ok(early_exit(false, &flags, it)),
 			"-V" | "--version" => return Ok(early_exit(true, &flags, it)),
-			"--json" | "--offline" | "--verbose" | "--quiet" | "--yes" => {
+			"--json" | "--offline" | "--verbose" | "--quiet" | "--yes" | "--overwrite"
+			| "--everything" => {
 				if inline.is_some() {
 					return usage(format!("{flag} does not take a value"));
 				}
@@ -170,6 +178,8 @@ pub fn parse(argv: &[String]) -> Result<Action, UsageError> {
 					"--offline" => flags.offline = true,
 					"--verbose" => flags.verbose = true,
 					"--quiet" => flags.quiet = true,
+					"--overwrite" => given.overwrite = true,
+					"--everything" => given.everything = true,
 					_ => given.yes = true,
 				}
 			}
@@ -222,14 +232,25 @@ pub fn parse(argv: &[String]) -> Result<Action, UsageError> {
 	}
 	check_flags_allowed(&path, &leaf, &given)?;
 	check_arity(&path, cmd_args, leaf.args.len())?;
-	// FR-CLI-006: the CLI never prompts, so removal needs its explicit flag. Checked here, before
-	// the data directory is opened, so a refused removal leaves the disk untouched.
-	require_confirmation(&path, given.yes)?;
+	// FR-CLI-006: the CLI never prompts, so a destructive command needs its explicit flag.
+	// Checked here, before the data directory is opened, so a refused command leaves the disk
+	// untouched.
+	require_confirmation(&leaf, &given)?;
 	for (arg, value) in leaf.args.iter().zip(cmd_args) {
 		if arg.kind == ArgKind::GameId {
 			validate_game_id(value)?;
 		}
 	}
+	invocation(path, cmd_args, given, flags).map(Action::Command)
+}
+
+/// The checked flags and arguments of one command, as the dispatcher reads them.
+fn invocation(
+	path: String,
+	cmd_args: &[&str],
+	given: Given,
+	flags: GlobalFlags,
+) -> Result<Invocation, UsageError> {
 	let game = match &given.game {
 		Some(raw) => Some(raw.parse::<GameId>().or_else(|e| {
 			usage(format!(
@@ -238,29 +259,35 @@ pub fn parse(argv: &[String]) -> Result<Action, UsageError> {
 		})?),
 		None => None,
 	};
-
-	Ok(Action::Command(Invocation {
+	Ok(Invocation {
 		command: path,
 		args: cmd_args.iter().map(|s| (*s).to_owned()).collect(),
 		build: given.build,
 		game,
 		yes: given.yes,
+		overwrite: given.overwrite,
+		everything: given.everything,
 		description: given.description,
 		author: given.author,
 		flags,
-	}))
+	})
 }
 
-/// FR-CLI-006: a removal needs its explicit flag, checked before the data directory is opened.
-fn require_confirmation(path: &str, yes: bool) -> Result<(), UsageError> {
-	let message = match path {
-		"library remove" => {
-			"'library remove' needs --yes to confirm the removal (the image file is never touched)"
+/// FR-CLI-006: a command that destroys or replaces data needs its explicit `--yes`, which the
+/// command table names through [`Leaf::confirm`].
+fn require_confirmation(leaf: &Leaf, given: &Given) -> Result<(), UsageError> {
+	match leaf.confirm {
+		Some(message) if !given.yes => {
+			if given.everything {
+				usage(format!(
+					"{message}; --everything also deletes the saves, patches, mods, settings and reports"
+				))
+			} else {
+				usage(message)
+			}
 		}
-		"patch remove" => "'patch remove' needs --yes to confirm deleting the stored patch",
-		_ => return Ok(()),
-	};
-	if yes { Ok(()) } else { usage(message) }
+		_ => Ok(()),
+	}
 }
 
 fn check_flags_allowed(path: &str, leaf: &Leaf, given: &Given) -> Result<(), UsageError> {
@@ -268,6 +295,8 @@ fn check_flags_allowed(path: &str, leaf: &Leaf, given: &Given) -> Result<(), Usa
 		(given.build.is_some(), "--build"),
 		(given.game.is_some(), "--game"),
 		(given.yes, "--yes"),
+		(given.overwrite, "--overwrite"),
+		(given.everything, "--everything"),
 		(given.description.is_some(), "--description"),
 		(given.author.is_some(), "--author"),
 	];
@@ -447,7 +476,7 @@ mod tests {
 	}
 
 	#[test]
-	fn yes_flag_is_accepted_by_library_remove_only() {
+	fn yes_flag_is_accepted_by_the_commands_that_list_it() {
 		let i = command(&["library", "remove", "SLUS-21672", "--yes"]);
 		assert!(i.yes);
 		assert!(rejected(&["library", "remove", "SLUS-21672"]).contains("needs --yes"));
@@ -575,7 +604,6 @@ mod tests {
 		for flag in [
 			"--recursive",
 			"--state",
-			"--everything",
 			"--jobs",
 			"--rounds",
 			"--frames",
@@ -614,6 +642,117 @@ mod tests {
 			rejected(&["patch", "add", "SLUS-21672", "f.pnach", "--description"])
 				.contains("requires a value")
 		);
+	}
+
+	const GAME: &str = "SLUS-21672";
+	const BACKUP: &str = "20261128T120000Z";
+
+	#[test]
+	fn the_five_saves_commands_parse_with_their_arguments() {
+		for (args, command_path, count) in [
+			(&["saves", "list", GAME][..], "saves list", 1),
+			(&["saves", "backup", GAME], "saves backup", 1),
+			(
+				&["saves", "export", GAME, "card.ps2", "out.ps2"],
+				"saves export",
+				3,
+			),
+			(&["saves", "import", GAME, "in.ps2"], "saves import", 2),
+			(
+				&["saves", "restore", GAME, BACKUP, "--yes"],
+				"saves restore",
+				2,
+			),
+			(
+				&["saves", "delete", GAME, "card.ps2", "--yes"],
+				"saves delete",
+				2,
+			),
+		] {
+			let i = command(args);
+			assert_eq!(i.command, command_path);
+			assert_eq!(i.args.len(), count, "{args:?}");
+		}
+		assert!(command(&["saves", "export", GAME, "c", "d", "--overwrite"]).overwrite);
+		assert!(!command(&["saves", "export", GAME, "c", "d"]).overwrite);
+	}
+
+	#[test]
+	fn saves_commands_check_their_arity_and_their_game_id() {
+		for args in [
+			&["saves", "list"][..],
+			&["saves", "list", GAME, "extra"],
+			&["saves", "export", GAME, "card.ps2"],
+			&["saves", "import", GAME],
+			&["saves", "restore", GAME, "--yes"],
+			&["saves", "delete", GAME, "--yes"],
+		] {
+			assert!(rejected(args).contains("argument"), "{args:?}");
+		}
+		assert!(rejected(&["saves"]).contains("needs a subcommand"));
+		assert!(rejected(&["saves", "nope", GAME]).contains("unknown subcommand"));
+		for args in [
+			&["saves", "list", "not-an-id"][..],
+			&["saves", "restore", "slus-1", BACKUP, "--yes"],
+		] {
+			assert!(rejected(args).contains("GameId"), "{args:?}");
+		}
+	}
+
+	#[test]
+	fn restore_and_delete_need_yes_and_name_the_flag() {
+		for args in [
+			&["saves", "restore", GAME, BACKUP][..],
+			&["saves", "delete", GAME, "card.ps2"],
+		] {
+			let message = rejected(args);
+			assert!(message.contains("needs --yes"), "{message}");
+		}
+		for args in [
+			&["saves", "list", GAME, "--yes"][..],
+			&["saves", "backup", GAME, "--yes"],
+			&["saves", "export", GAME, "c", "d", "--yes"],
+			&["saves", "import", GAME, "f", "--yes"],
+		] {
+			assert!(rejected(args).contains("--yes is not valid"), "{args:?}");
+		}
+	}
+
+	#[test]
+	fn overwrite_is_valid_for_export_only_and_everything_for_library_remove_only() {
+		for args in [
+			&["saves", "import", GAME, "f", "--overwrite"][..],
+			&["saves", "restore", GAME, BACKUP, "--yes", "--overwrite"],
+			&["library", "remove", GAME, "--yes", "--overwrite"],
+			&["patch", "export", GAME, "a.pnach", "d", "--overwrite"],
+		] {
+			assert!(
+				rejected(args).contains("--overwrite is not valid"),
+				"{args:?}"
+			);
+		}
+		let i = command(&["library", "remove", GAME, "--everything", "--yes"]);
+		assert!(i.everything && i.yes);
+		assert!(!command(&["library", "remove", GAME, "--yes"]).everything);
+		for args in [
+			&["saves", "delete", GAME, "card.ps2", "--yes", "--everything"][..],
+			&["library", "list", "--everything"],
+			&["patch", "remove", GAME, "a.pnach", "--yes", "--everything"],
+		] {
+			assert!(
+				rejected(args).contains("--everything is not valid"),
+				"{args:?}"
+			);
+		}
+		assert!(p(&["saves", "export", GAME, "c", "d", "--overwrite=1"]).is_err());
+		assert!(p(&["library", "remove", GAME, "--yes", "--everything=1"]).is_err());
+	}
+
+	#[test]
+	fn everything_without_yes_is_refused_before_the_core_opens() {
+		let message = rejected(&["library", "remove", GAME, "--everything"]);
+		assert!(message.contains("needs --yes"), "{message}");
+		assert!(message.contains("--everything"), "{message}");
 	}
 
 	#[test]

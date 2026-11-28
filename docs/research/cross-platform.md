@@ -161,6 +161,6 @@ Class: hypothesis (general knowledge, not verified).
 ## Open inconsistencies
 
 - LLVM sizes: the `.tar.zst` archives are much smaller than the `.tar.xz` of the same content (263 MB vs 859 MB; 1,142 MB vs 1,921 MB), the opposite of the usual expectation (xz typically compresses better). Values kept as read; may be an artefact of how the API listed the assets.
-- Kirikae's licence is recorded as "Apache-2.0 per API" and also as a "MIT OR Apache-2.0" badge; not reconciled.
+- Kirikae's licence is recorded as "Apache-2.0 per API" and also as a "MIT OR Apache-2.0" badge; not reconciled. Update 2026-11-28: the repository has both `LICENSE-MIT` ("Copyright (c) 2026 The Kirikae authors") and `LICENSE-APACHE` (<https://raw.githubusercontent.com/Cor3Duo/kirikae/HEAD/LICENSE-MIT>, <https://raw.githubusercontent.com/Cor3Duo/kirikae/HEAD/LICENSE-APACHE>), so the licence is MIT OR Apache-2.0. The record above is kept as written.
 - Unleashed's minimum RAM for playing (8 GB) and the absence of a compile-time RAM figure for Unleashed are different things that are easy to confuse.
 - ps2-web-recomp's "3.5 minutes" for a whole ISO to web build and the 20-60 minutes cited for another PS2 port are different workloads and hardware, not comparable.

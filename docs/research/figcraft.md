@@ -8,7 +8,7 @@ Evidence classes: verified fact / developer claim / inference / hypothesis.
 
 - FigCraft is real: an open-source, clean-room, pure-Rust interface design and prototyping app (verified fact; high).
 - It is a Figma-like editor, not a Slint tool; no Slint export was found (high).
-- Licence: README and LICENSE files say MIT OR Apache-2.0; the GitHub API reports Apache-2.0 only (verified fact; open discrepancy).
+- Licence: README and LICENSE files say MIT OR Apache-2.0; the GitHub API reports Apache-2.0 only (verified fact; open discrepancy). Update 2026-11-28: the repository root holds `LICENSE-MIT` and `LICENSE-APACHE`, and its README says "dual-licensed under MIT or Apache-2.0, at your option" (<https://raw.githubusercontent.com/storytold/figcraft/HEAD/LICENSE-MIT>, <https://raw.githubusercontent.com/storytold/figcraft/HEAD/LICENSE-APACHE>). The licence is MIT OR Apache-2.0; the file text, not the API value, is taken as the licence statement.
 - Maturity: alpha, 7 weeks old (created 2026-10-09), v0.18.1 on 2026-11-12, 310 open issues; stability and longevity unknown (verified fact; high).
 - Real headless CLI (`render|export|run|commands|mcp`) and an MCP server over stdio (verified in README and docs).
 - Exports PNG/JPG/WebP/SVG/PDF, Android VD XML, `.fig`, `.penpot`; Dev Mode code generation for CSS/HTML/React/Vue/Leptos/SwiftUI/Compose/ArkUI/Flutter (CLI formats verified; editor features are developer claims).
@@ -32,6 +32,7 @@ Evidence classes: verified fact / developer claim / inference / hypothesis.
   Source: repository files @ `b86fffd`
   Evidence: the GitHub API reports Apache-2.0 only; the site does not name a licence.
   Limits: unresolved discrepancy. Both options are permissive.
+  Update 2026-11-28: settled by the licence files named in the summary; both `LICENSE-MIT` ("Copyright (c) 2026 ArtCraft Team and the FigCraft contributors") and `LICENSE-APACHE` exist in the repository. The text above is the record of what was believed before.
 
 ## 3. Maturity, platforms, formats
 

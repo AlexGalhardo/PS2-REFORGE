@@ -114,7 +114,7 @@ All roles are inference.
 
 ## Open inconsistencies
 
-- Play! licence: `License.txt` says BSD-2-Clause; the GitHub badge says NOASSERTION. Not reconciled.
+- Play! licence: `License.txt` says BSD-2-Clause; the GitHub badge says NOASSERTION. Not reconciled. Update 2026-11-28: `License.txt` in the repository root (<https://raw.githubusercontent.com/jpd002/Play-/master/License.txt>) reads "Copyright (c) 2006-2026, Jean-Philip Desjardins" followed by the BSD 2-clause conditions, so the licence is BSD-2-Clause; the file text, not the badge, is taken as the licence statement. The record above is kept as written.
 - paraLLEl-GS: a note says "LGPL-3.0+" in one place and "LGPL-3.0" in another; the licence API says LGPL-3.0. HEAD date versus push date differ by two days.
 - PCSX2 headless mode: `-nogui` is reported as still needing a display, while `-surfaceless` exists only for `gsrunner`; whether the main application has a real headless mode is unverified.
 - The absence of a PCSX2 gdb stub rests on file names and one issue search only.

@@ -150,11 +150,11 @@ Adding any of these as a dependency requires prior project approval; the version
 
 - One source note says the guide was read in full by the first reader; the re-check read only sections 1-2. Both readings are recorded; no content conflict.
 - The same notes describe the oracle both as an emulator binary and, in the conflict analysis, as "not cloned code"; the distinction kept here is a separately installed binary versus cloned and executed source.
-- The repository licence of `google/skills` was not recorded; no source contradicts this.
+- The repository licence of `google/skills` was not recorded; no source contradicts this. Update 2026-11-28: the `LICENSE` file at the root of the repository is the Apache-2.0 text (<https://raw.githubusercontent.com/google/skills/HEAD/LICENSE>, read on that date). This matches `docs/references.md`. The record above is kept as written.
 
 ## Not verified
 
-- The `google/skills` repository licence; the full content of `telemetry.py`; `infographic_template.html` (not read).
+- The `google/skills` repository licence (settled on 2026-11-28, see the update above); the full content of `telemetry.py`; `infographic_template.html` (not read).
 - Hardware validity of ps2autotests `.expected` files; whether its ELFs boot without a BIOS under a recompiled runtime.
 - PCSX2 trace log format and volume; `.p2m2` determinism across versions; the register layout in savestates; whether PINE reaches IOP/VU; whether `-nogui` is truly headless.
 - MMI coverage in QEMU's R5900 tests; third-party R5900 test suites outside the SingleStepTests organisation; Dolphin/RPCS3-specific fuzzing; RISU.

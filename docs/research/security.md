@@ -96,5 +96,5 @@ Existing fuzzing precedents (verified fact): Cranelift `cranelift/fuzzgen` + `cr
 - Practical behaviour and cost of the sandboxes (AppContainer, seccomp, Landlock, bubblewrap, Flatpak, App Sandbox): background knowledge.
 - macOS JIT entitlements (Apple page was empty when fetched).
 - wasmtime properties (fuel, limits) and the security of the ecosystem's mod mechanisms.
-- Full contents of `telemetry.py` and the HTML template in `google/skills`; that repository's licence.
+- Full contents of `telemetry.py` and the HTML template in `google/skills`; that repository's licence (read on 2026-11-28: the `LICENSE` file is the Apache-2.0 text, <https://raw.githubusercontent.com/google/skills/HEAD/LICENSE>).
 - Licences of model weights (Demucs, audio2chart, Basic Pitch).

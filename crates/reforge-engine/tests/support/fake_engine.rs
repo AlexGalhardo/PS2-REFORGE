@@ -158,6 +158,7 @@ fn main() -> ExitCode {
 				}
 				std::thread::sleep(Duration::from_millis(50));
 			}
+			let _ = std::fs::write(format!("{marker}.done"), "");
 			ExitCode::SUCCESS
 		}
 		"write-disc" => {

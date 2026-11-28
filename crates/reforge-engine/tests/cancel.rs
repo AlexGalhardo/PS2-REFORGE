@@ -120,6 +120,12 @@ fn a_descendant_holding_the_pipes_does_not_hang_the_run() {
 	// The orphan cannot be stopped once its leader is gone (see `supervise`); the test
 	// tells it to stop so that no process outlives it.
 	std::fs::write(format!("{marker_arg}.stop"), "").unwrap();
+	let done = std::path::PathBuf::from(format!("{marker_arg}.done"));
+	let deadline = Instant::now() + Duration::from_secs(20);
+	while !done.exists() && Instant::now() < deadline {
+		thread::sleep(Duration::from_millis(50));
+	}
+	assert!(done.exists(), "the lingering descendant did not stop");
 }
 
 #[test]

@@ -1,6 +1,6 @@
 $ reforge library add <IMAGE>
 exit: 0
 --- stdout ---
-entry    {"added_at":"<TS>","base_state":null,"compat_level":"C1","game_id":"SLUS-21672","image_format":"iso","image_path":"<IMAGE>","image_sha256":"af860047ef1a236ddc827a3decabe162b7411e52dcf3569808371072c99e461a","last_error":null,"last_played_at":null,"latest_build_id":null,"state":"imported","title":null}
-outcome  added
+Added      SLUS-21672  SLUS-21672  (iso)
+1 added, 0 updated, 0 skipped
 --- stderr ---

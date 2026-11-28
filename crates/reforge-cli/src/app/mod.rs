@@ -118,6 +118,8 @@ enum ResultText {
 	Value,
 	/// The rows of `identify` (SDD-050 section 6.1); holds the image path the user typed.
 	Identify(String),
+	/// The row and totals of `library add` (SDD-050 section 6.3).
+	LibraryAdd,
 	/// The rows and totals of `library scan`.
 	Scan,
 }
@@ -127,6 +129,7 @@ impl ResultText {
 		match self {
 			Self::Value => human::value_text(result),
 			Self::Identify(image) => human::identify_text(image, result),
+			Self::LibraryAdd => human::library_add_text(result),
 			Self::Scan => human::scan_text(result),
 		}
 	}
@@ -167,11 +170,17 @@ fn execute(
 			.map(|()| Done::Job(ResultText::Value)),
 		"library add" => backend
 			.library_add(arg(0)?, sink)
-			.map(|()| Done::Job(ResultText::Value)),
+			.map(|()| Done::Job(ResultText::LibraryAdd)),
 		"library scan" => backend
 			.library_scan(sink)
 			.map(|()| Done::Job(ResultText::Scan)),
-		"library list" => backend.library_list().map(Done::Document),
+		"library list" => backend.library_list().map(|data| {
+			Done::Rendered(Rendered {
+				text: human::library_list_text(&data),
+				data,
+				exit_code: 0,
+			})
+		}),
 		"library show" => backend.library_show(arg(0)?).map(Done::Document),
 		"library remove" => {
 			// `--yes` was required by the parser, before the core was opened.

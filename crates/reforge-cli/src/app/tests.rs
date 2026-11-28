@@ -359,14 +359,19 @@ fn an_invalid_event_is_reported_not_swallowed() {
 #[test]
 fn one_document_commands_in_both_modes() {
 	let mut fake = Fake::new();
-	fake.doc = Ok(json!([{ "id": "SLUS-21672", "state": "built" }]));
+	fake.doc = Ok(
+		json!({ "games": [{ "game_id": "SLUS-21672", "title": null, "state": "built", "level": "C3", "region": "NTSC-U" }] }),
+	);
 	let r = exec(&["--json", "library", "list"], &fake);
 	let doc = &lines(&r.out)[0];
 	assert_eq!(doc["schema_version"], 1);
 	assert_eq!(doc["ok"], true);
-	assert_eq!(doc["data"][0]["id"], "SLUS-21672");
+	assert_eq!(doc["data"]["games"][0]["game_id"], "SLUS-21672");
 	let r = exec(&["library", "list"], &fake);
-	assert_eq!(r.out, "ID          STATE\nSLUS-21672  built\n");
+	assert_eq!(
+		r.out,
+		"GAME ID     TITLE       STATE  LEVEL  REGION\nSLUS-21672  SLUS-21672  built  C3     NTSC-U\n"
+	);
 }
 
 #[test]

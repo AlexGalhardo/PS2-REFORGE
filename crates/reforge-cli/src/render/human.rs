@@ -241,6 +241,57 @@ pub fn identify_text(image: &str, result: &Value) -> String {
 	])
 }
 
+/// The `title` of a library entry, or its `GameId` while the title is not known.
+fn title_or_id(entry: &Value) -> String {
+	match entry["title"].as_str() {
+		Some(title) if !title.is_empty() => title.to_owned(),
+		_ => text_of(&entry["game_id"]),
+	}
+}
+
+/// The result of `library add` for people (SDD-050 section 6.3): one row for the image and the
+/// totals line. A moved image (`relocated`) counts as updated.
+#[must_use]
+pub fn library_add_text(result: &Value) -> String {
+	let entry = &result["entry"];
+	let (label, added, updated) = match result["outcome"].as_str() {
+		Some("relocated") => ("Updated", 0, 1),
+		_ => ("Added", 1, 0),
+	};
+	let row = format!(
+		"{label:<9}  {}  {}  ({})",
+		text_of(&entry["game_id"]),
+		title_or_id(entry),
+		text_of(&entry["image_format"])
+	);
+	format!(
+		"{}\n{added} added, {updated} updated, 0 skipped\n",
+		sanitize(&row)
+	)
+}
+
+/// `library list` for people (SDD-050 section 6.3): one table row per game.
+#[must_use]
+pub fn library_list_text(data: &Value) -> String {
+	let games = data["games"].as_array().map_or(&[][..], Vec::as_slice);
+	if games.is_empty() {
+		return "The library is empty.\n".to_owned();
+	}
+	let rows: Vec<Vec<String>> = games
+		.iter()
+		.map(|g| {
+			vec![
+				text_of(&g["game_id"]),
+				title_or_id(g),
+				text_of(&g["state"]),
+				text_of(&g["level"]),
+				text_of(&g["region"]),
+			]
+		})
+		.collect();
+	table(&["GAME ID", "TITLE", "STATE", "LEVEL", "REGION"], &rows)
+}
+
 fn scalar_text(value: &Value) -> String {
 	match value {
 		Value::String(s) => s.clone(),
@@ -364,6 +415,35 @@ mod tests {
 
 	use super::*;
 	use serde_json::json;
+	#[test]
+	fn library_list_shows_the_game_id_for_a_missing_title_and_sanitises() {
+		let data = json!({ "games": [
+			{ "game_id": "SLUS-21672", "title": null, "state": "imported", "level": "C1", "region": "NTSC-U" },
+			{ "game_id": "SCES-50001", "title": "A\u{1b}B", "state": "built", "level": "C3", "region": null },
+		]});
+		let text = library_list_text(&data);
+		assert_eq!(
+			text,
+			"GAME ID     TITLE       STATE     LEVEL  REGION\n\
+			 SLUS-21672  SLUS-21672  imported  C1     NTSC-U\n\
+			 SCES-50001  A\\u{1b}B    built     C3     -\n"
+		);
+		assert_eq!(
+			library_list_text(&json!({ "games": [] })),
+			"The library is empty.\n"
+		);
+	}
+
+	#[test]
+	fn library_add_counts_a_relocated_image_as_updated() {
+		let result = json!({ "outcome": "relocated", "entry": {
+			"game_id": "SLUS-21672", "title": "Name", "image_format": "chd" } });
+		assert_eq!(
+			library_add_text(&result),
+			"Updated    SLUS-21672  Name  (chd)\n0 added, 1 updated, 0 skipped\n"
+		);
+	}
+
 	#[test]
 	fn identify_text_sanitises_disc_values_and_tolerates_missing_fields() {
 		let result = json!({

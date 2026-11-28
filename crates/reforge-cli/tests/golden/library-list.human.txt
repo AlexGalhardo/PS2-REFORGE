@@ -1,5 +1,6 @@
 $ reforge library list
 exit: 0
 --- stdout ---
-games  [{"game_id":"SLUS-21672","level":"C1","region":"NTSC-U","state":"imported","title":null}]
+GAME ID     TITLE       STATE     LEVEL  REGION
+SLUS-21672  SLUS-21672  imported  C1     NTSC-U
 --- stderr ---

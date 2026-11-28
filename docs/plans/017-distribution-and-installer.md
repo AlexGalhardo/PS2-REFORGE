@@ -347,10 +347,10 @@ Owner questions, all closed by the owner on 2026-11-28 as recommended:
 | Q-4 | Provenance attestation | **`actions/attest-build-provenance` approved**, SHA-pinned; the repository is public | `TASK-322` unblocked |
 | Q-5 | Update policy | **Manual update check only, with a signed manifest.** Manifest hosted on GitHub Releases or the project site; no update code until Q-6 | `TASK-328` design only |
 | Q-6 | Signature primitive for update verification | **Decided together with Q-5 later**; recorded as a follow-up, not blocking delivery | None in this epic |
-
-Superseded on 2026-11-28 by EPIC-023 (launcher auto-update): Q-5 (manual check only) is replaced by an opt-in automatic update that is off by default plus a manual check, and Q-6 is decided as minisign (Ed25519) verified with `minisign-verify`, with the system `curl` as the HTTP client (no new crate). `TASK-328` is replaced by EPIC-023 `TASK-430`; `release.yml` gains a `sign` job through EPIC-023 `TASK-448`. The other rows stay as closed.
 | Q-7 | SBOM tool | **Own generator**; no `cargo-cyclonedx` | `TASK-318` as written |
 | Q-8 | Portable data location | **Keep the `%LOCALAPPDATA%` default** and document `--data-dir` | `TASK-316` as written |
+
+Superseded on 2026-11-28 by EPIC-023 (launcher auto-update): Q-5 (manual check only) is replaced by an opt-in automatic update that is off by default plus a manual check, and Q-6 is decided as minisign (Ed25519) verified with `minisign-verify`, with the system `curl` as the HTTP client (no new crate). `TASK-328` is replaced by EPIC-023 `TASK-430`; `release.yml` gains a `sign` job through EPIC-023 `TASK-448`, which amends the rule of D-11 and section 10 "no secret except `GITHUB_TOKEN`" for that one job only (the signing secret, behind the `release-signing` environment; `publish` keeps `contents: write` as the only writing job and attaches the signed files). The other rows stay as closed.
 
 The two owner questions of EPIC-016 were also closed as its plan recommends (Python signature: record the outcome; counsel review before `TASK-305` rows move to `allowed`); this epic consumes them only through D-19 and Q-2.
 

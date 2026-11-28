@@ -385,6 +385,9 @@ fn signal_tree(child: &Child) -> Result<(), SignalFailure> {
 	let hard = run_utility(kill, &["-s", "KILL", "--", &group]);
 	match (term, hard) {
 		(Ok(()), Ok(())) => Ok(()),
+		// macOS refuses to signal a group that holds only zombies, so a refusal is checked
+		// against the process list instead of being trusted or ignored.
+		_ if process_list().is_some_and(|list| group_has_ended(&list, child.id())) => Ok(()),
 		(t, h) => Err(SignalFailure::Failed(
 			[t.err(), h.err()]
 				.into_iter()
@@ -393,6 +396,51 @@ fn signal_tree(child: &Child) -> Result<(), SignalFailure> {
 				.join("; "),
 		)),
 	}
+}
+
+/// Every process as `pid pgid stat` lines, or `None` when it cannot be listed.
+#[cfg(unix)]
+fn process_list() -> Option<String> {
+	let ps = ["/bin/ps", "/usr/bin/ps"]
+		.into_iter()
+		.map(Path::new)
+		.find(|p| p.is_file())?;
+	// The environment can change the columns of `ps`, so it is cleared.
+	let output = Command::new(ps)
+		.args(["-A", "-o", "pid=", "-o", "pgid=", "-o", "stat="])
+		.env_clear()
+		.stdin(Stdio::null())
+		.stderr(Stdio::null())
+		.output()
+		.ok()?;
+	if !output.status.success() {
+		return None;
+	}
+	String::from_utf8(output.stdout).ok()
+}
+
+/// True only when `list` shows the unreaped `leader` as a zombie and no live process in
+/// its group. Anything missing or unreadable counts as "still running".
+#[cfg(any(unix, test))]
+fn group_has_ended(list: &str, leader: u32) -> bool {
+	let mut leader_ended = false;
+	for line in list.lines().filter(|l| !l.trim().is_empty()) {
+		let mut fields = line.split_whitespace();
+		let (Some(pid), Some(group), Some(stat), None) = (
+			fields.next().and_then(|f| f.parse::<u32>().ok()),
+			fields.next().and_then(|f| f.parse::<u32>().ok()),
+			fields.next(),
+			fields.next(),
+		) else {
+			return false;
+		};
+		let zombie = stat.starts_with('Z');
+		if (pid == leader || group == leader) && !zombie {
+			return false;
+		}
+		leader_ended |= pid == leader;
+	}
+	leader_ended
 }
 
 /// Terminates the child and every process it started, then reaps the leader.
@@ -620,6 +668,44 @@ pub fn supervise(
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn a_group_has_ended_only_when_every_member_is_a_zombie() {
+		let others = "    1     1 Ss\n  900   900 Z+\n";
+		for ended in ["  500   500 Z\n", "  500   500 Z+\n  501   500 Z\n"] {
+			assert!(
+				group_has_ended(&format!("{others}{ended}"), 500),
+				"{ended:?}"
+			);
+		}
+		for running in [
+			"",
+			"  501   500 Z\n",
+			"  500   500 Ss\n",
+			"  500   500 Z\n  501   500 S\n",
+			"  501   500 R+\n  500   500 Z\n",
+			"  500   500 Z\n  501\n",
+			"  500   500 Z\n  501   x S\n",
+			"  500   500 Z\n  501   700 S extra\n",
+		] {
+			assert!(
+				!group_has_ended(&format!("{others}{running}"), 500),
+				"{running:?}"
+			);
+		}
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn the_process_list_shows_this_process_as_running() {
+		let list = process_list().expect("ps lists the processes");
+		let pid = std::process::id().to_string();
+		assert!(list.lines().any(|l| {
+			let fields: Vec<&str> = l.split_whitespace().collect();
+			fields.len() == 3 && fields[0] == pid && !fields[2].starts_with('Z')
+		}));
+		assert!(!group_has_ended(&list, std::process::id()));
+	}
 
 	fn spec() -> ProcessSpec {
 		ProcessSpec {

@@ -19,6 +19,7 @@ mod locks;
 mod process;
 mod records;
 mod recovery;
+mod report;
 mod run;
 mod scheduler;
 mod schema;
@@ -52,6 +53,10 @@ pub use recovery::{InterruptedJob, RecoveryOutcome};
 pub use reforge_analysis as analysis;
 pub use reforge_disc::{GameId, GameIdError, SystemCnf, SystemCnfError};
 pub use reforge_engine as engine;
+pub use report::{
+	AnalysisSummary, BuildSummary, CompatReport, DiscInfo, Environment, FirstFailing, FrameTime,
+	KnownIssue, LevelRecord, Method, REPORT_SCHEMA_VERSION, RunSummary,
+};
 pub use scheduler::{JobCtx, JobHandle, JobResult, Scheduler};
 pub use schema::{Extra, Migration, SchemaPolicy, read_version, read_versioned, write_versioned};
 pub use settings::{Platform, ResolvedValue, SettingsStore, Source};

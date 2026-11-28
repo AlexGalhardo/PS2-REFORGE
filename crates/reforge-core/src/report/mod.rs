@@ -1,0 +1,13 @@
+//! Compatibility report: levels C0 to C9 as evidence-backed records.
+//!
+//! A level is claimed only with its evidence: C1 to C3 are derived from the stored artifacts
+//! (`identity.json`, `analysis.json`, `build-manifest.json`), C4 and above only from an
+//! evidence record that someone else produced and `Core::attest` validated. Reports hold
+//! metadata only (SDD-040 section 10).
+
+mod types;
+
+pub use types::{
+	AnalysisSummary, BuildSummary, CompatReport, DiscInfo, Environment, FirstFailing, FrameTime,
+	KnownIssue, LevelRecord, Method, REPORT_SCHEMA_VERSION, RunSummary,
+};

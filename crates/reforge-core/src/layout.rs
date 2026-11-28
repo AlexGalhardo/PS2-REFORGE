@@ -185,10 +185,26 @@ impl DataDirLayout {
 		})?;
 		for parts in FIXED_DIRS {
 			let mut path = self.root.clone();
-			path.extend(*parts);
+			for part in *parts {
+				path.push(part);
+				refuse_link(&path)?;
+			}
 			create_private_dir(&path).map_err(|e| CoreError::from_io(&e, "create directory"))?;
+			// A link planted between the check and the creation is caught here.
+			refuse_link(&path)?;
 		}
 		Ok(())
+	}
+}
+
+/// Refuses a symbolic link or Windows junction (`std` reports both as symlinks) at `path`.
+/// The data-directory root itself is not checked: a user may point `--data-dir` at a link.
+fn refuse_link(path: &Path) -> Result<(), CoreError> {
+	match fs::symlink_metadata(path) {
+		Ok(meta) if meta.file_type().is_symlink() => {
+			Err(escape_error("a fixed data directory is a link"))
+		}
+		_ => Ok(()),
 	}
 }
 
@@ -336,6 +352,67 @@ mod tests {
 			.permissions()
 			.mode();
 		assert_eq!(mode & 0o077, 0);
+	}
+
+	/// Plants a link of the platform's kind at `link` pointing to `target`.
+	#[cfg(unix)]
+	fn plant_link(target: &Path, link: &Path) {
+		std::os::unix::fs::symlink(target, link).expect("symlink");
+	}
+
+	/// A junction needs no privilege, unlike a symbolic link; `std` has no API to make one.
+	#[cfg(windows)]
+	fn plant_link(target: &Path, link: &Path) {
+		let out = std::process::Command::new("cmd")
+			.args(["/C", "mklink", "/J"])
+			.arg(link)
+			.arg(target)
+			.output()
+			.expect("run cmd");
+		assert!(out.status.success(), "mklink /J failed: {out:?}");
+	}
+
+	#[cfg(any(unix, windows))]
+	#[test]
+	fn a_link_in_place_of_a_fixed_directory_is_refused_with_io_004() {
+		for parts in FIXED_DIRS {
+			let (dir, _l) = layout();
+			let outside = dir.path().join("outside");
+			fs::create_dir_all(&outside).expect("outside");
+			let l = DataDirLayout::new(dir.path().join("data"));
+			// Every parent of the fixed directory is a real directory except the last
+			// one, which is the link.
+			let mut path = l.root().to_path_buf();
+			fs::create_dir_all(&path).expect("root");
+			for (i, part) in parts.iter().enumerate() {
+				path.push(part);
+				if i + 1 < parts.len() {
+					fs::create_dir_all(&path).expect("parent");
+				}
+			}
+			plant_link(&outside, &path);
+			let code = l.ensure_dirs().err().and_then(|e| e.code());
+			assert_eq!(code, Some("RF-IO-004"), "{parts:?}");
+			assert_eq!(
+				fs::read_dir(&outside).expect("outside").count(),
+				0,
+				"{parts:?}"
+			);
+		}
+	}
+
+	#[cfg(any(unix, windows))]
+	#[test]
+	fn a_link_as_the_data_directory_root_is_allowed() {
+		let (dir, _l) = layout();
+		let real = dir.path().join("real");
+		fs::create_dir_all(&real).expect("real");
+		let link = dir.path().join("link");
+		plant_link(&real, &link);
+		DataDirLayout::new(&link)
+			.ensure_dirs()
+			.expect("root link allowed");
+		assert!(real.join("games").is_dir());
 	}
 
 	#[test]

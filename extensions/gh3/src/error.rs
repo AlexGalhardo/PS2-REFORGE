@@ -124,3 +124,142 @@ impl fmt::Display for GhError {
 }
 
 impl std::error::Error for GhError {}
+
+/// Which input a [`PackRejection`] is about. The names are fixed text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RejectFile {
+	SongIni,
+	Chart,
+}
+
+impl RejectFile {
+	/// Fixed name used in messages.
+	#[must_use]
+	pub fn as_str(self) -> &'static str {
+		match self {
+			RejectFile::SongIni => "song.ini",
+			RejectFile::Chart => "chart",
+		}
+	}
+}
+
+/// The rule a pack file broke. Each reason is fixed text; none carries input.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reason {
+	TooLarge,
+	TooManyLines,
+	LineTooLong,
+	Utf16Bom,
+	Utf32Bom,
+	SecondBom,
+	InvalidUtf8,
+	NulByte,
+	BadLine,
+	BadSectionHeader,
+	DuplicateSection,
+	DuplicateKey,
+	BadKey,
+	KeyOutsideSection,
+	TextTooLong,
+	BadText,
+	BadNumber,
+	NumberOutOfRange,
+	MissingName,
+	MissingResolution,
+	MissingBrace,
+	Unterminated,
+	TextOutsideSection,
+	BadEntry,
+	BadTick,
+	BadLane,
+	TickOverflow,
+	TooManyEvents,
+	TooManyNotes,
+}
+
+impl Reason {
+	/// Fixed reason text.
+	#[must_use]
+	pub fn as_str(self) -> &'static str {
+		match self {
+			Reason::TooLarge => "the file is larger than the allowed size",
+			Reason::TooManyLines => "the file has more lines than allowed",
+			Reason::LineTooLong => "a line is longer than allowed",
+			Reason::Utf16Bom => "the file is UTF-16; only UTF-8 is accepted",
+			Reason::Utf32Bom => "the file is UTF-32; only UTF-8 is accepted",
+			Reason::SecondBom => "the file starts with more than one byte order mark",
+			Reason::InvalidUtf8 => "the file is not valid UTF-8",
+			Reason::NulByte => "the file contains a NUL byte",
+			Reason::BadLine => "the line is not valid here",
+			Reason::BadSectionHeader => "the section header is not valid",
+			Reason::DuplicateSection => "a section appears twice",
+			Reason::DuplicateKey => "a key appears twice in its section",
+			Reason::BadKey => "the key is not valid",
+			Reason::KeyOutsideSection => "a key appears before any section",
+			Reason::TextTooLong => "a text value is longer than allowed",
+			Reason::BadText => "a text value has a control, line-break or bidirectional character",
+			Reason::BadNumber => "a number is not a plain decimal integer",
+			Reason::NumberOutOfRange => "a number is outside the allowed range",
+			Reason::MissingName => "the song name is missing",
+			Reason::MissingResolution => "the resolution is missing",
+			Reason::MissingBrace => "a section does not open with a brace",
+			Reason::Unterminated => "a section is not closed",
+			Reason::TextOutsideSection => "text appears outside any section",
+			Reason::BadEntry => "an entry is not valid",
+			Reason::BadTick => "a tick is not valid",
+			Reason::BadLane => "a note lane is not valid",
+			Reason::TickOverflow => "a tick plus a length does not fit the allowed range",
+			Reason::TooManyEvents => "there are more tempo or section events than allowed",
+			Reason::TooManyNotes => "a track has more notes than allowed",
+		}
+	}
+}
+
+/// A pack file refused by validation: the file, a fixed reason and the 1-based line of the
+/// first offence when it has one. Never carries the offending text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PackRejection {
+	pub file: RejectFile,
+	pub reason: Reason,
+	pub line: Option<usize>,
+}
+
+impl PackRejection {
+	/// A rejection without a line.
+	#[must_use]
+	pub fn new(file: RejectFile, reason: Reason) -> Self {
+		Self {
+			file,
+			reason,
+			line: None,
+		}
+	}
+
+	/// A rejection at a 1-based line.
+	#[must_use]
+	pub fn at(file: RejectFile, reason: Reason, line: usize) -> Self {
+		Self {
+			file,
+			reason,
+			line: Some(line),
+		}
+	}
+}
+
+impl fmt::Display for PackRejection {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		write!(f, "{}: ", self.file.as_str())?;
+		if let Some(line) = self.line {
+			write!(f, "line {line}: ")?;
+		}
+		f.write_str(self.reason.as_str())
+	}
+}
+
+impl std::error::Error for PackRejection {}
+
+impl From<PackRejection> for GhError {
+	fn from(rejection: PackRejection) -> Self {
+		GhError::new(GhCode::PackRejected, rejection.to_string())
+	}
+}

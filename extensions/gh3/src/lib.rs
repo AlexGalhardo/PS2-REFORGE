@@ -6,10 +6,14 @@
 pub mod error;
 pub mod ext_data;
 pub mod gate;
+pub mod ini;
+pub mod limits;
 pub mod notice;
+pub mod textin;
 
-pub use error::{GhCode, GhError};
+pub use error::{GhCode, GhError, PackRejection, Reason, RejectFile};
 pub use gate::{Gate, GateReport, LevelUnavailable, SUPPORTED_GAMES, check, gate, latest_level};
+pub use ini::{SongMeta, parse_song_ini};
 pub use notice::notice_text;
 
 /// Version of this package.

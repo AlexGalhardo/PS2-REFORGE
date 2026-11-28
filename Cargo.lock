@@ -461,7 +461,7 @@ dependencies = [
 
 [[package]]
 name = "reforge-analysis"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "proptest",
  "reforge-analysis",
@@ -472,7 +472,7 @@ dependencies = [
 
 [[package]]
 name = "reforge-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "reforge-core",
  "serde",
@@ -482,7 +482,7 @@ dependencies = [
 
 [[package]]
 name = "reforge-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "proptest",
  "reforge-analysis",
@@ -498,7 +498,7 @@ dependencies = [
 
 [[package]]
 name = "reforge-disc"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "chd",
  "proptest",
@@ -509,7 +509,7 @@ dependencies = [
 
 [[package]]
 name = "reforge-engine"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "proptest",
  "reforge-disc",
@@ -523,7 +523,7 @@ dependencies = [
 
 [[package]]
 name = "reforge-oracle"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "proptest",
  "reforge-oracle",

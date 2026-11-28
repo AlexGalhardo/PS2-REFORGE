@@ -6,9 +6,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-28
+
 ### Added
 
 - `reforge-oracle` (EPIC-014, developer tooling, never shipped): a read-only PINE client with bounded replies and timeouts, checkpoint files with caps, memory snapshot files, a byte-level diff with masks and bounded runs, and a harness that steps two state sources to each checkpoint and reports the first divergence as metadata only. Tested against an in-process fake PINE server, including hostile replies. Uses `serde`, `serde_json` and `toml` (exact pins).
+- **oracle:** Create the reforge-oracle crate with OracleError ([13ba179](https://github.com/AlexGalhardo/ps2-reforge/commit/13ba17910b6baa35424b2c1be3f36f639d149f21))
+- **oracle:** Add the PINE wire codec with documented opcode table ([f1dc323](https://github.com/AlexGalhardo/ps2-reforge/commit/f1dc323577ff1bdd3e4b9eb1c151c5880215409a))
+- **oracle:** Add loopback transports and endpoint resolution ([87c5148](https://github.com/AlexGalhardo/ps2-reforge/commit/87c51480456df5b8a15a2c702385d813e5ea62c8))
+- **oracle:** Add the read-only PINE client with method-name guard ([a5a6d6e](https://github.com/AlexGalhardo/ps2-reforge/commit/a5a6d6efeeca5691594a34c21a4b2b1f462d5237))
+- **oracle:** Defend the client against hostile replies ([83f5521](https://github.com/AlexGalhardo/ps2-reforge/commit/83f55219e9b4761948affea1af32557712ab362a))
+- **oracle:** Add checkpoint definitions and the checkpoint file parser ([76af1b2](https://github.com/AlexGalhardo/ps2-reforge/commit/76af1b2ee1eaa4c06b08b74fe7a65de6157a66eb))
+- **oracle:** Add state sources and the RFSNAP1 snapshot format ([c92328a](https://github.com/AlexGalhardo/ps2-reforge/commit/c92328acfe3063dca8512d8b33b3515146f16e29))
+- **oracle:** Add the bounded range diff engine ([672ce96](https://github.com/AlexGalhardo/ps2-reforge/commit/672ce9600d17f9487d551fedb459ae0c133de75b))
+- **oracle:** Add the checkpoint differential harness ([3bc200c](https://github.com/AlexGalhardo/ps2-reforge/commit/3bc200ce7f90025e820566796394849a24c93733))
+- **oracle:** Add the metadata-only JSON report and privacy test ([980a4c8](https://github.com/AlexGalhardo/ps2-reforge/commit/980a4c87c3be231902f76d9f5002f535aab0ee85))
+- **oracle:** Record the checkpoint name in snapshot files ([8aab978](https://github.com/AlexGalhardo/ps2-reforge/commit/8aab9789e0c3091686823c8978d62f011f691598))
+- **core:** Expose the settings key registry ([73d3367](https://github.com/AlexGalhardo/ps2-reforge/commit/73d3367ebe3e73b39fa6f13d98a967acd430f9aa))
+- **core:** Accept the high-contrast ui theme ([c282f80](https://github.com/AlexGalhardo/ps2-reforge/commit/c282f80833f3aac9860d90e87e67edb4872c3b53))
+- **core:** Add SettingsStore::unset to reset a stored value ([56cc79e](https://github.com/AlexGalhardo/ps2-reforge/commit/56cc79e30818a27fb262a8bc30cdd221e7ee6cbf))
+- **cli:** Add config unset ([f983bb8](https://github.com/AlexGalhardo/ps2-reforge/commit/f983bb8d20ec38a24f7a6a6cbf280436d75dde15))
+- **core:** Refuse a backend this platform cannot use when running ([b3aaa71](https://github.com/AlexGalhardo/ps2-reforge/commit/b3aaa71c63e89810d43c8839f5a129b00a37f9dc))
+- **core:** Add the bounded directory listing for library scan ([2dd2c44](https://github.com/AlexGalhardo/ps2-reforge/commit/2dd2c440dbc01e4e9d414d5cb176e99ced75f870))
+- **core:** Add the scan job and Core::scan_library ([25616cb](https://github.com/AlexGalhardo/ps2-reforge/commit/25616cb33da5d7a0d0fba7d4cda2f03a9d030c52))
+- **cli:** Add library scan ([31a5a83](https://github.com/AlexGalhardo/ps2-reforge/commit/31a5a83b9075a828d1145ffbcea2974ed9d612f5))
+- **cli:** Print identify as the SDD-050 section 6.1 rows ([8bf8756](https://github.com/AlexGalhardo/ps2-reforge/commit/8bf87562b6bca7c2240752ced5bee2046bda86cd))
+- **cli:** Print library list as a table and library add as the 6.3 rows ([90358aa](https://github.com/AlexGalhardo/ps2-reforge/commit/90358aa568df3b6f135e516de1c2f077aba4c53b))
+- **cli:** Print analyze as the SDD-050 section 6.2 summary ([5b6b979](https://github.com/AlexGalhardo/ps2-reforge/commit/5b6b979723d1e427abf0f66f3c792308a0bc3f5e))
+- **analysis:** Accept daddi and daddiu from zero as syscall number loads ([adc9bcb](https://github.com/AlexGalhardo/ps2-reforge/commit/adc9bcb75b1e7c9ff16c33830b3943b0a4efc096))
+- **cli:** Print library show as the SDD-050 section 6.3 rows ([1e3a8c7](https://github.com/AlexGalhardo/ps2-reforge/commit/1e3a8c767df0401e3b26553936e1495a56d94988))
+- **cli:** Print library remove as the SDD-050 section 6.3 line ([fb7498d](https://github.com/AlexGalhardo/ps2-reforge/commit/fb7498d5dc0f3a4492c478423203c12e01cbbba8))
 
 ### Changed
 
@@ -27,6 +54,67 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Executable analysis also accepts `daddi` and `daddiu` from `$zero` as a syscall number load, and reports an unterminated section-name table once, at the table's index.
 - `reforge_core::CoreError` is `#[non_exhaustive]`; code outside the crate must match it with a wildcard arm.
 - Settings of a game that is not in the library are refused with `RF-LIB-001` instead of showing global values; `RF-CFG-003` names the settings file relative to the data directory; `config set` accepts a negative number as its value.
+- **oracle:** Add the in-process fake PINE server with scripted faults ([0bac705](https://github.com/AlexGalhardo/ps2-reforge/commit/0bac705aba92ab9f4972ad8609e9ac04d5666b1e))
+- **oracle:** Add property tests for the codec, diff and parsers ([eaf4556](https://github.com/AlexGalhardo/ps2-reforge/commit/eaf455615a11042960bdbc375812a7ee64f47b67))
+- **oracle:** Freeze the public contract with an end-to-end test ([321b0bd](https://github.com/AlexGalhardo/ps2-reforge/commit/321b0bd66bc241ce15d8b3afb741e44403c0e2cc))
+- **plans:** Integrate EPIC-014 ([245f226](https://github.com/AlexGalhardo/ps2-reforge/commit/245f226c98419ed36d7f475310a3c232c692f252))
+- **plans:** Detail EPIC-009 ([26a7f49](https://github.com/AlexGalhardo/ps2-reforge/commit/26a7f497141cb15a85c49771e811203d0d995eb7))
+- **plans:** Revise EPIC-009 after plan review ([cbc0dea](https://github.com/AlexGalhardo/ps2-reforge/commit/cbc0dea6b8fd5d509db9fcabd384c28b74d15de9))
+- **plans:** Correct the scan scheduling rationale and counters of EPIC-009 ([1b7f24f](https://github.com/AlexGalhardo/ps2-reforge/commit/1b7f24fdc5399abb6b7791f07788d8bcb30ddae2))
+- **plans:** Define the scan counters of EPIC-009 with their invariants ([814f931](https://github.com/AlexGalhardo/ps2-reforge/commit/814f931d4f68bab25ceb75b473fc247eba259a80))
+- **plans:** Say where the EPIC-009 scan drops non-file names ([e10b829](https://github.com/AlexGalhardo/ps2-reforge/commit/e10b82944f14c28125d6a2c4b5ab30d15eabad8a))
+- **sdds:** Add the shared definitions EPIC-009 needs ([1cc8377](https://github.com/AlexGalhardo/ps2-reforge/commit/1cc8377f47305467f761d21978f5b1c992ba210a))
+- **disc:** Pin the writer policy in the modified-during-copy test ([a966a7e](https://github.com/AlexGalhardo/ps2-reforge/commit/a966a7ee04511c90285d632c2eff54435539b84c))
+- **plans:** Integrate the TD-017 disc fixes ([9906398](https://github.com/AlexGalhardo/ps2-reforge/commit/9906398d18e4013ffc4c227cd26bc6d7fc7f0451))
+- **analysis:** Bound hostile-input cost against a measured baseline ([ef62078](https://github.com/AlexGalhardo/ps2-reforge/commit/ef620782908437f21fc039edbc85346ebb6ee385))
+- **plans:** Integrate the TD-020 analysis fixes ([1d12802](https://github.com/AlexGalhardo/ps2-reforge/commit/1d1280251a497ecf9ccd5ab11ba87d2e6d2eff34))
+- **engine:** Build the launcher with an absolute bash path in two tests ([2476740](https://github.com/AlexGalhardo/ps2-reforge/commit/2476740dffe0f90249f536d2e2a8d4bcc511acf0))
+- **engine:** Fix the Windows bash path literal in the launcher tests ([72df2f1](https://github.com/AlexGalhardo/ps2-reforge/commit/72df2f12bd21ed48e952aaddc9275903cb82bf42))
+- **engine:** Restore the Git for Windows bash path in the launcher tests ([1c2b191](https://github.com/AlexGalhardo/ps2-reforge/commit/1c2b191da1129afd859275253b9ce35e14beb599))
+- **engine:** Run cmd.exe from the system directory and fail skipped link tests under CI ([c39bd31](https://github.com/AlexGalhardo/ps2-reforge/commit/c39bd317a22a51a8e07f7c5199a776efd18c9ded))
+- **engine:** Use a non-system drive in the synthetic path fixtures ([c2636e8](https://github.com/AlexGalhardo/ps2-reforge/commit/c2636e8681413fca32eea994f0f7a7cbee7364eb))
+- **plans:** Integrate the TD-019 and TD-026 engine fixes ([496539c](https://github.com/AlexGalhardo/ps2-reforge/commit/496539c33fff0354d58f247f84e938d4cde20bc2))
+- **oracle:** Scan every source file in the privacy guards ([cea2989](https://github.com/AlexGalhardo/ps2-reforge/commit/cea298933f7f503c958a5f0517992830cf9a5ff5))
+- **oracle:** Derive the hostile-reply time limit from the deadlines ([3f6f2f4](https://github.com/AlexGalhardo/ps2-reforge/commit/3f6f2f4f7d1c995b5f1a808828ffc90345a745b1))
+- **plans:** Integrate the TD-027 oracle fixes ([a2af569](https://github.com/AlexGalhardo/ps2-reforge/commit/a2af569562d474891735945e66049f2946c4af4a))
+- **core:** Check the key registry against the shared definitions ([5423e1d](https://github.com/AlexGalhardo/ps2-reforge/commit/5423e1d66a40aff3763b402cbf1c49f3a03573fe))
+- **core:** Pin that settings reach the engine requests ([d82f138](https://github.com/AlexGalhardo/ps2-reforge/commit/d82f1386468da3e6cde77597b55b6bf7efdba536))
+- **cli:** Cover the settings flow through the dispatcher ([ffca64d](https://github.com/AlexGalhardo/ps2-reforge/commit/ffca64d6fcfbc57c8b61629867fbb69a382b5e38))
+- **core:** Keep the scan listing helpers crate-private ([c776b60](https://github.com/AlexGalhardo/ps2-reforge/commit/c776b6008d0cb9e5355c3e750342fcba96de6d7e))
+- **plans:** Integrate EPIC-009 ([a4915ea](https://github.com/AlexGalhardo/ps2-reforge/commit/a4915eaf8b9f7ce7d4d62955307e2e76f35191f6))
+- **cli:** Choose the job result text by a typed value, not the command string ([fca25a9](https://github.com/AlexGalhardo/ps2-reforge/commit/fca25a9ee03f3e524744a3e0db06ed029c82e67a))
+- **cli:** Exempt only the exact RF-DISC-003 message from the privacy scan ([1b4a7c4](https://github.com/AlexGalhardo/ps2-reforge/commit/1b4a7c4fc5fc16da6fa97b5cbd67b477b7368f83))
+- **plans:** Integrate the TD-025, TD-024 and TD-028 CLI fixes ([d8932f1](https://github.com/AlexGalhardo/ps2-reforge/commit/d8932f1e777568f2149d6fa78d0a585375b50b36))
+- **core:** Run the system cmd.exe for junctions and fail link skips under CI ([3803e4d](https://github.com/AlexGalhardo/ps2-reforge/commit/3803e4d0f6e08290ad5a65c63a287e9f257c94e4))
+- **core:** Prove analyze holds the game lock for its write ([783d8e5](https://github.com/AlexGalhardo/ps2-reforge/commit/783d8e556b1bdd5b9051f0d39d870d7bec4ed7ba))
+- **core:** Mark CoreError non-exhaustive ([b111f78](https://github.com/AlexGalhardo/ps2-reforge/commit/b111f78ad72ee742b81363c25305d84b153d5a96))
+- **plans:** Integrate the TD-021 and TD-026 core fixes ([3141788](https://github.com/AlexGalhardo/ps2-reforge/commit/314178855428592ac14586b6fba3c1890000d3bb))
+- **plans:** Integrate the TD-019 engine follow-up ([ac2b276](https://github.com/AlexGalhardo/ps2-reforge/commit/ac2b27694a1eebe3a707a2710cec1de6c58137c4))
+- **plans:** Integrate the TD-025 human layouts ([3aab35f](https://github.com/AlexGalhardo/ps2-reforge/commit/3aab35fdac0f14b8a2aa4855b662b0e6b1b3f604))
+- **core:** Add a CHD staging hook so the swap and cancel tests are deterministic ([3687940](https://github.com/AlexGalhardo/ps2-reforge/commit/3687940daaddfd5a46aa576019da69d7ee80bdef))
+- **plans:** Integrate the TD-021 lock timeout and CHD seam ([9d288df](https://github.com/AlexGalhardo/ps2-reforge/commit/9d288dff28082b6778e0ec982a94fc819dc06cad))
+- **oracle:** Build the bad snapshot fixture from a real header and assert the error kinds ([aa7632d](https://github.com/AlexGalhardo/ps2-reforge/commit/aa7632dccf2c7fdabb69563486f6d8326aeda1b6))
+- **oracle:** Fail the guard walk on read errors and symlinks and compare it with lib.rs modules ([dfcac09](https://github.com/AlexGalhardo/ps2-reforge/commit/dfcac09560d7a2627fab195b46731f194dc129df))
+- **plans:** Integrate the TD-027 review residuals ([9e109d2](https://github.com/AlexGalhardo/ps2-reforge/commit/9e109d2fc64d42ed07a61317c35f266dd5929684))
+- **analysis:** Tighten the hostile time bound to 5x baseline plus 1 s ([36433c0](https://github.com/AlexGalhardo/ps2-reforge/commit/36433c0addef62c0b00d18a726de3e4ce1767e4e))
+- **plans:** Integrate the TD-020 review residuals ([8f9bb72](https://github.com/AlexGalhardo/ps2-reforge/commit/8f9bb72b7daf4c499df5324ed46f725455dcf7e2))
+- **cli:** Assert one document, no job and no path for refused images ([bf6a17e](https://github.com/AlexGalhardo/ps2-reforge/commit/bf6a17e1b784aeec59a2b34e08bf7489bf22a142))
+- **cli:** Fix the escaped expectations of the show and remove unit test ([5c1153d](https://github.com/AlexGalhardo/ps2-reforge/commit/5c1153d16df6fc51b5a4ab4bd3d6bfef45336a65))
+- **plans:** Integrate the TD-025 show and remove layouts ([477987c](https://github.com/AlexGalhardo/ps2-reforge/commit/477987c22f39599a91ea7d6351c60c6e764e65ee))
+- **plans:** Integrate the TD-029 scrubber residuals and register TD-030 ([4d9dd39](https://github.com/AlexGalhardo/ps2-reforge/commit/4d9dd395d51a773c558770599950fb567fff07b0))
+- **plans:** Integrate the core start-up lock timeout and index rebuild level ([ce65070](https://github.com/AlexGalhardo/ps2-reforge/commit/ce650703a0d19229971c43330d1701986d6f513a))
+- **plans:** Integrate the TD-025 format character escaping ([04962a5](https://github.com/AlexGalhardo/ps2-reforge/commit/04962a56d34e161ad7363d159b021633965cd993))
+- **oracle:** Cover the privacy-guard source walk's error paths and bounds ([74e9d28](https://github.com/AlexGalhardo/ps2-reforge/commit/74e9d289230fd67b2035d33386816c4a7a441bc9))
+- **analysis:** State what the rejected IOP candidates test guards ([56d756b](https://github.com/AlexGalhardo/ps2-reforge/commit/56d756b17c2c575d78f0445934e6e954732210f5))
+- **analysis:** Cap an unterminated kilobyte IOP module name ([99a9720](https://github.com/AlexGalhardo/ps2-reforge/commit/99a97206325b083db2bf5d4ac9e5627609d9c4a1))
+- **analysis:** Document empty and NOBITS section name tables ([f4ab382](https://github.com/AlexGalhardo/ps2-reforge/commit/f4ab3829d50054d056d62181ad25a7ceb7adf719))
+- **plans:** Integrate the TD-020, TD-025, TD-027 and TD-030 residual batches ([95e996e](https://github.com/AlexGalhardo/ps2-reforge/commit/95e996e98a61884eeeb24199177828292a470a59))
+- **analysis:** Cap an unterminated IOP name of max_name_len + 1 bytes ([220564f](https://github.com/AlexGalhardo/ps2-reforge/commit/220564fffd7a3337fb19d7c15bdd8a78aa686062))
+- **plans:** Integrate the TD-020 NOBITS, TD-025 bounded reads and escaping batches ([ea7073d](https://github.com/AlexGalhardo/ps2-reforge/commit/ea7073d074e0180a3d7bead1a687c6debe91fd37))
+- **engine:** Retry the fake heartbeat write before reporting failure ([d84e66a](https://github.com/AlexGalhardo/ps2-reforge/commit/d84e66afaf7a1ed19c31bd3c4eb9252353d3feea))
+- **plans:** Integrate the TD-027 reparse points and TD-029 scrubber forms ([3921848](https://github.com/AlexGalhardo/ps2-reforge/commit/39218486d86e0c807dea93a849c5d2b51497a221))
+- **core:** Size the over-cap read fixtures one byte past the cap ([d13ca65](https://github.com/AlexGalhardo/ps2-reforge/commit/d13ca651fb0fa5f85606eaaf719a4ddb626d60fa))
+- **plans:** Integrate D-036 and register TD-031 ([b93a8a0](https://github.com/AlexGalhardo/ps2-reforge/commit/b93a8a0ded210a2a4148ec2c9f6ed4b2faf2861b))
 
 ### Fixed
 
@@ -39,6 +127,46 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - TD-019 and TD-026 (engine): archive members named like Windows devices with superscript digits or padded stems are refused, the tar scratch directory no longer sits inside the extraction destination, and curl failure messages drop any remaining absolute path and are capped at 8 lines and 2 KiB.
 - TD-020: `reforge-analysis` rejects a section-name table that does not end with NUL (`RF-ELF-004`) and accepts `addi` from `$zero` as a syscall number load; the hostile-input tests no longer depend on a fixed wall-clock limit.
 - TD-017: `reforge-disc` clamps caller-supplied byte-size limits to hard ceilings before parsing, and skips Windows reserved device names (`CON`, `NUL`, `COM1` and similar) in directory listings on every platform.
+- **oracle:** Issue naturally aligned reads in read_block ([4e361b7](https://github.com/AlexGalhardo/ps2-reforge/commit/4e361b7064135569b25d817488c08c7d24dd4562))
+- **oracle:** Keep raw protocol writes out of the public API ([a775c98](https://github.com/AlexGalhardo/ps2-reforge/commit/a775c98d4e36bf6e87e0a7ffe9a16165d835d778))
+- **oracle:** Report runs omitted by the diff cap ([9239852](https://github.com/AlexGalhardo/ps2-reforge/commit/9239852c846fd3e037b4e9b3a456801f9a13d4db))
+- **oracle:** Validate checkpoints when the harness runs ([f4508b5](https://github.com/AlexGalhardo/ps2-reforge/commit/f4508b504ba6e7a4e75eb6c634eed9859d41a652))
+- **oracle:** Run the test-support tests under the plain workspace commands ([6789e1d](https://github.com/AlexGalhardo/ps2-reforge/commit/6789e1dd410b58924a73d4a26f5348bd54ba805e))
+- **disc:** Clamp byte-size limits to hard ceilings before parsing ([ceacb97](https://github.com/AlexGalhardo/ps2-reforge/commit/ceacb97e2fa44050bfb9fd8d69479aba084ad0d3))
+- **disc:** Skip Windows reserved device names in directory listings ([a37d6f0](https://github.com/AlexGalhardo/ps2-reforge/commit/a37d6f0d69a1652b9fc63aa9d96e406f8533e7cc))
+- **analysis:** Reject a section name table whose last byte is not NUL ([77bc070](https://github.com/AlexGalhardo/ps2-reforge/commit/77bc0708a8356074913b97140cf98dd0ec1dce6c))
+- **analysis:** Accept addi from zero as a syscall number load ([5f933e3](https://github.com/AlexGalhardo/ps2-reforge/commit/5f933e306ee4f5fef810b830292071f7e8d75bc4))
+- **engine:** Refuse superscript-digit and space-padded Windows device names in archives ([4e06fd4](https://github.com/AlexGalhardo/ps2-reforge/commit/4e06fd4d83cce03c1dfaa0a44d4a5d59246b2f7e))
+- **engine:** Keep the tar scratch directory outside the extraction destination ([e2d3c2a](https://github.com/AlexGalhardo/ps2-reforge/commit/e2d3c2a9dd621f605f0c4d2b2e7c00b2a61205fc))
+- **engine:** Scrub leftover absolute paths from curl failures and cap the detail ([ec621fb](https://github.com/AlexGalhardo/ps2-reforge/commit/ec621fb51cb2140adfc46b3e6ecfa9dd7850f620))
+- **core:** Refuse settings of a game that is not in the library ([b420229](https://github.com/AlexGalhardo/ps2-reforge/commit/b4202295e3a8d0b7ba986b3ee24573191d092137))
+- **core:** Name the settings file in RF-CFG-003 ([7a0ea3b](https://github.com/AlexGalhardo/ps2-reforge/commit/7a0ea3b2cacb5cadd1a36df0be9b0660e313b3e5))
+- **cli:** Let config set take a negative number as its value ([6749035](https://github.com/AlexGalhardo/ps2-reforge/commit/6749035685254ed2815548ae00c4b1acfec47d17))
+- **cli:** Print --help as one JSON document in JSON mode ([67e1135](https://github.com/AlexGalhardo/ps2-reforge/commit/67e113541d1ccf862bb939647ba0d814f9300c3b))
+- **cli:** Report an empty or directory image argument as RF-DISC-001 ([e4e179b](https://github.com/AlexGalhardo/ps2-reforge/commit/e4e179bc4e9d8ef4845a0809c7c0f3ca7ab19b95))
+- **engine:** Scrub host paths glued to punctuation and keep neighbouring diagnostics ([da30993](https://github.com/AlexGalhardo/ps2-reforge/commit/da30993233654ffdb97602d2fd8943a15eea1190))
+- **engine:** Create the tar scratch exclusively and refuse a destination without a parent ([e35f3f6](https://github.com/AlexGalhardo/ps2-reforge/commit/e35f3f61322bf960daa87f38d9d39f2551b7aba2))
+- **engine:** One Windows device-name list in engine and disc, with a parity table test ([7b8000a](https://github.com/AlexGalhardo/ps2-reforge/commit/7b8000a3c816dcd7f6f868e9a79c14c04ad31499))
+- **engine:** Keep bracketed path components, scrub paths in URL queries, bound the scrub per line ([68fad9f](https://github.com/AlexGalhardo/ps2-reforge/commit/68fad9fd0c1e6b3a9bce8475088921defe231076))
+- **core:** Give the job library store the configured lock timeout ([52abc06](https://github.com/AlexGalhardo/ps2-reforge/commit/52abc06ae97ea2fe85ce9dfec9190c96ebbea3e0))
+- **analysis:** Check the section name table terminator once and test the long-name scenario ([397dbb2](https://github.com/AlexGalhardo/ps2-reforge/commit/397dbb253eda83f190a6e261045e1a7768da8764))
+- **engine:** Scrub root-relative Windows paths with one backslash ([3ef3c54](https://github.com/AlexGalhardo/ps2-reforge/commit/3ef3c5450f6b4dd0d854496bd2a383705617baa8))
+- **engine:** End a URL at a joiner before a path and leave URL mode after a query token ([50ae6ce](https://github.com/AlexGalhardo/ps2-reforge/commit/50ae6ce02cce5b62e3f3fd3c28ba91c85d25af5c))
+- **engine:** Bound the path scrubber's own input per line ([3aa4c08](https://github.com/AlexGalhardo/ps2-reforge/commit/3aa4c08ab1a0f10c80b423dbd83e99a566abf606))
+- **engine:** Create the curl scratch exclusively under a unique name ([e45f06c](https://github.com/AlexGalhardo/ps2-reforge/commit/e45f06c68981de8f41c66ef77f808c421f2dba67))
+- **core:** Honour the configured lock timeout in the start-up index recovery ([91832ed](https://github.com/AlexGalhardo/ps2-reforge/commit/91832ed70ac794218d19693752c5675ff19e4168))
+- **core:** Derive C2 for rebuilt index entries from a matching analysis ([8b25b4e](https://github.com/AlexGalhardo/ps2-reforge/commit/8b25b4e3b513516cb2f3995d394d76f21e3e373b))
+- **cli:** Escape bidi and invisible format characters in human output ([4fb06f9](https://github.com/AlexGalhardo/ps2-reforge/commit/4fb06f985dceb5bf68680ac39224307b0235eed7))
+- **engine:** Replace the fake heartbeat marker atomically ([e406df0](https://github.com/AlexGalhardo/ps2-reforge/commit/e406df08e5a97af9257d472dbf0f88d4b2e55020))
+- **core:** Read identity and analysis bounded and read-only during index rebuild ([cce8372](https://github.com/AlexGalhardo/ps2-reforge/commit/cce83729ceb2804e7c9eb9ad034707370ee24921))
+- **analysis:** Treat a NOBITS section name table as empty ([96bd9d6](https://github.com/AlexGalhardo/ps2-reforge/commit/96bd9d64700f1900aaf4ad55b6135574aa8ed954))
+- **core:** Check the opened handle in the bounded read and count broken identity links ([96d8c81](https://github.com/AlexGalhardo/ps2-reforge/commit/96d8c81a8e5f9dd1d70533695a4b01062639e572))
+- **core:** Read stored index, backup, identity and pid files through the bounded helper ([d125278](https://github.com/AlexGalhardo/ps2-reforge/commit/d125278c22efd3b475b7cfd974762b3652a3f697))
+- **cli:** Escape residual invisible characters and disambiguate typed escapes ([1308c3e](https://github.com/AlexGalhardo/ps2-reforge/commit/1308c3eeb6011b894dd046a9c3032b1206bc86f4))
+- **cli:** Make sanitize injective over backslash runs and escape LF uniformly ([30524f9](https://github.com/AlexGalhardo/ps2-reforge/commit/30524f963e9d9bb85d50f15637bbec105284718e))
+- **oracle:** Refuse any Windows reparse point in the privacy-guard source walk ([66dbfbc](https://github.com/AlexGalhardo/ps2-reforge/commit/66dbfbc8aff3b175527821f3bba3d5af955bcbbe))
+- **engine:** Scrub more URL ends, UNC in URLs and root-relative forms; keep scratch I/O errors ([9c60cbc](https://github.com/AlexGalhardo/ps2-reforge/commit/9c60cbc9c8fa287788b9d6fb827f504db48c6da3))
+- **core:** Report an entry with no recorded image as RF-LIB-008 instead of RF-DISC-001 ([b8dd232](https://github.com/AlexGalhardo/ps2-reforge/commit/b8dd2320057b7a053e31a5b731ad169e79312c89))
 
 ## [0.2.0] - 2026-11-28
 
@@ -287,6 +415,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **engine:** Refuse a helper tool with no trusted location ([30dac87](https://github.com/AlexGalhardo/ps2-reforge/commit/30dac8714aac47f46be38b07d55efd7dbf593b41))
 - **engine:** Keep the error when the kill utility cannot be located ([38564c4](https://github.com/AlexGalhardo/ps2-reforge/commit/38564c4e44e7ffde19833b2d53eeb02c03707c9a))
 
-[Unreleased]: https://github.com/AlexGalhardo/ps2-reforge/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/AlexGalhardo/ps2-reforge/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/AlexGalhardo/ps2-reforge/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/AlexGalhardo/ps2-reforge/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/AlexGalhardo/ps2-reforge/releases/tag/v0.1.0

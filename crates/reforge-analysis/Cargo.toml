@@ -9,6 +9,8 @@ repository.workspace = true
 [lints]
 workspace = true
 
+[dependencies]
+sha2 = { version = "=0.11.2", default-features = false }
 
 [features]
 # Synthetic ELF and IOP module builders for tests; never needed at run time.

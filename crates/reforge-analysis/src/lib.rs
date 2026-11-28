@@ -15,7 +15,7 @@ mod warning;
 pub use classify::{InstructionClass, classify_word};
 pub use elf::{EM_MIPS, ElfHeader, ElfInfo, SectionInfo, SegmentInfo, parse_elf};
 pub use error::ElfError;
-pub use iop::{IopModuleInfo, inspect_iop_module};
+pub use iop::{IopModuleInfo, IopSource, ModuleFile, inspect_iop_module};
 pub use limits::AnalysisLimits;
 pub use sweep::{
 	ExecutableRange, InstructionStats, SweepResult, executable_ranges, sweep_executable_ranges,

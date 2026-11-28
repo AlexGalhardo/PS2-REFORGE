@@ -462,6 +462,9 @@ dependencies = [
 [[package]]
 name = "reforge-analysis"
 version = "0.1.0"
+dependencies = [
+ "sha2",
+]
 
 [[package]]
 name = "reforge-cli"

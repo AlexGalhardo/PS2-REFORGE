@@ -5,9 +5,9 @@
 - A fully static website for the project, built with Astro and published on GitHub Pages at `https://alexgalhardo.github.io/ps2-reforge/`. It has a landing page and a documentation section generated from Markdown. It lives in `site/` and touches no Rust code.
 - The landing page takes its structure and rhythm (hero with two calls to action, a row of three feature cards, a short list of milestones, a footer with the legal notice) from the Guitar Hero-style fan-project landing the owner pointed at (`https://gow-ascension.com.br/`, surveyed on 2026-11-28). Only structure and feel are taken; no text, image, game art or trademark.
 - The navbar and the documentation shell (header, sidebar, mobile drawer, table of contents, search dialog, theme toggle, page pager) are copied and adapted from the owner's own Stuarty documentation site (`stuarty/site`, MIT, same owner; section 6.2). The site does not depend on that repository.
-- The visual identity is the chosen launcher design system B (`docs/design/design-system-b.md`): its tokens become CSS variables, light and dark (the high-contrast set is carried too). A text wordmark stands in until the owner picks a logo; a `Logo` component and `site/public/brand/` are the swap point.
+- The visual identity is the chosen launcher design system B (`docs/design/design-system-b.md`): its tokens become CSS variables, light and dark (the high-contrast set is carried too). The owner-chosen logo (light and dark versions) is in the navbar through one `Logo` component, and `site/public/brand/` holds the logo and favicons.
 - The site is honest about the state of the project: nothing is playable yet, no release exists, and every page that describes a feature says "planned" until the feature exists. It ships no game, no BIOS, no PlayStation logo or controller symbol, and no tracking.
-- Twelve tasks in the block `TASK-390` to `TASK-409`: eleven startable now (`TASK-390` to `TASK-400`) and one waiting for the owner's logo (`TASK-401`); eight identifiers are spare. No crate, SDD or contract changes.
+- Fifteen tasks in the block `TASK-390` to `TASK-409` (`TASK-390` to `TASK-404`, all delivered on the branch); five identifiers are spare. No crate, SDD or contract changes.
 - The first tasks (`TASK-390` to `TASK-400`) were implemented together with this plan on the branch `epic/022-website`; their evidence is in section 14.
 
 ## 1. Metadata
@@ -27,7 +27,7 @@
 | Branch | `epic/022-website` from `release/v0.4.0` |
 | Target release | `v0.5.0` (planned; the site is not part of the product artifacts) |
 | Wave | Not assigned; independent of every Rust epic |
-| Task identifier block | `TASK-390` to `TASK-409` (`TASK-390` to `TASK-401` used; `TASK-402` to `TASK-409` spare) |
+| Task identifier block | `TASK-390` to `TASK-409` (`TASK-390` to `TASK-404` used; `TASK-405` to `TASK-409` spare) |
 
 ## 2. Objective
 
@@ -61,7 +61,7 @@ No functional requirement of the product is closed by this epic. The site docume
 - Search dialog over a build-time index (`TASK-397`).
 - Pages deployment workflow (`TASK-398`) and the pull request check workflow plus a link checker script (`TASK-399`).
 - Accessibility and performance pass with measured Lighthouse results (`TASK-400`).
-- Logo swap when the owner delivers the logo (`TASK-401`).
+- Logo, favicon, repository links and the README (`TASK-401` to `TASK-404`).
 
 ### 5.2 Out of scope
 
@@ -111,7 +111,7 @@ Source: `stuarty/site` (Astro 7.4.7), repository `AlexGalhardo/stuarty`, licence
 | `components/theme-toggle.tsx` | `site/src/components/theme-toggle.tsx` | Default theme is `system` instead of `dark` |
 | `components/toc.tsx` | `site/src/components/toc.tsx` | Unchanged apart from imports |
 | `components/search-dialog.tsx`, `lib/search-rank.ts`, `lib/fold.ts` | same names | Index path and strings only |
-| `components/logo.tsx` | `site/src/components/logo.tsx` | Text wordmark placeholder; one component to swap |
+| `components/logo.tsx` | `site/src/components/logo.tsx` | The project logo (light and dark images); one component |
 | `components/link.tsx`, `lib/site.ts`, `lib/trailing-slash.ts` | same names | Base path `/ps2-reforge`; repository URL |
 | `components/doc-article.tsx` | `site/src/components/DocArticle.astro` | Rewritten as an Astro component over Astro's own Markdown rendering; the Stuarty MDX pipeline is not copied |
 | `src/layouts/Base.astro`, `src/components/DocPage.astro` | `site/src/layouts/` | Smaller: no release lookup, no landing variants, no Markdown twins |
@@ -144,6 +144,8 @@ Motion is limited to short opacity and translate reveals on scroll (CSS only, `p
 - Accent blue, 8 px radii and light shadows as in design system B ("quiet and dense").
 
 ### 6.5 Base path and routing
+
+The base path and the origin are one JSON file, `site/site.config.json`, read by `astro.config.mjs`, the site helpers and the check scripts. GitHub serves a project site under the repository name, and the repository is now `PS2-REFORGE` (upper case) while the owner wants `https://alexgalhardo.github.io/ps2-reforge`. After the first deploy the orchestrator shall open both `/ps2-reforge/` and `/PS2-REFORGE/`; if only the upper-case address works, change `base` in `site/site.config.json` (one line) and rebuild.
 
 `site: 'https://alexgalhardo.github.io'`, `base: '/ps2-reforge'`, `trailingSlash: 'always'`, `build.format: 'directory'`, `outDir: 'dist'`. Every internal link and asset is built with one helper (`withBase`) or Astro's own handling; `bun run check:built` fails when a built page contains an absolute `href="/` or `src="/` that does not start with `/ps2-reforge/`. The 404 page is `404.html` at the root of the artifact, which GitHub Pages serves for unknown paths.
 
@@ -190,7 +192,10 @@ Task rules: one objective, one independent commit, an exact verification command
 | `TASK-398` | Pages deployment workflow | `.github/workflows/pages.yml` | Parse the file with a YAML parser and check that each `uses:` is a 40-hex SHA matching `gh api repos/<action>/git/ref/tags/<tag>` | triggers are only `push` to `main` and `workflow_dispatch`; all actions pinned |
 | `TASK-399` | Pull request check workflow, built-output checker and link checker | `.github/workflows/site.yml`, `site/scripts/check-built.ts`, `site/scripts/check-links.ts`, `.github/workflows/ci.yml` | `bun run check:built && bun run check:links` | exit 0; exit 1 on an injected broken link |
 | `TASK-400` | Accessibility and performance pass with Lighthouse on the built site | `site/**` (fixes only) | Lighthouse CLI against `bun run preview` | targets of section 11 met, results recorded |
-| `TASK-401` | Replace the text wordmark with the owner's logo (SVG), favicon and social image | `site/public/brand/*`, `site/src/components/logo.tsx` | `bun run build` | logo shows in light and dark; blocked until the owner delivers it |
+| `TASK-401` | Replace the text wordmark with the owner's logo, in light and dark versions made by `site/scripts/brand-assets.py` (standard library only) | `site/public/brand/logo-*.png`, `docs/assets/brand/logo-*.png`, `site/src/components/logo.tsx` | `bun run build` and a screenshot in both themes | the navbar shows the logo at 28 to 32 px with alt text `PS2-REFORGE` |
+| `TASK-402` | Favicon and touch icon from the chip and anvil tile (white on dark; the sparkle inside the chip is painted out) | `site/public/brand/favicon-*.png`, `apple-touch-icon.png`, `docs/assets/brand/icon-512.png`, `site/src/layouts/Base.astro` | `bun run build`; the built head links the three icons | icons present and legible at 32 px |
+| `TASK-403` | Repository renamed to `AlexGalhardo/PS2-REFORGE`: update the links; keep the base path in one constant | `Cargo.toml`, `.github/ISSUE_TEMPLATE/config.yml`, `site/site.config.json`, `site/src/lib/site.ts`, `site/content/docs/*.md` | `bun run check:built && bun run check:links` | no link to the old lower-case repository path remains outside the CHANGELOG (which redirects) |
+| `TASK-404` | Rewrite `README.md` in English with the logo, badges and alert blocks | `README.md` | `bunx markdownlint-cli2@0.24.2 --config .markdownlint.jsonc README.md` | 0 errors; claims match the roadmap and the compatibility matrix |
 
 ## 9. Test strategy
 
@@ -292,7 +297,7 @@ One owner, sequential tasks. `TASK-393` (navbar) and `TASK-396` (content) can ru
 List the commits, the commands run with results, the files reused from Stuarty, the Lighthouse summary, and the open questions:
 
 - Q-1: custom domain, or stay on `github.io/ps2-reforge`?
-- Q-2: the public name and logo (a wordmark placeholder is in place).
+- Q-2: the public name. The logo is chosen and in place (`TASK-401`).
 - Q-3: add a high-contrast selector to the theme toggle?
 - Q-4: Portuguese pages (the audience of the reference page) now or later?
 - Q-5: point Dependabot at `site/`?

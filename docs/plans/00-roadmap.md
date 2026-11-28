@@ -107,7 +107,7 @@ Task identifiers are globally unique and never reused.
 | 021 | `TASK-370` to `TASK-389` | 20 (all) | `370` to `384` launcher half; `385` to `389` runtime half, BLOCKED on B-1 |
 | 013 | `TASK-250` to `TASK-269` | 20 (all) | `250` to `260`, `262`, `264`, `265`, `267`, `268`, `269` (CLI commands) startable; `261` waits for EPIC-021; `263`, `266` wait for the gamepad crate decision (Q-1); the real-hardware checklist has no task id |
 | 018 | `TASK-330` to `TASK-349` | 19 (`330` to `348`); `349` reserved | `330` to `343`, `345` and `348` startable; `344` waits for EPIC-021; `346` and `347` are manual sessions on Windows 11 |
-| 022 | `TASK-390` to `TASK-409` | 12 (`390` to `401`) | `390` to `400` startable and delivered on the branch; `401` waits for the owner's logo |
+| 022 | `TASK-390` to `TASK-409` | 15 (`390` to `404`) | `390` to `400` startable and delivered on the branch; `401` to `404` logo, favicon, repository links, README |
 
 ## 6. Dependencies, critical path and parallelism
 

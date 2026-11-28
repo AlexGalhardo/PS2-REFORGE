@@ -63,6 +63,34 @@ pub const FLAG_YES_PATCH_LOOKUP: CommandFlag = CommandFlag {
 	help: "Confirm sending the game serial and executable CRC to the provider named in the disclosure",
 };
 
+/// `saves restore --yes`.
+pub const FLAG_YES_SAVES_RESTORE: CommandFlag = CommandFlag {
+	long: "--yes",
+	value: None,
+	help: "Confirm the restore; the current files are backed up first",
+};
+
+/// `saves delete --yes`.
+pub const FLAG_YES_SAVES_DELETE: CommandFlag = CommandFlag {
+	long: "--yes",
+	value: None,
+	help: "Confirm deleting the save file or backup; a save file is backed up first",
+};
+
+/// `saves export --overwrite`.
+pub const FLAG_OVERWRITE: CommandFlag = CommandFlag {
+	long: "--overwrite",
+	value: None,
+	help: "Replace an existing destination file",
+};
+
+/// `library remove --everything`.
+pub const FLAG_EVERYTHING: CommandFlag = CommandFlag {
+	long: "--everything",
+	value: None,
+	help: "Also delete the game's saves, patches, mods, settings and reports; needs --yes",
+};
+
 /// `patch add --description <text>`.
 pub const FLAG_DESCRIPTION: CommandFlag = CommandFlag {
 	long: "--description",
@@ -83,6 +111,9 @@ pub struct Leaf {
 	pub args: &'static [Arg],
 	pub flags: &'static [CommandFlag],
 	pub summary: &'static str,
+	/// Set when the command needs `--yes`: the usage error shown without it. The parser checks
+	/// it before the data directory is opened, so a refused command leaves the disk untouched.
+	pub confirm: Option<&'static str>,
 }
 
 /// Either a command that runs, or a group of subcommands.
@@ -120,6 +151,7 @@ const fn leaf(args: &'static [Arg], summary: &'static str) -> Leaf {
 		args,
 		flags: &[],
 		summary,
+		confirm: None,
 	}
 }
 
@@ -132,6 +164,21 @@ const fn leaf_with(
 		args,
 		flags,
 		summary,
+		confirm: None,
+	}
+}
+
+const fn leaf_confirmed(
+	args: &'static [Arg],
+	flags: &'static [CommandFlag],
+	summary: &'static str,
+	confirm: &'static str,
+) -> Leaf {
+	Leaf {
+		args,
+		flags,
+		summary,
+		confirm: Some(confirm),
 	}
 }
 
@@ -168,10 +215,11 @@ pub const COMMANDS: &[Command] = &[
 			("show", leaf(&[text("GameId")], "Show one entry")),
 			(
 				"remove",
-				leaf_with(
+				leaf_confirmed(
 					&[text("GameId")],
-					&[FLAG_YES],
+					&[FLAG_YES, FLAG_EVERYTHING],
 					"Remove the game from the library; needs --yes",
+					"'library remove' needs --yes to confirm the removal (the image file is never touched)",
 				),
 			),
 			(
@@ -213,6 +261,7 @@ pub const COMMANDS: &[Command] = &[
 			args: &[game_id()],
 			flags: &[FLAG_BUILD],
 			summary: "Start the latest successful build, or the one named by --build",
+			confirm: None,
 		}),
 	},
 	Command {
@@ -287,10 +336,11 @@ pub const COMMANDS: &[Command] = &[
 			),
 			(
 				"remove",
-				leaf_with(
+				leaf_confirmed(
 					&[game_id(), text("name")],
 					&[FLAG_YES_PATCH_REMOVE],
 					"Delete a stored patch and its record; needs --yes",
+					"'patch remove' needs --yes to confirm deleting the stored patch",
 				),
 			),
 			(
@@ -306,6 +356,53 @@ pub const COMMANDS: &[Command] = &[
 					&[game_id()],
 					&[FLAG_YES_PATCH_LOOKUP],
 					"Ask the patch provider for candidates; needs both opt-ins and --yes",
+				),
+			),
+		]),
+	},
+	Command {
+		name: "saves",
+		summary: "Back up, export, import, restore and delete saves",
+		shape: Shape::Group(&[
+			(
+				"list",
+				leaf(
+					&[game_id()],
+					"List the card, other save files and backups with size and time",
+				),
+			),
+			("backup", leaf(&[game_id()], "Back up every save file now")),
+			(
+				"export",
+				leaf_with(
+					&[game_id(), text("name"), text("destination")],
+					&[FLAG_OVERWRITE],
+					"Copy one save file out to a path you chose",
+				),
+			),
+			(
+				"import",
+				leaf(
+					&[game_id(), text("source")],
+					"Replace the card with a file you chose, after a backup",
+				),
+			),
+			(
+				"restore",
+				leaf_confirmed(
+					&[game_id(), text("BackupId")],
+					&[FLAG_YES_SAVES_RESTORE],
+					"Restore a backup over the current files; needs --yes",
+					"'saves restore' needs --yes to confirm the restore (the current files are backed up first)",
+				),
+			),
+			(
+				"delete",
+				leaf_confirmed(
+					&[game_id(), text("name")],
+					&[FLAG_YES_SAVES_DELETE],
+					"Delete one save file or one backup; needs --yes",
+					"'saves delete' needs --yes to confirm deleting the save file or backup",
 				),
 			),
 		]),
@@ -607,6 +704,12 @@ mod tests {
 			"patch remove",
 			"patch export",
 			"patch lookup",
+			"saves list",
+			"saves backup",
+			"saves export",
+			"saves import",
+			"saves restore",
+			"saves delete",
 			"doctor",
 		];
 		assert_eq!(paths(), expected);
@@ -633,6 +736,7 @@ mod tests {
 			found,
 			[
 				"library remove:--yes",
+				"library remove:--everything",
 				"run:--build",
 				"config get:--game",
 				"config set:--game",
@@ -642,6 +746,9 @@ mod tests {
 				"patch add:--author",
 				"patch remove:--yes",
 				"patch lookup:--yes",
+				"saves export:--overwrite",
+				"saves restore:--yes",
+				"saves delete:--yes",
 			]
 		);
 	}
@@ -666,6 +773,7 @@ mod tests {
 		assert!(help.contains("library add|list|show|remove|scan"));
 		assert!(help.contains("config get|set|unset|list"));
 		assert!(help.contains("patch list|show|add|enable|disable|remove|export|lookup"));
+		assert!(help.contains("saves list|backup|export|import|restore|delete"));
 		assert!(help.contains("Confirm deleting the stored patch"));
 		assert!(help.contains(
 			"Confirm sending the game serial and executable CRC to the provider named in the disclosure"
@@ -704,7 +812,6 @@ mod tests {
 		for proposed in [
 			"--recursive",
 			"--state",
-			"--everything",
 			"--jobs",
 			"--rounds",
 			"--frames",

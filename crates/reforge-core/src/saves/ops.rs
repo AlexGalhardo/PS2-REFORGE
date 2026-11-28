@@ -594,6 +594,7 @@ pub(crate) fn restore(
 	id: &BackupId,
 ) -> Result<RestoreSummary, CoreError> {
 	let lock = lock_game(svc, game)?;
+	require_real_backups(&svc.layout.backups_dir(game))?;
 	let dir = svc.layout.backup_dir(game, id);
 	match fs::symlink_metadata(&dir) {
 		Ok(m) if m.is_dir() && !is_link(&m) => {}
@@ -845,6 +846,9 @@ pub(crate) fn prune(
 ) -> PruneReport {
 	let mut report = PruneReport::default();
 	let backups = svc.layout.backups_dir(game);
+	if require_real_backups(&backups).is_err() {
+		return report;
+	}
 	let Ok(entries) = fs::read_dir(&backups) else {
 		return report;
 	};
@@ -893,6 +897,17 @@ pub(crate) fn prune(
 	report
 }
 
+/// Refuses a `backups` folder that is a link or not a directory: what lies behind it is
+/// outside the data directory. A missing folder passes; the caller reports what it misses.
+fn require_real_backups(backups: &Path) -> Result<(), CoreError> {
+	match fs::symlink_metadata(backups) {
+		Ok(m) if m.is_dir() && !is_link(&m) => Ok(()),
+		Ok(_) => Err(invalid_file("backups is not a directory")),
+		Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+		Err(e) => Err(CoreError::from_io(&e, "inspect the backups")),
+	}
+}
+
 /// Removes one backup directory without following a link and without recursion (D-16): the
 /// direct entries are listed with `symlink_metadata`; a real subdirectory stops the removal
 /// before anything is touched; the manifest goes first (so a half-removed backup reads as
@@ -901,9 +916,12 @@ pub(crate) fn prune(
 /// The [`LockGuard`] is the proof that the game lock is held.
 ///
 /// # Errors
-/// `RF-IO-007` when `dir` is a link or not a directory, or holds a real subdirectory
+/// `RF-IO-007` when `dir` or its parent is a link or not a directory, or `dir` holds a real subdirectory
 /// (detail `unexpected directory in backup`); an `RF-IO-*` code when a removal fails.
 pub(crate) fn remove_backup_dir(_lock: &LockGuard, dir: &Path) -> Result<(), CoreError> {
+	if let Some(backups) = dir.parent() {
+		require_real_backups(backups)?;
+	}
 	let meta =
 		fs::symlink_metadata(dir).map_err(|e| CoreError::from_io(&e, "inspect the backup"))?;
 	if is_link(&meta) || !meta.is_dir() {

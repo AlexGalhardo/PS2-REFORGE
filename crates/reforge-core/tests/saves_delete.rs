@@ -250,6 +250,47 @@ fn a_backup_directory_that_is_a_link_is_not_entered_and_not_removed() {
 }
 
 #[test]
+fn nothing_is_deleted_or_restored_through_a_backups_folder_that_is_a_link() {
+	let (rig, _f) = ticking_rig();
+	rig.write("card.ps2", &pattern(20, 1));
+	let id = rig
+		.core()
+		.saves()
+		.backup(&rig.id)
+		.expect("backup")
+		.backup_id;
+	let outside = rig.games.dir.path().join("outside-backups");
+	fs::rename(rig.backups(), &outside).expect("move the backups out");
+	if !links::link_made_or_skip(links::try_dir_link(&outside, &rig.backups())) {
+		return;
+	}
+	let copy = outside.join(id.to_string()).join("card.ps2");
+	let before = fs::read(&copy).expect("copy");
+	rig.write("card.ps2", &pattern(20, 2));
+
+	let name = format!("backups/{id}");
+	let err = rig
+		.core()
+		.saves()
+		.delete(&rig.id, &name, &name)
+		.expect_err("delete through the link");
+	assert_eq!(err.code(), Some("RF-IO-007"));
+	assert_eq!(fs::read(&copy).expect("still there"), before);
+
+	let err = rig
+		.core()
+		.saves()
+		.restore(&rig.id, &id)
+		.expect_err("restore through the link");
+	assert_eq!(err.code(), Some("RF-IO-007"));
+	assert_eq!(
+		rig.read("card.ps2"),
+		pattern(20, 2),
+		"the card is unchanged"
+	);
+}
+
+#[test]
 fn a_backup_with_a_real_subdirectory_is_left_in_place_and_reported() {
 	let (rig, _f) = ticking_rig();
 	rig.write("card.ps2", &pattern(20, 1));

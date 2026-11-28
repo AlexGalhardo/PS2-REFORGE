@@ -18,6 +18,12 @@ const FIXED_DIRS: &[&[&str]] = &[
 	&["diagnostics"],
 ];
 
+/// Hexadecimal digits of the commit that name the engine directory.
+const ENGINE_DIR_DIGITS: usize = 12;
+
+/// Name of the record `reforge-engine` writes inside a prepared engine directory.
+const PREPARED_RECORD: &str = ".reforge-prepared.json";
+
 /// Paths inside one data directory.
 ///
 /// Game-scoped helpers take a validated [`GameId`], so they cannot leave the root.
@@ -98,11 +104,16 @@ impl DataDirLayout {
 		self.root.join("builds").join(id.as_str())
 	}
 
-	/// `engine/<commit>/`.
+	/// `engine/<first 12 digits of the commit>/`.
+	///
+	/// A directory named with a full commit by an earlier build is never looked at, moved or
+	/// deleted: it simply is not this path.
 	///
 	/// # Errors
 	/// `RF-IO-004` when `commit` is empty, is a dot-only name, or has anything but
 	/// ASCII letters, digits, `-`, `_` or `.`.
+	/// `RF-ENGINE-008` when the directory already holds a preparation record for a different
+	/// commit that shares the same 12 digits.
 	pub fn engine_dir(&self, commit: &str) -> Result<PathBuf, CoreError> {
 		let plain = !commit.is_empty()
 			&& commit
@@ -112,7 +123,19 @@ impl DataDirLayout {
 		if !plain {
 			return Err(escape_error("engine directory name is not a plain name"));
 		}
-		Ok(self.root.join("engine").join(commit))
+		let short = commit.get(..ENGINE_DIR_DIGITS).unwrap_or(commit);
+		let dir = self.root.join("engine").join(short);
+		if let Some(recorded) = recorded_commit(&dir)
+			&& recorded != commit
+		{
+			// The registry has no dedicated code for this case; RF-ENGINE-008 is "engine commit
+			// does not match", which is what a shared prefix amounts to.
+			return Err(CoreError::lower(
+				ErrorCode::parse("RF-ENGINE-008").unwrap_or(ErrorCode::IO_ESCAPE),
+				"another engine commit with the same first 12 digits is already prepared here",
+			));
+		}
+		Ok(dir)
 	}
 
 	#[must_use]
@@ -195,6 +218,17 @@ impl DataDirLayout {
 		}
 		Ok(())
 	}
+}
+
+/// The full commit of the preparation record in `engine_root`, when there is a readable one.
+fn recorded_commit(engine_root: &Path) -> Option<String> {
+	let text = fs::read_to_string(engine_root.join(PREPARED_RECORD)).ok()?;
+	let value: serde_json::Value = serde_json::from_str(&text).ok()?;
+	value
+		.get("engine_ref")?
+		.get("commit")?
+		.as_str()
+		.map(str::to_owned)
 }
 
 /// Refuses a symbolic link or Windows junction (`std` reports both as symlinks) at `path`.

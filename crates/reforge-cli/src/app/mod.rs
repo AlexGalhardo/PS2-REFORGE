@@ -11,7 +11,7 @@ use crate::commands;
 use crate::env::EnvError;
 use crate::exit::ExitStatus;
 use crate::handlers::Rendered;
-use crate::handlers::config;
+use crate::handlers::{config, doctor};
 use crate::render::ErrorReport;
 use crate::render::events::EventWriter;
 use crate::render::human::{self, Clock, Style, Throttle, Tone};
@@ -105,6 +105,7 @@ enum Done {
 fn execute(
 	inv: &Invocation,
 	backend: &dyn Backend,
+	style: Style,
 	sink: &mut dyn EventSink,
 ) -> Result<Done, BackendError> {
 	let arg = |i: usize| {
@@ -144,8 +145,7 @@ fn execute(
 			config::set(backend, arg(0)?, arg(1)?, inv.game.as_ref()).map(Done::Rendered)
 		}
 		"config list" => config::list(backend, inv.game.as_ref()).map(Done::Rendered),
-		// The doctor handler arrives in TASK-078; until then the answer is explicit.
-		"doctor" => Err(BackendError::not_wired(&inv.command)),
+		"doctor" => doctor::run(backend, style).map(Done::Rendered),
 		other => Err(BackendError::usage(
 			format!("unknown command: {other}"),
 			None,
@@ -309,7 +309,7 @@ pub fn run(inv: &Invocation, backend: &dyn Backend, streams: &mut Streams<'_>) -
 			output,
 			facts: StreamFacts::default(),
 		};
-		let result = execute(inv, backend, &mut sink);
+		let result = execute(inv, backend, Style::new(streams.out_color), &mut sink);
 		(result, sink.facts)
 	};
 

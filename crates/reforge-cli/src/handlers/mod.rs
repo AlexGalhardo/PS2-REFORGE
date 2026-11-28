@@ -2,6 +2,7 @@
 //! print; the dispatcher writes the chosen rendering to the injected streams.
 
 pub mod config;
+pub mod doctor;
 
 use serde_json::Value;
 

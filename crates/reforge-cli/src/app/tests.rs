@@ -5,7 +5,7 @@ use serde_json::json;
 
 use super::*;
 use crate::args::{Action, parse};
-use crate::backend::{ConfigEntryView, DoctorView, NotWiredBackend};
+use crate::backend::{CheckStatus, ConfigEntryView, DoctorCheck, DoctorView, NotWiredBackend};
 
 struct Fixed;
 impl Clock for Fixed {
@@ -19,6 +19,7 @@ struct Fake {
 	job: Result<(), BackendError>,
 	doc: Result<Value, BackendError>,
 	config: Result<Vec<ConfigEntryView>, BackendError>,
+	doctor: Result<DoctorView, BackendError>,
 }
 
 impl Fake {
@@ -28,6 +29,7 @@ impl Fake {
 			job: Ok(()),
 			doc: Ok(json!({})),
 			config: Ok(Vec::new()),
+			doctor: Err(BackendError::not_wired("doctor")),
 		}
 	}
 
@@ -59,7 +61,7 @@ impl Backend for Fake {
 		self.config.clone()
 	}
 	fn doctor(&self) -> Result<DoctorView, BackendError> {
-		Err(BackendError::not_wired("doctor"))
+		self.doctor.clone()
 	}
 	fn library_list(&self) -> Result<Value, BackendError> {
 		self.doc.clone()
@@ -520,4 +522,35 @@ fn an_unknown_config_key_exits_2_with_rf_cfg_001() {
 	assert_eq!(r.status, ExitStatus::Usage);
 	assert_eq!(lines(&r.out)[0]["error"]["code"], "RF-CFG-001");
 	assert_eq!(lines(&r.out)[0]["error"]["exit_code"], 2);
+}
+
+fn doctor_view(status: CheckStatus) -> DoctorView {
+	DoctorView {
+		checks: vec![DoctorCheck {
+			id: "data-dir".to_owned(),
+			status,
+			message: Some("data directory".to_owned()),
+		}],
+		failures: u32::from(status == CheckStatus::Fail),
+		warnings: u32::from(status == CheckStatus::Warn),
+	}
+}
+
+#[test]
+fn doctor_exit_status_follows_the_checks_in_both_modes() {
+	let mut fake = Fake::new();
+	fake.doctor = Ok(doctor_view(CheckStatus::Warn));
+	let r = exec(&["doctor"], &fake);
+	assert_eq!(r.status, ExitStatus::Success);
+	assert_eq!(r.out, "warn  data directory\n1 warning, 0 failures\n");
+	fake.doctor = Ok(doctor_view(CheckStatus::Fail));
+	let r = exec(&["doctor"], &fake);
+	assert_eq!(r.status, ExitStatus::Failure);
+	assert_eq!(r.err, "");
+	let r = exec(&["--json", "doctor"], &fake);
+	assert_eq!(r.status, ExitStatus::Failure);
+	let doc = &lines(&r.out)[0];
+	assert_eq!(doc["ok"], true);
+	assert_eq!(doc["data"]["failures"], 1);
+	assert_eq!(doc["data"]["checks"][0]["status"], "fail");
 }

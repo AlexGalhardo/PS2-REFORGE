@@ -1,0 +1,5 @@
+//! Input of the launcher (EPIC-013): one set of device-neutral actions that keys and pad
+//! events both produce. Everything here except `dispatch` is plain Rust without Slint types.
+
+pub mod action;
+pub mod keyboard;

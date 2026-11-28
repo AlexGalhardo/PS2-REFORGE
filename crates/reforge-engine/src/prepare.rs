@@ -370,10 +370,11 @@ impl ArtifactSource for CurlSource {
 		let args = Self::command_args(item, dest)?;
 		let cwd = dest.parent().unwrap_or(Path::new(".")).to_path_buf();
 		let cwd_for_detail = cwd.clone();
+		let scratch = curl_scratch_dir(&cwd)?;
 		let spec = ProcessSpec {
 			program: self.curl.clone(),
 			args,
-			scratch: cwd.join("curl-scratch"),
+			scratch,
 			cwd,
 			path_dirs: Vec::new(),
 			jobs: None,
@@ -393,7 +394,7 @@ impl ArtifactSource for CurlSource {
 		let out = supervise(&spec, &sup, &mut |_| {}, &mut |_: LogStream, l| {
 			errors.push(l.to_owned());
 		});
-		let _ = fs::remove_dir_all(spec.scratch);
+		let _ = fs::remove_dir_all(&spec.scratch);
 		match out {
 			Ok(o) if o.exit_code == Some(0) => {
 				let size = fs::metadata(dest).map_or(0, |m| m.len());
@@ -649,6 +650,22 @@ fn tar_scratch_dir(cwd: &Path) -> Result<PathBuf, EngineError> {
 
 const SCRATCH_ATTEMPTS: usize = 16;
 
+/// Creates the scratch directory of one curl run inside `cwd` (it is only `HOME` and the temp
+/// directory of the child), under a unique name and exclusively, like the tar scratch; an
+/// existing entry of any kind is never accepted. The caller removes it on every path.
+fn curl_scratch_dir(cwd: &Path) -> Result<PathBuf, EngineError> {
+	static COUNTER: AtomicU64 = AtomicU64::new(0);
+	let pid = std::process::id();
+	let nanos = SystemTime::now()
+		.duration_since(UNIX_EPOCH)
+		.map_or(0, |d| d.as_nanos());
+	let candidates = (0..SCRATCH_ATTEMPTS).map(|_| {
+		let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+		format!("curl-scratch-{pid}-{nanos:x}-{n}")
+	});
+	create_exclusive_dir(cwd, candidates).map_err(|e| EngineError::Transfer(e.to_string()))
+}
+
 /// Creates the first candidate that does not exist yet, with `create_dir` (which fails on an
 /// existing file, directory or link), and leaves every existing entry untouched.
 fn create_exclusive_dir(
@@ -660,7 +677,7 @@ fn create_exclusive_dir(
 		match fs::create_dir(&path) {
 			Ok(()) => return Ok(path),
 			Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-			Err(e) => return Err(EngineError::io("creating the tar scratch directory", &e)),
+			Err(e) => return Err(EngineError::io("creating the scratch directory", &e)),
 		}
 	}
 	Err(EngineError::Unpack(
@@ -1195,6 +1212,36 @@ mod tests {
 		assert_ne!(scratch, dest);
 		let second = tar_scratch_dir(&dest).unwrap();
 		assert_ne!(scratch, second);
+	}
+
+	#[test]
+	fn curl_scratch_is_unique_exclusive_and_inside_the_working_directory() {
+		let dir = tempfile::tempdir().unwrap();
+		fs::create_dir(dir.path().join("curl-scratch")).unwrap();
+		fs::write(dir.path().join("curl-scratch").join("keep"), b"x").unwrap();
+		let first = curl_scratch_dir(dir.path()).unwrap();
+		let second = curl_scratch_dir(dir.path()).unwrap();
+		assert!(first.is_dir() && second.is_dir());
+		assert_ne!(first, second);
+		assert_eq!(first.parent(), Some(dir.path()));
+		assert_ne!(first, dir.path().join("curl-scratch"));
+		assert!(dir.path().join("curl-scratch").join("keep").is_file());
+		assert!(curl_scratch_dir(&dir.path().join("missing")).is_err());
+	}
+
+	#[test]
+	fn curl_fetch_removes_its_scratch_when_the_program_cannot_run() {
+		let dir = tempfile::tempdir().unwrap();
+		let source = CurlSource::new(dir.path().join("no-such-curl"));
+		let dest = dir.path().join("fork.tar.part");
+		let cancel = AtomicBool::new(false);
+		let it = item(Some("https://example.invalid/fork.tar"), 1);
+		assert!(source.fetch(&it, &dest, &cancel, &mut |_, _| {}).is_err());
+		let left: Vec<_> = fs::read_dir(dir.path())
+			.unwrap()
+			.map(|e| e.unwrap().file_name())
+			.collect();
+		assert!(left.is_empty(), "{left:?}");
 	}
 
 	#[test]

@@ -20,7 +20,7 @@ use reforge_disc::GameId;
 use serde_json::{Value, json};
 
 use crate::atomic::write_atomic;
-use crate::error::{CoreError, ErrorCode};
+use crate::error::{CoreError, ErrorCode, HasErrorCode};
 use crate::layout::DataDirLayout;
 use crate::locks::{LockManager, LockName};
 
@@ -450,7 +450,25 @@ fn flatten(
 	Ok(())
 }
 
-fn read_values(path: &Path, for_game: bool) -> Result<Values, CoreError> {
+/// Reads one settings file. A file that cannot be parsed is `RF-CFG-003` whose detail names
+/// the file by `label` (relative to the data directory) and says when a parsable `.bak`
+/// exists; there is no fallback to it.
+fn read_values(path: &Path, for_game: bool, label: &str) -> Result<Values, CoreError> {
+	let err = match read_raw(path, for_game) {
+		Err(e) if e.code() == Some(ErrorCode::CFG_PARSE.as_str()) => e,
+		other => return other,
+	};
+	let mut detail = format!("{label}: {}", err.detail().unwrap_or("cannot be parsed"));
+	let backup = path.with_extension("toml.bak");
+	if backup.is_file() && read_raw(&backup, for_game).is_ok() {
+		detail.push_str("; a backup ");
+		detail.push_str(label);
+		detail.push_str(".bak exists and can be read, but it is not used");
+	}
+	Err(parse_error(&detail))
+}
+
+fn read_raw(path: &Path, for_game: bool) -> Result<Values, CoreError> {
 	let meta = match fs::metadata(path) {
 		Ok(m) => m,
 		Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Values::new()),
@@ -603,9 +621,21 @@ impl SettingsStore {
 	fn game_values(&self, game: Option<&GameId>) -> Result<Option<Values>, CoreError> {
 		game.map(|g| {
 			self.require_game(g)?;
-			read_values(&self.layout.settings_path(g), true)
+			self.read_file(Some(g))
 		})
 		.transpose()
+	}
+
+	/// The values stored in `config.toml`, or in the game's `settings.toml`.
+	fn read_file(&self, game: Option<&GameId>) -> Result<Values, CoreError> {
+		match game {
+			Some(g) => read_values(
+				&self.layout.settings_path(g),
+				true,
+				&format!("games/{g}/settings.toml"),
+			),
+			None => read_values(&self.layout.config_path(), false, "config.toml"),
+		}
 	}
 
 	fn require_game(&self, game: &GameId) -> Result<(), CoreError> {
@@ -662,7 +692,7 @@ impl SettingsStore {
 	/// `RF-CFG-003` or `RF-CFG-002` when a file is bad.
 	pub fn get(&self, key: &str, game: Option<&GameId>) -> Result<ResolvedValue, CoreError> {
 		let def = find(key)?;
-		let global = read_values(&self.layout.config_path(), false)?;
+		let global = self.read_file(None)?;
 		let per_game = self.game_values(game)?;
 		Ok(self.resolve(def, &global, per_game.as_ref()))
 	}
@@ -673,7 +703,7 @@ impl SettingsStore {
 	/// `RF-LIB-001` when `game` is not in the library; `RF-CFG-003` or `RF-CFG-001`/`-002`
 	/// when a file is bad.
 	pub fn list(&self, game: Option<&GameId>) -> Result<Vec<ResolvedValue>, CoreError> {
-		let global = read_values(&self.layout.config_path(), false)?;
+		let global = self.read_file(None)?;
 		let per_game = self.game_values(game)?;
 		Ok(KEYS
 			.iter()
@@ -714,7 +744,7 @@ impl SettingsStore {
 		let path = self.target_path(def, game)?;
 		{
 			let _guard = self.locks.acquire(&LockName::Settings)?;
-			let mut values = read_values(&path, game.is_some())?;
+			let mut values = self.read_file(game)?;
 			if values.remove(def.name).is_some() {
 				write_atomic(&path, render(&values)?.as_bytes())?;
 			}
@@ -748,7 +778,7 @@ impl SettingsStore {
 		let path = self.target_path(def, game)?;
 		{
 			let _guard = self.locks.acquire(&LockName::Settings)?;
-			let mut values = read_values(&path, game.is_some())?;
+			let mut values = self.read_file(game)?;
 			values.insert(def.name.to_owned(), value);
 			write_atomic(&path, render(&values)?.as_bytes())?;
 		}

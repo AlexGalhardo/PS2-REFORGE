@@ -425,7 +425,17 @@ fn parse_sections(
 			index: u32::from(header.section_name_index),
 			reason: "name table index out of range",
 		})?;
-		section_bytes(bytes, st, name_index)?
+		let table = section_bytes(bytes, st, name_index)?;
+		// The per-name scan is bounded by the name cap, so it cannot see that a
+		// name longer than the cap has no NUL; a table whose last byte is not NUL
+		// has an unterminated final name, so it is refused once, here.
+		if table.last().is_some_and(|&b| b != 0) {
+			return Err(ElfError::InvalidSection {
+				index: u32::from(header.section_name_index),
+				reason: "section name table not terminated",
+			});
+		}
+		table
 	};
 	let mut out = Vec::new();
 	for (i, s) in raw.iter().enumerate() {
@@ -445,15 +455,6 @@ fn parse_sections(
 					reason: "name offset outside string table",
 				},
 			)?;
-			// The scan is bounded by the name cap, so a long name is cut; a table
-			// whose last byte is not NUL has an unterminated final name, which the
-			// bounded scan cannot see when the name is longer than the cap.
-			if strtab.last() != Some(&0) {
-				return Err(ElfError::InvalidSection {
-					index,
-					reason: "section name not terminated",
-				});
-			}
 			let n = name_len(tail, limits.max_name_len).ok_or(ElfError::InvalidSection {
 				index,
 				reason: "section name not terminated",
@@ -718,7 +719,9 @@ mod parse_tests {
 		let strsize =
 			u32::from_le_bytes(b[shoff + 80 + 20..shoff + 80 + 24].try_into().unwrap()) as usize;
 		b[stroff + strsize - 1] = b'x';
-		assert_eq!(code(&b), Some("RF-ELF-004"));
+		let err = parse_elf(&b, &limits()).unwrap_err();
+		assert_eq!(err.code(), Some("RF-ELF-004"));
+		assert!(err.to_string().starts_with("section 2:"), "{err}");
 	}
 
 	#[test]
@@ -729,18 +732,23 @@ mod parse_tests {
 			.build_layout();
 		let mut b = built.bytes.clone();
 		let shoff = u32::from_le_bytes(b[32..36].try_into().unwrap()) as usize;
-		let stroff =
-			u32::from_le_bytes(b[shoff + 80 + 16..shoff + 80 + 20].try_into().unwrap()) as usize;
 		let strsize =
 			u32::from_le_bytes(b[shoff + 80 + 20..shoff + 80 + 24].try_into().unwrap()) as usize;
 		assert!(strsize > 101);
-		// Point the table's own name at the long name so that it is the only
-		// kind of name left, with no short name ending at the last byte.
+		// Point the table's own name at the long name, so that the long name is
+		// the only kind of name referenced.
 		let first = b[shoff + 40..shoff + 44].to_vec();
 		b[shoff + 80..shoff + 84].copy_from_slice(&first);
+		let long_offset = u32::from_le_bytes(first.try_into().unwrap());
+		// Cover the long name and its NUL: accepted.
+		patch_u32(&mut b, shoff + 80 + 20, long_offset + 101);
 		assert!(parse_elf(&b, &limits()).is_ok());
-		b[stroff + strsize - 1] = b'x';
-		assert_eq!(code(&b), Some("RF-ELF-004"));
+		// Cut the table inside the long name (70 bytes, past the 64-byte cap,
+		// no NUL): the bounded scan alone would accept it truncated.
+		patch_u32(&mut b, shoff + 80 + 20, long_offset + 70);
+		let err = parse_elf(&b, &limits()).unwrap_err();
+		assert_eq!(err.code(), Some("RF-ELF-004"));
+		assert!(err.to_string().starts_with("section 2:"), "{err}");
 	}
 
 	#[test]

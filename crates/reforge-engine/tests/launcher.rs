@@ -118,11 +118,13 @@ fn default_build_arguments() {
 	assert_eq!(spec.cwd, w.dirs.engine_root);
 	assert_eq!((spec.jobs, spec.scale), (None, None));
 	under(&w.data, &spec.args);
-	assert!(
-		spec.path_dirs
-			.iter()
-			.all(|d| d.starts_with(&w.dirs.engine_root))
-	);
+	let outside = spec
+		.path_dirs
+		.iter()
+		.filter(|d| !d.starts_with(&w.dirs.engine_root))
+		.count();
+	// Only the operating system's own directory, and only on Windows.
+	assert_eq!(outside, usize::from(cfg!(windows)));
 }
 
 #[test]

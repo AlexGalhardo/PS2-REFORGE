@@ -17,13 +17,117 @@ pub fn runner_relative_path() -> String {
 	format!("{RUNNER_STEM}{}", std::env::consts::EXE_SUFFIX)
 }
 
-/// Toolchain directories that form the child `PATH` (SDD-030 section 8.1).
-///
-/// The real layout of the pinned toolchain is not known until the fork exists
-/// (roadmap B-1); this is the one place to change it.
+/// Directories of the portable toolchain relative to `tools/portable`, in the order of the
+/// engine's own `env.ps1` (`scripts/portable.ps1` at the pinned commit).
+const TOOLCHAIN_DIRS: [&[&str]; 7] = [
+	&["llvm-mingw", "bin"],
+	&["cmake", "bin"],
+	&["ninja"],
+	&["python"],
+	&["mingit", "cmd"],
+	&["mingit", "usr", "bin"],
+	&["busybox"],
+];
+
+/// Where the engine's portable script puts the toolchain.
+pub(crate) fn portable_dir(engine_root: &Path) -> PathBuf {
+	engine_root.join("tools").join("portable")
+}
+
+/// The seven toolchain directories of the child `PATH` (SDD-030 section 8.1), in the order of
+/// the engine's `env.ps1`. See [`child_path_dirs`] for the whole list a child gets.
 #[must_use]
 pub fn toolchain_dirs(engine_root: &Path) -> Vec<PathBuf> {
-	vec![engine_root.join("tools").join("portable").join("bin")]
+	let base = portable_dir(engine_root);
+	TOOLCHAIN_DIRS
+		.iter()
+		.map(|parts| parts.iter().fold(base.clone(), |p, part| p.join(part)))
+		.collect()
+}
+
+/// The bash program of the portable toolchain (`MinGit`), used on Windows.
+#[must_use]
+pub fn bash_path(engine_root: &Path) -> PathBuf {
+	portable_dir(engine_root)
+		.join("mingit")
+		.join("usr")
+		.join("bin")
+		.join("bash.exe")
+}
+
+/// `PATH` of every engine child: the toolchain directories, then, on Windows, only the
+/// operating system's `System32` as the engine's `env.ps1` does.
+#[must_use]
+pub fn child_path_dirs(engine_root: &Path) -> Vec<PathBuf> {
+	let mut dirs = toolchain_dirs(engine_root);
+	if cfg!(windows)
+		&& let Some(root) = std::env::var_os("SystemRoot")
+			.map(PathBuf::from)
+			.filter(|p| p.is_absolute())
+	{
+		dirs.push(root.join("System32"));
+	}
+	dirs
+}
+
+/// Commands of the engine's two set-up scripts. Arguments are fixed: nothing the caller
+/// passes reaches them, and `--native-only` is always present (without it `setup.sh` clones
+/// a toolchain from the network that no pin covers).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetupScripts {
+	powershell: PathBuf,
+	bash: Option<PathBuf>,
+}
+
+impl SetupScripts {
+	/// `powershell` runs the portable script; `bash` runs the setup script, or the `MinGit` bash
+	/// of the engine's own toolchain when `None`.
+	#[must_use]
+	pub fn new(powershell: PathBuf, bash: Option<PathBuf>) -> Self {
+		Self { powershell, bash }
+	}
+
+	/// `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\portable.ps1 -Dir
+	/// <tools/portable> -KeepArchives -ForApp`. The bypass applies to this one process and the
+	/// script comes from the verified snapshot.
+	#[must_use]
+	pub fn portable_spec(&self, engine_root: &Path, scratch: &Path) -> ProcessSpec {
+		let args: Vec<OsString> = vec![
+			"-NoProfile".into(),
+			"-ExecutionPolicy".into(),
+			"Bypass".into(),
+			"-File".into(),
+			r"scripts\portable.ps1".into(),
+			"-Dir".into(),
+			portable_dir(engine_root).into_os_string(),
+			"-KeepArchives".into(),
+			"-ForApp".into(),
+		];
+		ProcessSpec {
+			program: self.powershell.clone(),
+			args,
+			cwd: engine_root.to_path_buf(),
+			path_dirs: child_path_dirs(engine_root),
+			scratch: scratch.to_path_buf(),
+			jobs: None,
+			scale: None,
+		}
+	}
+
+	/// `bash scripts/setup.sh --native-only`.
+	#[must_use]
+	pub fn setup_spec(&self, engine_root: &Path, scratch: &Path) -> ProcessSpec {
+		let args: Vec<OsString> = vec!["scripts/setup.sh".into(), "--native-only".into()];
+		ProcessSpec {
+			program: self.bash.clone().unwrap_or_else(|| bash_path(engine_root)),
+			args,
+			cwd: engine_root.to_path_buf(),
+			path_dirs: child_path_dirs(engine_root),
+			scratch: scratch.to_path_buf(),
+			jobs: None,
+			scale: None,
+		}
+	}
 }
 
 /// Where the runner and the game directory of a build are.
@@ -111,14 +215,21 @@ pub(crate) fn ensure_under_data_dir(dirs: &EngineDirs, path: &Path) -> Result<()
 /// Drives the engine through `scripts/port.sh` and the built runner.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PortScriptLauncher {
-	bash: PathBuf,
+	bash: Option<PathBuf>,
 }
 
 impl PortScriptLauncher {
 	/// Creates a launcher that runs the script with the given bash executable.
 	#[must_use]
 	pub fn new(bash: PathBuf) -> Self {
-		Self { bash }
+		Self { bash: Some(bash) }
+	}
+
+	/// Creates a launcher that runs the script with the bash of the engine's own portable
+	/// toolchain (`tools/portable/mingit/usr/bin/bash.exe`).
+	#[must_use]
+	pub fn in_toolchain() -> Self {
+		Self { bash: None }
 	}
 }
 
@@ -147,10 +258,13 @@ impl Launcher for PortScriptLauncher {
 			args.push("--no-explore".into());
 		}
 		Ok(ProcessSpec {
-			program: self.bash.clone(),
+			program: self
+				.bash
+				.clone()
+				.unwrap_or_else(|| bash_path(&dirs.engine_root)),
 			args,
 			cwd: dirs.engine_root.clone(),
-			path_dirs: toolchain_dirs(&dirs.engine_root),
+			path_dirs: child_path_dirs(&dirs.engine_root),
 			scratch: scratch.to_path_buf(),
 			jobs: (req.options.jobs > 0).then_some(req.options.jobs),
 			scale: None,
@@ -179,7 +293,7 @@ impl Launcher for PortScriptLauncher {
 			program: layout.runner.clone(),
 			args,
 			cwd: layout.game_dir.clone(),
-			path_dirs: toolchain_dirs(&dirs.engine_root),
+			path_dirs: child_path_dirs(&dirs.engine_root),
 			scratch: scratch.to_path_buf(),
 			jobs: None,
 			scale: Some(req.options.scale),
@@ -221,7 +335,7 @@ impl Launcher for FakeLauncher {
 			program: self.program.clone(),
 			args,
 			cwd: dirs.engine_root.clone(),
-			path_dirs: toolchain_dirs(&dirs.engine_root),
+			path_dirs: child_path_dirs(&dirs.engine_root),
 			scratch: scratch.to_path_buf(),
 			jobs: (req.options.jobs > 0).then_some(req.options.jobs),
 			scale: None,
@@ -244,7 +358,7 @@ impl Launcher for FakeLauncher {
 				req.memory_card.as_os_str().to_owned(),
 			],
 			cwd: layout.game_dir.clone(),
-			path_dirs: toolchain_dirs(&dirs.engine_root),
+			path_dirs: child_path_dirs(&dirs.engine_root),
 			scratch: scratch.to_path_buf(),
 			jobs: None,
 			scale: Some(req.options.scale),

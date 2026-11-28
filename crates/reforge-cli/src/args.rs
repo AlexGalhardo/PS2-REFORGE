@@ -325,6 +325,7 @@ mod tests {
 			(&["report", "SLUS-21672"], "report"),
 			(&["config", "get", "run.scale"], "config get"),
 			(&["config", "set", "run.scale", "2"], "config set"),
+			(&["config", "unset", "run.scale"], "config unset"),
 			(&["config", "list"], "config list"),
 			(&["doctor"], "doctor"),
 		] {
@@ -365,6 +366,7 @@ mod tests {
 		for args in [
 			&["config", "get", "run.scale", "--game", "SLUS-21672"][..],
 			&["config", "set", "run.scale", "2", "--game", "SLUS-21672"],
+			&["config", "unset", "run.scale", "--game", "SLUS-21672"],
 			&["--game", "SLUS-21672", "config", "list"],
 		] {
 			assert_eq!(
@@ -495,6 +497,8 @@ mod tests {
 			&["library", "add"],
 			&["engine", "status", "extra"],
 			&["config", "set", "only-key"],
+			&["config", "unset"],
+			&["config", "unset", "a", "b"],
 			&["doctor", "extra"],
 			&["--bogus"],
 			&["--data-dir"],

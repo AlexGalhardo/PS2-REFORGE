@@ -14,7 +14,7 @@ COMMANDS:
     build <GameId>                        Recompile through the engine
     run <GameId> [--build <BuildId>]      Start the built game
     report <GameId>                       Write the compatibility report
-    config get|set|list                   Settings
+    config get|set|unset|list             Settings
     doctor                                Environment diagnosis and local diagnostic bundle
 
 GLOBAL FLAGS:

@@ -97,6 +97,13 @@ mod tests {
 		) -> Result<ConfigEntryView, BackendError> {
 			Err(BackendError::usage("unused: config", None))
 		}
+		fn config_unset(
+			&self,
+			_: &str,
+			_: Option<&GameId>,
+		) -> Result<ConfigEntryView, BackendError> {
+			Err(BackendError::usage("unused: config", None))
+		}
 		fn config_list(&self, _: Option<&GameId>) -> Result<Vec<ConfigEntryView>, BackendError> {
 			Err(BackendError::usage("unused: config", None))
 		}

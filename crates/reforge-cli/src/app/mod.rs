@@ -147,6 +147,7 @@ fn execute(
 		"config set" => {
 			config::set(backend, arg(0)?, arg(1)?, inv.game.as_ref()).map(Done::Rendered)
 		}
+		"config unset" => config::unset(backend, arg(0)?, inv.game.as_ref()).map(Done::Rendered),
 		"config list" => config::list(backend, inv.game.as_ref()).map(Done::Rendered),
 		"doctor" => doctor::run(backend, style).map(Done::Rendered),
 		other => Err(BackendError::usage(

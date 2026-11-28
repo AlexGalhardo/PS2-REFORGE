@@ -35,7 +35,7 @@ pub const FLAG_BUILD: CommandFlag = CommandFlag {
 	help: "Run this build instead of the latest successful one",
 };
 
-/// `config get|set|list --game <GameId>`.
+/// `config get|set|unset|list --game <GameId>`.
 pub const FLAG_GAME: CommandFlag = CommandFlag {
 	long: "--game",
 	value: Some("GameId"),
@@ -202,6 +202,14 @@ pub const COMMANDS: &[Command] = &[
 					&[text("key"), text("value")],
 					&[FLAG_GAME],
 					"Validate and store a setting",
+				),
+			),
+			(
+				"unset",
+				leaf_with(
+					&[text("key")],
+					&[FLAG_GAME],
+					"Remove a stored setting so it resolves from the next level",
 				),
 			),
 			(
@@ -451,6 +459,7 @@ mod tests {
 			"report",
 			"config get",
 			"config set",
+			"config unset",
 			"config list",
 			"doctor",
 		];
@@ -481,6 +490,7 @@ mod tests {
 				"run:--build",
 				"config get:--game",
 				"config set:--game",
+				"config unset:--game",
 				"config list:--game",
 			]
 		);
@@ -504,7 +514,7 @@ mod tests {
 		}
 		assert!(help.contains("run <GameId> [--build <BuildId>]"));
 		assert!(help.contains("library add|list|show|remove"));
-		assert!(help.contains("config get|set|list"));
+		assert!(help.contains("config get|set|unset|list"));
 	}
 
 	#[test]

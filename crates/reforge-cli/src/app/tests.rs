@@ -57,6 +57,11 @@ impl Backend for Fake {
 			.clone()
 			.and_then(|v| v.into_iter().next().ok_or_else(|| failed(None, 1)))
 	}
+	fn config_unset(&self, _: &str, _: Option<&GameId>) -> Result<ConfigEntryView, BackendError> {
+		self.config
+			.clone()
+			.and_then(|v| v.into_iter().next().ok_or_else(|| failed(None, 1)))
+	}
 	fn config_list(&self, _: Option<&GameId>) -> Result<Vec<ConfigEntryView>, BackendError> {
 		self.config.clone()
 	}
@@ -506,6 +511,36 @@ fn config_commands_render_in_both_modes() {
 		r.out,
 		"KEY        VALUE  SOURCE   NOTE\nrun.scale  1      default\n"
 	);
+}
+
+#[test]
+fn config_unset_renders_in_both_modes() {
+	let mut fake = Fake::new();
+	fake.config = Ok(vec![scale_entry()]);
+	let r = exec(&["config", "unset", "run.scale"], &fake);
+	assert_eq!(r.status, ExitStatus::Success);
+	assert_eq!(
+		r.out,
+		"run.scale = 1  (default)
+"
+	);
+	let r = exec(
+		&[
+			"--json",
+			"config",
+			"unset",
+			"run.scale",
+			"--game",
+			"SLUS-21672",
+		],
+		&fake,
+	);
+	assert_eq!(r.status, ExitStatus::Success);
+	let doc = &lines(&r.out)[0];
+	assert_eq!(doc["data"]["key"], "run.scale");
+	assert_eq!(doc["data"]["not_applied"], false);
+	let r = exec(&["config", "unset"], &fake);
+	assert_eq!(r.status, ExitStatus::Usage);
 }
 
 #[test]

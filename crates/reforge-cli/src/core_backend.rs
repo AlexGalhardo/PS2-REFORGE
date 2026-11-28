@@ -240,6 +240,18 @@ impl Backend for CoreBackend {
 			.map_err(|e| convert(&e))
 	}
 
+	fn config_unset(
+		&self,
+		key: &str,
+		game: Option<&GameId>,
+	) -> Result<ConfigEntryView, BackendError> {
+		self.core
+			.settings()
+			.unset(key, game)
+			.map(|v| view(&v))
+			.map_err(|e| convert(&e))
+	}
+
 	fn config_list(&self, game: Option<&GameId>) -> Result<Vec<ConfigEntryView>, BackendError> {
 		self.core
 			.settings()

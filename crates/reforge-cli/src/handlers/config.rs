@@ -78,6 +78,19 @@ pub fn set(
 		.map(|e| single(&e, game))
 }
 
+/// `config unset <key> [--game <GameId>]`: the value that applies after the reset.
+///
+/// # Errors
+/// The backend's error for an unknown key, a global-only key with a game, an unknown game or
+/// an unwritable configuration.
+pub fn unset(
+	backend: &dyn Backend,
+	key: &str,
+	game: Option<&GameId>,
+) -> Result<Rendered, BackendError> {
+	backend.config_unset(key, game).map(|e| single(&e, game))
+}
+
 /// `config list [--game <GameId>]`.
 ///
 /// # Errors
@@ -171,6 +184,16 @@ mod tests {
 			e.source = if game.is_some() { "game" } else { "global" }.to_owned();
 			Ok(e)
 		}
+		fn config_unset(
+			&self,
+			key: &str,
+			game: Option<&GameId>,
+		) -> Result<ConfigEntryView, BackendError> {
+			self.seen_game.borrow_mut().push(game.cloned());
+			let mut e = self.entry(key)?;
+			e.source = if game.is_some() { "global" } else { "default" }.to_owned();
+			Ok(e)
+		}
 		fn config_list(&self, game: Option<&GameId>) -> Result<Vec<ConfigEntryView>, BackendError> {
 			self.seen_game.borrow_mut().push(game.cloned());
 			match &self.error {
@@ -237,6 +260,30 @@ mod tests {
 		let r = set(&fake, "run.scale", "3", None).unwrap();
 		assert_eq!(r.text, "run.scale = 3  (global)\n");
 		assert_eq!(fake.seen_game.borrow()[1], None);
+	}
+
+	#[test]
+	fn config_unset_shows_the_value_that_applies_after_the_reset() {
+		let fake = defaults();
+		let id: GameId = "SLUS-21672".parse().unwrap();
+		let r = unset(&fake, "run.scale", Some(&id)).unwrap();
+		assert_eq!(
+			r.text,
+			"run.scale = 1  (global)
+"
+		);
+		assert_eq!(
+			r.data,
+			json!({ "key": "run.scale", "value": 1, "source": "global", "not_applied": false })
+		);
+		assert_eq!(*fake.seen_game.borrow(), [Some(id)]);
+		let r = unset(&fake, "run.backend", None).unwrap();
+		assert_eq!(
+			r.text,
+			"run.backend = auto  (default, not yet applied)
+"
+		);
+		assert_eq!(unset(&fake, "nope", None).unwrap_err(), unknown_key());
 	}
 
 	#[test]

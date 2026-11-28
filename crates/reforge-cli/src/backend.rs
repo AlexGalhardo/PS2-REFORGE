@@ -106,6 +106,11 @@ pub trait Backend {
 		value: &str,
 		game: Option<&GameId>,
 	) -> Result<ConfigEntryView, BackendError>;
+	fn config_unset(
+		&self,
+		key: &str,
+		game: Option<&GameId>,
+	) -> Result<ConfigEntryView, BackendError>;
 	fn config_list(&self, game: Option<&GameId>) -> Result<Vec<ConfigEntryView>, BackendError>;
 	fn doctor(&self) -> Result<DoctorView, BackendError>;
 

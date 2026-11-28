@@ -52,6 +52,7 @@ const STEPS: &[(&str, &[&str])] = &[
 	("run", &["run", GAME]),
 	("report", &["report", GAME]),
 	("doctor", &["doctor"]),
+	("config-unset", &["config", "unset", "run.scale"]),
 	("library-remove", &["library", "remove", GAME, "--yes"]),
 ];
 

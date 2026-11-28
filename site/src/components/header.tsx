@@ -67,10 +67,6 @@ function GitHubIcon({ className }: { className?: string }) {
 const NAV_LINK =
 	"hidden h-9 items-center rounded-lg px-2.5 text-sm font-semibold text-muted transition-colors hover:bg-hover hover:text-fg sm:inline-flex";
 
-// Compatibility is in the mobile menu and shows in the bar only from lg, so the bar never wraps.
-const NAV_LINK_WIDE =
-	"hidden h-9 items-center rounded-lg px-2.5 text-sm font-semibold text-muted transition-colors hover:bg-hover hover:text-fg lg:inline-flex";
-
 export function Header({ groups, current }: { groups: NavGroup[]; current?: "changelog" }) {
 	return (
 		<header
@@ -88,9 +84,6 @@ export function Header({ groups, current }: { groups: NavGroup[]; current?: "cha
 				<div className="flex items-center justify-end gap-0 sm:gap-1.5">
 					<Link href="/docs/introduction" className={NAV_LINK}>
 						{t.docs}
-					</Link>
-					<Link href="/docs/compatibility" className={NAV_LINK_WIDE}>
-						{t.compatibility}
 					</Link>
 					<Link
 						href="/changelog"

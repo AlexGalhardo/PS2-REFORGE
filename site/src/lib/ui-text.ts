@@ -4,7 +4,6 @@ export const ui = {
 	logoLabel: "PS2-REFORGE home",
 	home: "Home",
 	docs: "Docs",
-	compatibility: "Compatibility",
 	changelog: "Changelog",
 	changelogTitle: "Changelog",
 	changelogDescription: "Every release of PS2-REFORGE, with a link to the commit behind each change.",

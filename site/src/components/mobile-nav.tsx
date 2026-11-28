@@ -47,13 +47,6 @@ export function MobileNav({ groups, current }: { groups: NavGroup[]; current?: "
 							{t.docs}
 						</Link>
 						<Link
-							href="/docs/compatibility"
-							onClick={() => setOpen(false)}
-							className="flex min-h-[44px] items-center rounded-lg px-3 text-sm font-semibold text-muted transition-colors hover:bg-hover hover:text-fg"
-						>
-							{t.compatibility}
-						</Link>
-						<Link
 							href="/changelog"
 							onClick={() => setOpen(false)}
 							aria-current={current === "changelog" ? "page" : undefined}

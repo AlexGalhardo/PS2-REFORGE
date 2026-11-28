@@ -5,10 +5,13 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use reforge_analysis::test_support::ElfBuilder;
-use reforge_core::{Core, CoreOptions, GameId, GameRef, GameState, HasErrorCode, JobHandle};
+use reforge_core::{
+	Core, CoreDeps, CoreOptions, GameEvent, GameId, GameRef, GameState, HasErrorCode, JobHandle,
+	LockManager, LockName,
+};
 use reforge_disc::DiscImage;
 use reforge_disc::DiscLimits;
 use reforge_disc::test_support::IsoBuilder;
@@ -32,15 +35,22 @@ fn boot_elf() -> Vec<u8> {
 }
 
 fn env_with(iso: &[u8]) -> Env {
+	env_with_deps(iso, CoreDeps::default())
+}
+
+fn env_with_deps(iso: &[u8], deps: CoreDeps) -> Env {
 	let dir = tempfile::tempdir().expect("temp dir");
 	let user = dir.path().join("user files");
 	fs::create_dir_all(&user).expect("user dir");
 	let image = user.join("my game.iso");
 	fs::write(&image, iso).expect("image");
-	let core = Core::open(CoreOptions {
-		data_dir: dir.path().join("data"),
-		offline: false,
-	})
+	let core = Core::open_with(
+		CoreOptions {
+			data_dir: dir.path().join("data"),
+			offline: false,
+		},
+		deps,
+	)
 	.expect("open");
 	Env {
 		_dir: dir,
@@ -268,6 +278,75 @@ fn analyze_refuses_to_replace_a_newer_analysis_file() {
 		.filter(|n| n.starts_with("analysis.json"))
 		.collect();
 	assert_eq!(siblings, ["analysis.json"], "no .bak or temp file");
+}
+
+/// BUG-011: the version check and the write of `analysis.json` happen under the game lock.
+/// The game is already built, so the job does not touch its state and the write is the
+/// first thing that needs the game lock. The job is queued behind two blockers, another
+/// holder takes the lock, then the queue is released: the write must be refused. Without
+/// the acquisition in `analyze` the job would write regardless and this test fails.
+#[test]
+fn analyze_takes_the_game_lock_for_its_write() {
+	use reforge_core::JobKind;
+	use std::sync::mpsc::channel;
+
+	let env = env_with_deps(
+		&IsoBuilder::new().boot_bytes(boot_elf()).build(),
+		CoreDeps::default().with_lock_timeout(Duration::from_millis(200)),
+	);
+	finish(env.core.library_add(&env.image).expect("add"));
+	let id = GameId::new("SLUS-21672").expect("id");
+	let path = env.core.layout().analysis_path(&id);
+	for event in [GameEvent::BuildStarted, GameEvent::BuildSucceeded] {
+		env.core.library().set_state(&id, event).expect("advance");
+	}
+	assert_ne!(stored_state(&env), GameState::Imported);
+
+	let (open_gate, gate) = channel::<()>();
+	let gate = std::sync::Arc::new(std::sync::Mutex::new(gate));
+	let blockers: Vec<JobHandle> = (0..2)
+		.map(|_| {
+			let gate = std::sync::Arc::clone(&gate);
+			env.core
+				.scheduler()
+				.submit(JobKind::Report, None, move |_| {
+					let _ = gate
+						.lock()
+						.expect("gate")
+						.recv_timeout(Duration::from_secs(60));
+					Ok(serde_json::json!({}))
+				})
+				.expect("blocker")
+		})
+		.collect();
+	// A game that is not `imported` keeps its state, so submitting takes no game lock.
+	let analysis = env.core.analyze(&GameRef::Id(id.clone())).expect("queued");
+
+	let (held_tx, held_rx) = channel();
+	let (release_tx, release_rx) = channel::<()>();
+	let layout = env.core.layout().clone();
+	let held_game = id.clone();
+	// The lock order is per thread, so the other holder lives on its own thread.
+	let holder = std::thread::spawn(move || {
+		let guard = LockManager::new(&layout).acquire(&LockName::Game(held_game));
+		held_tx.send(guard.is_ok()).expect("signal");
+		let _ = release_rx.recv_timeout(Duration::from_secs(30));
+		drop(guard);
+	});
+	assert!(held_rx.recv_timeout(Duration::from_secs(30)).expect("held"));
+
+	drop(open_gate);
+	let err = failure(analysis);
+	assert_eq!(err.code(), Some("RF-LIB-006"));
+	assert!(!path.exists(), "nothing is written while the lock is held");
+
+	release_tx.send(()).expect("release");
+	holder.join().expect("holder thread");
+	for blocker in blockers {
+		let _ = blocker.wait_bounded();
+	}
+	finish(env.core.analyze(&GameRef::Id(id)).expect("submit"));
+	assert!(path.is_file());
 }
 
 #[test]

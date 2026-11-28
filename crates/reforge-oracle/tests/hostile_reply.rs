@@ -18,14 +18,21 @@ use reforge_oracle::fake::{FakePineServer, Fault};
 use reforge_oracle::transport::{Endpoint, Timeouts};
 use reforge_oracle::wire::{MAX_MESSAGE_SIZE, read_message};
 
-const LIMIT: Duration = Duration::from_secs(4);
+const READ: Duration = Duration::from_millis(300);
+const EXCHANGE: Duration = Duration::from_millis(900);
+/// The exchange deadline is checked between reads, so a failing exchange ends
+/// within the deadline plus one read timeout. The limit is that bound times a
+/// margin of 4 for scheduler and CI load (4.8 s with the values above); a
+/// peer that ignored the deadline would hold the call far longer.
+const LIMIT_MARGIN: u32 = 4;
+const LIMIT: Duration = EXCHANGE.saturating_add(READ).saturating_mul(LIMIT_MARGIN);
 
 fn timeouts() -> Timeouts {
 	Timeouts {
 		connect: Duration::from_secs(2),
-		read: Duration::from_millis(300),
+		read: READ,
 		write: Duration::from_secs(2),
-		exchange: Duration::from_millis(900),
+		exchange: EXCHANGE,
 	}
 }
 
@@ -199,4 +206,16 @@ fn allocation_is_bounded_by_the_cap_for_endless_input() {
 	let err = read_message(&mut r).expect_err("oversized size");
 	assert_eq!(err.kind(), "limit");
 	assert_eq!(r.served, 4, "only the size field was consumed");
+}
+
+#[test]
+fn the_time_limit_is_derived_from_the_deadlines() {
+	let t = timeouts();
+	assert_eq!(t.exchange, EXCHANGE);
+	assert_eq!(t.read, READ);
+	assert_eq!(LIMIT, (EXCHANGE + READ) * LIMIT_MARGIN);
+	assert!(
+		LIMIT > EXCHANGE + READ,
+		"the limit must exceed the worst case"
+	);
 }

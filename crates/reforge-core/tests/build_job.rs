@@ -272,6 +272,30 @@ fn verify_is_a_job_with_a_result_and_verify_events() {
 	assert_eq!(reforge_core::status_json(&status)["state"], "prepared");
 }
 
+#[test]
+fn a_verify_mismatch_fails_the_job_with_the_hash_code() {
+	let env = env(true, None);
+	env.engine.verify_fails.store(true, Ordering::SeqCst);
+	let sub = env.core.subscribe();
+	let handle = env.core.engine_verify().expect("submit");
+	let id = handle.id().as_str().to_owned();
+	let err = handle.wait().expect_err("a mismatch is a failure");
+	assert_eq!(err.code(), Some("RF-ENGINE-002"));
+	assert_eq!(err.exit_code(), 20);
+	let events = collect(&sub, &id);
+	let order = names(&events);
+	let result = order
+		.iter()
+		.position(|n| *n == "engine.verify.result")
+		.expect("the result event is kept");
+	assert_eq!(order.last(), Some(&"job.failed"));
+	assert!(result < order.len() - 1);
+	assert_eq!(events[result]["ok"], false);
+	let failed = events.last().expect("terminal");
+	assert_eq!(failed["code"], "RF-ENGINE-002");
+	assert_eq!(failed["exit_code"], 20);
+}
+
 fn mtime(path: &Path) -> SystemTime {
 	fs::metadata(path).expect("meta").modified().expect("mtime")
 }

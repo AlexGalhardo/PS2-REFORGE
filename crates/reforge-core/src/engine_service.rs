@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use crate::adapters::from_engine;
 use crate::core::{Core, Services};
-use crate::error::CoreError;
+use crate::error::{CoreError, ErrorCode};
 use crate::events::{EventBody, LogLevel, LogSource, StageStatus};
 use crate::locks::{LockManager, LockName};
 use crate::scheduler::{JobCtx, JobHandle};
@@ -276,7 +276,7 @@ impl Core {
 	}
 
 	/// Re-hashes the prepared engine. A heavy job holding the `engine` lock. The result is
-	/// `{ "ok": bool, "mismatches": [..] }`.
+	/// `{ "ok": true, "mismatches": [] }`; a mismatch fails the job with `RF-ENGINE-002`.
 	///
 	/// # Errors
 	/// As [`Core::engine_prepare`].
@@ -296,7 +296,16 @@ impl Core {
 				let report = engine
 					.verify(&dirs, &mut run)
 					.map_err(|e| from_engine(&e))?;
-				Ok(json!({ "ok": report.ok, "mismatches": report.mismatches }))
+				if !report.ok {
+					// The per-item results were already emitted; a mismatch still fails the job.
+					let code = ErrorCode::parse("RF-ENGINE-002").unwrap_or(ErrorCode::IO_GENERIC);
+					return Err(CoreError::lower(
+						code,
+						"the prepared engine does not match its pinned hashes",
+					)
+					.with_detail(format!("mismatched: {}", report.mismatches.join(", "))));
+				}
+				Ok(json!({ "ok": true, "mismatches": report.mismatches }))
 			})
 	}
 }

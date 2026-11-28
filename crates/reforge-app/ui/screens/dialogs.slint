@@ -107,6 +107,7 @@ export component RemoveDialog inherits Dialog {
 	title: @tr("Remove from the library?");
 	dismissed => {
 		Ui.remove-open = false;
+		Ui.focus-opener += 1;
 	}
 	ready => {
 		cancel.grab-focus();
@@ -148,6 +149,7 @@ export component RemoveDialog inherits Dialog {
 			text: @tr("Cancel");
 			clicked => {
 				Ui.remove-open = false;
+		Ui.focus-opener += 1;
 			}
 		}
 	}
@@ -159,6 +161,7 @@ export component CloseDialog inherits Dialog {
 	title: @tr("A job is still running");
 	dismissed => {
 		Ui.close-open = false;
+		Ui.focus-content += 1;
 	}
 	ready => {
 		stay.grab-focus();
@@ -200,6 +203,7 @@ export component CloseDialog inherits Dialog {
 			text: @tr("Stay open");
 			clicked => {
 				Ui.close-open = false;
+		Ui.focus-content += 1;
 			}
 		}
 	}

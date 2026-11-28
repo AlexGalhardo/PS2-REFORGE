@@ -41,6 +41,11 @@ component EmptyNote inherits Rectangle {
 export component DetailScreen inherits Rectangle {
 	property <int> content-request: Ui.focus-content;
 	property <bool> modal: Ui.modal-open;
+	// A dialog opened from Remove gives the focus back to it when it closes.
+	property <int> opener-request: Ui.focus-opener;
+	changed opener-request => {
+		remove.grab-focus();
+	}
 	changed content-request => {
 		root.focus-initial();
 	}
@@ -183,7 +188,7 @@ export component DetailScreen inherits Rectangle {
 					Ui.game-settings();
 				}
 			}
-			Button {
+			remove := Button {
 				text: @tr("Remove");
 				variant: ButtonVariant.danger;
 				enabled: !root.modal;

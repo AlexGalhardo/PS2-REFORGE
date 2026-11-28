@@ -10,6 +10,8 @@ use crate::backend::{Backend, BackendError, ErrorKind, EventSink};
 use crate::commands;
 use crate::env::EnvError;
 use crate::exit::ExitStatus;
+use crate::handlers::Rendered;
+use crate::handlers::config;
 use crate::render::ErrorReport;
 use crate::render::events::EventWriter;
 use crate::render::human::{self, Clock, Style, Throttle, Tone};
@@ -94,6 +96,8 @@ pub fn env_failure(error: &EnvError, json: bool, streams: &mut Streams<'_>) -> E
 enum Done {
 	/// A one-document command: the `data` value.
 	Document(Value),
+	/// A handler result with both renderings.
+	Rendered(Rendered),
 	/// A job command: its events went to the sink.
 	Job,
 }
@@ -135,10 +139,13 @@ fn execute(
 			.run(arg(0)?, inv.build.as_deref(), sink)
 			.map(|()| Done::Job),
 		"report" => backend.report(arg(0)?, sink).map(|()| Done::Job),
-		// Handlers arrive in TASK-077 and TASK-078; until then the answer is explicit.
-		"config get" | "config set" | "config list" | "doctor" => {
-			Err(BackendError::not_wired(&inv.command))
+		"config get" => config::get(backend, arg(0)?, inv.game.as_ref()).map(Done::Rendered),
+		"config set" => {
+			config::set(backend, arg(0)?, arg(1)?, inv.game.as_ref()).map(Done::Rendered)
 		}
+		"config list" => config::list(backend, inv.game.as_ref()).map(Done::Rendered),
+		// The doctor handler arrives in TASK-078; until then the answer is explicit.
+		"doctor" => Err(BackendError::not_wired(&inv.command)),
 		other => Err(BackendError::usage(
 			format!("unknown command: {other}"),
 			None,
@@ -318,6 +325,17 @@ pub fn run(inv: &Invocation, backend: &dyn Backend, streams: &mut Streams<'_>) -
 				streams.out.write_all(human::value_text(&data).as_bytes())
 			};
 			io_status(written)
+		}
+		Ok(Done::Rendered(rendered)) => {
+			let written = if json {
+				json::write_success(streams.out, &rendered.data)
+			} else {
+				streams.out.write_all(rendered.text.as_bytes())
+			};
+			after(
+				written,
+				ExitStatus::from_code(i32::from(rendered.exit_code)).unwrap_or(ExitStatus::Failure),
+			)
 		}
 		Ok(Done::Job) => finish_job(&facts, json, streams),
 		Err(error) if error.kind == ErrorKind::NotWired => {

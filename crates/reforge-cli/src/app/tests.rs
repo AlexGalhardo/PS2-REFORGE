@@ -18,6 +18,7 @@ struct Fake {
 	events: Vec<Value>,
 	job: Result<(), BackendError>,
 	doc: Result<Value, BackendError>,
+	config: Result<Vec<ConfigEntryView>, BackendError>,
 }
 
 impl Fake {
@@ -26,6 +27,7 @@ impl Fake {
 			events: Vec::new(),
 			job: Ok(()),
 			doc: Ok(json!({})),
+			config: Ok(Vec::new()),
 		}
 	}
 
@@ -39,7 +41,9 @@ impl Fake {
 
 impl Backend for Fake {
 	fn config_get(&self, _: &str, _: Option<&GameId>) -> Result<ConfigEntryView, BackendError> {
-		Err(BackendError::not_wired("config get"))
+		self.config
+			.clone()
+			.and_then(|v| v.into_iter().next().ok_or_else(|| failed(None, 1)))
 	}
 	fn config_set(
 		&self,
@@ -47,10 +51,12 @@ impl Backend for Fake {
 		_: &str,
 		_: Option<&GameId>,
 	) -> Result<ConfigEntryView, BackendError> {
-		Err(BackendError::not_wired("config set"))
+		self.config
+			.clone()
+			.and_then(|v| v.into_iter().next().ok_or_else(|| failed(None, 1)))
 	}
 	fn config_list(&self, _: Option<&GameId>) -> Result<Vec<ConfigEntryView>, BackendError> {
-		Err(BackendError::not_wired("config list"))
+		self.config.clone()
 	}
 	fn doctor(&self) -> Result<DoctorView, BackendError> {
 		Err(BackendError::not_wired("doctor"))
@@ -458,4 +464,60 @@ fn a_broken_output_stream_gives_exit_30() {
 		clock: &clock,
 	};
 	assert_eq!(version(false, &mut streams), ExitStatus::Io);
+}
+
+fn scale_entry() -> ConfigEntryView {
+	ConfigEntryView {
+		key: "run.scale".to_owned(),
+		value: json!(1),
+		source: "default".to_owned(),
+		not_applied: false,
+	}
+}
+
+#[test]
+fn config_commands_render_in_both_modes() {
+	let mut fake = Fake::new();
+	fake.config = Ok(vec![scale_entry()]);
+	let r = exec(&["config", "get", "run.scale"], &fake);
+	assert_eq!(r.status, ExitStatus::Success);
+	assert_eq!(r.out, "run.scale = 1  (default)\n");
+	assert_eq!(r.err, "");
+	let r = exec(&["--json", "config", "get", "run.scale"], &fake);
+	let doc = &lines(&r.out)[0];
+	assert_eq!(doc["ok"], true);
+	assert_eq!(doc["data"]["key"], "run.scale");
+	assert_eq!(doc["data"]["source"], "default");
+	let r = exec(
+		&["config", "set", "run.scale", "2", "--game", "SLUS-21672"],
+		&fake,
+	);
+	assert_eq!(r.status, ExitStatus::Success);
+	let r = exec(&["--json", "config", "list"], &fake);
+	assert_eq!(lines(&r.out)[0]["data"][0]["key"], "run.scale");
+	let r = exec(&["config", "list"], &fake);
+	assert_eq!(
+		r.out,
+		"KEY        VALUE  SOURCE   NOTE\nrun.scale  1      default\n"
+	);
+}
+
+#[test]
+fn an_unknown_config_key_exits_2_with_rf_cfg_001() {
+	let mut fake = Fake::new();
+	fake.config = Err(BackendError {
+		message: "unknown configuration key 'nope'".to_owned(),
+		..failed(Some("RF-CFG-001"), 2)
+	});
+	let r = exec(&["config", "get", "nope"], &fake);
+	assert_eq!(r.status, ExitStatus::Usage);
+	assert_eq!(r.out, "");
+	assert_eq!(
+		r.err,
+		"error: unknown configuration key 'nope' [RF-CFG-001]\n"
+	);
+	let r = exec(&["--json", "config", "set", "nope", "1"], &fake);
+	assert_eq!(r.status, ExitStatus::Usage);
+	assert_eq!(lines(&r.out)[0]["error"]["code"], "RF-CFG-001");
+	assert_eq!(lines(&r.out)[0]["error"]["exit_code"], 2);
 }

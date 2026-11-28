@@ -9,6 +9,7 @@ mod backend;
 mod commands;
 mod env;
 mod exit;
+mod handlers;
 mod render;
 
 use std::io::IsTerminal;

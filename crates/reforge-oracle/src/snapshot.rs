@@ -431,7 +431,7 @@ mod tests {
 	}
 
 	#[test]
-	fn files_round_trip_and_oversized_files_are_refused() {
+	fn files_round_trip_and_a_missing_file_is_a_transport_error() {
 		let dir = tempfile::tempdir().expect("tempdir");
 		let path = dir.path().join("a.snap");
 		write_snapshot(&path, "boot", &sample()).expect("write");
@@ -439,16 +439,31 @@ mod tests {
 		assert_eq!(snap.checkpoint, "boot");
 		assert_eq!(snap.ranges, sample());
 
-		let big = dir.path().join("big.snap");
-		let f = std::fs::File::create(&big).expect("create");
-		f.set_len(MAX_SNAPSHOT_BYTES + 1).expect("set_len");
-		drop(f);
-		assert_eq!(read_snapshot(&big).unwrap_err().kind(), "limit");
-
 		let missing = dir.path().join("none.snap");
 		let err = read_snapshot(&missing).unwrap_err();
 		assert_eq!(err.kind(), "transport");
 		assert!(!err.to_string().contains("none.snap"));
+	}
+
+	/// `MAX_SNAPSHOT_BYTES` is a constant the check reads directly, so the file
+	/// cannot be smaller than the limit (about 64 MiB, allocated for real on
+	/// NTFS). It is removed as soon as the assertion has run, even on failure.
+	#[test]
+	fn an_oversized_snapshot_file_is_refused() {
+		struct Remove(std::path::PathBuf);
+		impl Drop for Remove {
+			fn drop(&mut self) {
+				let _ = std::fs::remove_file(&self.0);
+			}
+		}
+		let dir = tempfile::tempdir().expect("tempdir");
+		let big = dir.path().join("big.snap");
+		let _guard = Remove(big.clone());
+		let f = std::fs::File::create(&big).expect("create");
+		f.set_len(MAX_SNAPSHOT_BYTES + 1).expect("set_len");
+		drop(f);
+		assert_eq!(read_snapshot(&big).unwrap_err().kind(), "limit");
+		std::fs::remove_file(&big).expect("remove");
 	}
 
 	#[test]

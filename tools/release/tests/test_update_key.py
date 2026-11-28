@@ -158,6 +158,22 @@ class SecretScan(KeyCase):
 		self.assertEqual(len(findings), 2)
 		self.assertTrue(any("leak.txt" in f for f in findings))
 
+	def test_unencrypted_key_markers_and_markers_past_the_first_chunk_are_found(self):
+		git(self.dir, "init", "-q", "-b", "main")
+		(self.dir / "plain.txt").write_text(ck.SECRET_MARKERS[2] + " " + ck.SECRET_MARKERS[3] + "AAAA", encoding="utf-8")
+		boundary = b"a" * (ck.SCAN_CHUNK - 3) + ck.SECRET_MARKERS[1].encode()
+		(self.dir / "big.bin").write_bytes(boundary + b"b" * 10)
+		git(self.dir, "add", "plain.txt", "big.bin")
+		findings = ck.scan_secrets(self.dir)
+		self.assertEqual(sum("plain.txt" in f for f in findings), 2)
+		self.assertEqual(sum("big.bin" in f for f in findings), 1)
+
+	def test_documentation_words_are_not_flagged(self):
+		git(self.dir, "init", "-q", "-b", "main")
+		(self.dir / "doc.md").write_text("The minisign secret key never enters the repository; a secret key file is private.", encoding="utf-8")
+		git(self.dir, "add", "doc.md")
+		self.assertEqual(ck.scan_secrets(self.dir), [])
+
 	def test_untracked_files_are_not_scanned_and_not_a_repo_fails(self):
 		(self.dir / "u.txt").write_text(ck.SECRET_MARKERS[0], encoding="utf-8")
 		self.assertTrue(ck.scan_secrets(self.dir))

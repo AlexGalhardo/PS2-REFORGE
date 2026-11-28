@@ -31,8 +31,16 @@ DEFAULT_FIXTURES = REPO / "crates" / "reforge-core" / "tests" / "fixtures" / "up
 KEY_ID_RE = re.compile(r"^[0-9A-F]{16}\Z")
 KEY_LINE_RE = re.compile(r"^RW[A-Za-z0-9+/]{54}$")
 # Built at run time so this file never contains the header it searches for.
-SECRET_MARKERS = ("minisign encrypted " + "secret key", "RWRT" + "Y0Iy")
-MAX_SCAN_BYTES = 1 << 20
+# Index 0 and 1: the header comment and the base64 prefix of a password-protected key
+# (algorithm "Ed", scrypt "Sc", BLAKE2b "B2"). Index 2 and 3: the same for a key made
+# with `minisign -W` (no password: the KDF bytes are zero).
+SECRET_MARKERS = (
+	"minisign encrypted " + "secret key",
+	"RWRT" + "Y0Iy",
+	"untrusted comment: minisign " + "secret key",
+	"RWQA" + "AEIy",
+)
+SCAN_CHUNK = 1 << 20
 
 
 class KeyError_(Exception):
@@ -96,6 +104,20 @@ def fixture_ids(fixtures_dir, explicit):
 	return ids, found
 
 
+def scan_file(path):
+	"""Markers found anywhere in the whole file (read in chunks, with an overlap between them)."""
+	encoded = {m: m.encode() for m in SECRET_MARKERS}
+	overlap = max(len(v) for v in encoded.values()) - 1
+	hits = set()
+	tail = b""
+	with open(path, "rb") as fh:
+		while chunk := fh.read(SCAN_CHUNK):
+			data = tail + chunk
+			hits.update(m for m, raw in encoded.items() if raw in data)
+			tail = data[-overlap:]
+	return [m for m in SECRET_MARKERS if m in hits]
+
+
 def scan_secrets(repo):
 	res = subprocess.run(["git", "ls-files", "-z"], cwd=repo, capture_output=True, check=False)
 	if res.returncode != 0:
@@ -109,14 +131,12 @@ def scan_secrets(repo):
 		try:
 			if not path.is_file() or path.is_symlink():
 				continue
-			with open(path, "rb") as fh:
-				data = fh.read(MAX_SCAN_BYTES)
+			hits = scan_file(path)
 		except OSError as err:
 			findings.append(f"{rel}: cannot be scanned: {err}")
 			continue
-		for marker in SECRET_MARKERS:
-			if marker.encode() in data:
-				findings.append(f"{rel}: holds the minisign secret-key marker {marker!r}")
+		for marker in hits:
+			findings.append(f"{rel}: holds the minisign secret-key marker {marker!r}")
 	return findings
 
 

@@ -769,6 +769,34 @@ mod parse_tests {
 	}
 
 	#[test]
+	fn empty_or_nobits_name_table_gives_empty_names_without_warning() {
+		// Current behaviour, documented: SDD-020 registers no warning for it.
+		// A zero-size table leaves every name empty, silently.
+		let built = ElfBuilder::new()
+			.section(".text", SHT_PROGBITS, 6, 0, &[0; 4])
+			.build_layout();
+		let shoff = u32::from_le_bytes(built.bytes[32..36].try_into().unwrap()) as usize;
+		let table = shoff + 80;
+		assert_eq!(
+			parse_elf(&built.bytes, &limits()).unwrap().sections[0].name,
+			".text"
+		);
+
+		let mut empty = built.bytes.clone();
+		patch_u32(&mut empty, table + 20, 0);
+		let info = parse_elf(&empty, &limits()).unwrap();
+		assert_eq!(info.sections[0].name, "");
+		assert_eq!(info.warnings.len(), 0);
+
+		// A NOBITS table is still read from the file, so the names survive.
+		let mut nobits = built.bytes.clone();
+		patch_u32(&mut nobits, table + 4, SHT_NOBITS);
+		let info = parse_elf(&nobits, &limits()).unwrap();
+		assert_eq!(info.sections[0].name, ".text");
+		assert_eq!(info.warnings.len(), 0);
+	}
+
+	#[test]
 	fn warnings_are_capped_and_reported() {
 		let mut b = ElfBuilder::new();
 		for i in 0..3u32 {

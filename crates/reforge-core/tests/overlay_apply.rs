@@ -308,7 +308,10 @@ fn overlay_apply_the_handler_flushes_on_the_interval_on_close_and_at_the_end() {
 		&set("audio.volume", json!(30)),
 		t0 + step + Duration::from_millis(1),
 	);
-	assert_eq!(out.changed, ["audio.volume"]);
+	assert!(out.accepted);
+	// The writer thread stores it; the output thread never waits for it.
+	h.wait_idle();
+	assert_eq!(h.drain_changed(), ["audio.volume"]);
 	assert!(game_file(&rig).contains("volume = 30"));
 	// A closing menu flushes at once.
 	h.handle_line(
@@ -320,7 +323,9 @@ fn overlay_apply_the_handler_flushes_on_the_interval_on_close_and_at_the_end() {
 		&event("overlay.closed", &json!({"paused_ms": 1500})),
 		t0 + step + Duration::from_millis(3),
 	);
-	assert_eq!(out.changed, ["video.vsync"]);
+	assert!(out.accepted);
+	h.wait_idle();
+	assert_eq!(h.drain_changed(), ["video.vsync"]);
 	// The end of the run flushes what is left.
 	h.handle_line(
 		&set("video.aspect", json!("16:9")),
@@ -343,9 +348,12 @@ fn overlay_apply_the_idle_call_stores_the_last_change_of_a_quiet_run() {
 	let t0 = Instant::now();
 	h.handle_line(&set("audio.volume", json!(55)), t0);
 	assert_eq!(h.idle(t0 + Duration::from_millis(100)).len(), 0);
-	assert_eq!(h.idle(t0 + Duration::from_millis(300)), ["audio.volume"]);
-	assert!(
-		h.idle(t0 + Duration::from_secs(5)).is_empty(),
+	h.idle(t0 + Duration::from_millis(300));
+	h.wait_idle();
+	assert_eq!(h.drain_changed(), ["audio.volume"]);
+	assert_eq!(
+		h.idle(t0 + Duration::from_secs(5)).len(),
+		0,
 		"nothing pending"
 	);
 	assert!(game_file(&rig).contains("volume = 55"));

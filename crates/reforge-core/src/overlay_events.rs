@@ -7,7 +7,8 @@
 //! (`reforge_engine::OverlayTap`), and applying the changes is the coalescer's.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, mpsc};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use reforge_disc::GameId;
@@ -356,28 +357,53 @@ impl Coalescer {
 
 	/// [`Coalescer::flush`] on a settings store, for callers that hold no `Core`.
 	pub fn flush_with(&mut self, settings: &SettingsStore, game: &GameId) -> FlushReport {
-		let pending = std::mem::take(&mut self.pending);
-		let mut report = FlushReport::default();
+		let pending = self.take();
 		if pending.is_empty() {
-			return report;
+			return FlushReport::default();
 		}
-		let keys: Vec<String> = pending.keys().cloned().collect();
-		match store_on_a_clean_thread(settings, pending.into_iter().collect(), game) {
-			Ok(outcomes) => {
-				for (key, outcome) in outcomes {
-					match outcome {
-						Ok(()) => report.applied.push(key),
-						Err(e) => report.rejected.push((key, reject_reason(&e))),
-					}
-				}
-			}
-			Err(e) => {
-				let why = reject_reason(&e);
-				report.batch_failure = Some(why);
-				report.rejected = keys.into_iter().map(|k| (k, why)).collect();
-			}
+		let keys: Vec<String> = pending.iter().map(|(k, _)| k.clone()).collect();
+		match store_on_a_clean_thread(settings, pending, game) {
+			Ok(outcomes) => report_of(outcomes),
+			Err(e) => batch_failure(&keys, &e),
 		}
-		report
+	}
+
+	/// Empties the pending set and returns it in key order.
+	pub(crate) fn take(&mut self) -> Vec<(String, Value)> {
+		std::mem::take(&mut self.pending).into_iter().collect()
+	}
+}
+
+fn report_of(outcomes: Vec<KeyOutcome>) -> FlushReport {
+	let mut report = FlushReport::default();
+	for (key, outcome) in outcomes {
+		match outcome {
+			Ok(()) => report.applied.push(key),
+			Err(e) => report.rejected.push((key, reject_reason(&e))),
+		}
+	}
+	report
+}
+
+fn batch_failure(keys: &[String], error: &CoreError) -> FlushReport {
+	let why = reject_reason(error);
+	FlushReport {
+		applied: Vec::new(),
+		rejected: keys.iter().map(|k| (k.clone(), why)).collect(),
+		batch_failure: Some(why),
+	}
+}
+
+/// Stores a batch from a thread that holds no lock (the writer thread).
+fn store_batch(
+	settings: &SettingsStore,
+	batch: Vec<(String, Value)>,
+	game: &GameId,
+) -> FlushReport {
+	let keys: Vec<String> = batch.iter().map(|(k, _)| k.clone()).collect();
+	match settings.set_game_values(batch, game) {
+		Ok(outcomes) => report_of(outcomes),
+		Err(e) => batch_failure(&keys, &e),
 	}
 }
 
@@ -390,10 +416,59 @@ struct HandlerState {
 	coalescer: Coalescer,
 	last_flush: Instant,
 	reasons: BTreeMap<&'static str, u64>,
-	applied: BTreeSet<String>,
 	paused_ms: u64,
 	opened: u64,
 	capabilities: Option<Capabilities>,
+	writer: Option<Writer>,
+}
+
+/// What the writer thread has done, shared with the output thread.
+#[derive(Debug, Default)]
+struct WriterOut {
+	/// A batch has been handed over and not yet finished.
+	busy: bool,
+	/// Keys stored since the output thread last asked (for `config.changed`).
+	fresh: Vec<String>,
+	/// Every key stored during the run.
+	applied: BTreeSet<String>,
+	/// Failures by reason.
+	reasons: BTreeMap<&'static str, u64>,
+}
+
+type SharedOut = Arc<(Mutex<WriterOut>, Condvar)>;
+
+/// The thread that writes the settings, so that the thread draining the game's output never
+/// waits for a disk or a lock: a game that writes faster than it is read blocks on a full pipe
+/// (D-18). One batch is in flight at most; changes that arrive meanwhile stay in the coalescer.
+#[derive(Debug)]
+struct Writer {
+	batches: mpsc::SyncSender<Vec<(String, Value)>>,
+	thread: thread::JoinHandle<()>,
+}
+
+fn lock_out(out: &SharedOut) -> MutexGuard<'_, WriterOut> {
+	out.0.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn spawn_writer(settings: SettingsStore, game: GameId, out: SharedOut) -> Option<Writer> {
+	let (batches, incoming) = mpsc::sync_channel::<Vec<(String, Value)>>(1);
+	let thread = thread::Builder::new()
+		.name("overlay-settings".to_owned())
+		.spawn(move || {
+			for batch in incoming {
+				let report = store_batch(&settings, batch, &game);
+				let mut shared = lock_out(&out);
+				for (_, why) in &report.rejected {
+					*shared.reasons.entry(why).or_default() += 1;
+				}
+				shared.applied.extend(report.applied.iter().cloned());
+				shared.fresh.extend(report.applied);
+				shared.busy = false;
+				out.1.notify_all();
+			}
+		})
+		.ok()?;
+	Some(Writer { batches, thread })
 }
 
 /// What the handler did with one line.
@@ -431,14 +506,16 @@ impl OverlayReport {
 	}
 }
 
-/// Receives the lines of one run, checks them, coalesces the changes and stores them in the
-/// game's settings. Shared by reference between the output thread and the end of the run.
+/// Receives the lines of one run, checks them, coalesces the changes and hands them to a
+/// writer thread that stores them in the game's settings. Shared by reference between the
+/// output thread and the end of the run.
 #[derive(Debug)]
 pub struct OverlayHandler {
 	secret: String,
 	token: OverlayToken,
 	game: GameId,
 	settings: SettingsStore,
+	out: SharedOut,
 	state: Mutex<HandlerState>,
 }
 
@@ -451,14 +528,15 @@ impl OverlayHandler {
 			token,
 			game,
 			settings: settings.clone().with_lock_timeout(FLUSH_LOCK_WAIT),
+			out: Arc::new((Mutex::new(WriterOut::default()), Condvar::new())),
 			state: Mutex::new(HandlerState {
 				coalescer: Coalescer::new(),
 				last_flush: Instant::now(),
 				reasons: BTreeMap::new(),
-				applied: BTreeSet::new(),
 				paused_ms: 0,
 				opened: 0,
 				capabilities: None,
+				writer: None,
 			}),
 		}
 	}
@@ -473,25 +551,65 @@ impl OverlayHandler {
 		self.state.lock().unwrap_or_else(PoisonError::into_inner)
 	}
 
-	fn flush(&self, state: &mut HandlerState, now: Instant) -> Vec<String> {
+	/// Hands the pending changes to the writer, unless it is still busy with the last batch, in
+	/// which case they stay pending and go with the next flush. Never waits.
+	fn flush(&self, state: &mut HandlerState, now: Instant) {
 		state.last_flush = now;
-		let report = state.coalescer.flush_with(&self.settings, &self.game);
-		for (_, why) in &report.rejected {
-			*state.reasons.entry(why).or_default() += 1;
+		if state.coalescer.pending_keys() == 0 || lock_out(&self.out).busy {
+			return;
 		}
-		state.applied.extend(report.applied.iter().cloned());
-		report.applied
+		if state.writer.is_none() {
+			state.writer = spawn_writer(self.settings.clone(), self.game.clone(), self.out.clone());
+		}
+		let batch = state.coalescer.take();
+		let handed = match &state.writer {
+			Some(writer) => {
+				lock_out(&self.out).busy = true;
+				writer.batches.try_send(batch).is_ok()
+			}
+			None => false,
+		};
+		if !handed {
+			lock_out(&self.out).busy = false;
+			*state.reasons.entry("io-error").or_default() += 1;
+		}
 	}
 
-	/// Handles one standard-output line at time `now`. Never panics, never blocks longer than
-	/// [`FLUSH_LOCK_WAIT`], and never reports a failure to the game.
+	/// Keys the writer stored since the last call: what `config.changed` announces.
+	#[must_use]
+	pub fn drain_changed(&self) -> Vec<String> {
+		std::mem::take(&mut lock_out(&self.out).fresh)
+	}
+
+	/// Waits until the writer has no batch in flight, at most [`FLUSH_LOCK_WAIT`] times four.
+	pub fn wait_idle(&self) {
+		let (_, ready) = &*self.out;
+		let mut out = lock_out(&self.out);
+		let deadline = Instant::now() + FLUSH_LOCK_WAIT * 4;
+		while out.busy {
+			let left = deadline.saturating_duration_since(Instant::now());
+			if left.is_zero() {
+				break;
+			}
+			out = ready
+				.wait_timeout(out, left)
+				.unwrap_or_else(PoisonError::into_inner)
+				.0;
+		}
+	}
+
+	/// Handles one standard-output line at time `now`. Never panics and never waits for the
+	/// settings: the output thread only parses, coalesces and hands over.
 	pub fn handle_line(&self, line: &str, now: Instant) -> Handled {
 		let mut state = self.state();
 		let event = match parse_overlay_line(LogStream::Stdout, line, &self.token) {
 			Ok(event) => event,
 			Err(why) => {
 				*state.reasons.entry(why.reason()).or_default() += 1;
-				return Handled::default();
+				return Handled {
+					accepted: false,
+					changed: self.drain_changed(),
+				};
 			}
 		};
 		let mut flush_now = false;
@@ -509,40 +627,51 @@ impl OverlayHandler {
 		}
 		let due = now.saturating_duration_since(state.last_flush)
 			>= Duration::from_millis(FLUSH_INTERVAL_MS);
-		let changed = if flush_now || (due && state.coalescer.pending_keys() > 0) {
-			self.flush(&mut state, now)
-		} else {
-			Vec::new()
-		};
+		if flush_now || due {
+			self.flush(&mut state, now);
+		}
 		Handled {
 			accepted: true,
-			changed,
+			changed: self.drain_changed(),
 		}
 	}
 
-	/// Flushes what is pending when the interval has passed; the supervisor calls it while the
-	/// output is quiet, so that the last change of a burst is stored without waiting for a line.
+	/// Hands over what is pending when the interval has passed; the supervisor calls it while
+	/// the output is quiet, so that the last change of a burst is stored without waiting for a
+	/// line. Returns the keys stored since the last call.
 	pub fn idle(&self, now: Instant) -> Vec<String> {
 		let mut state = self.state();
 		let due = now.saturating_duration_since(state.last_flush)
 			>= Duration::from_millis(FLUSH_INTERVAL_MS);
-		if due && state.coalescer.pending_keys() > 0 {
-			self.flush(&mut state, now)
-		} else {
-			Vec::new()
+		if due {
+			self.flush(&mut state, now);
 		}
+		self.drain_changed()
 	}
 
-	/// The closing flush and the report of the run. `tap` adds the lines the tap dropped before
-	/// they were parsed. Safe to call more than once; the later report is the fuller one.
+	/// The closing flush and the report of the run: waits for the writer, hands over what is
+	/// left, waits again and stops it. `tap` adds the lines the tap dropped before they were
+	/// parsed. Returns the report and the keys stored since the last call.
 	pub fn finish(&self, tap: Option<&reforge_engine::TapStats>) -> (OverlayReport, Vec<String>) {
-		let mut state = self.state();
-		let changed = self.flush(&mut state, Instant::now());
-		let mut reasons: BTreeMap<String, u64> = state
-			.reasons
-			.iter()
-			.map(|(k, v)| ((*k).to_owned(), *v))
-			.collect();
+		self.wait_idle();
+		let writer = {
+			let mut state = self.state();
+			self.flush(&mut state, Instant::now());
+			state.writer.take()
+		};
+		self.wait_idle();
+		if let Some(writer) = writer {
+			// Dropping the sender ends the writer's loop.
+			drop(writer.batches);
+			let _ = writer.thread.join();
+		}
+		let changed = self.drain_changed();
+		let state = self.state();
+		let written = lock_out(&self.out);
+		let mut reasons: BTreeMap<String, u64> = BTreeMap::new();
+		for (k, v) in state.reasons.iter().chain(written.reasons.iter()) {
+			*reasons.entry((*k).to_owned()).or_default() += v;
+		}
 		if let Some(tap) = tap {
 			for (name, count) in [
 				("too-long", tap.oversized),
@@ -556,7 +685,7 @@ impl OverlayHandler {
 		}
 		let report = OverlayReport {
 			reasons,
-			applied: state.applied.iter().cloned().collect(),
+			applied: written.applied.iter().cloned().collect(),
 			paused_ms: state.paused_ms,
 			opened: state.opened,
 			capabilities: state.capabilities.clone(),

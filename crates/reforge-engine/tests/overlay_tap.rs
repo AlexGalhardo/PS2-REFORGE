@@ -390,3 +390,23 @@ fn the_idle_hook_runs_while_the_output_is_quiet() {
 	// The fake exits at once, so the count is small; only a panic or a hang would matter.
 	assert!(run.hook.idles < 1000);
 }
+
+#[test]
+fn a_flood_through_a_real_pipe_is_drained_counted_and_bounded() {
+	// 100,000 prefixed lines of 200 bytes, about 20 MB, written as fast as the pipe takes them.
+	let run = run_fake("overlay-flood-long", None, 1 << 20);
+	let stats = &run.hook.finished[0];
+	assert_eq!(
+		stats.prefixed_lines, 100_000,
+		"the stream was drained to the end"
+	);
+	assert!(stats.parsed_bytes <= OVERLAY_MAX_PARSED_BYTES, "{stats:?}");
+	assert!(
+		stats.parsed_lines <= u64::from(OVERLAY_MAX_LINES_PER_SECOND) * 30,
+		"{stats:?}"
+	);
+	// Every line is accepted by this hook, so nothing is logged for them, and nothing else
+	// reaches the log or the line callback.
+	assert!(run.log.len() <= 5120, "{}", run.log.len());
+	assert_eq!(run.lines.len(), 0, "{:?}", run.lines.first());
+}

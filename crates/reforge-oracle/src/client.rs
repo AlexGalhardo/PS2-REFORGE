@@ -448,9 +448,55 @@ mod tests {
 			.is_some_and(|e| e.eq_ignore_ascii_case("rs"))
 	}
 
+	/// The file-system calls the walk makes, injectable so that the error
+	/// paths can be tested without breaking a real file system.
+	trait WalkFs {
+		fn read_dir(
+			&self,
+			dir: &std::path::Path,
+		) -> std::io::Result<Vec<std::io::Result<std::path::PathBuf>>>;
+		fn stat(&self, path: &std::path::Path) -> std::io::Result<WalkMeta>;
+		fn read(&self, path: &std::path::Path) -> std::io::Result<String>;
+	}
+
+	struct WalkMeta {
+		symlink: bool,
+		dir: bool,
+		file: bool,
+		len: u64,
+	}
+
+	struct RealFs;
+
+	impl WalkFs for RealFs {
+		fn read_dir(
+			&self,
+			dir: &std::path::Path,
+		) -> std::io::Result<Vec<std::io::Result<std::path::PathBuf>>> {
+			Ok(std::fs::read_dir(dir)?
+				.map(|e| e.map(|e| e.path()))
+				.collect())
+		}
+
+		fn stat(&self, path: &std::path::Path) -> std::io::Result<WalkMeta> {
+			let meta = std::fs::symlink_metadata(path)?;
+			Ok(WalkMeta {
+				symlink: meta.file_type().is_symlink(),
+				dir: meta.is_dir(),
+				file: meta.is_file(),
+				len: meta.len(),
+			})
+		}
+
+		fn read(&self, path: &std::path::Path) -> std::io::Result<String> {
+			std::fs::read_to_string(path)
+		}
+	}
+
 	/// Collects the `.rs` files under `dir`. Every I/O error, and every symlink
 	/// (Cargo would follow a linked `.rs` into the build), is reported.
 	fn try_walk(
+		fs: &dyn WalkFs,
 		dir: &std::path::Path,
 		prefix: &str,
 		depth: usize,
@@ -459,29 +505,30 @@ mod tests {
 		if depth > WALK_MAX_DEPTH {
 			return Err("src nests too deeply".into());
 		}
-		let mut entries = Vec::new();
-		for entry in std::fs::read_dir(dir).map_err(|e| format!("read dir: {e}"))? {
-			entries.push(entry.map_err(|e| format!("read dir entry: {e}"))?);
+		let mut paths = Vec::new();
+		for entry in fs.read_dir(dir).map_err(|e| format!("read dir: {e}"))? {
+			paths.push(entry.map_err(|e| format!("read dir entry: {e}"))?);
 		}
-		entries.sort_by_key(std::fs::DirEntry::file_name);
-		for entry in entries {
-			let name = entry.file_name().to_string_lossy().into_owned();
-			let path = entry.path();
-			let meta = std::fs::symlink_metadata(&path).map_err(|e| format!("stat {name}: {e}"))?;
-			if meta.file_type().is_symlink() {
+		paths.sort_by_key(|p| p.file_name().map(std::ffi::OsStr::to_os_string));
+		for path in paths {
+			let name = path
+				.file_name()
+				.map(|n| n.to_string_lossy().into_owned())
+				.unwrap_or_default();
+			let meta = fs.stat(&path).map_err(|e| format!("stat {name}: {e}"))?;
+			if meta.symlink {
 				return Err(format!("{prefix}{name} is a symlink"));
 			}
-			if meta.is_dir() {
-				try_walk(&path, &format!("{prefix}{name}/"), depth + 1, out)?;
-			} else if meta.is_file() && is_rust(&name) {
-				if meta.len() > WALK_MAX_FILE_BYTES {
+			if meta.dir {
+				try_walk(fs, &path, &format!("{prefix}{name}/"), depth + 1, out)?;
+			} else if meta.file && is_rust(&name) {
+				if meta.len > WALK_MAX_FILE_BYTES {
 					return Err(format!("{name} is too large"));
 				}
 				if out.len() >= WALK_MAX_FILES {
 					return Err("too many source files".into());
 				}
-				let text =
-					std::fs::read_to_string(&path).map_err(|e| format!("read {name}: {e}"))?;
+				let text = fs.read(&path).map_err(|e| format!("read {name}: {e}"))?;
 				out.push((format!("{prefix}{name}"), text));
 			}
 		}
@@ -489,27 +536,224 @@ mod tests {
 	}
 
 	fn walk(dir: &std::path::Path, prefix: &str, depth: usize, out: &mut Vec<(String, String)>) {
-		try_walk(dir, prefix, depth, out).expect("source walk");
+		try_walk(&RealFs, dir, prefix, depth, out).expect("source walk");
+	}
+
+	fn walk_err(dir: &std::path::Path) -> String {
+		try_walk(&RealFs, dir, "", 0, &mut Vec::new()).expect_err("the walk must fail")
+	}
+
+	/// A real file system with one injected failure.
+	#[derive(PartialEq)]
+	enum Fault {
+		Entry,
+		Stat,
+		Read,
+		Symlink,
+	}
+
+	struct Faulty(Fault);
+
+	impl WalkFs for Faulty {
+		fn read_dir(
+			&self,
+			dir: &std::path::Path,
+		) -> std::io::Result<Vec<std::io::Result<std::path::PathBuf>>> {
+			let mut entries = RealFs.read_dir(dir)?;
+			if self.0 == Fault::Entry {
+				entries.push(Err(std::io::Error::other("injected entry error")));
+			}
+			Ok(entries)
+		}
+
+		fn stat(&self, path: &std::path::Path) -> std::io::Result<WalkMeta> {
+			if self.0 == Fault::Stat {
+				return Err(std::io::Error::other("injected stat error"));
+			}
+			let mut meta = RealFs.stat(path)?;
+			meta.symlink |= self.0 == Fault::Symlink;
+			Ok(meta)
+		}
+
+		fn read(&self, path: &std::path::Path) -> std::io::Result<String> {
+			if self.0 == Fault::Read {
+				return Err(std::io::Error::other("injected read error"));
+			}
+			RealFs.read(path)
+		}
+	}
+
+	fn faulty_err(fs: &Faulty, dir: &std::path::Path) -> String {
+		try_walk(fs, dir, "", 0, &mut Vec::new()).expect_err("the walk must fail")
 	}
 
 	#[test]
 	fn the_walk_fails_on_read_errors() {
 		let dir = tempfile::tempdir().expect("tempdir");
-		let mut out = Vec::new();
-		let err = try_walk(&dir.path().join("missing"), "", 0, &mut out).expect_err("no dir");
+		let err = walk_err(&dir.path().join("missing"));
 		assert!(err.contains("read dir"), "{err}");
 	}
 
-	#[cfg(unix)]
+	#[test]
+	fn the_walk_fails_on_an_entry_error() {
+		let dir = tempfile::tempdir().expect("tempdir");
+		std::fs::write(dir.path().join("a.rs"), "").expect("write");
+		let fs = Faulty(Fault::Entry);
+		let err = faulty_err(&fs, dir.path());
+		assert!(
+			err.contains("read dir entry") && err.contains("injected"),
+			"{err}"
+		);
+	}
+
+	#[test]
+	fn the_walk_fails_on_a_metadata_error() {
+		let dir = tempfile::tempdir().expect("tempdir");
+		std::fs::write(dir.path().join("a.rs"), "").expect("write");
+		let fs = Faulty(Fault::Stat);
+		let err = faulty_err(&fs, dir.path());
+		assert!(
+			err.contains("stat a.rs") && err.contains("injected"),
+			"{err}"
+		);
+	}
+
+	#[test]
+	fn the_walk_fails_on_a_file_read_error() {
+		let dir = tempfile::tempdir().expect("tempdir");
+		std::fs::write(dir.path().join("a.rs"), "").expect("write");
+		let fs = Faulty(Fault::Read);
+		let err = faulty_err(&fs, dir.path());
+		assert!(
+			err.contains("read a.rs") && err.contains("injected"),
+			"{err}"
+		);
+	}
+
+	#[test]
+	fn the_walk_accepts_a_clean_tree() {
+		let dir = tempfile::tempdir().expect("tempdir");
+		std::fs::create_dir(dir.path().join("sub")).expect("mkdir");
+		std::fs::write(dir.path().join("sub").join("a.rs"), "fn a() {}").expect("write");
+		std::fs::write(dir.path().join("note.txt"), "x").expect("write");
+		let mut out = Vec::new();
+		try_walk(&RealFs, dir.path(), "", 0, &mut out).expect("clean tree");
+		assert_eq!(out, vec![("sub/a.rs".to_owned(), "fn a() {}".to_owned())]);
+	}
+
+	#[test]
+	fn the_walk_stops_at_the_depth_bound() {
+		let nest = |levels: usize| {
+			let dir = tempfile::tempdir().expect("tempdir");
+			let mut p = dir.path().to_path_buf();
+			for i in 0..levels {
+				p.push(format!("d{i}"));
+			}
+			std::fs::create_dir_all(&p).expect("mkdir");
+			dir
+		};
+		// The root is depth 0, so `WALK_MAX_DEPTH` levels below it still pass.
+		let ok = nest(WALK_MAX_DEPTH);
+		try_walk(&RealFs, ok.path(), "", 0, &mut Vec::new()).expect("at the bound");
+		let deep = nest(WALK_MAX_DEPTH + 1);
+		let err = walk_err(deep.path());
+		assert!(err.contains("nests too deeply"), "{err}");
+	}
+
+	#[test]
+	fn the_walk_stops_at_the_file_count_bound() {
+		let dir = tempfile::tempdir().expect("tempdir");
+		for i in 0..WALK_MAX_FILES {
+			std::fs::write(dir.path().join(format!("f{i}.rs")), "").expect("write");
+		}
+		let mut out = Vec::new();
+		try_walk(&RealFs, dir.path(), "", 0, &mut out).expect("at the bound");
+		assert_eq!(out.len(), WALK_MAX_FILES);
+		std::fs::write(dir.path().join("extra.rs"), "").expect("write");
+		let err = walk_err(dir.path());
+		assert!(err.contains("too many source files"), "{err}");
+	}
+
+	#[test]
+	fn the_walk_stops_at_the_file_size_bound() {
+		let dir = tempfile::tempdir().expect("tempdir");
+		let write_len = |name: &str, len: u64| {
+			let f = std::fs::File::create(dir.path().join(name)).expect("create");
+			f.set_len(len).expect("set_len");
+		};
+		write_len("ok.rs", WALK_MAX_FILE_BYTES);
+		try_walk(&RealFs, dir.path(), "", 0, &mut Vec::new()).expect("at the bound");
+		write_len("big.rs", WALK_MAX_FILE_BYTES + 1);
+		let err = walk_err(dir.path());
+		assert!(err.contains("big.rs is too large"), "{err}");
+	}
+
+	/// Needs no privilege, so the symlink check is exercised on every platform
+	/// even where the real symlink tests below cannot create a link.
+	#[test]
+	fn the_walk_fails_on_a_reported_symlink() {
+		let dir = tempfile::tempdir().expect("tempdir");
+		std::fs::write(dir.path().join("a.rs"), "").expect("write");
+		let fs = Faulty(Fault::Symlink);
+		let err = faulty_err(&fs, dir.path());
+		assert!(err.contains("a.rs is a symlink"), "{err}");
+	}
+
+	/// Creates a symlink, or returns `false` when Windows refuses it for lack
+	/// of privilege. Unix has no such skip: the call must succeed there.
+	fn try_symlink(target: &std::path::Path, link: &std::path::Path, is_dir: bool) -> bool {
+		#[cfg(unix)]
+		{
+			let _ = is_dir;
+			std::os::unix::fs::symlink(target, link).expect("symlink");
+			true
+		}
+		#[cfg(windows)]
+		{
+			let made = if is_dir {
+				std::os::windows::fs::symlink_dir(target, link)
+			} else {
+				std::os::windows::fs::symlink_file(target, link)
+			};
+			match made {
+				Ok(()) => true,
+				// 1314 is ERROR_PRIVILEGE_NOT_HELD.
+				Err(e)
+					if e.kind() == std::io::ErrorKind::PermissionDenied
+						|| e.raw_os_error() == Some(1314) =>
+				{
+					eprintln!("SKIPPED: this account may not create symlinks ({e})");
+					false
+				}
+				Err(e) => panic!("symlink: {e}"),
+			}
+		}
+	}
+
 	#[test]
 	fn the_walk_fails_on_a_symlinked_source_file() {
 		let dir = tempfile::tempdir().expect("tempdir");
 		std::fs::write(dir.path().join("real.txt"), "fn x() {}").expect("write");
-		std::os::unix::fs::symlink(dir.path().join("real.txt"), dir.path().join("linked.rs"))
-			.expect("symlink");
-		let mut out = Vec::new();
-		let err = try_walk(dir.path(), "", 0, &mut out).expect_err("symlink");
-		assert!(err.contains("symlink"), "{err}");
+		if !try_symlink(
+			&dir.path().join("real.txt"),
+			&dir.path().join("linked.rs"),
+			false,
+		) {
+			return;
+		}
+		let err = walk_err(dir.path());
+		assert!(err.contains("linked.rs is a symlink"), "{err}");
+	}
+
+	#[test]
+	fn the_walk_fails_on_a_symlinked_directory() {
+		let dir = tempfile::tempdir().expect("tempdir");
+		std::fs::create_dir(dir.path().join("real")).expect("mkdir");
+		if !try_symlink(&dir.path().join("real"), &dir.path().join("linked"), true) {
+			return;
+		}
+		let err = walk_err(dir.path());
+		assert!(err.contains("linked is a symlink"), "{err}");
 	}
 
 	/// Every library source file under `src/`, without its `#[cfg(test)]`

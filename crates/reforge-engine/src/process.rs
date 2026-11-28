@@ -255,17 +255,31 @@ fn spawn_reader<R: Read + Send + 'static>(
 }
 
 const POLL: Duration = Duration::from_millis(50);
+/// Bound of every wait for a child to exit after it was told to stop.
 const GRACE: Duration = Duration::from_secs(5);
+/// Unix only: time between `SIGTERM` and `SIGKILL` to the process group.
+#[cfg(unix)]
+const TERM_GRACE: Duration = Duration::from_secs(2);
 const PIPE_DRAIN: Duration = Duration::from_secs(2);
 
-fn run_utility(program: &str, args: &[&str]) {
-	// Termination is best effort: the utility fails when the process is already gone.
-	let _ = Command::new(program)
+/// Runs a termination utility by absolute path and reports why it did not succeed.
+fn run_utility(program: &Path, args: &[&str]) -> Result<(), String> {
+	let status = Command::new(program)
 		.args(args)
 		.stdin(Stdio::null())
 		.stdout(Stdio::null())
 		.stderr(Stdio::null())
-		.status();
+		.status()
+		.map_err(|e| format!("{}: {e}", program.display()))?;
+	if status.success() {
+		Ok(())
+	} else {
+		Err(format!(
+			"{} {} exited with {status}",
+			program.display(),
+			args.join(" ")
+		))
+	}
 }
 
 fn wait_up_to(child: &mut Child, limit: Duration) -> Option<ExitStatus> {
@@ -283,31 +297,86 @@ fn wait_up_to(child: &mut Child, limit: Duration) -> Option<ExitStatus> {
 	}
 }
 
-/// Terminates the child and every process it started, then reaps it.
+/// Asks the whole tree to stop; `Err` carries what could not be signalled.
 ///
-/// Windows: `taskkill /T /F` (immediate). Unix: `SIGTERM` to the process group, up to
-/// five seconds of grace, then `SIGKILL`. Both use the system utility because the crate
-/// forbids `unsafe`; neither survives a crash of the host itself (roadmap B-6).
-fn terminate_tree(child: &mut Child) {
-	let pid = child.id().to_string();
-	#[cfg(windows)]
-	{
-		run_utility("taskkill", &["/PID", &pid, "/T", "/F"]);
+/// Windows: `taskkill /T /F` (immediate). The child handle stays open, so the pid cannot
+/// be recycled even after the child was reaped.
+#[cfg(windows)]
+fn signal_tree(child: &Child) -> Result<(), String> {
+	let taskkill = std::env::var_os("SystemRoot").map_or_else(
+		|| PathBuf::from("taskkill"),
+		|root| Path::new(&root).join("System32").join("taskkill.exe"),
+	);
+	run_utility(&taskkill, &["/PID", &child.id().to_string(), "/T", "/F"])
+}
+
+/// Asks the whole tree to stop; `Err` carries what could not be signalled.
+///
+/// Unix: `SIGTERM` to the process group, a fixed [`TERM_GRACE`] wait during which the
+/// leader is not reaped (an unreaped zombie leader keeps the group id reserved, so the
+/// signals cannot reach an unrelated group), then `SIGKILL` to the group. The caller
+/// reaps the leader afterwards. `kill` is the system utility at an absolute path because
+/// the crate forbids `unsafe`.
+#[cfg(unix)]
+fn signal_tree(child: &Child) -> Result<(), String> {
+	let kill = ["/bin/kill", "/usr/bin/kill"]
+		.into_iter()
+		.map(Path::new)
+		.find(|p| p.is_file())
+		.ok_or_else(|| "no kill utility at /bin/kill or /usr/bin/kill".to_owned())?;
+	let group = format!("-{}", child.id());
+	let term = run_utility(kill, &["-s", "TERM", "--", &group]);
+	let end = Instant::now() + TERM_GRACE;
+	while Instant::now() < end {
+		thread::sleep(POLL);
 	}
-	#[cfg(unix)]
-	{
-		let group = format!("-{pid}");
-		run_utility("kill", &["-s", "TERM", "--", &group]);
-		if wait_up_to(child, GRACE).is_none() {
-			run_utility("kill", &["-s", "KILL", "--", &group]);
+	let hard = run_utility(kill, &["-s", "KILL", "--", &group]);
+	match (term, hard) {
+		(Ok(()), Ok(())) => Ok(()),
+		(t, h) => Err([t.err(), h.err()]
+			.into_iter()
+			.flatten()
+			.collect::<Vec<_>>()
+			.join("; ")),
+	}
+}
+
+/// Terminates the child and every process it started, then reaps the leader.
+///
+/// `leader_reaped` is true when the caller already collected the exit status. On Unix the
+/// group is then never signalled (its id may have been recycled); on Windows the pid is
+/// still pinned by the child handle, so the tree is signalled regardless. Neither survives
+/// a crash of the host itself (roadmap B-6).
+///
+/// # Errors
+///
+/// Returns what could not be signalled or reaped; the direct child is killed regardless.
+fn terminate_tree(child: &mut Child, leader_reaped: bool) -> Result<(), String> {
+	let mut problems = Vec::new();
+	if cfg!(windows) || !leader_reaped {
+		if let Err(e) = signal_tree(child) {
+			problems.push(e);
 		}
-		// Stragglers of the group that ignored the first signal.
-		run_utility("kill", &["-s", "KILL", "--", &group]);
+		if !problems.is_empty() {
+			// The direct child at least: the leader is still unreaped here on Unix.
+			let _ = child.kill();
+		}
+		if wait_up_to(child, GRACE).is_some() {
+			// A utility that fails because the tree is already gone is not a problem.
+			if cfg!(windows) {
+				problems.clear();
+			}
+		} else {
+			let _ = child.kill();
+			if child.wait().is_err() {
+				problems.push("the child could not be reaped".to_owned());
+			}
+		}
 	}
-	if wait_up_to(child, GRACE).is_none() {
-		// Last resort for the direct child only.
-		let _ = child.kill();
-		let _ = child.wait();
+	if problems.is_empty() {
+		Ok(())
+	} else {
+		Err(problems.join("; "))
 	}
 }
 
@@ -341,7 +410,7 @@ fn start(
 	if let Some(p) = sup.pid_record
 		&& let Err(e) = write_pid_record(p, child.id())
 	{
-		terminate_tree(&mut child);
+		let _ = terminate_tree(&mut child, false);
 		return Err(e);
 	}
 	on_spawn(child.id());
@@ -438,8 +507,11 @@ pub fn supervise(
 			Err(mpsc::RecvTimeoutError::Disconnected) => drained = true,
 		}
 	}
-	if failure.is_some() {
-		terminate_tree(&mut child);
+	if failure.is_some()
+		&& let Err(detail) = terminate_tree(&mut child, status.is_some())
+	{
+		failure =
+			failure.map(|f| SuperviseError::Io(format!("{f}; termination incomplete: {detail}")));
 	}
 	drop(rx);
 	if drained || failure.is_some() {

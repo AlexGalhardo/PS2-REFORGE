@@ -69,7 +69,7 @@ impl Environment {
 /// An invalid environment value or an environment that cannot give a default.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnvError {
-	/// Registry code, always `RF-CFG-002`.
+	/// Registry code: `RF-CFG-002` for an environment value, `RF-CFG-004` for an empty flag.
 	pub code: &'static str,
 	pub message: String,
 }
@@ -78,6 +78,15 @@ impl EnvError {
 	fn invalid(message: String) -> Self {
 		Self {
 			code: "RF-CFG-002",
+			message,
+		}
+	}
+}
+
+impl EnvError {
+	fn usage(message: String) -> Self {
+		Self {
+			code: crate::args::UsageError::CODE,
 			message,
 		}
 	}
@@ -171,6 +180,12 @@ pub fn data_dir(
 	platform: Platform,
 ) -> Result<PathBuf, EnvError> {
 	if let Some(dir) = flag {
+		// An empty path would silently mean the working directory (BUG-008).
+		if dir.as_os_str().is_empty() {
+			return Err(EnvError::usage(
+				"--data-dir requires a non-empty value".to_owned(),
+			));
+		}
 		return Ok(dir.clone());
 	}
 	if let Some(dir) = env.get("REFORGE_DATA_DIR") {
@@ -400,6 +415,22 @@ mod tests {
 		assert_eq!(f.default, LogLevel::Trace);
 		let f = log_filter(true, &env(&[("REFORGE_LOG", "error,core=warn")])).unwrap();
 		assert_eq!(f.targets, [("core".to_owned(), LogLevel::Warn)]);
+	}
+
+	#[test]
+	fn empty_data_dir_flag_is_a_usage_error_but_empty_variable_falls_back() {
+		let empty = PathBuf::new();
+		let err = data_dir(Some(&empty), &env(&[("HOME", "/h")]), Platform::Linux).unwrap_err();
+		assert_eq!(err.code, "RF-CFG-004");
+		assert!(err.message.contains("--data-dir"), "{err}");
+		assert_eq!(
+			data_dir(
+				None,
+				&env(&[("REFORGE_DATA_DIR", ""), ("HOME", "/h")]),
+				Platform::Linux
+			),
+			Ok(PathBuf::from("/h/.local/share/ps2-reforge"))
+		);
 	}
 
 	#[test]

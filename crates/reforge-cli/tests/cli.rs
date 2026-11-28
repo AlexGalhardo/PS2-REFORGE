@@ -112,3 +112,27 @@ fn non_unicode_argument_is_a_coded_usage_error_never_a_panic() {
 		assert!(!all.contains("panicked"), "json={json}: {all}");
 	}
 }
+
+#[test]
+fn empty_data_dir_flag_exits_2_and_creates_nothing() {
+	for args in [
+		&["--data-dir", "", "library", "list"][..],
+		&["--data-dir=", "library", "list"],
+	] {
+		let cwd = tempfile::tempdir().unwrap();
+		let out = Command::new(env!("CARGO_BIN_EXE_reforge"))
+			.args(args)
+			.current_dir(cwd.path())
+			.env_remove("REFORGE_DATA_DIR")
+			.env_remove("REFORGE_OFFLINE")
+			.output()
+			.unwrap();
+		assert_eq!(out.status.code(), Some(2), "{args:?}");
+		assert!(text(&out.stderr).contains("RF-CFG-004"), "{args:?}");
+		assert_eq!(
+			std::fs::read_dir(cwd.path()).unwrap().count(),
+			0,
+			"{args:?}"
+		);
+	}
+}

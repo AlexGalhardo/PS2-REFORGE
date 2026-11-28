@@ -153,7 +153,12 @@ fn main() -> ExitCode {
 			while Instant::now() < end && !std::path::Path::new(&format!("{marker}.stop")).exists()
 			{
 				n += 1;
-				if std::fs::write(&marker, n.to_string()).is_err() {
+				// Replace the marker atomically: a plain write truncates first, and a reader
+				// polling at that instant sees an empty file.
+				let tmp = format!("{marker}.tmp");
+				if std::fs::write(&tmp, n.to_string()).is_err()
+					|| std::fs::rename(&tmp, &marker).is_err()
+				{
 					return ExitCode::from(4);
 				}
 				std::thread::sleep(Duration::from_millis(50));

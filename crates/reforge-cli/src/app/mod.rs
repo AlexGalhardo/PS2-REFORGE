@@ -112,18 +112,21 @@ pub fn backend_failure(error: &BackendError, json: bool, streams: &mut Streams<'
 }
 
 /// How the result of a job is shown to people.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum ResultText {
 	/// The generic aligned value text.
 	Value,
+	/// The rows of `identify` (SDD-050 section 6.1); holds the image path the user typed.
+	Identify(String),
 	/// The rows and totals of `library scan`.
 	Scan,
 }
 
 impl ResultText {
-	fn render(self, result: &Value) -> String {
+	fn render(&self, result: &Value) -> String {
 		match self {
 			Self::Value => human::value_text(result),
+			Self::Identify(image) => human::identify_text(image, result),
 			Self::Scan => human::scan_text(result),
 		}
 	}
@@ -153,9 +156,12 @@ fn execute(
 		})
 	};
 	match inv.command.as_str() {
-		"identify" => backend
-			.identify(arg(0)?, sink)
-			.map(|()| Done::Job(ResultText::Value)),
+		"identify" => {
+			let image = arg(0)?;
+			backend
+				.identify(image, sink)
+				.map(|()| Done::Job(ResultText::Identify(image.to_owned())))
+		}
 		"analyze" => backend
 			.analyze(arg(0)?, sink)
 			.map(|()| Done::Job(ResultText::Value)),
@@ -385,7 +391,7 @@ pub fn run(inv: &Invocation, backend: &dyn Backend, streams: &mut Streams<'_>) -
 				ExitStatus::from_code(i32::from(rendered.exit_code)).unwrap_or(ExitStatus::Failure),
 			)
 		}
-		Ok(Done::Job(text)) => finish_job(&facts, json, streams, text),
+		Ok(Done::Job(text)) => finish_job(&facts, json, streams, &text),
 		Err(error) => {
 			let (report, status) = error_report(&error);
 			if json && facts.terminal_seen {
@@ -421,7 +427,7 @@ fn finish_job(
 	facts: &StreamFacts,
 	json: bool,
 	streams: &mut Streams<'_>,
-	result_text: ResultText,
+	result_text: &ResultText,
 ) -> ExitStatus {
 	if let Some(problem) = &facts.problem {
 		return after(

@@ -207,6 +207,40 @@ pub fn scan_text(result: &Value) -> String {
 	out
 }
 
+fn text_of(value: &Value) -> String {
+	value.as_str().map_or_else(|| "-".to_owned(), str::to_owned)
+}
+
+fn size_of(value: &Value) -> Option<String> {
+	value.as_u64().map(format_size)
+}
+
+/// The result of `identify` for people (SDD-050 section 6.1): one row per fact. `image` is the
+/// path the user typed; every value is sanitised by [`key_value_block`].
+#[must_use]
+pub fn identify_text(image: &str, result: &Value) -> String {
+	let format = text_of(&result["image"]["format"]);
+	let image_cell = match size_of(&result["image"]["size_bytes"]) {
+		Some(size) => format!("{image}  ({format}, {size})"),
+		None => format!("{image}  ({format})"),
+	};
+	let boot = &result["boot_executable"];
+	let boot_cell = match size_of(&boot["size_bytes"]) {
+		Some(size) => format!("{}  ({size})", text_of(&boot["name"])),
+		None => text_of(&boot["name"]),
+	};
+	key_value_block(&[
+		("Image", image_cell),
+		("SHA-256", text_of(&result["image"]["sha256"])),
+		("Game ID", text_of(&result["game_id"])),
+		("Region", text_of(&result["region"])),
+		("Version", text_of(&result["disc_version"])),
+		("Video", text_of(&result["video_mode"])),
+		("Boot file", boot_cell),
+		("Media", text_of(&result["media"]).to_uppercase()),
+	])
+}
+
 fn scalar_text(value: &Value) -> String {
 	match value {
 		Value::String(s) => s.clone(),
@@ -330,6 +364,23 @@ mod tests {
 
 	use super::*;
 	use serde_json::json;
+	#[test]
+	fn identify_text_sanitises_disc_values_and_tolerates_missing_fields() {
+		let result = json!({
+			"game_id": "SLUS-21672",
+			"boot_executable": { "name": "A\u{1b}[31mB", "size_bytes": 4_194_304 },
+			"media": "dvd",
+		});
+		let text = identify_text("game.iso", &result);
+		assert!(
+			text.contains("Boot file  A\\u{1b}[31mB  (4.0 MiB)\n"),
+			"{text}"
+		);
+		assert!(text.contains("Media      DVD\n"), "{text}");
+		assert!(text.contains("Region     -\n"), "{text}");
+		assert!(text.contains("Image      game.iso  (-)\n"), "{text}");
+		assert!(!text.contains('\u{1b}'));
+	}
 
 	#[test]
 	fn scan_text_lists_rows_notes_and_totals() {

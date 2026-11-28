@@ -221,13 +221,13 @@ fn a_human_job_prints_the_result_block_on_stdout() {
 			&json!({ "state": "succeeded", "result": { "serial": "X" } }),
 		),
 	];
-	let r = exec(&["identify", "d.iso"], &fake);
+	let r = exec(&["build", "SLUS-21672"], &fake);
 	assert_eq!(r.status, ExitStatus::Success);
 	assert_eq!(r.out, "serial  X\n");
 	assert_eq!(r.err, "warn: careful\n");
-	let r = exec(&["--verbose", "identify", "d.iso"], &fake);
+	let r = exec(&["--verbose", "build", "SLUS-21672"], &fake);
 	assert_eq!(r.err, "info: hidden\nwarn: careful\n");
-	let r = exec(&["--quiet", "identify", "d.iso"], &fake);
+	let r = exec(&["--quiet", "build", "SLUS-21672"], &fake);
 	assert_eq!(r.err, "");
 	assert_eq!(r.out, "serial  X\n");
 }

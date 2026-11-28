@@ -186,10 +186,9 @@ fn no_output_holds_a_host_path_a_foreign_hash_or_a_disc_file_name() {
 						.map(str::to_owned)
 				} else {
 					run.stdout
-						.split('"')
-						.skip_while(|s| *s != "sha256")
-						.nth(2)
-						.map(str::to_owned)
+						.lines()
+						.find_map(|l| l.strip_prefix("SHA-256"))
+						.map(|rest| rest.trim().to_owned())
 				}
 			})
 			.expect("the identify step")

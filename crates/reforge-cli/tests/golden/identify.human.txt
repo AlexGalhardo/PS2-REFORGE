@@ -1,17 +1,13 @@
 $ reforge identify <IMAGE>
 exit: 0
 --- stdout ---
-boot_executable  {"name":"SLUS_216.72","size_bytes":96}
-disc_version     1.00
-game_id          SLUS-21672
-identified_at    <TS>
-image            {"format":"iso","sha256":"af860047ef1a236ddc827a3decabe162b7411e52dcf3569808371072c99e461a","size_bytes":43008}
-media            cd
-region           NTSC-U
-schema_version   1
-serial_raw       SLUS_216.72
-tool_version     <VERSION>
-video_mode       NTSC
-volume_id        SYNTHETIC
+Image      <IMAGE>  (iso, 42.0 KiB)
+SHA-256    af860047ef1a236ddc827a3decabe162b7411e52dcf3569808371072c99e461a
+Game ID    SLUS-21672
+Region     NTSC-U
+Version    1.00
+Video      NTSC
+Boot file  SLUS_216.72  (96 B)
+Media      CD
 --- stderr ---
 hashing the image (100%)

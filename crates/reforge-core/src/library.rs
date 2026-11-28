@@ -939,10 +939,14 @@ mod tests {
 		let job = std::thread::spawn(move || {
 			let guard = LockManager::new(&job_layout).acquire(&LockName::Game(job_game));
 			held_tx.send(guard.is_ok()).expect("signal");
-			let _ = release_rx.recv();
+			let _ = release_rx.recv_timeout(std::time::Duration::from_secs(30));
 			drop(guard);
 		});
-		assert!(held_rx.recv().expect("held"));
+		assert!(
+			held_rx
+				.recv_timeout(std::time::Duration::from_secs(30))
+				.expect("held")
+		);
 		let err = store
 			.remove(&g, RemoveScope::Entry)
 			.expect_err("active job");

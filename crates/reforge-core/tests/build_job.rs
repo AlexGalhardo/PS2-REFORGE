@@ -22,6 +22,10 @@ use tempfile::TempDir;
 mod fake_engine;
 use fake_engine::{BuildScript, FakeEngine};
 
+#[path = "support/bounded.rs"]
+mod bounded;
+use bounded::WaitBounded;
+
 const GAME: &str = "SLUS-21672";
 
 struct Env {
@@ -80,7 +84,7 @@ fn env_with(prepared: bool, lock_timeout: Option<Duration>, chd: Option<&[u8]>) 
 	.expect("open");
 	core.library_add(&image)
 		.expect("submit")
-		.wait()
+		.wait_bounded()
 		.expect("added");
 	Env {
 		_dir: dir,
@@ -128,7 +132,7 @@ fn run_build(env: &Env) -> (Result<Value, reforge_core::CoreError>, Vec<Value>) 
 	let sub = env.core.subscribe();
 	let handle = env.core.build(&game(env), None).expect("submit");
 	let id = handle.id().as_str().to_owned();
-	let result = handle.wait().map(|r| r.0);
+	let result = handle.wait_bounded().map(|r| r.0);
 	(result, collect(&sub, &id))
 }
 
@@ -238,7 +242,7 @@ fn an_engine_that_is_not_prepared_gives_exit_20_and_changes_nothing() {
 	let sub = env.core.subscribe();
 	let handle = env.core.engine_prepare().expect("submit");
 	let id = handle.id().as_str().to_owned();
-	let prepared = handle.wait().expect("prepared").0;
+	let prepared = handle.wait_bounded().expect("prepared").0;
 	assert_eq!(prepared["state"], "prepared");
 	let events = collect(&sub, &id);
 	assert!(
@@ -257,7 +261,7 @@ fn verify_is_a_job_with_a_result_and_verify_events() {
 	let sub = env.core.subscribe();
 	let handle = env.core.engine_verify().expect("submit");
 	let id = handle.id().as_str().to_owned();
-	let result = handle.wait().expect("verified").0;
+	let result = handle.wait_bounded().expect("verified").0;
 	assert_eq!(result["ok"], true);
 	assert!(
 		collect(&sub, &id)
@@ -351,7 +355,7 @@ fn cancelling_a_running_build_ends_it_cancelled() {
 	let handle = env.core.build(&game(&env), None).expect("submit");
 	env.engine.wait_in_operation();
 	handle.cancel().expect("cancel");
-	let err = handle.wait().expect_err("cancelled");
+	let err = handle.wait_bounded().expect_err("cancelled");
 	assert_eq!(err.exit_code(), 40);
 	assert_eq!(err.code(), None);
 	// SDD-000 section 3.2: a cancelled build with no earlier success is `build-failed`.
@@ -386,7 +390,7 @@ fn a_build_holds_the_engine_and_game_locks_while_it_runs() {
 	assert_eq!(err.code(), Some("RF-LIB-006"));
 
 	env.engine.open_gate();
-	handle.wait().expect("build succeeds");
+	handle.wait_bounded().expect("build succeeds");
 	short
 		.acquire(&LockName::Engine)
 		.expect("released after the build");
@@ -405,10 +409,12 @@ fn a_build_waits_for_a_heavy_job_of_another_process_and_gives_up() {
 			.acquire(&LockName::Engine)
 			.expect("take the engine lock");
 		ready_tx.send(()).expect("ready");
-		let _ = release_rx.recv();
+		let _ = release_rx.recv_timeout(Duration::from_secs(60));
 		drop(guard);
 	});
-	ready_rx.recv().expect("lock taken");
+	ready_rx
+		.recv_timeout(Duration::from_secs(60))
+		.expect("lock taken");
 	let (result, _) = run_build(&env);
 	let err = result.expect_err("lock not acquired in time");
 	assert_eq!(err.code(), Some("RF-LIB-006"));
@@ -566,7 +572,7 @@ fn a_chd_restored_during_the_build_never_seals_the_swapped_bytes() {
 			break;
 		}
 	}
-	let result = handle.wait();
+	let result = handle.wait_bounded();
 	if let Err(e) = result {
 		assert_eq!(e.code(), Some("RF-LIB-007"));
 	} else {
@@ -608,7 +614,7 @@ fn a_cancelled_chd_build_leaves_no_temporary_file() {
 	let env = env_with(true, None, Some(&game_iso(0)));
 	let handle = env.core.build(&game(&env), None).expect("submit");
 	let _ = handle.cancel();
-	let _ = handle.wait();
+	let _ = handle.wait_bounded();
 	let left: Vec<_> = cache_disc_files(&env)
 		.into_iter()
 		.filter(|p| p.to_string_lossy().contains("tmp"))
@@ -708,6 +714,6 @@ fn a_failed_or_cancelled_rebuild_of_a_built_game_leaves_it_built() {
 	let handle = env.core.build(&game(&env), None).expect("submit");
 	env.engine.wait_in_operation();
 	handle.cancel().expect("cancel");
-	handle.wait().expect_err("cancelled");
+	handle.wait_bounded().expect_err("cancelled");
 	assert_eq!(state(&env), GameState::Built);
 }

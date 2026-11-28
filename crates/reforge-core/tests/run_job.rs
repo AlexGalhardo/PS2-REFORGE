@@ -25,6 +25,10 @@ use tempfile::TempDir;
 mod fake_engine;
 use fake_engine::{FakeEngine, RunScript};
 
+#[path = "support/bounded.rs"]
+mod bounded;
+use bounded::WaitBounded;
+
 const GAME: &str = "SLUS-21672";
 
 /// Process calls of the tests: tokens by pid, and every pid that was asked to end.
@@ -100,13 +104,13 @@ fn env(built: bool) -> Env {
 	let core = Core::open_with(options(dir.path()), deps(&engine, &processes)).expect("open");
 	core.library_add(&image)
 		.expect("submit")
-		.wait()
+		.wait_bounded()
 		.expect("added");
 	let id = GameId::new(GAME).expect("id");
 	if built {
 		core.build(&GameRef::Id(id.clone()), None)
 			.expect("submit")
-			.wait()
+			.wait_bounded()
 			.expect("built");
 	}
 	Env {
@@ -155,7 +159,7 @@ fn run_once(env: &Env) -> (Result<Value, reforge_core::CoreError>, Vec<Value>) {
 	let sub = env.core.subscribe();
 	let handle = env.core.run(&game(env), None).expect("submit");
 	let id = handle.id().as_str().to_owned();
-	let result = handle.wait().map(|r| r.0);
+	let result = handle.wait_bounded().map(|r| r.0);
 	(result, collect(&sub, &id))
 }
 
@@ -255,7 +259,7 @@ fn cancelling_a_run_ends_it_cancelled_without_a_record() {
 	let handle = env.core.run(&game(&env), None).expect("submit");
 	env.engine.wait_in_operation();
 	handle.cancel().expect("cancel");
-	let err = handle.wait().expect_err("cancelled");
+	let err = handle.wait_bounded().expect_err("cancelled");
 	assert_eq!(err.exit_code(), 40);
 	assert_eq!(runs_lines(&env).len(), 0);
 	assert_eq!(state(&env), GameState::Built);
@@ -292,7 +296,7 @@ fn a_chosen_build_is_run_instead_of_the_latest() {
 	env.core
 		.build(&game(&env), None)
 		.expect("submit")
-		.wait()
+		.wait_bounded()
 		.expect("second build");
 	let second = env
 		.core
@@ -307,7 +311,7 @@ fn a_chosen_build_is_run_instead_of_the_latest() {
 		.core
 		.run(&game(&env), Some(&chosen))
 		.expect("submit")
-		.wait()
+		.wait_bounded()
 		.expect("run")
 		.0;
 	assert_eq!(result["build_id"], first.as_str());
@@ -357,7 +361,7 @@ fn a_run_holds_the_game_lock_and_records_the_game_process() {
 	assert!(locks.join(format!("{}.alive", job.as_str())).is_file());
 
 	env.engine.open_gate();
-	handle.wait().expect("run succeeds");
+	handle.wait_bounded().expect("run succeeds");
 	assert!(
 		!locks.join(format!("{}.pid.json", job.as_str())).exists(),
 		"a finished job leaves no pid record"
@@ -600,7 +604,7 @@ fn a_game_whose_analysis_died_returns_to_imported_with_the_interruption_kept() {
 	// The game can be built and analysed again.
 	core.analyze(&GameRef::Id(env.id.clone()))
 		.expect("queue")
-		.wait()
+		.wait_bounded()
 		.expect("analysed");
 	assert_eq!(stored(&core).state, GameState::Imported);
 }

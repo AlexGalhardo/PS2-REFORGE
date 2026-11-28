@@ -15,6 +15,10 @@ use reforge_disc::test_support::IsoBuilder;
 use serde_json::Value;
 use tempfile::TempDir;
 
+#[path = "support/bounded.rs"]
+mod bounded;
+use bounded::WaitBounded;
+
 struct Env {
 	_dir: TempDir,
 	core: Core,
@@ -72,11 +76,11 @@ fn assert_unchanged(path: &Path, before: &Snapshot) {
 }
 
 fn finish(handle: JobHandle) -> Value {
-	handle.wait().expect("job succeeds").0
+	handle.wait_bounded().expect("job succeeds").0
 }
 
 fn failure(handle: JobHandle) -> reforge_core::CoreError {
-	handle.wait().expect_err("job fails")
+	handle.wait_bounded().expect_err("job fails")
 }
 
 fn independent_sha(path: &Path) -> String {
@@ -314,7 +318,10 @@ fn an_analysis_cancelled_while_queued_returns_the_game_to_imported() {
 			env.core
 				.scheduler()
 				.submit(JobKind::Report, None, move |_| {
-					let _ = gate.lock().expect("gate").recv();
+					let _ = gate
+						.lock()
+						.expect("gate")
+						.recv_timeout(std::time::Duration::from_secs(60));
 					Ok(serde_json::json!({}))
 				})
 				.expect("blocker")
@@ -328,14 +335,14 @@ fn an_analysis_cancelled_while_queued_returns_the_game_to_imported() {
 	assert_eq!(stored_state(&env), GameState::AnalysisPending);
 	analysis.cancel().expect("cancel");
 	assert_eq!(
-		analysis.wait().expect_err("cancelled"),
+		analysis.wait_bounded().expect_err("cancelled"),
 		reforge_core::CoreError::Cancelled
 	);
 	assert_eq!(stored_state(&env), GameState::Imported);
 
 	drop(release);
 	for blocker in blockers {
-		let _ = blocker.wait();
+		let _ = blocker.wait_bounded();
 	}
 	assert_eq!(stored_state(&env), GameState::Imported);
 }

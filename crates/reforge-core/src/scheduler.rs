@@ -761,7 +761,7 @@ mod tests {
 	use crate::events::EventBody;
 
 	const SHORT: Duration = Duration::from_millis(150);
-	const LONG: Duration = Duration::from_secs(10);
+	const LONG: Duration = Duration::from_secs(30);
 
 	struct Rig {
 		_dir: tempfile::TempDir,
@@ -781,6 +781,16 @@ mod tests {
 			layout,
 			bus,
 			scheduler,
+		}
+	}
+
+	impl JobHandle {
+		/// `wait` with a deadline: a job that never ends fails the test instead of stalling it.
+		fn wait_for(self) -> Result<JobResult, CoreError> {
+			let id = self.id.as_str().to_owned();
+			self.rx
+				.recv_timeout(LONG)
+				.unwrap_or_else(|e| panic!("job {id} gave no outcome within {LONG:?}: {e}"))
 		}
 	}
 
@@ -829,8 +839,8 @@ mod tests {
 		r1.send(()).expect("release");
 		assert_eq!(rx.recv_timeout(LONG).expect("second"), 2);
 		r2.send(()).expect("release");
-		assert!(h1.wait().is_ok());
-		assert!(h2.wait().is_ok());
+		assert!(h1.wait_for().is_ok());
+		assert!(h2.wait_for().is_ok());
 	}
 
 	#[test]
@@ -864,7 +874,7 @@ mod tests {
 		r2.send(()).expect("release");
 		r3.send(()).expect("release");
 		for h in [h1, h2, h3] {
-			assert!(h.wait().is_ok());
+			assert!(h.wait_for().is_ok());
 		}
 	}
 
@@ -886,8 +896,8 @@ mod tests {
 		assert_eq!(rx.recv_timeout(LONG).expect("light"), 2);
 		r1.send(()).expect("release");
 		r2.send(()).expect("release");
-		assert!(h1.wait().is_ok());
-		assert!(h2.wait().is_ok());
+		assert!(h1.wait_for().is_ok());
+		assert!(h2.wait_for().is_ok());
 	}
 
 	#[test]
@@ -933,7 +943,7 @@ mod tests {
 		r2.send(()).expect("release");
 		r4.send(()).expect("release");
 		for h in [h1, h2, h3, h4] {
-			assert!(h.wait().is_ok());
+			assert!(h.wait_for().is_ok());
 		}
 	}
 
@@ -967,7 +977,7 @@ mod tests {
 			r.send(()).expect("release");
 		}
 		for h in [h1, h2, h3] {
-			assert!(h.wait().is_ok());
+			assert!(h.wait_for().is_ok());
 		}
 	}
 
@@ -995,9 +1005,9 @@ mod tests {
 			);
 		}
 		r0.send(()).expect("release");
-		assert!(first.wait().is_ok());
+		assert!(first.wait_for().is_ok());
 		for h in handles {
-			assert!(h.wait().is_ok());
+			assert!(h.wait_for().is_ok());
 		}
 		assert_eq!(*order.lock().expect("lock"), vec![1, 2, 3, 4]);
 	}
@@ -1039,7 +1049,7 @@ mod tests {
 			.expect("submit");
 		let id2 = h2.id().clone();
 		h2.cancel().expect("cancel queued");
-		assert_eq!(h2.wait(), Err(CoreError::Cancelled));
+		assert_eq!(h2.wait_for(), Err(CoreError::Cancelled));
 		let events = drain_until_terminal(&sub, &id2);
 		assert_eq!(events.len(), 1);
 		assert!(matches!(
@@ -1050,7 +1060,7 @@ mod tests {
 			}
 		));
 		r1.send(()).expect("release");
-		assert!(h1.wait().is_ok());
+		assert!(h1.wait_for().is_ok());
 		assert!(!ran.load(Ordering::Relaxed));
 	}
 
@@ -1074,7 +1084,7 @@ mod tests {
 		up_rx.recv_timeout(LONG).expect("running");
 		let id = handle.id().clone();
 		handle.cancel().expect("cancel");
-		assert_eq!(handle.wait(), Err(CoreError::Cancelled));
+		assert_eq!(handle.wait_for(), Err(CoreError::Cancelled));
 		let events = drain_until_terminal(&sub, &id);
 		assert_eq!(events.first().map(|e| e.body.name()), Some("job.started"));
 		assert!(matches!(
@@ -1109,7 +1119,7 @@ mod tests {
 			.join(format!("{}.cancel", handle.id().as_str()));
 		fs::create_dir_all(rig.layout.locks_dir()).expect("locks dir");
 		fs::write(&marker, b"").expect("marker");
-		assert_eq!(handle.wait(), Err(CoreError::Cancelled));
+		assert_eq!(handle.wait_for(), Err(CoreError::Cancelled));
 		assert!(!marker.exists(), "the marker is removed at the end");
 	}
 
@@ -1166,7 +1176,7 @@ mod tests {
 		};
 		start_worker(shared, job, |_, _| Err(std::io::Error::other("no threads")));
 
-		assert!(rx.recv().expect("outcome").is_err());
+		assert!(rx.recv_timeout(LONG).expect("outcome").is_err());
 		assert_eq!(settled.load(Ordering::SeqCst), 1, "settled exactly once");
 		let events = drain_until_terminal(&sub, &id);
 		let names: Vec<_> = events.iter().map(|e| e.body.name()).collect();
@@ -1203,7 +1213,7 @@ mod tests {
 			)
 			.expect("submit");
 		let id = handle.id().clone();
-		assert_eq!(handle.wait(), Ok(JobResult(json!({ "ok": true }))));
+		assert_eq!(handle.wait_for(), Ok(JobResult(json!({ "ok": true }))));
 		let events = drain_until_terminal(&sub, &id);
 		let names: Vec<_> = events.iter().map(|e| e.body.name()).collect();
 		assert_eq!(
@@ -1244,7 +1254,7 @@ mod tests {
 			})
 			.expect("submit");
 		let id = handle.id().clone();
-		handle.wait().expect("ok");
+		handle.wait_for().expect("ok");
 		let events = drain_until_terminal(&sub, &id);
 		let text = fs::read_to_string(rig.layout.logs_dir().join(format!("{}.jsonl", id.as_str())))
 			.expect("log");
@@ -1266,7 +1276,7 @@ mod tests {
 			})
 			.expect("submit");
 		let id = handle.id().clone();
-		let err = handle.wait().expect_err("failed");
+		let err = handle.wait_for().expect_err("failed");
 		assert_eq!(err.code(), Some("RF-IO-001"));
 		let events = drain_until_terminal(&sub, &id);
 		assert_eq!(events.iter().filter(|e| e.body.is_terminal()).count(), 1);
@@ -1296,7 +1306,7 @@ mod tests {
 			)
 			.expect("submit");
 		let id = bad.id().clone();
-		let err = bad.wait().expect_err("panicked");
+		let err = bad.wait_for().expect_err("panicked");
 		assert_eq!(err.code(), Some("RF-LIB-006"));
 		let events = drain_until_terminal(&sub, &id);
 		assert!(matches!(
@@ -1307,7 +1317,7 @@ mod tests {
 			.scheduler
 			.submit(JobKind::Build, Some(game(1)), |_| Ok(json!("fine")))
 			.expect("submit");
-		assert_eq!(good.wait(), Ok(JobResult(json!("fine"))));
+		assert_eq!(good.wait_for(), Ok(JobResult(json!("fine"))));
 	}
 
 	#[test]
@@ -1332,7 +1342,7 @@ mod tests {
 				settle(&seen),
 			)
 			.expect("submit");
-		ok.wait().expect("ok");
+		ok.wait_for().expect("ok");
 		assert!(seen.lock().expect("seen").is_empty());
 
 		let boom = rig
@@ -1345,7 +1355,7 @@ mod tests {
 				settle(&seen),
 			)
 			.expect("submit");
-		boom.wait().expect_err("panicked");
+		boom.wait_for().expect_err("panicked");
 		assert_eq!(*seen.lock().expect("seen"), [false]);
 	}
 
@@ -1376,7 +1386,7 @@ mod tests {
 			)
 			.expect("submit");
 		let id = handle.id().clone();
-		let err = handle.wait().expect_err("not announced");
+		let err = handle.wait_for().expect_err("not announced");
 		drop(busy);
 		assert_eq!(settled.load(Ordering::SeqCst), 1, "settled exactly once");
 		assert_eq!(err.code(), Some("RF-LIB-006"));

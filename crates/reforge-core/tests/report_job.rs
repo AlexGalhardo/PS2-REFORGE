@@ -21,6 +21,10 @@ use tempfile::TempDir;
 mod fake_engine;
 use fake_engine::{BuildScript, FakeEngine};
 
+#[path = "support/bounded.rs"]
+mod bounded;
+use bounded::WaitBounded;
+
 const GAME: &str = "SLUS-21672";
 
 struct Env {
@@ -54,7 +58,7 @@ fn env() -> Env {
 	.expect("open");
 	core.library_add(&image)
 		.expect("submit")
-		.wait()
+		.wait_bounded()
 		.expect("added");
 	Env {
 		dir,
@@ -68,12 +72,12 @@ fn analyzed_and_built(env: &Env) -> String {
 	env.core
 		.analyze(&GameRef::Id(env.id.clone()))
 		.expect("submit")
-		.wait()
+		.wait_bounded()
 		.expect("analysis");
 	env.core
 		.build(&GameRef::Id(env.id.clone()), None)
 		.expect("submit")
-		.wait()
+		.wait_bounded()
 		.expect("build");
 	env.core
 		.library()
@@ -99,7 +103,7 @@ fn report(env: &Env) -> Result<Value, reforge_core::CoreError> {
 	env.core
 		.report(&env.id)
 		.expect("submit")
-		.wait()
+		.wait_bounded()
 		.map(|r| r.0)
 }
 
@@ -309,7 +313,7 @@ fn the_job_emits_started_and_exactly_one_terminal_event() {
 	let sub = env.core.subscribe();
 	let handle = env.core.report(&env.id).expect("submit");
 	let events = collect(&sub, &handle);
-	handle.wait().expect("report");
+	handle.wait_bounded().expect("report");
 	let names: Vec<&str> = events
 		.iter()
 		.filter_map(|e| e["event"].as_str())
@@ -439,7 +443,7 @@ fn an_experimental_game_reaching_c6_keeps_its_state_with_a_warning() {
 	let sub = env.core.subscribe();
 	let handle = env.core.report(&env.id).expect("submit");
 	let events = collect(&sub, &handle);
-	let result = handle.wait().expect("report").0;
+	let result = handle.wait_bounded().expect("report").0;
 
 	assert_eq!(result["level"], "C6");
 	assert_eq!(state(&env), GameState::Experimental);

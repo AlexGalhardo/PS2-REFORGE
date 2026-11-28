@@ -18,6 +18,10 @@ use serde_json::json;
 mod fake_engine;
 use fake_engine::FakeEngine;
 
+#[path = "support/bounded.rs"]
+mod bounded;
+use bounded::WaitBounded;
+
 #[test]
 fn the_contract_items_work_together_end_to_end() {
 	let dir = tempfile::tempdir().expect("temp dir");
@@ -40,16 +44,16 @@ fn the_contract_items_work_together_end_to_end() {
 	.expect("open");
 	core.library_add(&image)
 		.expect("submit")
-		.wait()
+		.wait_bounded()
 		.expect("added");
 	let id = GameId::new("SLUS-21672").expect("id");
 	core.analyze(&GameRef::Id(id.clone()))
 		.expect("submit")
-		.wait()
+		.wait_bounded()
 		.expect("analysis");
 	core.build(&GameRef::Id(id.clone()), None)
 		.expect("submit")
-		.wait()
+		.wait_bounded()
 		.expect("build");
 	let build = core
 		.library()
@@ -71,7 +75,12 @@ fn the_contract_items_work_together_end_to_end() {
 	)
 	.expect("attest");
 
-	let value = core.report(&id).expect("submit").wait().expect("report").0;
+	let value = core
+		.report(&id)
+		.expect("submit")
+		.wait_bounded()
+		.expect("report")
+		.0;
 	assert_eq!(value["level"], "C4");
 	let paths = ReportPaths {
 		json: value["paths"]["json"].as_str().expect("json path").into(),

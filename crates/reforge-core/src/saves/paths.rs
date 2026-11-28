@@ -5,6 +5,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
+use super::names::fold;
 use crate::error::{CoreError, ErrorCode};
 use crate::scan::is_link;
 use crate::user_path::{PathUse, screen};
@@ -35,12 +36,65 @@ fn open_error(err: &io::Error) -> CoreError {
 ///
 /// # Errors
 /// `RF-IO-004` with the fixed sentence of the refusal.
-#[cfg_attr(
-	not(test),
-	expect(dead_code, reason = "used by export and import (TASK-156, TASK-157)")
-)]
 pub(crate) fn user_path(raw: &Path, usage: PathUse) -> Result<PathBuf, CoreError> {
 	screen(raw, usage, ErrorCode::IO_ESCAPE)
+}
+
+/// The components of a canonicalised path as comparable text: the drive or share, then each
+/// name. A verbatim drive prefix and the plain drive prefix compare equal; on Windows the
+/// names are case-folded (D-22).
+fn comparable(path: &Path) -> Vec<String> {
+	use std::path::{Component, Prefix};
+
+	let fold_names = cfg!(windows);
+	path.components()
+		.filter_map(|c| {
+			let text = match c {
+				Component::Prefix(p) => match p.kind() {
+					Prefix::Disk(d) | Prefix::VerbatimDisk(d) => format!("{}:", char::from(d)),
+					_ => p.as_os_str().to_string_lossy().into_owned(),
+				},
+				Component::Normal(n) => n.to_string_lossy().into_owned(),
+				Component::RootDir | Component::CurDir | Component::ParentDir => return None,
+			};
+			Some(if fold_names { fold(&text) } else { text })
+		})
+		.collect()
+}
+
+/// True when `inner` is `outer` or lies under it, by components (D-22).
+pub(crate) fn is_inside(inner: &Path, outer: &Path) -> bool {
+	let (inner, outer) = (comparable(inner), comparable(outer));
+	inner.len() >= outer.len() && inner[..outer.len()] == outer[..]
+}
+
+/// On Windows the canonicalised parent of an export destination must be on a local drive
+/// (`VerbatimDisk`), never a share or a device path (D-23 step 7).
+///
+/// # Errors
+/// `RF-IO-004` when the prefix is anything else.
+#[cfg_attr(
+	not(windows),
+	allow(clippy::unnecessary_wraps, reason = "the check exists on Windows only")
+)]
+pub(crate) fn require_local_disk(canonical: &Path) -> Result<(), CoreError> {
+	#[cfg(windows)]
+	{
+		use std::path::{Component, Prefix};
+		let local = matches!(
+			canonical.components().next(),
+			Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::VerbatimDisk(_) | Prefix::Disk(_))
+		);
+		if !local {
+			return Err(CoreError::storage(
+				ErrorCode::IO_ESCAPE,
+				"the destination is not on a local drive",
+			));
+		}
+	}
+	#[cfg(not(windows))]
+	let _ = canonical;
+	Ok(())
 }
 
 /// Opens the regular file at `path` for reading and returns the handle and its length (D-24).

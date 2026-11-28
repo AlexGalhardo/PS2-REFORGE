@@ -10,12 +10,12 @@ use std::time::{Duration, SystemTime};
 use reforge_disc::GameId;
 
 use super::manifest::{BackupFile, BackupManifest, MANIFEST_FILE, MANIFEST_VERSION};
-use super::names::{BackupId, fold};
-use super::paths::{bounded, invalid_file, open_regular};
+use super::names::{BackupId, fold, plain_save_name};
+use super::paths::{bounded, invalid_file, is_inside, open_regular, require_local_disk, user_path};
 use super::scan::{ScannedFile, scan_saves};
 use super::{
-	BackupReason, BackupSummary, MAX_BACKUP_BYTES, MAX_BACKUP_FILES, MAX_MANIFEST_BYTES,
-	MAX_SAVE_FILE_BYTES,
+	BackupReason, BackupSummary, ExportSummary, MAX_BACKUP_BYTES, MAX_BACKUP_FILES,
+	MAX_MANIFEST_BYTES, MAX_SAVE_FILE_BYTES,
 };
 use crate::atomic::STALE_TEMP_AGE;
 use crate::atomic::copy::{
@@ -27,6 +27,7 @@ use crate::layout::create_private_dir;
 use crate::locks::{LockGuard, LockManager, LockName};
 use crate::scan::is_link;
 use crate::time::utc_now;
+use crate::user_path::PathUse;
 
 /// Retention when the setting cannot be read.
 const DEFAULT_RETENTION: usize = 5;
@@ -312,6 +313,105 @@ fn fill_backup(
 		created_at: now.to_owned(),
 		files: copied,
 		pruned: Vec::new(),
+	})
+}
+
+fn escape(why: &'static str) -> CoreError {
+	CoreError::storage(ErrorCode::IO_ESCAPE, why)
+}
+
+/// Copies one save file to a path the user chose (D-9, D-17, D-22, D-23).
+///
+/// # Errors
+/// `RF-IO-004` for a refused path, a name that fails the plain-name rule, or a destination
+/// inside the data directory; `RF-LIB-001`, `RF-LIB-006`; `RF-SAVE-001` for an unknown name;
+/// `RF-SAVE-002` when the destination exists and `overwrite` is not set (or appeared meanwhile);
+/// `RF-IO-007` when the destination is not a regular file; `RF-IO-003` on a full disk.
+pub(crate) fn export(
+	svc: &Services,
+	game: &GameId,
+	name: &str,
+	destination: &Path,
+	overwrite: bool,
+) -> Result<ExportSummary, CoreError> {
+	let dest = user_path(destination, PathUse::Create)?;
+	plain_save_name(name)?;
+	let _lock = lock_game(svc, game)?;
+	let scan = scan_saves(&svc.layout.saves_dir(game))?;
+	if !scan.files.iter().any(|f| f.name == name) {
+		return Err(CoreError::library(
+			ErrorCode::SAVE_NOT_FOUND,
+			"no such save file",
+		));
+	}
+
+	let file_name = dest
+		.file_name()
+		.ok_or_else(|| escape("the destination has no file name"))?
+		.to_owned();
+	let parent = dest
+		.parent()
+		.ok_or_else(|| escape("the destination has no folder"))?;
+	let canonical_parent = fs::canonicalize(parent)
+		.map_err(|e| CoreError::from_io(&e, "resolve the destination folder"))?;
+	require_local_disk(&canonical_parent)?;
+	let data = fs::canonicalize(svc.layout.root())
+		.map_err(|e| CoreError::from_io(&e, "resolve the data folder"))?;
+	if is_inside(&canonical_parent, &data) {
+		return Err(escape("the destination is inside the data folder"));
+	}
+	let target = canonical_parent.join(&file_name);
+	let mode = match fs::symlink_metadata(&target) {
+		Ok(m) if is_link(&m) || !m.is_file() => {
+			return Err(invalid_file("the destination is not a regular file"));
+		}
+		Ok(_) if !overwrite => {
+			return Err(CoreError::library(
+				ErrorCode::SAVE_EXISTS,
+				"the destination already exists",
+			));
+		}
+		Ok(_) => CommitMode::Replace,
+		Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+			if overwrite {
+				CommitMode::Replace
+			} else {
+				CommitMode::CreateNew
+			}
+		}
+		Err(e) => return Err(CoreError::from_io(&e, "inspect the destination")),
+	};
+
+	let ops = svc.saves_ops();
+	let (mut reader, _len) = svc.saves_open(
+		&svc.layout.saves_dir(game).join(name),
+		name,
+		MAX_SAVE_FILE_BYTES,
+	)?;
+	let staged = copy_staged_with(ops, &mut reader, &canonical_parent, MAX_SAVE_FILE_BYTES)?;
+	// A component swapped after the first check moves the temporary file elsewhere.
+	let staged_parent = staged.temp_path().parent().map(fs::canonicalize);
+	if !matches!(&staged_parent, Some(Ok(p)) if *p == canonical_parent) {
+		return Err(escape("the destination folder changed during the copy"));
+	}
+	let temp_name = staged
+		.temp_path()
+		.file_name()
+		.map_or_default(|n| n.to_string_lossy().into_owned());
+	let (size, sha256) = (staged.size(), staged.sha256().to_owned());
+	commit_staged_with(ops, staged, &target, mode).map_err(|e| {
+		if e.detail().is_none() {
+			e.with_detail(format!(
+				"a temporary file named {temp_name} may remain; delete it"
+			))
+		} else {
+			e
+		}
+	})?;
+	Ok(ExportSummary {
+		name: name.to_owned(),
+		size,
+		sha256,
 	})
 }
 

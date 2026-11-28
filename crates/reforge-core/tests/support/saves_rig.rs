@@ -143,16 +143,16 @@ pub struct TestFaults {
 	pub clock: Mutex<Option<String>>,
 	/// When set, the clock runs one second per call from 2026-11-28T12:00:00Z.
 	pub ticking: AtomicBool,
-	ticks: AtomicUsize,
+	pub ticks: AtomicUsize,
 	/// The nth open of a source fails (1-based; 0 never).
 	pub fail_open_at: AtomicUsize,
-	opens: AtomicUsize,
+	pub opens: AtomicUsize,
 	/// The nth wrapped reader fails on its first read (1-based; 0 never).
 	pub fail_read_at: AtomicUsize,
-	readers: AtomicUsize,
+	pub readers: AtomicUsize,
 	/// The nth commit fails (1-based; 0 never).
 	pub fail_commit_at: AtomicUsize,
-	commits: AtomicUsize,
+	pub commits: AtomicUsize,
 	/// A path created just before the next commit, as a racing process would.
 	pub race_before_commit: Mutex<Option<PathBuf>>,
 	/// Temporary files report a full disk after this many bytes.
@@ -262,5 +262,41 @@ impl Rig {
 		walk(&self.saves(), &self.saves(), &mut out);
 		out.sort();
 		out
+	}
+}
+
+/// Holds the game lock of `id` on another thread until dropped, as a running game would.
+pub struct LockHolder {
+	release: Option<std::sync::mpsc::Sender<()>>,
+	thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl LockHolder {
+	pub fn hold(data_dir: &Path, id: &GameId) -> Self {
+		let (release, wait) = std::sync::mpsc::channel::<()>();
+		let (held_tx, held_rx) = std::sync::mpsc::channel::<()>();
+		let (dir, id) = (data_dir.to_path_buf(), id.clone());
+		let thread = std::thread::spawn(move || {
+			let layout = reforge_core::DataDirLayout::new(dir);
+			let _guard = reforge_core::LockManager::new(&layout)
+				.acquire(&reforge_core::LockName::Game(id))
+				.expect("hold the game lock");
+			held_tx.send(()).expect("announce");
+			let _ = wait.recv();
+		});
+		held_rx.recv().expect("the lock is held");
+		Self {
+			release: Some(release),
+			thread: Some(thread),
+		}
+	}
+}
+
+impl Drop for LockHolder {
+	fn drop(&mut self) {
+		drop(self.release.take());
+		if let Some(t) = self.thread.take() {
+			let _ = t.join();
+		}
 	}
 }

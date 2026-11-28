@@ -64,6 +64,9 @@ pub(crate) fn plain_save_name(name: &str) -> Result<(), CoreError> {
 	if name.ends_with(['.', ' ']) {
 		return Err(refused("the name ends with a dot or a space"));
 	}
+	if name.contains("..") {
+		return Err(refused("the name holds two dots in a row"));
+	}
 	if is_device_name(name) {
 		return Err(refused("the name is a Windows device name"));
 	}
@@ -243,6 +246,8 @@ mod tests {
 			".",
 			"..",
 			".hidden",
+			"a..b",
+			"\u{1e7f0}..0",
 			"a.",
 			"a ",
 			"a/b",

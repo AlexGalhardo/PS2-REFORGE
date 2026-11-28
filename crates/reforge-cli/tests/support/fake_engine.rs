@@ -198,10 +198,15 @@ impl Engine for FakeEngine {
 
 	fn prepare(
 		&self,
-		_req: &PrepareRequest,
+		req: &PrepareRequest,
 		dirs: &EngineDirs,
 		ctx: &mut RunCtx<'_>,
 	) -> Result<EngineStatus, EngineError> {
+		if req.offline && !self.prepared.load(Ordering::SeqCst) {
+			return Err(EngineError::Offline(
+				"the snapshot must be downloaded".into(),
+			));
+		}
 		ctx.sink.emit(EngineEvent::DownloadProgress {
 			item: "fork".into(),
 			bytes_done: 10,

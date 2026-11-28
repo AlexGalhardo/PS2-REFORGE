@@ -338,7 +338,7 @@ impl Backend for CoreBackend {
 					code: Some("RF-LIB-004".to_owned()),
 					message: format!("no such build: {raw}"),
 					hint: hint_for("RF-LIB-004").map(str::to_owned),
-					exit_code: reforge_core::exit_code_for("RF-LIB-004").unwrap_or(1),
+					exit_code: reforge_core::exit_code_for("RF-LIB-004").unwrap_or(22),
 					kind: ErrorKind::Failed,
 				})
 			})

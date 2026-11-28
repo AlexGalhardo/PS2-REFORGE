@@ -1,0 +1,461 @@
+use std::time::Duration;
+
+use reforge_core::GameId;
+use serde_json::json;
+
+use super::*;
+use crate::args::{Action, parse};
+use crate::backend::{ConfigEntryView, DoctorView, NotWiredBackend};
+
+struct Fixed;
+impl Clock for Fixed {
+	fn elapsed(&self) -> Duration {
+		Duration::ZERO
+	}
+}
+
+struct Fake {
+	events: Vec<Value>,
+	job: Result<(), BackendError>,
+	doc: Result<Value, BackendError>,
+}
+
+impl Fake {
+	fn new() -> Self {
+		Self {
+			events: Vec::new(),
+			job: Ok(()),
+			doc: Ok(json!({})),
+		}
+	}
+
+	fn emit(&self, sink: &mut dyn EventSink) -> Result<(), BackendError> {
+		for e in &self.events {
+			sink.event(e);
+		}
+		self.job.clone()
+	}
+}
+
+impl Backend for Fake {
+	fn config_get(&self, _: &str, _: Option<&GameId>) -> Result<ConfigEntryView, BackendError> {
+		Err(BackendError::not_wired("config get"))
+	}
+	fn config_set(
+		&self,
+		_: &str,
+		_: &str,
+		_: Option<&GameId>,
+	) -> Result<ConfigEntryView, BackendError> {
+		Err(BackendError::not_wired("config set"))
+	}
+	fn config_list(&self, _: Option<&GameId>) -> Result<Vec<ConfigEntryView>, BackendError> {
+		Err(BackendError::not_wired("config list"))
+	}
+	fn doctor(&self) -> Result<DoctorView, BackendError> {
+		Err(BackendError::not_wired("doctor"))
+	}
+	fn library_list(&self) -> Result<Value, BackendError> {
+		self.doc.clone()
+	}
+	fn library_remove(&self, game: &str) -> Result<Value, BackendError> {
+		Ok(json!({ "removed": game }))
+	}
+	fn identify(&self, _: &str, sink: &mut dyn EventSink) -> Result<(), BackendError> {
+		self.emit(sink)
+	}
+	fn build(&self, _: &str, sink: &mut dyn EventSink) -> Result<(), BackendError> {
+		self.emit(sink)
+	}
+}
+
+fn ev(name: &str) -> Value {
+	json!({ "event": name, "schema_version": 1, "ts": "2026-11-28T12:00:00Z",
+		"job_id": "job-1", "game_id": null })
+}
+
+fn with(name: &str, extra: &Value) -> Value {
+	let mut e = ev(name);
+	if let (Some(base), Some(more)) = (e.as_object_mut(), extra.as_object()) {
+		base.extend(more.clone());
+	}
+	e
+}
+
+fn failed(code: Option<&str>, exit_code: i32) -> BackendError {
+	BackendError {
+		code: code.map(str::to_owned),
+		message: "m".to_owned(),
+		hint: None,
+		exit_code,
+		kind: ErrorKind::Failed,
+	}
+}
+
+struct Ran {
+	status: ExitStatus,
+	out: String,
+	err: String,
+}
+
+fn exec(words: &[&str], backend: &dyn Backend) -> Ran {
+	let argv: Vec<String> = words.iter().map(|s| (*s).to_owned()).collect();
+	let (mut out, mut err) = (Vec::new(), Vec::new());
+	let clock = Fixed;
+	let mut streams = Streams {
+		out: &mut out,
+		err: &mut err,
+		out_color: false,
+		err_color: false,
+		terminal: false,
+		clock: &clock,
+	};
+	let status = match parse(&argv) {
+		Ok(Action::Command(inv)) => run(&inv, backend, &mut streams),
+		Ok(Action::Help) => help(&mut streams),
+		Ok(Action::Version { json }) => version(json, &mut streams),
+		Err(e) => usage_failure(&argv, &e, &mut streams),
+	};
+	Ran {
+		status,
+		out: String::from_utf8(out).unwrap(),
+		err: String::from_utf8(err).unwrap(),
+	}
+}
+
+fn lines(text: &str) -> Vec<Value> {
+	text.lines()
+		.map(|l| serde_json::from_str(l).unwrap())
+		.collect()
+}
+
+#[test]
+fn not_wired_is_stderr_only_in_both_modes() {
+	for args in [
+		&["identify", "d.iso"][..],
+		&["--json", "identify", "d.iso"],
+		&["--json", "doctor"],
+		&["config", "list"],
+	] {
+		let r = exec(args, &NotWiredBackend);
+		assert_eq!(r.status, ExitStatus::Failure, "{args:?}");
+		assert_eq!(r.out, "", "{args:?}");
+		assert!(
+			r.err
+				.starts_with("RF-CLI-001: command not implemented yet: "),
+			"{}",
+			r.err
+		);
+	}
+}
+
+#[test]
+fn a_json_job_stream_is_written_and_ends_with_the_result() {
+	let mut fake = Fake::new();
+	fake.events = vec![
+		ev("job.started"),
+		ev("job.progress"),
+		with(
+			"job.finished",
+			&json!({ "state": "succeeded", "result": { "serial": "X" } }),
+		),
+	];
+	let r = exec(&["--json", "identify", "d.iso"], &fake);
+	assert_eq!(r.status, ExitStatus::Success);
+	assert_eq!(r.err, "");
+	let got = lines(&r.out);
+	assert_eq!(got.len(), 3);
+	assert_eq!(got[2]["result"]["serial"], "X");
+}
+
+#[test]
+fn quiet_json_drops_only_progress_and_log() {
+	let mut fake = Fake::new();
+	fake.events = vec![
+		ev("job.started"),
+		ev("job.progress"),
+		ev("job.log"),
+		ev("build.stage"),
+		with(
+			"job.finished",
+			&json!({ "state": "succeeded", "result": null }),
+		),
+	];
+	let r = exec(&["--json", "--quiet", "build", "SLUS-21672"], &fake);
+	let names: Vec<String> = lines(&r.out)
+		.iter()
+		.map(|e| e["event"].as_str().unwrap().to_owned())
+		.collect();
+	assert_eq!(names, ["job.started", "build.stage", "job.finished"]);
+}
+
+#[test]
+fn a_human_job_prints_the_result_block_on_stdout() {
+	let mut fake = Fake::new();
+	fake.events = vec![
+		ev("job.started"),
+		with("job.log", &json!({ "level": "info", "message": "hidden" })),
+		with("job.log", &json!({ "level": "warn", "message": "careful" })),
+		with(
+			"job.finished",
+			&json!({ "state": "succeeded", "result": { "serial": "X" } }),
+		),
+	];
+	let r = exec(&["identify", "d.iso"], &fake);
+	assert_eq!(r.status, ExitStatus::Success);
+	assert_eq!(r.out, "serial  X\n");
+	assert_eq!(r.err, "warn: careful\n");
+	let r = exec(&["--verbose", "identify", "d.iso"], &fake);
+	assert_eq!(r.err, "info: hidden\nwarn: careful\n");
+	let r = exec(&["--quiet", "identify", "d.iso"], &fake);
+	assert_eq!(r.err, "");
+	assert_eq!(r.out, "serial  X\n");
+}
+
+#[test]
+fn human_progress_is_throttled_and_hostile_text_is_escaped() {
+	let mut fake = Fake::new();
+	let progress = with(
+		"job.progress",
+		&json!({ "percent": 50.0, "message": "half\u{1b}[2J" }),
+	);
+	fake.events = vec![
+		ev("job.started"),
+		progress.clone(),
+		progress,
+		with(
+			"job.finished",
+			&json!({ "state": "succeeded", "result": null }),
+		),
+	];
+	let r = exec(&["identify", "d.iso"], &fake);
+	// The fixed clock never advances, so only the first update shows.
+	assert_eq!(r.err, "half\\u{1b}[2J (50%)\n");
+	assert_eq!(r.out, "");
+}
+
+#[test]
+fn a_failed_job_renders_once_in_each_mode() {
+	let mut fake = Fake::new();
+	fake.events = vec![
+		ev("job.started"),
+		with(
+			"job.failed",
+			&json!({ "code": "RF-DISC-003", "message": "not a PS2 disc", "exit_code": 12 }),
+		),
+	];
+	fake.job = Err(BackendError {
+		message: "not a PS2 disc".to_owned(),
+		..failed(Some("RF-DISC-003"), 12)
+	});
+	let r = exec(&["--json", "identify", "d.iso"], &fake);
+	assert_eq!(r.status, ExitStatus::NotPs2Disc);
+	assert_eq!(lines(&r.out).len(), 2);
+	assert_eq!(r.err, "");
+	let r = exec(&["identify", "d.iso"], &fake);
+	assert_eq!(r.status, ExitStatus::NotPs2Disc);
+	assert_eq!(r.err, "error: not a PS2 disc [RF-DISC-003]\n");
+	assert_eq!(r.out, "");
+}
+
+#[test]
+fn a_job_error_without_a_failed_event_becomes_a_document_or_text() {
+	let mut fake = Fake::new();
+	fake.job = Err(BackendError {
+		message: "engine not prepared".to_owned(),
+		hint: Some("run reforge engine prepare".to_owned()),
+		..failed(Some("RF-ENGINE-001"), 20)
+	});
+	let r = exec(&["--json", "build", "SLUS-21672"], &fake);
+	assert_eq!(r.status, ExitStatus::EngineNotPrepared);
+	let doc = &lines(&r.out)[0];
+	assert_eq!(doc["ok"], false);
+	assert_eq!(doc["error"]["code"], "RF-ENGINE-001");
+	assert_eq!(doc["error"]["exit_code"], 20);
+	assert_eq!(doc["error"]["hint"], "run reforge engine prepare");
+	assert_eq!(r.err, "");
+	let r = exec(&["build", "SLUS-21672"], &fake);
+	assert_eq!(
+		r.err,
+		"error: engine not prepared [RF-ENGINE-001]\nhint: run reforge engine prepare\n"
+	);
+	assert_eq!(r.out, "");
+}
+
+#[test]
+fn every_table_exit_code_converts_and_unknown_codes_fall_back_to_failure() {
+	for status in ExitStatus::ALL.into_iter().skip(1) {
+		let mut fake = Fake::new();
+		fake.job = Err(failed(None, i32::from(status.code())));
+		assert_eq!(exec(&["build", "SLUS-21672"], &fake).status, status);
+	}
+	for code in [0, 3, -1, 99, 256] {
+		let mut fake = Fake::new();
+		fake.job = Err(failed(None, code));
+		let r = exec(&["--json", "build", "SLUS-21672"], &fake);
+		assert_eq!(r.status, ExitStatus::Failure, "{code}");
+		assert_eq!(lines(&r.out)[0]["error"]["exit_code"], 1);
+	}
+}
+
+#[test]
+fn a_cancelled_job_exits_40() {
+	let mut fake = Fake::new();
+	fake.events = vec![
+		ev("job.started"),
+		with(
+			"job.finished",
+			&json!({ "state": "cancelled", "result": null }),
+		),
+	];
+	let r = exec(&["--json", "build", "SLUS-21672"], &fake);
+	assert_eq!(r.status, ExitStatus::Cancelled);
+	assert_eq!(lines(&r.out).len(), 2);
+	assert_eq!(r.err, "");
+	let r = exec(&["build", "SLUS-21672"], &fake);
+	assert_eq!(r.status, ExitStatus::Cancelled);
+	assert_eq!(r.err, "cancelled\n");
+}
+
+#[test]
+fn a_stream_without_a_terminal_event_is_an_error() {
+	let mut fake = Fake::new();
+	fake.events = vec![ev("job.started")];
+	let r = exec(&["--json", "build", "SLUS-21672"], &fake);
+	assert_eq!(r.status, ExitStatus::Failure);
+	assert!(r.err.contains("without a terminal event"));
+}
+
+#[test]
+fn an_invalid_event_is_reported_not_swallowed() {
+	let mut fake = Fake::new();
+	fake.events = vec![json!({ "event": "job.started" })];
+	let r = exec(&["--json", "build", "SLUS-21672"], &fake);
+	assert_eq!(r.status, ExitStatus::Failure);
+	assert_eq!(r.out, "");
+	assert!(r.err.contains("invalid event"), "{}", r.err);
+}
+
+#[test]
+fn one_document_commands_in_both_modes() {
+	let mut fake = Fake::new();
+	fake.doc = Ok(json!([{ "id": "SLUS-21672", "state": "built" }]));
+	let r = exec(&["--json", "library", "list"], &fake);
+	let doc = &lines(&r.out)[0];
+	assert_eq!(doc["schema_version"], 1);
+	assert_eq!(doc["ok"], true);
+	assert_eq!(doc["data"][0]["id"], "SLUS-21672");
+	let r = exec(&["library", "list"], &fake);
+	assert_eq!(r.out, "ID          STATE\nSLUS-21672  built\n");
+}
+
+#[test]
+fn a_one_document_failure_is_a_json_document_or_stderr_text() {
+	let mut fake = Fake::new();
+	fake.doc = Err(failed(Some("RF-IO-001"), 30));
+	let r = exec(&["--json", "library", "list"], &fake);
+	assert_eq!(r.status, ExitStatus::Io);
+	assert_eq!(lines(&r.out)[0]["error"]["code"], "RF-IO-001");
+	let r = exec(&["library", "list"], &fake);
+	assert_eq!(r.status, ExitStatus::Io);
+	assert_eq!(r.out, "");
+	assert!(r.err.starts_with("error: m [RF-IO-001]"));
+}
+
+#[test]
+fn library_remove_never_prompts_and_needs_yes() {
+	let fake = Fake::new();
+	for args in [
+		&["library", "remove", "SLUS-21672"][..],
+		&["--json", "library", "remove", "SLUS-21672"],
+		&["--quiet", "library", "remove", "SLUS-21672"],
+	] {
+		let r = exec(args, &fake);
+		assert_eq!(r.status, ExitStatus::Usage, "{args:?}");
+		assert!(r.err.contains("RF-CFG-004") || r.out.contains("RF-CFG-004"));
+	}
+	let r = exec(
+		&["--json", "library", "remove", "SLUS-21672", "--yes"],
+		&fake,
+	);
+	assert_eq!(r.status, ExitStatus::Success);
+	assert_eq!(lines(&r.out)[0]["data"]["removed"], "SLUS-21672");
+}
+
+#[test]
+fn usage_failures_by_mode() {
+	let r = exec(&["frobnicate"], &NotWiredBackend);
+	assert_eq!(r.status, ExitStatus::Usage);
+	assert_eq!(r.out, "");
+	assert_eq!(
+		r.err,
+		"error: unknown command: frobnicate [RF-CFG-004]\nhint: Try 'reforge --help' for usage.\n"
+	);
+	let r = exec(&["--json", "frobnicate"], &NotWiredBackend);
+	assert_eq!(r.status, ExitStatus::Usage);
+	assert_eq!(r.err, "");
+	let doc = &lines(&r.out)[0];
+	assert_eq!(doc["ok"], false);
+	assert_eq!(doc["error"]["code"], "RF-CFG-004");
+	assert_eq!(doc["error"]["exit_code"], 2);
+	let r = exec(&["--verbose", "--quiet", "doctor"], &NotWiredBackend);
+	assert_eq!(r.status, ExitStatus::Usage);
+}
+
+#[test]
+fn environment_failures_use_the_registry_code_and_exit_2() {
+	let error = crate::env::EnvError {
+		code: "RF-CFG-002",
+		message: "REFORGE_OFFLINE must be 1, true, 0 or false, got 'x'".to_owned(),
+	};
+	let (mut out, mut err) = (Vec::new(), Vec::new());
+	let clock = Fixed;
+	let mut streams = Streams {
+		out: &mut out,
+		err: &mut err,
+		out_color: false,
+		err_color: false,
+		terminal: false,
+		clock: &clock,
+	};
+	assert_eq!(env_failure(&error, true, &mut streams), ExitStatus::Usage);
+	let doc: Value = serde_json::from_slice(&out).unwrap();
+	assert_eq!(doc["error"]["code"], "RF-CFG-002");
+	assert_eq!(err.len(), 0);
+}
+
+#[test]
+fn help_and_version() {
+	let r = exec(&["--help"], &NotWiredBackend);
+	assert_eq!(r.out, commands::render_help());
+	let r = exec(&["--version"], &NotWiredBackend);
+	assert_eq!(r.out, format!("reforge {}\n", env!("CARGO_PKG_VERSION")));
+	let r = exec(&["--version", "--json"], &NotWiredBackend);
+	let doc = &lines(&r.out)[0];
+	assert_eq!(doc["data"]["version"], env!("CARGO_PKG_VERSION"));
+	assert_eq!(doc["data"]["schemas"]["event"], 1);
+}
+
+#[test]
+fn a_broken_output_stream_gives_exit_30() {
+	struct Broken;
+	impl Write for Broken {
+		fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+			Err(io::Error::other("closed"))
+		}
+		fn flush(&mut self) -> io::Result<()> {
+			Ok(())
+		}
+	}
+	let (mut out, mut err) = (Broken, Vec::new());
+	let clock = Fixed;
+	let mut streams = Streams {
+		out: &mut out,
+		err: &mut err,
+		out_color: false,
+		err_color: false,
+		terminal: false,
+		clock: &clock,
+	};
+	assert_eq!(version(false, &mut streams), ExitStatus::Io);
+}

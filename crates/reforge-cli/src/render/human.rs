@@ -1,8 +1,11 @@
 //! Human output (SDD-050 section 5.3): aligned blocks and tables, sizes, durations, errors,
 //! colour and the progress throttle. Everything returns strings or takes injected inputs.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
+
+use serde_json::Value;
 
 use super::ErrorReport;
 
@@ -106,6 +109,53 @@ pub fn table(headers: &[&str], rows: &[Vec<String>]) -> String {
 		out.push('\n');
 	}
 	out
+}
+
+/// A JSON value as text for people: an object becomes a key-value block, an array of objects a
+/// table (columns are the sorted union of keys), an array of scalars one line per item.
+/// Nested values are shown as compact JSON.
+#[must_use]
+pub fn value_text(value: &Value) -> String {
+	match value {
+		Value::Object(map) => {
+			let pairs: Vec<(&str, String)> = map
+				.iter()
+				.map(|(k, v)| (k.as_str(), scalar_text(v)))
+				.collect();
+			key_value_block(&pairs)
+		}
+		Value::Array(items) if !items.is_empty() && items.iter().all(Value::is_object) => {
+			let keys: BTreeSet<&str> = items
+				.iter()
+				.filter_map(Value::as_object)
+				.flat_map(|o| o.keys().map(String::as_str))
+				.collect();
+			let headers: Vec<String> = keys.iter().map(|k| k.to_uppercase()).collect();
+			let header_refs: Vec<&str> = headers.iter().map(String::as_str).collect();
+			let rows: Vec<Vec<String>> = items
+				.iter()
+				.map(|item| {
+					keys.iter()
+						.map(|k| item.get(*k).map_or_else(String::new, scalar_text))
+						.collect()
+				})
+				.collect();
+			table(&header_refs, &rows)
+		}
+		Value::Array(items) => items
+			.iter()
+			.map(|v| sanitize(&scalar_text(v)) + "\n")
+			.collect(),
+		other => sanitize(&scalar_text(other)) + "\n",
+	}
+}
+
+fn scalar_text(value: &Value) -> String {
+	match value {
+		Value::String(s) => s.clone(),
+		Value::Null => "-".to_owned(),
+		other => other.to_string(),
+	}
 }
 
 /// Binary units with one decimal below 100, none from 100 up: `512 B`, `1.5 KiB`, `112 GiB`.
@@ -270,6 +320,23 @@ mod tests {
 			t,
 			"KEY          VALUE  NOTE\nrun.scale    1\nrun.backend  auto   not yet applied\n"
 		);
+	}
+
+	#[test]
+	fn value_text_object_array_and_scalars() {
+		use serde_json::json;
+		assert_eq!(
+			value_text(&json!({ "removed": "SLUS-21672", "n": 2, "none": null })),
+			"n        2\nnone     -\nremoved  SLUS-21672\n"
+		);
+		assert_eq!(
+			value_text(&json!([{ "id": "a", "state": "built" }, { "id": "b" }])),
+			"ID  STATE\na   built\nb\n"
+		);
+		assert_eq!(value_text(&json!(["x", 3])), "x\n3\n");
+		assert_eq!(value_text(&json!("plain")), "plain\n");
+		assert_eq!(value_text(&json!({ "o": { "a": 1 } })), "o  {\"a\":1}\n");
+		assert_eq!(value_text(&json!([])), "");
 	}
 
 	#[test]

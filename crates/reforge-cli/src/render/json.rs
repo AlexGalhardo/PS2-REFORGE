@@ -11,14 +11,14 @@ use super::{ErrorReport, SCHEMA_VERSION};
 ///
 /// `serde_json` escapes quotes, backslashes and every control character, so a hostile message
 /// cannot add a line break or break out of its string.
-fn write_document(out: &mut impl Write, document: &Value) -> io::Result<()> {
+fn write_document(out: &mut (impl Write + ?Sized), document: &Value) -> io::Result<()> {
 	serde_json::to_writer(&mut *out, document).map_err(io::Error::from)?;
 	out.write_all(b"\n")?;
 	out.flush()
 }
 
 /// `{ "schema_version": 1, "ok": true, "data": ... }`.
-pub fn write_success(out: &mut impl Write, data: &Value) -> io::Result<()> {
+pub fn write_success(out: &mut (impl Write + ?Sized), data: &Value) -> io::Result<()> {
 	write_document(
 		out,
 		&json!({ "schema_version": SCHEMA_VERSION, "ok": true, "data": data }),
@@ -26,7 +26,7 @@ pub fn write_success(out: &mut impl Write, data: &Value) -> io::Result<()> {
 }
 
 /// `{ "schema_version": 1, "ok": false, "error": { code, message, hint, exit_code } }`.
-pub fn write_error(out: &mut impl Write, error: &ErrorReport) -> io::Result<()> {
+pub fn write_error(out: &mut (impl Write + ?Sized), error: &ErrorReport) -> io::Result<()> {
 	write_document(
 		out,
 		&json!({
@@ -55,7 +55,7 @@ fn schemas() -> Value {
 }
 
 /// The `--version --json` document (EPIC-005 decision D-12).
-pub fn write_version(out: &mut impl Write, version: &str) -> io::Result<()> {
+pub fn write_version(out: &mut (impl Write + ?Sized), version: &str) -> io::Result<()> {
 	write_success(out, &json!({ "version": version, "schemas": schemas() }))
 }
 

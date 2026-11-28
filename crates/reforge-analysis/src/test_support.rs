@@ -443,6 +443,79 @@ impl ElfBuilder {
 	}
 }
 
+/// Builds a synthetic IOP module (see the layout notes in `iop.rs`).
+#[derive(Debug, Clone)]
+pub struct IopModuleBuilder {
+	name: String,
+	version: u16,
+	text: Vec<u32>,
+	data: Vec<u8>,
+	bss: u32,
+}
+
+impl IopModuleBuilder {
+	/// Module with `name` and `version` (`major << 8 | minor`), no code.
+	#[must_use]
+	pub fn new(name: &str, version: u16) -> Self {
+		Self {
+			name: name.to_owned(),
+			version,
+			text: Vec::new(),
+			data: Vec::new(),
+			bss: 0,
+		}
+	}
+
+	/// Sets the code words.
+	#[must_use]
+	pub fn text(mut self, words: &[u32]) -> Self {
+		self.text = words.to_vec();
+		self
+	}
+
+	/// Sets the initialised data.
+	#[must_use]
+	pub fn data(mut self, data: &[u8]) -> Self {
+		self.data = data.to_vec();
+		self
+	}
+
+	/// Sets the zero-initialised size.
+	#[must_use]
+	pub fn bss(mut self, bss: u32) -> Self {
+		self.bss = bss;
+		self
+	}
+
+	/// Builds the module file.
+	#[must_use]
+	pub fn build(&self) -> Vec<u8> {
+		let text_len = len32(&words_to_bytes(&self.text));
+		let mut info = Vec::new();
+		for v in [0, 0, 0, text_len, len32(&self.data), self.bss] {
+			info.extend_from_slice(&u32::to_le_bytes(v));
+		}
+		info.extend_from_slice(&self.version.to_le_bytes());
+		info.extend_from_slice(self.name.as_bytes());
+		info.push(0);
+		let mut b = ElfBuilder::new()
+			.file_type(crate::iop::layout::ET_IOPMOD)
+			.entry(0)
+			.exec_segment(0, &self.text);
+		if !self.data.is_empty() || self.bss > 0 {
+			b = b.data_segment(text_len, &self.data, self.bss);
+		}
+		b.section(
+			crate::iop::layout::SECTION_NAME,
+			crate::iop::layout::SHT_IOPMOD,
+			0,
+			0,
+			&info,
+		)
+		.build()
+	}
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;

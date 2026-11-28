@@ -190,7 +190,7 @@ fn check_table(
 }
 
 /// Replaces non-printable bytes and caps the length.
-fn sanitise_name(raw: &[u8], max_len: usize) -> String {
+pub(crate) fn sanitise_name(raw: &[u8], max_len: usize) -> String {
 	raw.iter()
 		.take(max_len)
 		.map(|&b| {

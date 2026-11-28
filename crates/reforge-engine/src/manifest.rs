@@ -578,7 +578,7 @@ mod tests {
 		] {
 			assert!(cmd_metacharacter(Path::new(bad)).is_some(), "{bad}");
 		}
-		assert!(cmd_metacharacter(Path::new(r"C:\Users\a b\x-1_2.tmp")).is_none());
+		assert!(cmd_metacharacter(Path::new(r"Z:\Users\a b\x-1_2.tmp")).is_none());
 	}
 
 	#[test]

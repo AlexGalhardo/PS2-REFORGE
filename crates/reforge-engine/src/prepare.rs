@@ -556,9 +556,9 @@ mod tests {
 	#[test]
 	fn curl_failure_detail_scrubs_unknown_absolute_paths() {
 		let stderr = vec![
-			r"curl: (23) cannot write C:\Users\Jos{FFFD}\AppData\x.part: Permission denied"
+			r"curl: (23) cannot write Z:\Users\Jos{FFFD}\AppData\x.part: Permission denied"
 				.replace("{FFFD}", "\u{fffd}"),
-			r"retry C:/Users/someone/dl and 'D:\other dir\f' failed".to_owned(),
+			r"retry Z:/Users/someone/dl and 'D:\other dir\f' failed".to_owned(),
 			r"unc \\?\C:\a\b and \\server\share\f here".to_owned(),
 			"open /home/someone/.cache/f.part: No such file".to_owned(),
 			"see https://example.org/path and and/or".to_owned(),

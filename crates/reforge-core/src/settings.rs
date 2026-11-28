@@ -470,7 +470,8 @@ impl SettingsStore {
 	/// A store that reads `REFORGE_OFFLINE` from the process environment.
 	///
 	/// # Errors
-	/// `RF-CFG-002` when `REFORGE_OFFLINE` has a value other than `1`, `true`, `0`, `false`.
+	/// `RF-CFG-002` when `REFORGE_OFFLINE` has a value other than `1`, `true`, `0`, `false`
+	/// (an empty value counts as unset).
 	pub fn new(layout: &DataDirLayout, offline_flag: bool) -> Result<Self, CoreError> {
 		let env = std::env::var("REFORGE_OFFLINE").ok();
 		Self::with_env(layout, offline_flag, env.as_deref())
@@ -486,7 +487,7 @@ impl SettingsStore {
 		env_offline: Option<&str>,
 	) -> Result<Self, CoreError> {
 		let from_env = match env_offline {
-			None | Some("0" | "false") => false,
+			None | Some("" | "0" | "false") => false,
 			Some("1" | "true") => true,
 			Some(_) => {
 				return Err(CoreError::config(
@@ -894,7 +895,7 @@ mod tests {
 				Source::Default
 			);
 		}
-		for env in [None, Some("0"), Some("false")] {
+		for env in [None, Some(""), Some("0"), Some("false")] {
 			let s = SettingsStore::with_env(&rig.layout, false, env).expect("store");
 			assert!(!s.is_offline());
 			assert_eq!(

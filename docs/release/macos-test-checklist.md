@@ -41,7 +41,7 @@ Open Terminal in the extracted folder (`cd ~/Downloads/ps2-reforge-X.Y.Z`).
 | 3.2 | `./reforge --help` | prints the command list |
 | 3.3 | `./reforge doctor` then `echo $?` | prints the checks without a crash; record the exit code |
 | 3.4 | `./reforge engine status` | prints a state. Today the engine is not available on macOS: record the state and the error code (if any) as printed |
-| 3.5 | `./reforge engine prepare` then `echo $?` | **Expected: a clear refusal with code `RF-ENGINE-001`** once the planned patch (`TASK-466`) is in. Before it, the command may print `prepared` with `tools_ok false`: record which, as a known gap, not as a failure of this session. Never run `build` or `run` |
+| 3.5 | `REFORGE_OFFLINE=1 ./reforge engine prepare` then `echo $?` (offline, so that nothing can be downloaded) | **Expected: a clear refusal with code `RF-ENGINE-001`** once the planned patch (`TASK-466`) is in. Before it, the command may print `prepared` with `tools_ok false`: record which, as a known gap, not as a failure of this session. Never run `build` or `run` |
 
 ## 4. The launcher
 

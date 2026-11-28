@@ -9,7 +9,9 @@ pub mod ext_data;
 pub mod gate;
 pub mod ini;
 pub mod limits;
+pub mod model;
 pub mod notice;
+pub mod target;
 pub mod textin;
 
 pub use chart::{SongChart, parse_chart};

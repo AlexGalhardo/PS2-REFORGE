@@ -7,7 +7,7 @@
 - The navbar and the documentation shell (header, sidebar, mobile drawer, table of contents, search dialog, theme toggle, page pager) are copied and adapted from the owner's own Stuarty documentation site (`stuarty/site`, MIT, same owner; section 6.2). The site does not depend on that repository.
 - The visual identity is the chosen launcher design system B (`docs/design/design-system-b.md`): its tokens become CSS variables, light and dark (the high-contrast set is carried too). The owner-chosen logo (light and dark versions) is in the navbar through one `Logo` component, and `site/public/brand/` holds the logo and favicons.
 - The site is honest about the state of the project: nothing is playable yet, no release exists, and every page that describes a feature says "planned" until the feature exists. It ships no game, no BIOS, no PlayStation logo or controller symbol, and no tracking.
-- Fifteen tasks in the block `TASK-390` to `TASK-409` (`TASK-390` to `TASK-404`, all delivered on the branch); five identifiers are spare. No crate, SDD or contract changes.
+- Fifteen tasks in the block `TASK-390` to `TASK-409` (`TASK-390` to `TASK-404`, and `TASK-409`, delivered on the branches); four identifiers are spare. No crate, SDD or contract changes.
 - The first tasks (`TASK-390` to `TASK-400`) were implemented together with this plan on the branch `epic/022-website`; their evidence is in section 14.
 
 ## 1. Metadata
@@ -27,7 +27,7 @@
 | Branch | `epic/022-website` from `release/v0.4.0` |
 | Target release | `v0.5.0` (planned; the site is not part of the product artifacts) |
 | Wave | Not assigned; independent of every Rust epic |
-| Task identifier block | `TASK-390` to `TASK-409` (`TASK-390` to `TASK-404` used; `TASK-405` to `TASK-409` spare) |
+| Task identifier block | `TASK-390` to `TASK-409` (`TASK-390` to `TASK-404` and `TASK-409` used; `TASK-405` to `TASK-408` are used or spare as recorded by the landing redesign) |
 
 ## 2. Objective
 
@@ -62,6 +62,7 @@ No functional requirement of the product is closed by this epic. The site docume
 - Pages deployment workflow (`TASK-398`) and the pull request check workflow plus a link checker script (`TASK-399`).
 - Accessibility and performance pass with measured Lighthouse results (`TASK-400`).
 - Logo, favicon, repository links and the README (`TASK-401` to `TASK-404`).
+- A changelog page, `/changelog/`, rendered at build time from the repository `CHANGELOG.md` (`TASK-409`).
 
 ### 5.2 Out of scope
 
@@ -196,6 +197,7 @@ Task rules: one objective, one independent commit, an exact verification command
 | `TASK-402` | Favicon and touch icon from the chip and anvil tile (white on dark; the sparkle inside the chip is painted out) | `site/public/brand/favicon-*.png`, `apple-touch-icon.png`, `docs/assets/brand/icon-512.png`, `site/src/layouts/Base.astro` | `bun run build`; the built head links the three icons | icons present and legible at 32 px |
 | `TASK-403` | Repository renamed to `AlexGalhardo/PS2-REFORGE`: update the links; keep the base path in one constant | `Cargo.toml`, `.github/ISSUE_TEMPLATE/config.yml`, `site/site.config.json`, `site/src/lib/site.ts`, `site/content/docs/*.md` | `bun run check:built && bun run check:links` | no link to the old lower-case repository path remains outside the CHANGELOG (which redirects) |
 | `TASK-404` | Rewrite `README.md` in English with the logo, badges and alert blocks | `README.md` | `bunx markdownlint-cli2@0.24.2 --config .markdownlint.jsonc README.md` | 0 errors; claims match the roadmap and the compatibility matrix |
+| `TASK-409` | Changelog page and navbar link: parse `CHANGELOG.md` at build time (never copied; a missing or malformed file fails the build), render releases with a sticky release index, per-version anchors and commit links; only https links, no raw HTML; add the page to the sitemap and `CHANGELOG.md` to the `site.yml` path filter | `site/src/lib/changelog.ts`, `site/src/pages/changelog.astro`, `site/src/components/ChangelogInline.astro`, `site/src/components/header.tsx`, `site/src/components/mobile-nav.tsx`, `site/scripts/check-changelog.ts`, `.github/workflows/site.yml` | `bun run check:changelog && bun run build && bun run check:built && bun run check:links` | parser tests pass (order, bullets, link definitions, failures); the built page lists every release of the file; no new host in `check-built` |
 
 ## 9. Test strategy
 

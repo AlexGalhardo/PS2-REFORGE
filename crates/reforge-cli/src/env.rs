@@ -162,6 +162,9 @@ pub struct Resolved {
 const APP_DIR: &str = "ps2-reforge";
 
 /// Data directory: `--data-dir`, then `REFORGE_DATA_DIR`, then the platform default.
+///
+/// # Errors
+/// [`EnvError`] when no data directory can be determined.
 pub fn data_dir(
 	flag: Option<&PathBuf>,
 	env: &Environment,
@@ -196,6 +199,9 @@ pub fn data_dir(
 }
 
 /// Offline mode: `--offline` wins; otherwise `REFORGE_OFFLINE` (`1`, `true`, `0`, `false`).
+///
+/// # Errors
+/// [`EnvError`] (`RF-CFG-002`) when `REFORGE_OFFLINE` is not a boolean word.
 pub fn offline(flag: bool, env: &Environment) -> Result<bool, EnvError> {
 	if flag {
 		return Ok(true);
@@ -210,6 +216,9 @@ pub fn offline(flag: bool, env: &Environment) -> Result<bool, EnvError> {
 }
 
 /// Log filter from `REFORGE_LOG` (default `info`); `--verbose` raises the default to `debug`.
+///
+/// # Errors
+/// [`EnvError`] (`RF-CFG-002`) when `REFORGE_LOG` is not a valid filter.
 pub fn log_filter(verbose: bool, env: &Environment) -> Result<LogFilter, EnvError> {
 	let mut filter = match env.get("REFORGE_LOG") {
 		Some(raw) => LogFilter::parse(raw)?,
@@ -225,6 +234,9 @@ pub fn log_filter(verbose: bool, env: &Environment) -> Result<LogFilter, EnvErro
 }
 
 /// Resolves all three settings.
+///
+/// # Errors
+/// [`EnvError`] for the first invalid environment value.
 pub fn resolve(
 	flags: &GlobalFlags,
 	env: &Environment,

@@ -106,6 +106,9 @@ fn json_in_rest<'a>(mut it: impl Iterator<Item = &'a String>) -> bool {
 }
 
 /// Parses the arguments after the program name.
+///
+/// # Errors
+/// A [`UsageError`] (`RF-CFG-004`) for any malformed command line.
 pub fn parse(argv: &[String]) -> Result<Action, UsageError> {
 	let mut flags = GlobalFlags::default();
 	let mut given = Given::default();

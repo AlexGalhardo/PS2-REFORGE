@@ -68,6 +68,9 @@ impl<W: Write> EventWriter<W> {
 	///
 	/// A rejected event writes nothing and leaves the stream state unchanged. An event dropped by
 	/// `--quiet` is validated first and then silently skipped.
+	///
+	/// # Errors
+	/// An [`EventError`] when the event does not match the event schema or the write fails.
 	pub fn write(&mut self, event: &Value) -> Result<(), EventError> {
 		let name = validate_envelope(event)?;
 		if self.finished {

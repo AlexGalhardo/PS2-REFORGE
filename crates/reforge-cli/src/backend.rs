@@ -112,6 +112,10 @@ pub struct DoctorView {
 /// One-document commands return the `data` value; job commands emit events into the sink and
 /// end with exactly one terminal event. Methods a backend does not implement answer with
 /// [`BackendError::not_wired`].
+#[expect(
+	clippy::missing_errors_doc,
+	reason = "every method fails with the BackendError of the operation it names; one statement on the trait covers them"
+)]
 pub trait Backend {
 	fn config_get(&self, key: &str, game: Option<&GameId>)
 	-> Result<ConfigEntryView, BackendError>;

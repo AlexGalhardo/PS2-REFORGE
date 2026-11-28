@@ -25,6 +25,9 @@ fn counts(view: &DoctorView) -> (u32, u32) {
 }
 
 /// Runs `doctor` and renders it. Exit 1 when any check fails; warnings alone exit 0.
+///
+/// # Errors
+/// The backend's error when the checks cannot be run.
 pub fn run(backend: &dyn Backend, style: Style) -> Result<Rendered, BackendError> {
 	let view = backend.doctor()?;
 	let (failures, warnings) = counts(&view);

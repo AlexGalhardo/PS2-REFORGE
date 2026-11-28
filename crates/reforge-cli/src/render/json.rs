@@ -18,6 +18,9 @@ fn write_document(out: &mut (impl Write + ?Sized), document: &Value) -> io::Resu
 }
 
 /// `{ "schema_version": 1, "ok": true, "data": ... }`.
+///
+/// # Errors
+/// The write error of `out`.
 pub fn write_success(out: &mut (impl Write + ?Sized), data: &Value) -> io::Result<()> {
 	write_document(
 		out,
@@ -26,6 +29,9 @@ pub fn write_success(out: &mut (impl Write + ?Sized), data: &Value) -> io::Resul
 }
 
 /// `{ "schema_version": 1, "ok": false, "error": { code, message, hint, exit_code } }`.
+///
+/// # Errors
+/// The write error of `out`.
 pub fn write_error(out: &mut (impl Write + ?Sized), error: &ErrorReport) -> io::Result<()> {
 	write_document(
 		out,
@@ -55,6 +61,9 @@ fn schemas() -> Value {
 }
 
 /// The `--version --json` document (EPIC-005 decision D-12).
+///
+/// # Errors
+/// The write error of `out`.
 pub fn write_version(out: &mut (impl Write + ?Sized), version: &str) -> io::Result<()> {
 	write_success(out, &json!({ "version": version, "schemas": schemas() }))
 }

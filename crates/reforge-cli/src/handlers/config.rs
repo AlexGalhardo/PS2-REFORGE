@@ -52,6 +52,9 @@ fn single(entry: &ConfigEntryView, game: Option<&GameId>) -> Rendered {
 }
 
 /// `config get <key> [--game <GameId>]`.
+///
+/// # Errors
+/// The backend's error for an unknown key or an unreadable configuration.
 pub fn get(
 	backend: &dyn Backend,
 	key: &str,
@@ -61,6 +64,9 @@ pub fn get(
 }
 
 /// `config set <key> <value> [--game <GameId>]`.
+///
+/// # Errors
+/// The backend's error for an unknown key, an invalid value or an unwritable configuration.
 pub fn set(
 	backend: &dyn Backend,
 	key: &str,
@@ -73,6 +79,9 @@ pub fn set(
 }
 
 /// `config list [--game <GameId>]`.
+///
+/// # Errors
+/// The backend's error for an unknown key or an unreadable configuration.
 pub fn list(backend: &dyn Backend, game: Option<&GameId>) -> Result<Rendered, BackendError> {
 	let entries = backend.config_list(game)?;
 	let rows: Vec<Vec<String>> = entries

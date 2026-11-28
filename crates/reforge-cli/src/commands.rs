@@ -293,6 +293,7 @@ pub const EXIT_CODES: &[(u8, &str)] = &[
 ];
 
 /// Finds a top-level command by name.
+#[must_use]
 pub fn find(name: &str) -> Option<&'static Command> {
 	COMMANDS.iter().find(|c| c.name == name)
 }
@@ -358,6 +359,7 @@ fn wrapped_exit_codes() -> String {
 }
 
 /// Renders the text printed by `--help`.
+#[must_use]
 pub fn render_help() -> String {
 	let mut out = String::from(
 		"reforge - turn a PlayStation 2 disc image you own into a native program\n\n\
@@ -376,6 +378,7 @@ pub fn render_help() -> String {
 }
 
 /// Renders the command reference as Markdown, generated from the same table as `--help`.
+#[must_use]
 pub fn reference_markdown() -> String {
 	let mut out = String::from("# Command reference\n\n## Commands\n\n");
 	out.push_str("| Command | Purpose |\n| --- | --- |\n");

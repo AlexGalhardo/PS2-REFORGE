@@ -157,6 +157,12 @@ pub mod asm {
 	}
 }
 
+/// Length of `bytes` as `u32` (saturating), for patching offsets.
+#[must_use]
+pub fn len32(bytes: &[u8]) -> u32 {
+	u32::try_from(bytes.len()).unwrap_or(u32::MAX)
+}
+
 /// Little-endian bytes of `words`.
 #[must_use]
 pub fn words_to_bytes(words: &[u32]) -> Vec<u8> {

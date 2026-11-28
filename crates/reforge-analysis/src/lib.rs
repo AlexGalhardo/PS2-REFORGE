@@ -6,10 +6,15 @@ mod elf;
 mod error;
 mod limits;
 mod reader;
+mod warning;
 
-pub use elf::{EM_MIPS, ElfHeader};
+pub use elf::{EM_MIPS, ElfHeader, ElfInfo, SectionInfo, SegmentInfo, parse_elf};
 pub use error::ElfError;
 pub use limits::AnalysisLimits;
+pub use warning::{
+	AnalysisWarning, W01_ENTRY_OUTSIDE_EXECUTABLE, W02_SEGMENT_OUTSIDE_MEMORY,
+	W03_EXTENDED_SECTION_COUNT, W04_IOP_MODULE_MALFORMED, W05_DATA_IN_CODE,
+};
 
-#[cfg(feature = "test-support")]
+#[cfg(any(test, feature = "test-support"))]
 pub mod test_support;

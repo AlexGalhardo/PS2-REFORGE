@@ -113,6 +113,7 @@ fn code<T>(result: Result<T, CoreError>) -> &'static str {
 	code
 }
 
+#[cfg(windows)]
 fn bs(text: &str) -> PathBuf {
 	PathBuf::from(text.replace('~', "\u{5c}"))
 }

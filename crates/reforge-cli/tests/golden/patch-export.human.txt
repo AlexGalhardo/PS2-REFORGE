@@ -1,5 +1,5 @@
-$ reforge patch export SLUS-21672 synthetic-a.pnach <TMP>\user-patches\exported.pnach
+$ reforge patch export SLUS-21672 synthetic-a.pnach <TMP>/user-patches/exported.pnach
 exit: 0
 --- stdout ---
-Exported synthetic-a.pnach (34 bytes) to <TMP>\user-patches\exported.pnach
+Exported synthetic-a.pnach (34 bytes) to <TMP>/user-patches/exported.pnach
 --- stderr ---

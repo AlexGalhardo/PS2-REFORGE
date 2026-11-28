@@ -1,4 +1,4 @@
-$ reforge patch add SLUS-21672 <TMP>\user-patches\synthetic-a.pnach --description synthetic description
+$ reforge patch add SLUS-21672 <TMP>/user-patches/synthetic-a.pnach --description synthetic description
 exit: 0
 --- stdout ---
 Added synthetic-a.pnach. Stored disabled; only the text rules were checked, not that the patch works. Enable it with 'reforge patch enable SLUS-21672 <name>'.

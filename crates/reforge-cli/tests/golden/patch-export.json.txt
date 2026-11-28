@@ -1,4 +1,4 @@
-$ reforge --json patch export SLUS-21672 synthetic-a.pnach <TMP>\user-patches\exported.pnach
+$ reforge --json patch export SLUS-21672 synthetic-a.pnach <TMP>/user-patches/exported.pnach
 exit: 0
 --- stdout ---
 {"data":{"bytes":34,"game_id":"SLUS-21672","name":"synthetic-a.pnach"},"ok":true,"schema_version":1}

@@ -140,13 +140,33 @@ synthetic-line-2
 }
 
 fn render(rig: &Rig, words: &[String], run: &Run) -> String {
-	let command = normalise::text(rig, &words.join(" "));
+	let command = slash_tmp_paths(&normalise::text(rig, &words.join(" ")));
 	format!(
 		"$ reforge {command}\nexit: {}\n--- stdout ---\n{}--- stderr ---\n{}",
 		run.code,
-		normalise::text(rig, &run.stdout),
-		normalise::text(rig, &run.stderr),
+		slash_tmp_paths(&normalise::text(rig, &run.stdout)),
+		slash_tmp_paths(&normalise::text(rig, &run.stderr)),
 	)
+}
+
+/// Writes the separators of every path under `<TMP>` as `/`, so one golden file serves Windows
+/// and Unix. A JSON-escaped separator (`\\`) counts as one. The path ends at whitespace, a quote
+/// or a closing bracket.
+fn slash_tmp_paths(text: &str) -> String {
+	const TMP: &str = "<TMP>";
+	let mut out = String::with_capacity(text.len());
+	let mut rest = text;
+	while let Some(at) = rest.find(TMP) {
+		out.push_str(&rest[..at + TMP.len()]);
+		rest = &rest[at + TMP.len()..];
+		let end = rest
+			.find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ']' | ')'))
+			.unwrap_or(rest.len());
+		out.push_str(&rest[..end].replace("\\\\", "/").replace('\\', "/"));
+		rest = &rest[end..];
+	}
+	out.push_str(rest);
+	out
 }
 
 /// Compares `actual` with the golden file; with the bless switch it writes the file instead.

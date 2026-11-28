@@ -34,22 +34,30 @@ pub(crate) enum PathUse {
 }
 
 /// Why a path was refused. Fixed sentences: they never repeat the path.
+/// Only `Unresolvable` exists off Windows; the other rules are Windows path forms.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PathRefusal {
+	#[cfg(windows)]
 	/// An NT namespace form (`\??\...`) that std does not parse as a prefix.
 	NtNamespace,
 	/// The path could not be made absolute.
 	Unresolvable,
+	#[cfg(windows)]
 	/// A network, device or verbatim non-disk prefix, or no drive at all.
 	NotLocalDisk,
+	#[cfg(windows)]
 	/// Not `drive`, root and one or more plain names (for example `\\?\C:` or a `..`).
 	BadShape,
+	#[cfg(windows)]
 	/// `?` or `*` in a component.
 	Wildcard,
+	#[cfg(windows)]
 	/// `:` in a component: an NTFS alternate data stream.
 	StreamName,
+	#[cfg(windows)]
 	/// A Windows device name as the file name.
 	DeviceName,
+	#[cfg(windows)]
 	/// A trailing dot or space in the name of a verbatim path to create.
 	TrailingDotOrSpace,
 }
@@ -57,15 +65,22 @@ pub(crate) enum PathRefusal {
 impl PathRefusal {
 	pub(crate) fn as_str(self) -> &'static str {
 		match self {
+			#[cfg(windows)]
 			Self::NtNamespace => "an NT namespace path is not accepted",
 			Self::Unresolvable => "the path cannot be made absolute",
+			#[cfg(windows)]
 			Self::NotLocalDisk => {
 				"only a path on a local drive letter is accepted, not a network or device path"
 			}
+			#[cfg(windows)]
 			Self::BadShape => "the path must name a file under a drive, without . or ..",
+			#[cfg(windows)]
 			Self::Wildcard => "a path must not contain ? or *",
+			#[cfg(windows)]
 			Self::StreamName => "a path must not contain a colon after the drive",
+			#[cfg(windows)]
 			Self::DeviceName => "a file name must not be a Windows device name",
+			#[cfg(windows)]
 			Self::TrailingDotOrSpace => "a file name must not end in a dot or a space",
 		}
 	}

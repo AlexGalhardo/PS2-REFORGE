@@ -37,7 +37,7 @@ def changelog_section(text, version):
 
 def binary_version(path):
 	try:
-		out = subprocess.run([str(path), "--version"], capture_output=True, text=True, timeout=30, check=False)
+		out = subprocess.run([str(path), "--version"], capture_output=True, text=True, encoding="utf-8", timeout=30, check=False)
 	except (OSError, subprocess.SubprocessError) as err:
 		return None, f"cannot run {path}: {err}"
 	return out.stdout.strip(), None
@@ -53,7 +53,7 @@ def check_binary(label, path, version):
 
 
 def git_out(root, *args):
-	res = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=False)
+	res = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, encoding="utf-8", check=False)
 	return res.returncode, res.stdout.strip(), res.stderr.strip()
 
 

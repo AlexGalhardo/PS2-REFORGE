@@ -103,7 +103,7 @@ def sanitise_flags(flags):
 
 
 def run(args, cwd=REPO):
-	res = subprocess.run(args, cwd=cwd, capture_output=True, text=True, check=False)
+	res = subprocess.run(args, cwd=cwd, capture_output=True, text=True, encoding="utf-8", check=False)
 	if res.returncode != 0:
 		raise PackageError(f"{' '.join(str(a) for a in args[:3])} failed: {(res.stderr or res.stdout).strip()[:300]}")
 	return res.stdout.strip()
@@ -169,7 +169,7 @@ def run_check(target, allowlist=None):
 	args = [sys.executable, "-I", str(HERE / "check_content.py"), str(target)]
 	if allowlist:
 		args += ["--allowlist", str(allowlist)]
-	res = subprocess.run(args, capture_output=True, text=True, check=False)
+	res = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", check=False)
 	if res.returncode != 0:
 		raise PackageError("content check failed:\n" + res.stderr.strip())
 

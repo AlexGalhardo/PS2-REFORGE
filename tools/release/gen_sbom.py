@@ -27,7 +27,7 @@ DEFAULT_ROOTS = ("reforge-cli", "reforge-app")
 
 
 def run(args, cwd=REPO):
-	res = subprocess.run(args, cwd=cwd, capture_output=True, text=True, check=False)
+	res = subprocess.run(args, cwd=cwd, capture_output=True, text=True, encoding="utf-8", check=False)
 	if res.returncode != 0:
 		raise RuntimeError(f"{' '.join(args[:2])} failed: {res.stderr.strip()}")
 	return res.stdout.strip()

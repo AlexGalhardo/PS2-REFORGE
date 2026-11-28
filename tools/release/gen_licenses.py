@@ -43,7 +43,7 @@ def load_sbom_module():
 def load_metadata(path):
 	if path:
 		return json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
-	res = subprocess.run(["cargo", "metadata", "--format-version", "1", "--locked"], cwd=REPO, capture_output=True, text=True, check=False)
+	res = subprocess.run(["cargo", "metadata", "--format-version", "1", "--locked"], cwd=REPO, capture_output=True, text=True, encoding="utf-8", check=False)
 	if res.returncode != 0:
 		raise RuntimeError(f"cargo metadata failed: {res.stderr.strip()[:300]}")
 	return json.loads(res.stdout)

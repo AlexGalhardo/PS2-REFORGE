@@ -113,7 +113,7 @@ def sha256_file(path):
 
 
 def content_check(zip_path):
-	res = subprocess.run([sys.executable, "-I", str(HERE / "check_content.py"), str(zip_path)], capture_output=True, text=True, check=False)
+	res = subprocess.run([sys.executable, "-I", str(HERE / "check_content.py"), str(zip_path)], capture_output=True, text=True, encoding="utf-8", check=False)
 	if res.returncode != 0:
 		raise NotesError("content check failed on " + pathlib.Path(zip_path).name + ": " + res.stderr.strip()[:300])
 

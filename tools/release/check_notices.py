@@ -29,7 +29,7 @@ GROUPED = "see `cargo.lock`"
 def load_metadata(path):
 	if path:
 		return json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
-	res = subprocess.run(["cargo", "metadata", "--format-version", "1", "--locked"], cwd=REPO, capture_output=True, text=True, check=False)
+	res = subprocess.run(["cargo", "metadata", "--format-version", "1", "--locked"], cwd=REPO, capture_output=True, text=True, encoding="utf-8", check=False)
 	if res.returncode != 0:
 		raise RuntimeError(f"cargo metadata failed: {res.stderr.strip()}")
 	return json.loads(res.stdout)
@@ -207,7 +207,8 @@ def check(meta, roots, notices_text, deny_path, require_sections=False):
 		if SLINT_CRATE_RE.match(name):
 			ok |= SLINT_ALLOWED
 		try:
-			if not satisfiable(lic, ok):
+			# Normalised first: older crates write `MIT/Apache-2.0`, which is an OR.
+			if not satisfiable(norm_license(lic), ok):
 				findings.append(f"{name} {version}: licence '{lic}' is outside the allowed list")
 		except ValueError as err:
 			findings.append(f"{name} {version}: cannot parse licence '{lic}': {err}")

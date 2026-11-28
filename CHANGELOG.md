@@ -27,3 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - SDD-010 section 7 now lists the SDD-000 disc error codes the implementation raises.
+
+### Fixed
+
+- BUG-001: a crafted CHD whose map has a self-compressed hunk pointing to itself, forwards or through a chain no longer overflows the stack inside the `chd` crate; such images are rejected with `RF-DISC-005`.

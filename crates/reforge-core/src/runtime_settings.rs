@@ -20,7 +20,8 @@ use crate::core::Core;
 use crate::error::CoreError;
 use crate::layout::DataDirLayout;
 use crate::locks::{LockManager, LockName};
-use crate::settings::{ResolvedValue, SettingsStore, Source};
+use crate::scan::{is_link, is_same_file};
+use crate::settings::{ResolvedValue, SettingsStore, Source, is_menu_key};
 
 /// Schema of the snapshot file.
 pub const SNAPSHOT_SCHEMA: u32 = 1;
@@ -28,12 +29,22 @@ pub const SNAPSHOT_SCHEMA: u32 = 1;
 /// File name inside the game directory.
 pub const SNAPSHOT_FILE: &str = reforge_engine::SETTINGS_SNAPSHOT_FILE;
 
-/// Keys whose effective values go into the snapshot: the menu's own, plus the three `run.*`
-/// switches it shows under Graphics and the interface language. No path key is ever included.
-const INCLUDED: &[&str] = &["overlay.", "video.", "audio.", "run.", "ui.language"];
+/// The one snapshot key outside the menu: the interface language.
+const LANGUAGE: &str = "ui.language";
+
+/// Most bytes overwritten in a file that cannot be removed; a snapshot is far smaller. The
+/// game can replace the file, so its size is not trusted.
+const ZERO_LIMIT: usize = 64 * 1024;
 
 /// Bits of the token.
 const TOKEN_BYTES: usize = 16;
+
+/// 80 bits from the random source. Never `ulid::Generator`: it is monotonic, and with a clock
+/// at or before 1970 it counts up from zero instead of drawing random bits. The time given
+/// here does not affect them.
+fn random_80() -> u128 {
+	ulid::Ulid::from_datetime(std::time::UNIX_EPOCH).random()
+}
 
 /// The per-run secret of the overlay channel: 128 random bits.
 ///
@@ -52,25 +63,15 @@ impl std::fmt::Debug for OverlayToken {
 impl OverlayToken {
 	/// A new random token.
 	///
-	/// Random source: a new `ulid::Generator` per call, which draws the 80 random bits of a ULID
-	/// from the `rand` crate's thread generator, a `ChaCha` generator seeded from the operating
-	/// system's random source. Two ULIDs give 160 bits; the timestamps are discarded and 128
+	/// Random source: the 80 random bits of a ULID, which `ulid` draws from the `rand` crate's
+	/// thread generator, a 12-round `ChaCha` generator seeded from the operating system's
+	/// random source (it panics when that source fails, it never falls back). Two ULIDs give 160 bits; the timestamps are discarded and 128
 	/// random bits kept. No dependency was added for this (`ulid` is already used for job
 	/// identifiers).
 	#[must_use]
 	pub fn generate() -> Self {
 		const LOW_48: u128 = (1 << 48) - 1;
-		// A fresh generator each time: a shared one is monotonic and would answer a call in the
-		// same millisecond with the previous random part plus one.
-		let fresh = || {
-			let mut generator = ulid::Generator::new();
-			match generator.generate() {
-				Ok(ulid) => ulid,
-				Err(overflow) => overflow.commit_overflow_random(),
-			}
-			.random()
-		};
-		let (high, low) = (fresh(), fresh());
+		let (high, low) = (random_80(), random_80());
 		let bits = (high << 48) | (low & LOW_48);
 		Self(bits.to_be_bytes())
 	}
@@ -141,7 +142,7 @@ impl RuntimeSnapshot {
 	pub fn new(game: GameId, token: OverlayToken, values: &[ResolvedValue]) -> Self {
 		let values = values
 			.iter()
-			.filter(|v| INCLUDED.iter().any(|p| v.key.starts_with(p)))
+			.filter(|v| is_menu_key(&v.key) || v.key == LANGUAGE)
 			.map(|v| SnapshotValue {
 				key: v.key.clone(),
 				value: v.value.clone(),
@@ -192,6 +193,10 @@ static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
 	let n = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
 	let temp = path.with_file_name(format!(".{SNAPSHOT_FILE}.tmp-{}-{n}", std::process::id()));
+	write_through(&temp, path, bytes)
+}
+
+fn write_through(temp: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
 	let mut options = fs::OpenOptions::new();
 	options.write(true).create_new(true);
 	#[cfg(unix)]
@@ -199,18 +204,51 @@ fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
 		use std::os::unix::fs::OpenOptionsExt;
 		options.mode(0o600);
 	}
-	let written = options.open(&temp).and_then(|mut file| {
-		file.write_all(bytes)?;
-		file.flush()?;
-		file.sync_all()
-	});
-	if let Err(e) = written {
-		let _ = fs::remove_file(&temp);
-		return Err(e);
+	// When the name is taken this fails, and the file there is not ours to remove.
+	let mut file = options.open(temp)?;
+	let written = file
+		.write_all(bytes)
+		.and_then(|()| file.flush())
+		.and_then(|()| file.sync_all());
+	drop(file);
+	written
+		.and_then(|()| fs::rename(temp, path))
+		.inspect_err(|_| {
+			let _ = fs::remove_file(temp);
+		})
+}
+
+/// Overwrites the start of a snapshot that cannot be removed. Best effort, and careful: the
+/// game may have put a link or a huge file there, so a link is never followed and at most
+/// [`ZERO_LIMIT`] bytes are written.
+fn zero_out(path: &Path) {
+	let Ok(meta) = fs::symlink_metadata(path) else {
+		return;
+	};
+	if is_link(&meta) || !meta.is_file() {
+		return;
 	}
-	fs::rename(&temp, path).inspect_err(|_| {
-		let _ = fs::remove_file(&temp);
-	})
+	let mut options = fs::OpenOptions::new();
+	options.write(true);
+	#[cfg(windows)]
+	{
+		use std::os::windows::fs::OpenOptionsExt;
+		const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+		options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+	}
+	let Ok(mut file) = options.open(path) else {
+		return;
+	};
+	let Ok(opened) = file.metadata() else {
+		return;
+	};
+	if is_link(&opened) || !opened.is_file() || !is_same_file(&meta, &opened) {
+		return;
+	}
+	let len = usize::try_from(opened.len()).map_or(ZERO_LIMIT, |n| n.min(ZERO_LIMIT));
+	let _ = file
+		.write_all(&vec![0_u8; len])
+		.and_then(|()| file.sync_all());
 }
 
 /// Removes the file; when removal fails the token is overwritten with zeros first (D-21).
@@ -219,12 +257,7 @@ fn remove_file(path: &Path) -> io::Result<()> {
 		Ok(()) => Ok(()),
 		Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
 		Err(first) => {
-			if let Ok(meta) = fs::metadata(path)
-				&& let Ok(mut file) = fs::OpenOptions::new().write(true).open(path)
-			{
-				let zeros = vec![0_u8; usize::try_from(meta.len()).unwrap_or(0)];
-				let _ = file.write_all(&zeros).and_then(|()| file.sync_all());
-			}
+			zero_out(path);
 			fs::remove_file(path).or(Err(first))
 		}
 	}
@@ -327,5 +360,59 @@ impl Drop for SnapshotGuard {
 	fn drop(&mut self) {
 		// Best effort: a drop cannot report, and start-up recovery sweeps what is left.
 		let _ = remove_file(&self.path);
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn a_foreign_file_with_the_temporary_name_is_never_removed() {
+		let dir = tempfile::tempdir().expect("tempdir");
+		let temp = dir.path().join("taken.tmp");
+		fs::write(&temp, b"foreign").expect("foreign");
+		let target = dir.path().join(SNAPSHOT_FILE);
+		assert!(write_through(&temp, &target, b"new").is_err());
+		assert_eq!(fs::read(&temp).expect("foreign"), b"foreign");
+		assert!(!target.exists());
+	}
+
+	#[test]
+	fn the_token_does_not_depend_on_the_clock() {
+		// Why `ulid::Generator` is not used: at or before 1970 it counts up from zero.
+		let at_epoch = ulid::Generator::new()
+			.generate_from_datetime(std::time::UNIX_EPOCH)
+			.expect("no overflow");
+		assert_eq!(at_epoch.random(), 1);
+		assert_ne!(random_80(), random_80());
+	}
+
+	#[test]
+	fn zeroing_is_bounded_and_never_follows_a_link() {
+		let dir = tempfile::tempdir().expect("tempdir");
+		let path = dir.path().join(SNAPSHOT_FILE);
+		let len = ZERO_LIMIT + 4096;
+		fs::write(&path, vec![7_u8; len]).expect("file");
+		zero_out(&path);
+		let bytes = fs::read(&path).expect("read");
+		assert_eq!(bytes.len(), len);
+		assert!(bytes[..ZERO_LIMIT].iter().all(|b| *b == 0));
+		assert!(bytes[ZERO_LIMIT..].iter().all(|b| *b == 7));
+
+		let victim = dir.path().join("victim");
+		fs::write(&victim, b"precious").expect("victim");
+		let link = dir.path().join("link");
+		#[cfg(windows)]
+		let made = std::os::windows::fs::symlink_file(&victim, &link);
+		#[cfg(unix)]
+		let made = std::os::unix::fs::symlink(&victim, &link);
+		if made.is_err() {
+			eprintln!("skipped: cannot create a symlink here");
+			assert!(std::env::var_os("CI").is_none(), "cannot skip under CI");
+			return;
+		}
+		zero_out(&link);
+		assert_eq!(fs::read(&victim).expect("victim"), b"precious");
 	}
 }

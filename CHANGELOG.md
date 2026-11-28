@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The human output of `library show` and `library remove` follows SDD-050 section 6.3 (rows and one summary line); JSON output is unchanged.
 - `reforge --json --help` prints one JSON document; an empty image argument or a directory given as an image is `RF-DISC-001` (exit 10) with a clear message instead of an I/O error (exit 30).
 - Library updates made inside jobs honour the configured lock timeout instead of always waiting 10 seconds; so does the index recovery when a data directory is opened.
+- `RF-LIB-008` (exit 10): `analyze` and `build` of a library entry with no recorded image, for example after an index rebuild, ask to add the image again with `reforge library add <image>` instead of failing with `RF-DISC-001`; SDD-000 section 8.1 registers the code.
 - The library index, its backup, process records and report inputs are read only as regular files of at most 8 MiB, without following links or reparse points; a linked or oversized `library.json` is moved aside and the index restored or rebuilt; an oversized report input is refused instead of truncated.
 - Executable analysis treats a `SHT_NOBITS` section-name table as empty instead of reading file bytes for it.
 - The index rebuild reads each game's identity and analysis files only as regular files of at most 8 MiB and never writes a migration back; a refused identity is skipped and counted, a refused analysis gives no level C2.

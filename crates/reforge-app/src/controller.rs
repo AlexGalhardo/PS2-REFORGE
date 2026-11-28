@@ -607,6 +607,8 @@ impl Inner {
 		self.with_ui(|ui| {
 			ui.set_detail_tab(0);
 			ui.set_route(Route::Detail);
+			// A screen that already exists asks again for its initial focus.
+			ui.set_focus_content(ui.get_focus_content() + 1);
 		});
 	}
 

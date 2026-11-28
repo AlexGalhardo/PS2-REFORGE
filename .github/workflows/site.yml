@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - "site/**"
+      - "CHANGELOG.md"
       - "docs/design/tokens/b/**"
       - ".github/workflows/site.yml"
       - ".github/workflows/pages.yml"
@@ -28,6 +29,7 @@ jobs:
           bun-version: 1.4.5
       - run: bun install --frozen-lockfile
       - run: bun run check:tokens
+      - run: bun run check:changelog
       - run: bunx astro check
       - run: bun run typecheck
       - run: bun run build

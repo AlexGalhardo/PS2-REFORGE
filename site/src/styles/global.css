@@ -1,0 +1,277 @@
+@import "tailwindcss";
+@import "./tokens.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Tailwind names mapped to the design system B variables (tokens.css is generated). */
+@theme inline {
+	--color-bg: var(--bg-base);
+	--color-raised: var(--bg-raised);
+	--color-surface: var(--surface-default);
+	--color-fg: var(--text-primary);
+	--color-muted: var(--text-secondary);
+	--color-faint: var(--text-muted);
+	--color-subtle: var(--surface-sunken);
+	--color-hover: var(--surface-hover);
+	--color-border: var(--border-subtle);
+	--color-border-strong: var(--border-strong);
+	--color-accent: var(--accent-default);
+	--color-accent-hover: var(--accent-hover);
+	--color-accent-soft: var(--surface-selected);
+	--color-on-accent: var(--text-on-accent);
+	--color-focus: var(--focus-ring);
+	--color-warning: var(--status-warning);
+	--font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+	--font-mono: ui-monospace, "Liberation Mono", SFMono-Regular, Menlo, Consolas, monospace;
+	--radius-md: var(--radius-md);
+	--radius-lg: var(--radius-lg);
+}
+
+:root {
+	--header-h: 3.5rem;
+	--site-container: 1200px;
+	color-scheme: light;
+}
+
+.dark {
+	color-scheme: dark;
+}
+
+/* Reduced motion: the design system zeroes its durations; the OS setting does the same. */
+@media (prefers-reduced-motion: reduce) {
+	:root {
+		--duration-fast: 0px;
+		--duration-base: 0px;
+		--duration-slow: 0px;
+	}
+	html {
+		scroll-behavior: auto !important;
+	}
+}
+
+html {
+	scroll-padding-top: calc(var(--header-h) + 1.5rem);
+}
+
+body {
+	background: var(--bg-base);
+	color: var(--text-primary);
+	font-family: var(--font-sans);
+	line-height: 1.6;
+	-webkit-font-smoothing: antialiased;
+}
+
+::selection {
+	background: color-mix(in oklab, var(--accent-default) 25%, transparent);
+}
+
+@layer base {
+	:focus-visible {
+		outline: var(--size-focus-ring-width) solid var(--focus-ring);
+		outline-offset: var(--size-focus-ring-offset);
+	}
+}
+
+.site-container {
+	width: 100%;
+	max-width: var(--site-container);
+	margin-inline: auto;
+	padding-inline: 1rem;
+}
+@media (min-width: 40rem) {
+	.site-container {
+		padding-inline: 1.75rem;
+	}
+}
+
+.scroll-slim {
+	scrollbar-width: thin;
+}
+
+/* Compatibility level chip: glyph, code and name always; colour is the third cue. */
+.chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.4rem;
+	border-radius: var(--radius-pill);
+	padding: 0.15rem 0.7rem;
+	font-size: 0.8125rem;
+	font-weight: 500;
+	line-height: 1.5;
+	background: var(--chip-bg);
+	color: var(--chip-fg);
+}
+.chip b {
+	font-weight: 600;
+}
+.chip-c0 { --chip-bg: var(--compat-c0-bg); --chip-fg: var(--compat-c0-fg); }
+.chip-c1 { --chip-bg: var(--compat-c1-bg); --chip-fg: var(--compat-c1-fg); }
+.chip-c2 { --chip-bg: var(--compat-c2-bg); --chip-fg: var(--compat-c2-fg); }
+.chip-c3 { --chip-bg: var(--compat-c3-bg); --chip-fg: var(--compat-c3-fg); }
+.chip-c4 { --chip-bg: var(--compat-c4-bg); --chip-fg: var(--compat-c4-fg); }
+.chip-c5 { --chip-bg: var(--compat-c5-bg); --chip-fg: var(--compat-c5-fg); }
+.chip-c6 { --chip-bg: var(--compat-c6-bg); --chip-fg: var(--compat-c6-fg); }
+.chip-c7 { --chip-bg: var(--compat-c7-bg); --chip-fg: var(--compat-c7-fg); }
+.chip-c8 { --chip-bg: var(--compat-c8-bg); --chip-fg: var(--compat-c8-fg); }
+.chip-c9 { --chip-bg: var(--compat-c9-bg); --chip-fg: var(--compat-c9-fg); }
+.contrast .chip {
+	border: 1px solid currentColor;
+}
+
+/* Scroll reveal: CSS only, off for reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+	@supports (animation-timeline: view()) {
+		.reveal {
+			animation: reveal linear both;
+			animation-timeline: view();
+			animation-range: entry 0% entry 35%;
+		}
+		@keyframes reveal {
+			from {
+				opacity: 0;
+				transform: translateY(14px);
+			}
+			to {
+				opacity: 1;
+				transform: none;
+			}
+		}
+	}
+}
+
+/* ---------- Documentation prose ---------- */
+.prose {
+	max-width: 46rem;
+	font-size: 1rem;
+	line-height: 1.7;
+	color: var(--text-secondary);
+}
+.prose > :first-child {
+	margin-top: 0;
+}
+.prose h2 {
+	margin: 2.5rem 0 0.75rem;
+	font-size: 1.5rem;
+	line-height: 1.3;
+	font-weight: 600;
+	letter-spacing: -0.01em;
+	color: var(--text-primary);
+}
+.prose h3 {
+	margin: 1.75rem 0 0.5rem;
+	font-size: 1.15rem;
+	font-weight: 600;
+	color: var(--text-primary);
+}
+.prose p,
+.prose ul,
+.prose ol,
+.prose table,
+.prose pre,
+.prose blockquote {
+	margin: 0 0 1.1rem;
+}
+.prose ul {
+	list-style: disc;
+	padding-left: 1.4rem;
+}
+.prose ol {
+	list-style: decimal;
+	padding-left: 1.4rem;
+}
+.prose li {
+	margin: 0.25rem 0;
+}
+.prose a {
+	color: var(--accent-default);
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}
+.prose a:hover {
+	color: var(--accent-hover);
+}
+.prose strong {
+	color: var(--text-primary);
+	font-weight: 600;
+}
+.prose code {
+	font-family: var(--font-mono);
+	font-size: 0.875em;
+	background: var(--surface-sunken);
+	border: 1px solid var(--border-subtle);
+	border-radius: var(--radius-sm);
+	padding: 0.1em 0.35em;
+}
+.prose pre {
+	overflow-x: auto;
+	background: var(--surface-sunken);
+	border: 1px solid var(--border-subtle);
+	border-radius: var(--radius-md);
+	padding: 0.9rem 1rem;
+	font-size: 0.8125rem;
+	line-height: 1.6;
+}
+.prose pre code {
+	background: none;
+	border: 0;
+	padding: 0;
+	font-size: inherit;
+}
+.prose blockquote {
+	border-left: 3px solid var(--accent-default);
+	background: var(--surface-selected);
+	border-radius: 0 var(--radius-md) var(--radius-md) 0;
+	padding: 0.7rem 1rem;
+	color: var(--text-primary);
+}
+.prose blockquote > :last-child {
+	margin-bottom: 0;
+}
+.prose .table-wrap {
+	overflow-x: auto;
+}
+.prose table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 0.9rem;
+}
+.prose th,
+.prose td {
+	border-bottom: 1px solid var(--border-subtle);
+	padding: 0.5rem 0.75rem;
+	text-align: left;
+	vertical-align: top;
+}
+.prose th {
+	color: var(--text-primary);
+	font-weight: 600;
+}
+.prose hr {
+	border: 0;
+	border-top: 1px solid var(--border-subtle);
+	margin: 2rem 0;
+}
+.prose h2 .anchor,
+.prose h3 .anchor {
+	margin-left: 0.4rem;
+	opacity: 0;
+	text-decoration: none;
+}
+.prose h2:hover .anchor,
+.prose h3:hover .anchor,
+.prose .anchor:focus-visible {
+	opacity: 1;
+}
+
+/* Astro's Shiki output: dual themes through CSS variables. */
+.astro-code,
+.astro-code span {
+	color: var(--shiki-light);
+}
+.dark .astro-code,
+.dark .astro-code span {
+	color: var(--shiki-dark);
+}
+.astro-code {
+	background-color: var(--surface-sunken) !important;
+}

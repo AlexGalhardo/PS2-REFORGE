@@ -62,7 +62,7 @@ impl Stepper for Candidate {
 			address: BASE,
 			length: u32::try_from(bytes.len()).map_err(|_| OracleError::Stepper("size".into()))?,
 		};
-		write_snapshot(&self.path, &[(range, bytes)])
+		write_snapshot(&self.path, checkpoint, &[(range, bytes)])
 			.map_err(|e| OracleError::Stepper(e.to_string()))
 	}
 }
@@ -107,7 +107,7 @@ fn setup(
 		address: BASE,
 		length: 8192,
 	};
-	write_snapshot(&path, &[(range, image())]).expect("seed snapshot");
+	write_snapshot(&path, "boot", &[(range, image())]).expect("seed snapshot");
 	let candidate = Candidate {
 		source: SnapshotFileSource::open(&path).expect("open snapshot"),
 		path,

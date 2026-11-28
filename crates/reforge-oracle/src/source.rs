@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use crate::OracleError;
 use crate::checkpoint::MemoryRange;
 use crate::client::PineClient;
-use crate::snapshot::{SnapshotRange, read_snapshot};
+use crate::snapshot::{Snapshot, read_snapshot};
 
 /// Something that can provide the bytes of a memory range at a checkpoint.
 pub trait StateSource {
@@ -39,17 +39,17 @@ impl StateSource for PineSource {
 	}
 }
 
-/// A snapshot file in the `RFSNAP1` format (see [`crate::snapshot`]).
+/// A snapshot file in the `RFSNAP2` format (see [`crate::snapshot`]).
 ///
-/// The format holds the state of a single checkpoint, so the file is read
-/// again whenever a different checkpoint name is requested: a runner rewrites
-/// the file when it reaches the next checkpoint. [`SnapshotFileSource::reload`]
-/// forces a re-read.
+/// The format holds the state of a single checkpoint and names it. The file is
+/// read again whenever a different checkpoint name is requested, because a
+/// runner rewrites the file when it reaches the next checkpoint; if it still
+/// names another checkpoint after that, the read fails with a source error.
+/// [`SnapshotFileSource::reload`] forces a re-read.
 #[derive(Debug)]
 pub struct SnapshotFileSource {
 	path: PathBuf,
-	loaded_for: Option<String>,
-	ranges: Vec<SnapshotRange>,
+	snapshot: Snapshot,
 }
 
 impl SnapshotFileSource {
@@ -61,8 +61,7 @@ impl SnapshotFileSource {
 	pub fn open(path: &Path) -> Result<Self, OracleError> {
 		Ok(Self {
 			path: path.to_path_buf(),
-			loaded_for: None,
-			ranges: read_snapshot(path)?,
+			snapshot: read_snapshot(path)?,
 		})
 	}
 
@@ -72,7 +71,7 @@ impl SnapshotFileSource {
 	///
 	/// Any error of [`read_snapshot`]; the previous content is kept.
 	pub fn reload(&mut self) -> Result<(), OracleError> {
-		self.ranges = read_snapshot(&self.path)?;
+		self.snapshot = read_snapshot(&self.path)?;
 		Ok(())
 	}
 }
@@ -80,13 +79,15 @@ impl SnapshotFileSource {
 impl StateSource for SnapshotFileSource {
 	fn read(&mut self, checkpoint: &str, range: &MemoryRange) -> Result<Vec<u8>, OracleError> {
 		range.validate()?;
-		if self.loaded_for.as_deref().is_some_and(|c| c != checkpoint) {
+		if self.snapshot.checkpoint != checkpoint {
 			self.reload()?;
 		}
-		if self.loaded_for.as_deref() != Some(checkpoint) {
-			self.loaded_for = Some(checkpoint.to_owned());
+		if self.snapshot.checkpoint != checkpoint {
+			return Err(OracleError::Source(
+				"the snapshot belongs to a different checkpoint".into(),
+			));
 		}
-		for (stored, bytes) in &self.ranges {
+		for (stored, bytes) in &self.snapshot.ranges {
 			if range.address >= stored.address && range.end() <= stored.end() {
 				let start = usize::try_from(range.address - stored.address)
 					.map_err(|_| OracleError::Source("offset overflow".into()))?;
@@ -116,16 +117,16 @@ mod tests {
 		MemoryRange { address, length }
 	}
 
-	fn snap(path: &Path, base: u32, bytes: &[u8]) {
+	fn snap(path: &Path, name: &str, base: u32, bytes: &[u8]) {
 		let r = range(base, u32::try_from(bytes.len()).expect("len"));
-		write_snapshot(path, &[(r, bytes.to_vec())]).expect("write");
+		write_snapshot(path, name, &[(r, bytes.to_vec())]).expect("write");
 	}
 
 	#[test]
 	fn snapshot_source_returns_sub_ranges_and_rejects_outside() {
 		let dir = tempfile::tempdir().expect("tempdir");
 		let path = dir.path().join("s.snap");
-		snap(&path, 0x100, &[1, 2, 3, 4, 5]);
+		snap(&path, "a", 0x100, &[1, 2, 3, 4, 5]);
 		let mut s = SnapshotFileSource::open(&path).expect("open");
 		assert_eq!(s.read("a", &range(0x100, 5)).expect("all"), [1, 2, 3, 4, 5]);
 		assert_eq!(s.read("a", &range(0x102, 2)).expect("mid"), [3, 4]);
@@ -145,22 +146,39 @@ mod tests {
 	fn snapshot_source_rereads_when_the_checkpoint_changes() {
 		let dir = tempfile::tempdir().expect("tempdir");
 		let path = dir.path().join("s.snap");
-		snap(&path, 0, &[1, 1]);
+		snap(&path, "one", 0, &[1, 1]);
 		let mut s = SnapshotFileSource::open(&path).expect("open");
 		assert_eq!(s.read("one", &range(0, 2)).expect("one"), [1, 1]);
-		snap(&path, 0, &[2, 2]);
+		snap(&path, "two", 0, &[2, 2]);
 		assert_eq!(s.read("one", &range(0, 2)).expect("cached"), [1, 1]);
 		assert_eq!(s.read("two", &range(0, 2)).expect("two"), [2, 2]);
-		snap(&path, 0, &[3, 3]);
+		snap(&path, "two", 0, &[3, 3]);
 		s.reload().expect("reload");
 		assert_eq!(s.read("two", &range(0, 2)).expect("three"), [3, 3]);
+	}
+
+	#[test]
+	fn a_snapshot_for_another_checkpoint_is_refused() {
+		let dir = tempfile::tempdir().expect("tempdir");
+		let path = dir.path().join("s.snap");
+		snap(&path, "boot", 0, &[1, 1]);
+		let mut s = SnapshotFileSource::open(&path).expect("open");
+		assert_eq!(s.read("boot", &range(0, 2)).expect("claimed"), [1, 1]);
+		let err = s.read("menu", &range(0, 2)).expect_err("mismatch");
+		assert_eq!(err.kind(), "source");
+		assert!(err.to_string().contains("different checkpoint"), "{err}");
+		// The file is still the one for `boot`, so asking for it works again.
+		assert_eq!(s.read("boot", &range(0, 2)).expect("again"), [1, 1]);
+		// A runner that rewrites the file for the next checkpoint is followed.
+		snap(&path, "menu", 0, &[2, 2]);
+		assert_eq!(s.read("menu", &range(0, 2)).expect("menu"), [2, 2]);
 	}
 
 	#[test]
 	fn opening_bad_files_fails() {
 		let dir = tempfile::tempdir().expect("tempdir");
 		let path = dir.path().join("bad.snap");
-		std::fs::write(&path, b"RFSNAP1\0\x01\0\0\0").expect("write");
+		std::fs::write(&path, b"RFSNAP2\0\x01\0\0\0").expect("write");
 		assert!(SnapshotFileSource::open(&path).is_err());
 		assert!(SnapshotFileSource::open(&dir.path().join("none")).is_err());
 	}

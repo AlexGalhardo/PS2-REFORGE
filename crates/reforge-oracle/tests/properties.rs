@@ -172,7 +172,7 @@ proptest! {
 	#[test]
 	fn snapshot_decoder_never_panics(bytes in vec(any::<u8>(), 0..512)) {
 		let _ = decode_snapshot(&bytes);
-		let mut with_magic = b"RFSNAP1\0".to_vec();
+		let mut with_magic = b"RFSNAP2\0".to_vec();
 		with_magic.extend_from_slice(&bytes);
 		let _ = decode_snapshot(&with_magic);
 	}
@@ -190,7 +190,9 @@ proptest! {
 				(MemoryRange { address, length }, bytes)
 			})
 			.collect();
-		let encoded = encode_snapshot(&ranges).expect("encode");
-		prop_assert_eq!(decode_snapshot(&encoded).expect("decode"), ranges);
+		let encoded = encode_snapshot("boot", &ranges).expect("encode");
+		let decoded = decode_snapshot(&encoded).expect("decode");
+		prop_assert_eq!(decoded.checkpoint, "boot");
+		prop_assert_eq!(decoded.ranges, ranges);
 	}
 }

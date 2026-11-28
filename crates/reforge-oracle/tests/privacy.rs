@@ -76,8 +76,8 @@ fn report_from_patterned_sources_contains_no_content() {
 		address: 0x0010_0000,
 		length: 4096,
 	};
-	write_snapshot(&left, &[(range, marker_bytes(4096, 0))]).expect("write a");
-	write_snapshot(&right, &[(range, marker_bytes(4096, 3))]).expect("write b");
+	write_snapshot(&left, "boot", &[(range, marker_bytes(4096, 0))]).expect("write a");
+	write_snapshot(&right, "boot", &[(range, marker_bytes(4096, 3))]).expect("write b");
 
 	let file = CheckpointFile {
 		checkpoints: vec![Checkpoint {

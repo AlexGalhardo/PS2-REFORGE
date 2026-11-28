@@ -150,8 +150,8 @@ flowchart TD
 | Senior | Epic | Branch | Worktree | File scope |
 | --- | --- | --- | --- | --- |
 | `senior-a` | EPIC-002 disc identification | `epic/002-disc-identification` | `worktrees/senior-a` | `crates/reforge-disc/` |
-| `senior-b` | EPIC-004 engine adapter and toolchain | `epic/004-engine-adapter` | `worktrees/senior-b` | `crates/reforge-engine/` |
-| `senior-c` | EPIC-003 executable analysis | `epic/003-executable-analysis` | `worktrees/senior-c` | `crates/reforge-analysis/` |
+| `senior-b` | EPIC-003 executable analysis | `epic/003-executable-analysis` | `worktrees/senior-b` | `crates/reforge-analysis/` |
+| `senior-c` | EPIC-004 engine adapter and toolchain | `epic/004-engine-adapter` | `worktrees/senior-c` | `crates/reforge-engine/` |
 | `senior-d` | EPIC-007 delivery 1 core foundation | `epic/007-library-store-and-jobs` | `worktrees/senior-d` | `crates/reforge-core/` |
 | `senior-e` | EPIC-005 delivery 1 CLI infrastructure | `epic/005-cli-infrastructure` | `worktrees/senior-e` | `crates/reforge-cli/` |
 

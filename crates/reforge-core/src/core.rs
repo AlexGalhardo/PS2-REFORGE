@@ -7,6 +7,9 @@ use std::time::Duration;
 
 use reforge_engine::Engine;
 
+use crate::process::{ProcessOps, SystemProcessOps};
+use crate::recovery::{InterruptedJob, recover_jobs};
+
 use crate::atomic::cleanup_stale_temps;
 use crate::bus::{EventBus, Subscription};
 use crate::error::{CoreError, ErrorCode, HasErrorCode};
@@ -38,6 +41,8 @@ pub struct OpenReport {
 	/// Set when the index cannot be used and was left untouched, for example because a newer
 	/// version wrote it. `Core::open` still succeeds so that `doctor` can explain it.
 	pub index_error: Option<CoreError>,
+	/// Jobs whose process was gone: marked failed with `RF-LIB-006` (detail `interrupted`).
+	pub interrupted_jobs: Vec<InterruptedJob>,
 }
 
 /// What the jobs of a [`Core`] share; jobs hold it through an `Arc` because they outlive the call.
@@ -57,7 +62,10 @@ pub struct CoreDeps {
 	/// The engine to use instead of the one the release pins (tests, other front ends).
 	pub engine: Option<Arc<dyn Engine>>,
 	/// Lock wait of jobs; the default is [`crate::DEFAULT_LOCK_TIMEOUT`].
+	/// Lock wait of jobs; the default is [`crate::DEFAULT_LOCK_TIMEOUT`].
 	pub lock_timeout: Option<Duration>,
+	/// The operating-system process calls of crash recovery; the default is the real ones.
+	pub processes: Option<Arc<dyn ProcessOps>>,
 }
 
 impl CoreDeps {
@@ -65,6 +73,13 @@ impl CoreDeps {
 	#[must_use]
 	pub fn with_engine(mut self, engine: Arc<dyn Engine>) -> Self {
 		self.engine = Some(engine);
+		self
+	}
+
+	/// Uses `processes` for the start-up recovery of orphaned jobs.
+	#[must_use]
+	pub fn with_processes(mut self, processes: Arc<dyn ProcessOps>) -> Self {
+		self.processes = Some(processes);
 		self
 	}
 
@@ -134,6 +149,9 @@ impl Core {
 		})?;
 		probe_writable(layout.root())?;
 		let stale_temps_removed = cleanup_stale_temps(layout.root())?;
+		let processes: Arc<dyn ProcessOps> =
+			deps.processes.unwrap_or_else(|| Arc::new(SystemProcessOps));
+		let interrupted_jobs = recover_jobs(&layout, processes.as_ref());
 
 		let settings = SettingsStore::new(&layout, options.offline)?;
 		let library = LibraryStore::unchecked(&layout);
@@ -145,7 +163,7 @@ impl Core {
 			Err(e) => return Err(e),
 		};
 		let bus = EventBus::new();
-		let scheduler = Scheduler::new(&layout, &bus);
+		let scheduler = Scheduler::with_processes(&layout, &bus, processes);
 		Ok(Self {
 			services: Arc::new(Services {
 				layout,
@@ -160,6 +178,7 @@ impl Core {
 				stale_temps_removed,
 				index,
 				index_error,
+				interrupted_jobs,
 			},
 			offline: options.offline,
 		})

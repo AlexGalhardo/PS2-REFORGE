@@ -72,6 +72,10 @@ impl FakeEngine {
 		}
 	}
 
+	pub fn set_prepared(&self, prepared: bool) {
+		self.prepared.store(prepared, Ordering::SeqCst);
+	}
+
 	pub fn set_build(&self, script: BuildScript) {
 		*self.build_script.lock().expect("lock") = script;
 	}

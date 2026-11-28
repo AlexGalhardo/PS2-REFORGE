@@ -35,6 +35,7 @@ use crate::error::{CoreError, ErrorCode, HasErrorCode};
 use crate::events::{Event, EventBody, FinishState, LogLevel, LogSource};
 use crate::ids::JobId;
 use crate::layout::{DataDirLayout, create_private_dir};
+use crate::process::{JobPresence, ProcessOps, SystemProcessOps};
 use crate::state::{JobKind, JobState, job_transition};
 
 /// Heavy jobs running at once.
@@ -132,6 +133,7 @@ struct Shared {
 	state: Mutex<State>,
 	bus: EventBus,
 	layout: DataDirLayout,
+	processes: Arc<dyn ProcessOps>,
 }
 
 impl Shared {
@@ -198,6 +200,7 @@ pub struct JobCtx<'a> {
 	id: &'a JobId,
 	cancel: &'a AtomicBool,
 	emitter: &'a Emitter,
+	presence: Option<&'a JobPresence>,
 }
 
 impl JobCtx<'_> {
@@ -216,6 +219,14 @@ impl JobCtx<'_> {
 	#[must_use]
 	pub fn cancel_flag(&self) -> &AtomicBool {
 		self.cancel
+	}
+
+	/// Records a child process of this job (for example the game) so that a later start can
+	/// end it if this process dies; see [`crate::ProcessOps`].
+	pub fn record_child(&self, pid: u32) {
+		if let Some(presence) = self.presence {
+			presence.record_child(pid);
+		}
 	}
 
 	/// `Err(CoreError::Cancelled)` when the job was asked to stop.
@@ -329,11 +340,22 @@ pub struct Scheduler {
 impl Scheduler {
 	#[must_use]
 	pub fn new(layout: &DataDirLayout, bus: &EventBus) -> Self {
+		Self::with_processes(layout, bus, Arc::new(SystemProcessOps))
+	}
+
+	/// A scheduler whose jobs record their child processes through `processes`.
+	#[must_use]
+	pub fn with_processes(
+		layout: &DataDirLayout,
+		bus: &EventBus,
+		processes: Arc<dyn ProcessOps>,
+	) -> Self {
 		Self {
 			shared: Arc::new(Shared {
 				state: Mutex::new(State::default()),
 				bus: bus.clone(),
 				layout: layout.clone(),
+				processes,
 			}),
 		}
 	}
@@ -561,6 +583,16 @@ fn run_job(shared: &Arc<Shared>, job: Queued) {
 	} = job;
 	let start = Instant::now();
 	let emitter = Emitter::new(shared, &id, game.as_ref());
+	// Announced before `job.started`, so every logged job has a lock that proves it alive.
+	// A job that cannot announce still runs; it only loses crash recovery.
+	let presence = JobPresence::announce(
+		&shared.layout,
+		&id,
+		kind,
+		game.as_ref().map(GameId::as_str),
+		Arc::clone(&shared.processes),
+	)
+	.ok();
 	emitter.emit(EventBody::JobStarted { kind, args });
 
 	let marker = shared.marker_path(&id);
@@ -570,7 +602,7 @@ fn run_job(shared: &Arc<Shared>, job: Queued) {
 	let outcome = if cancel.load(Ordering::Relaxed) {
 		Ok(Err(CoreError::Cancelled))
 	} else {
-		run_work(&id, &emitter, &cancel, &marker, work)
+		run_work(&id, &emitter, &cancel, &marker, presence.as_ref(), work)
 	};
 
 	let duration_ms = millis_since(start);
@@ -605,6 +637,7 @@ fn run_job(shared: &Arc<Shared>, job: Queued) {
 
 	// Removed after the terminal event: a subscriber that reacts to it queues behind nothing.
 	let _ = fs::remove_file(&marker);
+	drop(presence);
 	shared.lock().jobs.remove(&id);
 	dispatch(shared);
 	let _ = tx.send(result);
@@ -617,6 +650,7 @@ fn run_work(
 	emitter: &Emitter,
 	cancel: &Arc<AtomicBool>,
 	marker: &std::path::Path,
+	presence: Option<&JobPresence>,
 	work: Work,
 ) -> Caught {
 	let done = AtomicBool::new(false);
@@ -633,6 +667,7 @@ fn run_work(
 			id,
 			cancel,
 			emitter,
+			presence,
 		};
 		let caught = catch_unwind(AssertUnwindSafe(|| work(&ctx)));
 		done.store(true, Ordering::Relaxed);

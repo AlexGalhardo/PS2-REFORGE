@@ -5,19 +5,26 @@
 //! files. The bad file is always moved aside, never deleted, and nothing under a game folder
 //! is touched. An index written by a newer version is refused, not rebuilt.
 
-use std::fs;
+use std::fs::{self, File, OpenOptions};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use reforge_disc::GameId;
+use serde_json::{Value, json};
 
 use crate::atomic::write_atomic;
 use crate::compat::CompatLevel;
-use crate::error::{CoreError, ErrorCode};
+use crate::error::{CoreError, ErrorCode, HasErrorCode};
+use crate::events::{Event, EventBody};
+use crate::ids::JobId;
+use crate::layout::DataDirLayout;
 use crate::library::LibraryStore;
 use crate::locks::LockName;
+use crate::process::{PID_POLICY, PidRecord, ProcessOps, alive_path, pid_path};
 use crate::records::{
 	IdentityRecord, LibraryEntry, LibraryFile, RECORD_POLICY, RECORD_SCHEMA_VERSION,
 };
+use crate::scheduler::log_is_unfinished;
 use crate::schema::{Extra, read_version, read_versioned, write_versioned};
 use crate::state::GameState;
 use crate::time::utc_now;
@@ -160,6 +167,129 @@ fn move_aside(path: &Path) -> Result<PathBuf, CoreError> {
 	}
 	fs::rename(path, &target).map_err(|e| CoreError::from_io(&e, "move aside corrupt file"))?;
 	Ok(target)
+}
+
+/// What start-up did about one job whose process is gone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InterruptedJob {
+	pub job_id: JobId,
+	/// True when a surviving child process was asked to end.
+	pub child_terminated: bool,
+}
+
+fn job_ids_in_locks(layout: &DataDirLayout) -> Vec<JobId> {
+	let Ok(dir) = fs::read_dir(layout.locks_dir()) else {
+		return Vec::new();
+	};
+	let mut ids: Vec<JobId> = dir
+		.flatten()
+		.filter_map(|entry| {
+			let name = entry.file_name().to_string_lossy().into_owned();
+			let stem = [".pid.json", ".alive", ".cancel"]
+				.iter()
+				.find_map(|suffix| name.strip_suffix(suffix))?;
+			JobId::parse(stem).ok()
+		})
+		.collect();
+	ids.sort();
+	ids.dedup();
+	ids
+}
+
+/// Whether the process that owned a job is still running.
+enum Owner {
+	Running,
+	/// Gone; holds the job's `alive` file, locked by this process, when it exists.
+	Gone(Option<File>),
+}
+
+/// A held `alive` lock means the owner runs; a free lock or a missing file means it is gone.
+fn find_owner(layout: &DataDirLayout, id: &JobId) -> Owner {
+	match OpenOptions::new().read(true).open(alive_path(layout, id)) {
+		Ok(file) => match file.try_lock() {
+			Ok(()) => Owner::Gone(Some(file)),
+			Err(_) => Owner::Running,
+		},
+		Err(e) if e.kind() == std::io::ErrorKind::NotFound => Owner::Gone(None),
+		Err(_) => Owner::Running,
+	}
+}
+
+/// The `game_id` of a job from the first line of its log.
+fn game_of_log(layout: &DataDirLayout, id: &JobId) -> Option<String> {
+	let text = fs::read_to_string(layout.logs_dir().join(format!("{}.jsonl", id.as_str()))).ok()?;
+	let first: Value = serde_json::from_str(text.lines().next()?).ok()?;
+	first.get("game_id")?.as_str().map(str::to_owned)
+}
+
+fn append_interrupted(layout: &DataDirLayout, id: &JobId, game: Option<String>) -> bool {
+	let err =
+		CoreError::library(ErrorCode::LIB_CONFLICT, "job interrupted").with_detail("interrupted");
+	let body = EventBody::JobFailed {
+		code: ErrorCode::LIB_CONFLICT.as_str().to_owned(),
+		message: "job interrupted".to_owned(),
+		exit_code: err.exit_code(),
+		duration_ms: 0,
+		detail: Some(json!({ "detail": "interrupted" })),
+	};
+	let mut line = Event::new(Some(id.as_str().to_owned()), game, body).to_json_line();
+	line.push('\n');
+	OpenOptions::new()
+		.append(true)
+		.open(layout.logs_dir().join(format!("{}.jsonl", id.as_str())))
+		.and_then(|mut file| file.write_all(line.as_bytes()))
+		.is_ok()
+}
+
+/// Repairs what jobs of dead processes left in `cache/locks/`: ends a surviving child whose
+/// start token still matches the record, marks an unfinished job failed with `RF-LIB-006`
+/// (detail `interrupted`), and removes its pid record, lock file and cancel marker.
+///
+/// A job whose `alive` lock is still held belongs to a running process and is not touched.
+/// Idempotent: a second call finds nothing. Problems with one job never stop the others.
+pub(crate) fn recover_jobs(
+	layout: &DataDirLayout,
+	processes: &dyn ProcessOps,
+) -> Vec<InterruptedJob> {
+	let mut recovered = Vec::new();
+	for id in job_ids_in_locks(layout) {
+		let Owner::Gone(owner_lock) = find_owner(layout, &id) else {
+			continue;
+		};
+		let record: Option<PidRecord> = read_versioned(&pid_path(layout, &id), &PID_POLICY).ok();
+
+		let mut child_terminated = false;
+		if let Some(child) = record.as_ref().and_then(|r| r.child.as_ref())
+			&& processes.start_token(child.pid).as_deref() == Some(child.start_token.as_str())
+		{
+			child_terminated = processes.terminate(child.pid);
+		}
+
+		let unfinished = log_is_unfinished(layout, &id);
+		if unfinished {
+			let game = record
+				.as_ref()
+				.and_then(|r| r.game_id.clone())
+				.or_else(|| game_of_log(layout, &id));
+			if !append_interrupted(layout, &id, game) {
+				// Keep the files so that the next start tries again.
+				continue;
+			}
+			recovered.push(InterruptedJob {
+				job_id: id.clone(),
+				child_terminated,
+			});
+		}
+
+		let _ = fs::remove_file(pid_path(layout, &id));
+		let _ = fs::remove_file(layout.locks_dir().join(format!("{}.cancel", id.as_str())));
+		if let Some(file) = owner_lock {
+			let _ = file.unlock();
+			drop(file);
+		}
+		let _ = fs::remove_file(alive_path(layout, &id));
+	}
+	recovered
 }
 
 #[cfg(test)]

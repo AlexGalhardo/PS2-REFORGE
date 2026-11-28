@@ -76,6 +76,8 @@ pub(crate) struct JobSink<'a, 'b> {
 	ctx: &'a JobCtx<'b>,
 	build_id: Option<String>,
 	command_id: String,
+	/// Called with the pid of a started game process, to record it for crash recovery.
+	on_run_started: Option<&'a (dyn Fn(u32) + Send + Sync)>,
 }
 
 impl<'a, 'b> JobSink<'a, 'b> {
@@ -84,7 +86,21 @@ impl<'a, 'b> JobSink<'a, 'b> {
 			ctx,
 			build_id: None,
 			command_id: String::new(),
+			on_run_started: None,
 		}
+	}
+
+	/// A sink for a run: stamps `run.*` events with the build and records the game's pid.
+	pub(crate) fn for_run(
+		mut self,
+		build_id: &str,
+		command_id: String,
+		on_run_started: &'a (dyn Fn(u32) + Send + Sync),
+	) -> Self {
+		self.build_id = Some(build_id.to_owned());
+		self.command_id = command_id;
+		self.on_run_started = Some(on_run_started);
+		self
 	}
 }
 
@@ -156,6 +172,9 @@ impl EngineEventSink for JobSink<'_, '_> {
 				});
 			}
 			EngineEvent::RunStarted { pid } => {
+				if let Some(record) = self.on_run_started {
+					record(pid);
+				}
 				let _ = self.ctx.emit(EventBody::RunStarted {
 					build_id: self.build_id.clone().unwrap_or_default(),
 					pid,

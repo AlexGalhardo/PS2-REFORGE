@@ -782,8 +782,18 @@ impl Inner {
 				level: i32::from(l),
 			})
 			.collect();
+		let log_text = j
+			.log
+			.iter()
+			.map(|(_, t)| t.to_string())
+			.collect::<Vec<_>>()
+			.join(
+				"
+",
+			);
 		self.models.stages.set_vec(stages);
 		self.models.log.set_vec(log);
+		self.with_ui(|ui| ui.set_log_text(ss(&log_text)));
 		let row = to_ui_job(&j, now);
 		self.with_ui(|ui| {
 			ui.set_has_job(true);
@@ -999,15 +1009,11 @@ impl Inner {
 		}
 		self.with_ui(|ui| {
 			ui.set_import_open(false);
-			let bump = if ui.get_route() == Route::Library {
-				ui.get_focus_toolbar() + 1
-			} else {
-				ui.get_focus_content() + 1
-			};
+			// The import dialog opens from "Add disc": the focus goes back to that button.
 			if ui.get_route() == Route::Library {
-				ui.set_focus_toolbar(bump);
+				ui.set_focus_opener(ui.get_focus_opener() + 1);
 			} else {
-				ui.set_focus_content(bump);
+				ui.set_focus_content(ui.get_focus_content() + 1);
 			}
 		});
 	}

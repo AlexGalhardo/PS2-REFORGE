@@ -1,3 +1,4 @@
+import { Labels } from "../labels.slint";
 import { Palette, Metrics, Type, Motion } from "../theme.slint";
 import { GameRow } from "../types.slint";
 import { CBadge, BadgeSize } from "cbadge.slint";
@@ -13,7 +14,7 @@ export component ListRow inherits Rectangle {
 	background: root.focused ? Palette.surface-selected : ta.pressed ? Palette.surface-pressed : ta.has-hover && root.enabled ? Palette.surface-hover : Palette.surface-default;
 	border-radius: Metrics.radius-sm;
 	accessible-role: AccessibleRole.list-item;
-	accessible-label: root.game.title + " " + root.game.serial + ", " + root.game.state;
+	accessible-label: root.game.title + " " + root.game.serial + ", " + Labels.state(root.game.state);
 	accessible-item-selectable: true;
 	accessible-item-selected: root.focused;
 	accessible-enabled: root.enabled;
@@ -59,7 +60,7 @@ export component ListRow inherits Rectangle {
 			overflow: elide;
 		}
 		Tag {
-			text: root.game.state;
+			text: Labels.state(root.game.state);
 			tone: root.game.state-tone == 1 ? TagTone.info : root.game.state-tone == 2 ? TagTone.success : root.game.state-tone == 3 ? TagTone.warning : root.game.state-tone == 4 ? TagTone.danger : TagTone.neutral;
 			y: (root.height - self.height) / 2;
 			horizontal-stretch: 0;

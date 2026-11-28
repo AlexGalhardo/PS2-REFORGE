@@ -33,6 +33,10 @@ export component LibraryScreen inherits Rectangle {
 			root.focus-content();
 		}
 	}
+	property <int> opener-request: Ui.focus-opener;
+	changed opener-request => {
+		add-disc.grab-focus();
+	}
 	changed toolbar-request => {
 		search.grab-focus();
 	}
@@ -64,8 +68,31 @@ export component LibraryScreen inherits Rectangle {
 	}
 
 	VerticalLayout {
-		padding: Metrics.space-4;
+		padding: Metrics.space-5;
 		spacing: Metrics.space-4;
+		HorizontalLayout {
+			spacing: Metrics.space-3;
+			alignment: start;
+			accessible-role: AccessibleRole.text;
+			accessible-label: @tr("Library") + ", " + Ui.total-count + " " + @tr("games");
+			Text {
+				accessible-role: AccessibleRole.none;
+				text: @tr("Library");
+				color: Palette.text-primary;
+				vertical-alignment: center;
+				font-family: Type.h1-family;
+				font-weight: Type.h1-weight;
+				font-size: Type.h1-size;
+			}
+			Text {
+				accessible-role: AccessibleRole.none;
+				text: Ui.total-count + " " + @tr("games");
+				color: Palette.text-muted;
+				vertical-alignment: center;
+				font-family: Type.body-family;
+				font-size: Type.body-size;
+			}
+		}
 		HorizontalLayout {
 			spacing: Metrics.space-3;
 			search := SearchField {
@@ -225,10 +252,10 @@ export component LibraryScreen inherits Rectangle {
 				if Ui.grid-view: ListView {
 					content-y <=> root.scroll-y;
 					changed width => {
-						Ui.layout-changed(self.width, Metrics.size-tile-width, Metrics.space-4);
+						Ui.layout-changed(self.width - Metrics.space-2, Metrics.size-tile-width, Metrics.space-2);
 					}
 					init => {
-						Ui.layout-changed(self.width, Metrics.size-tile-width, Metrics.space-4);
+						Ui.layout-changed(self.width - Metrics.space-2, Metrics.size-tile-width, Metrics.space-2);
 					}
 					for tile-row in Ui.tile-rows: Rectangle {
 						height: root.tile-row-height;

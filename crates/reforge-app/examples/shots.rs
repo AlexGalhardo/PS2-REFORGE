@@ -260,11 +260,17 @@ fn save(window: &AppWindow, out: &Path, name: &str) -> Result<(), String> {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
 	let mut data = None;
 	let mut out = None;
+	let mut theme = "dark".to_owned();
 	let mut it = std::env::args().skip(1);
 	while let Some(a) = it.next() {
 		match a.as_str() {
 			"--data-dir" => data = it.next().map(PathBuf::from),
 			"--out" => out = it.next().map(PathBuf::from),
+			"--theme" => {
+				theme = it
+					.next()
+					.ok_or("--theme needs light, dark or high-contrast")?
+			}
 			other => return Err(format!("unknown argument {other}").into()),
 		}
 	}
@@ -300,6 +306,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 			7,
 			Some("2026-11-25T21:10:00Z"),
 		)?,
+		entry(
+			"SLES-00007",
+			"Sample Game Seven",
+			"playable",
+			8,
+			Some("2026-11-18T20:00:00Z"),
+		)?,
+		entry("SLES-00008", "Sample Game Eight", "built", 3, None)?,
+		entry("SLPS-00009", "Sample Game Nine", "imported", 0, None)?,
+		entry(
+			"SLUS-00010",
+			"Sample Game Ten",
+			"experimental",
+			5,
+			Some("2026-11-02T12:00:00Z"),
+		)?,
+		entry("SLES-00011", "Sample Game Eleven", "imported", 2, None)?,
+		entry(
+			"SLUS-00012",
+			"Sample Game Twelve",
+			"playable",
+			9,
+			Some("2026-11-26T22:30:00Z"),
+		)?,
 	];
 	let bus = EventBus::new();
 	let backend = Arc::new(Demo {
@@ -311,10 +341,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 	window
 		.window()
 		.set_size(slint::PhysicalSize::new(1280, 800));
-	window.global::<Ui>().set_theme_name("dark".into());
-	window
-		.global::<Palette>()
-		.set_mode(reforge_app::ui::ThemeMode::Dark);
+	window.global::<Ui>().set_theme_name(theme.as_str().into());
+	window.global::<Palette>().set_mode(match theme.as_str() {
+		"light" => reforge_app::ui::ThemeMode::Light,
+		"high-contrast" => reforge_app::ui::ThemeMode::HighContrast,
+		_ => reforge_app::ui::ThemeMode::Dark,
+	});
 	let controller = Controller::new(&window, backend, false);
 	controller.start_timer();
 	window.show()?;

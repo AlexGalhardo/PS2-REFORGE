@@ -160,7 +160,7 @@ fn a_bad_image_shows_its_registered_code_and_message() {
 }
 
 #[test]
-fn closing_the_dialog_returns_the_focus_to_the_toolbar() {
+fn closing_the_dialog_returns_the_focus_to_the_add_disc_button() {
 	let app = App::new(true, false);
 	open_dialog(&app, "");
 	app.settle();
@@ -168,5 +168,5 @@ fn closing_the_dialog_returns_the_focus_to_the_toolbar() {
 	app.settle();
 	assert!(!app.ui().get_import_open());
 	let focus = slint::ComponentHandle::global::<reforge_app::ui::Focus>(&app.window);
-	assert_eq!(focus.get_current(), "Search by name or serial");
+	assert_eq!(focus.get_current(), "Add disc");
 }

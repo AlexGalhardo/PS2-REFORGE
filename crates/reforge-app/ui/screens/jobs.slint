@@ -209,10 +209,20 @@ export component JobsScreen inherits Rectangle {
 			HorizontalLayout {
 				spacing: Metrics.space-3;
 				alignment: end;
+				clipboard := TextInput {
+					visible: false;
+					width: 0;
+					read-only: true;
+					text: Ui.log-text;
+					accessible-role: AccessibleRole.none;
+				}
 				Button {
 					text: @tr("Copy log");
 					enabled: Ui.has-job && !root.modal;
 					clicked => {
+						// The window clipboard is only reachable through a text item.
+						clipboard.select-all();
+						clipboard.copy();
 						Ui.copy-log();
 					}
 				}

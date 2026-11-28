@@ -1,0 +1,63 @@
+// Vector icons and the brand mark, drawn as paths so they follow the theme and stay crisp at any
+// scale. Outside `components/` and `screens/` on purpose: path data is not user text.
+
+export enum IconKind {
+	none,
+	library,
+	jobs,
+	engine,
+	settings,
+	check-off,
+	check-on,
+}
+
+// Outline icons on a 16 by 16 grid.
+export component Icon inherits Rectangle {
+	in property <IconKind> kind;
+	in property <color> tint;
+	width: root.kind == IconKind.none ? 0px : 16px;
+	height: 16px;
+	accessible-role: AccessibleRole.none;
+	Path {
+		width: 100%;
+		height: 100%;
+		viewbox-width: 16;
+		viewbox-height: 16;
+		stroke: root.tint;
+		stroke-width: 1.5px;
+		fill: transparent;
+		commands: root.kind == IconKind.library ? "M2.5 2.5 H7 V7 H2.5 Z M9 2.5 H13.5 V7 H9 Z M2.5 9 H7 V13.5 H2.5 Z M9 9 H13.5 V13.5 H9 Z"
+			: root.kind == IconKind.jobs ? "M2 8 A6 6 0 0 1 14 8 A6 6 0 0 1 2 8 Z M8 4.5 V8 L10.5 9.5"
+			: root.kind == IconKind.engine ? "M4.5 4.5 H11.5 V11.5 H4.5 Z M6.5 1.5 V4.5 M9.5 1.5 V4.5 M6.5 11.5 V14.5 M9.5 11.5 V14.5 M1.5 6.5 H4.5 M1.5 9.5 H4.5 M11.5 6.5 H14.5 M11.5 9.5 H14.5"
+			: root.kind == IconKind.settings ? "M2 4 H14 M2 8 H14 M2 12 H14"
+			: root.kind == IconKind.check-off ? "M3 3 H13 V13 H3 Z"
+			: root.kind == IconKind.check-on ? "M3 3 H13 V13 H3 Z M5.5 8 L7.2 9.8 L10.5 6.2"
+			: "";
+	}
+}
+
+// The chip with the anvil, on a 32 by 32 grid.
+export component BrandMark inherits Rectangle {
+	in property <color> tint;
+	width: 28px;
+	height: 28px;
+	accessible-role: AccessibleRole.none;
+	Path {
+		width: 100%;
+		height: 100%;
+		viewbox-width: 32;
+		viewbox-height: 32;
+		stroke: root.tint;
+		stroke-width: 2px;
+		fill: transparent;
+		commands: "M7 7 H25 V25 H7 Z M11 2 V7 M16 2 V7 M21 2 V7 M11 25 V30 M16 25 V30 M21 25 V30 M2 11 H7 M2 16 H7 M2 21 H7 M25 11 H30 M25 16 H30 M25 21 H30";
+	}
+	Path {
+		width: 100%;
+		height: 100%;
+		viewbox-width: 32;
+		viewbox-height: 32;
+		fill: root.tint;
+		commands: "M10.5 11 H21.5 L20.5 13.5 H17.5 L18.5 16 H20.5 V18 H11.5 V16 H13.5 L14.5 13.5 H11.5 Z M11 19 H21 V21 H11 Z";
+	}
+}

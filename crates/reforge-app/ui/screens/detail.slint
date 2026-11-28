@@ -1,6 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Palette, Metrics, Type, Motion } from "../theme.slint";
 import { Ui, Route } from "../ui.slint";
+import { Labels } from "../labels.slint";
 import { Button, ButtonVariant } from "../components/button.slint";
 import { Tag, Tones } from "../components/tag.slint";
 import { CBadge, BadgeSize } from "../components/cbadge.slint";
@@ -66,27 +67,45 @@ export component DetailScreen inherits Rectangle {
 		spacing: Metrics.space-4;
 		HorizontalLayout {
 			alignment: start;
+			spacing: Metrics.space-2;
 			back := Button {
 				text: @tr("Library");
-				glyph: @tr("<");
 				variant: ButtonVariant.ghost;
 				enabled: !root.modal;
 				clicked => {
 					Ui.navigate(Route.library);
 				}
 			}
+			Text {
+				accessible-role: AccessibleRole.none;
+				text: @tr("›");
+				color: Palette.text-muted;
+				vertical-alignment: center;
+				font-family: Type.h3-family;
+				font-size: Type.h3-size;
+			}
+			Text {
+				accessible-role: AccessibleRole.none;
+				text: Ui.game.title;
+				color: Palette.text-secondary;
+				vertical-alignment: center;
+				overflow: elide;
+				font-family: Type.h3-family;
+				font-weight: Type.h3-weight;
+				font-size: Type.h3-size;
+			}
 		}
 		HorizontalLayout {
 			spacing: Metrics.space-5;
 			Rectangle {
-				width: Metrics.size-tile-width * 0.7;
-				height: Metrics.size-tile-width * 0.7;
+				width: Metrics.size-tile-width * 0.75;
+				height: Metrics.size-tile-height * 0.7;
 				border-radius: Metrics.radius-md;
-				background: @linear-gradient(135deg, Palette.surface-sunken 0%, Palette.accent-default.mix(Palette.surface-sunken, 0.5 + Ui.game.tint * 0.4) 100%);
+				background: @linear-gradient(135deg, Palette.accent-default.mix(Palette.status-success, Ui.game.tint).mix(Palette.surface-sunken, 0.8) 0%, Palette.accent-default.mix(Palette.status-success, Ui.game.tint).mix(Palette.surface-sunken, 0.5) 100%);
 				Text {
 					accessible-role: AccessibleRole.none;
 					text: Ui.game.monogram;
-					color: Palette.text-on-accent;
+					color: Palette.text-secondary;
 					horizontal-alignment: center;
 					vertical-alignment: center;
 					font-family: Type.display-family;
@@ -106,7 +125,7 @@ export component DetailScreen inherits Rectangle {
 					font-size: Type.h1-size;
 				}
 				Text {
-					text: Ui.game.serial + "  " + Ui.game.region;
+					text: Ui.game.serial + "  " + Labels.region(Ui.game.region);
 					color: Palette.text-muted;
 					font-family: Type.mono-family;
 					font-size: Type.mono-size;
@@ -115,7 +134,7 @@ export component DetailScreen inherits Rectangle {
 					spacing: Metrics.space-2;
 					alignment: start;
 					Tag {
-						text: Ui.game.state;
+						text: Labels.state(Ui.game.state);
 						tone: Tones.tag(Ui.game.state-tone);
 					}
 					CBadge {

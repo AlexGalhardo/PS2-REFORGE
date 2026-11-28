@@ -192,7 +192,7 @@ fn level_and_job_states_are_never_colour_only() {
 		"{names:?}"
 	);
 	// The state tag is the shared state word.
-	assert!(names.iter().any(|n| n == "imported"), "{names:?}");
+	assert!(names.iter().any(|n| n == "Imported"), "{names:?}");
 	// A job row names its state in words; its glyph is only an extra cue.
 	go(&app, Route::Jobs);
 	let rows = labels_of(&app, AccessibleRole::ListItem);
@@ -204,7 +204,7 @@ fn level_and_job_states_are_never_colour_only() {
 	// Game rows and tiles name their state.
 	go(&app, Route::Library);
 	let rows = labels_of(&app, AccessibleRole::ListItem);
-	assert!(rows.iter().any(|n| n.ends_with(", imported")), "{rows:?}");
+	assert!(rows.iter().any(|n| n.ends_with(", Imported")), "{rows:?}");
 }
 
 #[test]

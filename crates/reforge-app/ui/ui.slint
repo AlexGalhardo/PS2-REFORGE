@@ -30,6 +30,8 @@ export global Ui {
 	out property <bool> modal-open: root.import-open || root.remove-open || root.close-open;
 	// Bumped to ask a region to take the focus (screens watch these).
 	in-out property <int> focus-content;
+	// Bumped when a dialog closes: the library gives the focus back to its "Add disc" button.
+	in-out property <int> focus-opener;
 	in-out property <int> focus-toolbar;
 	in-out property <int> focus-sidebar;
 	in-out property <int> focus-tray;
@@ -103,6 +105,8 @@ export global Ui {
 	in property <bool> has-job;
 	in property <[StageRow]> stages;
 	in property <[LogLine]> log;
+	// The same lines as one text, for the Copy log action.
+	in property <string> log-text;
 	in property <string> job-error-code;
 	in property <string> job-error-message;
 	in property <string> job-error-hint;

@@ -15,6 +15,7 @@ import { StageList } from "components/stage-list.slint";
 import { LogView } from "components/log-view.slint";
 import { ButtonPrompt } from "components/button-prompt.slint";
 import { GameRow, StageRow, LogLine } from "types.slint";
+import { IconKind } from "icons.slint";
 
 // Every component in every state, for the component tests (never shown in the application).
 export component Gallery inherits Window {
@@ -100,7 +101,7 @@ export component Gallery inherits Window {
 		SearchField { placeholder: @tr("Gallery search disabled"); enabled: false; }
 		HorizontalLayout {
 			spacing: Metrics.space-2;
-			NavItem { text: @tr("Gallery nav"); glyph: @tr("#"); count: @tr("3"); }
+			NavItem { text: @tr("Gallery nav"); icon: IconKind.library; count: @tr("3"); }
 			NavItem { text: @tr("Gallery nav selected"); selected: true; }
 			NavItem { text: @tr("Gallery nav disabled"); enabled: false; }
 		}

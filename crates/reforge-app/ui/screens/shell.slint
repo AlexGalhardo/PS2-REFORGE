@@ -1,17 +1,28 @@
 import { ScrollView } from "std-widgets.slint";
-import { Palette, Metrics, Type } from "../theme.slint";
+import { Palette, ThemeMode, Metrics, Type } from "../theme.slint";
 import { Ui, Route, FilterKind } from "../ui.slint";
 import { NavItem } from "../components/nav-item.slint";
 import { Button, ButtonVariant } from "../components/button.slint";
+import { Icon, IconKind, BrandMark } from "../icons.slint";
+import { Labels } from "../labels.slint";
 import { ProgressBar } from "../components/progress-bar.slint";
 
-component SectionTitle inherits Text {
-	color: Palette.text-muted;
-	font-family: Type.caption-family;
-	font-weight: Type.label-weight;
-	font-size: Type.caption-size;
-	letter-spacing: Type.caption-tracking;
+component SectionTitle inherits Rectangle {
+	in property <string> text;
+	height: Metrics.space-8;
 	accessible-role: AccessibleRole.none;
+	Text {
+		x: Metrics.space-3;
+		width: parent.width - Metrics.space-3;
+		y: parent.height - self.height - Metrics.space-1;
+		text: root.text;
+		color: Palette.text-muted;
+		font-family: Type.caption-family;
+		font-weight: Type.label-weight;
+		font-size: Type.caption-size;
+		letter-spacing: Type.caption-tracking;
+		accessible-role: AccessibleRole.none;
+	}
 }
 
 export component Sidebar inherits Rectangle {
@@ -28,20 +39,30 @@ export component Sidebar inherits Rectangle {
 	VerticalLayout {
 		padding: Metrics.space-3;
 		spacing: Metrics.space-1;
-		Text {
-			text: @tr("PS2 REFORGE");
-			color: Palette.text-primary;
-			font-family: Type.h3-family;
-			font-weight: Type.h3-weight;
-			font-size: Type.h3-size;
-			accessible-role: AccessibleRole.none;
+		HorizontalLayout {
+			spacing: Metrics.space-2;
+			alignment: start;
+			accessible-role: AccessibleRole.text;
+			accessible-label: @tr("PS2-REFORGE");
+			BrandMark {
+				tint: Palette.text-primary;
+			}
+			Text {
+				text: @tr("PS2-REFORGE");
+				color: Palette.text-primary;
+				vertical-alignment: center;
+				font-family: Type.h3-family;
+				font-weight: Type.h3-weight;
+				font-size: Type.h3-size;
+				accessible-role: AccessibleRole.none;
+			}
 		}
 		Rectangle {
 			height: Metrics.space-3;
 		}
 		library := NavItem {
 			text: @tr("Library");
-			glyph: @tr("#");
+			icon: IconKind.library;
 			count: "" + Ui.total-count;
 			selected: Ui.route == Route.library || Ui.route == Route.detail;
 			enabled: !root.modal;
@@ -51,7 +72,7 @@ export component Sidebar inherits Rectangle {
 		}
 		NavItem {
 			text: @tr("Jobs");
-			glyph: @tr(">");
+			icon: IconKind.jobs;
 			count: "" + Ui.running-jobs;
 			selected: Ui.route == Route.jobs;
 			enabled: !root.modal;
@@ -61,7 +82,7 @@ export component Sidebar inherits Rectangle {
 		}
 		NavItem {
 			text: @tr("Engine");
-			glyph: @tr("*");
+			icon: IconKind.engine;
 			selected: Ui.route == Route.engine;
 			enabled: !root.modal;
 			clicked => {
@@ -70,7 +91,7 @@ export component Sidebar inherits Rectangle {
 		}
 		NavItem {
 			text: @tr("Settings");
-			glyph: @tr("=");
+			icon: IconKind.settings;
 			selected: Ui.route == Route.settings;
 			enabled: !root.modal;
 			clicked => {
@@ -85,7 +106,8 @@ export component Sidebar inherits Rectangle {
 					text: @tr("STATE");
 				}
 				for f in Ui.state-filters: NavItem {
-					text: f.text;
+					text: Labels.state(f.key);
+					icon: f.selected ? IconKind.check-on : IconKind.check-off;
 					count: f.count;
 					selected: f.selected;
 					enabled: !root.modal;
@@ -98,6 +120,7 @@ export component Sidebar inherits Rectangle {
 				}
 				for f in Ui.group-filters: NavItem {
 					text: f.text;
+					icon: f.selected ? IconKind.check-on : IconKind.check-off;
 					count: f.count;
 					selected: f.selected;
 					enabled: !root.modal;
@@ -109,7 +132,8 @@ export component Sidebar inherits Rectangle {
 					text: @tr("REGION");
 				}
 				for f in Ui.region-filters: NavItem {
-					text: f.text;
+					text: Labels.region(f.key);
+					icon: f.selected ? IconKind.check-on : IconKind.check-off;
 					count: f.count;
 					selected: f.selected;
 					enabled: !root.modal;
@@ -122,20 +146,27 @@ export component Sidebar inherits Rectangle {
 		if !(Ui.route == Route.library && Ui.total-count > 0): Rectangle {
 			vertical-stretch: 1;
 		}
-		Text {
-			text: Ui.status-engine;
-			color: Palette.text-muted;
-			wrap: word-wrap;
-			font-family: Type.caption-family;
-			font-size: Type.caption-size;
-			accessible-role: AccessibleRole.none;
-		}
-		Text {
-			text: Ui.status-network;
-			color: Palette.text-muted;
-			font-family: Type.caption-family;
-			font-size: Type.caption-size;
-			accessible-role: AccessibleRole.none;
+		HorizontalLayout {
+			spacing: Metrics.space-2;
+			VerticalLayout {
+				horizontal-stretch: 1;
+				alignment: end;
+				Text {
+					text: Ui.status-engine;
+					color: Palette.text-muted;
+					wrap: word-wrap;
+					font-family: Type.caption-family;
+					font-size: Type.caption-size;
+					accessible-role: AccessibleRole.none;
+				}
+				Text {
+					text: Ui.status-network;
+					color: Palette.text-muted;
+					font-family: Type.caption-family;
+					font-size: Type.caption-size;
+					accessible-role: AccessibleRole.none;
+				}
+			}
 		}
 	}
 }

@@ -1,9 +1,10 @@
 import { Palette, Metrics, Type, Motion, Focus } from "../theme.slint";
 import { FocusRing } from "focus-ring.slint";
+import { Icon, IconKind } from "../icons.slint";
 
 export component NavItem inherits Rectangle {
 	in property <string> text;
-	in property <string> glyph;
+	in property <IconKind> icon;
 	in property <string> count;
 	in property <bool> selected;
 	in property <bool> enabled: true;
@@ -30,14 +31,10 @@ export component NavItem inherits Rectangle {
 		padding-left: Metrics.space-3;
 		padding-right: Metrics.space-3;
 		spacing: Metrics.space-2;
-		Text {
-			accessible-role: AccessibleRole.none;
-			text: root.glyph;
-			width: Metrics.space-5;
-			color: root.enabled ? Palette.text-secondary : Palette.text-disabled;
-			vertical-alignment: center;
-			font-family: Type.body-family;
-			font-size: Type.body-size;
+		Icon {
+			kind: root.icon;
+			y: (root.height - self.height) / 2;
+			tint: !root.enabled ? Palette.text-disabled : root.selected ? Palette.accent-default : Palette.text-secondary;
 		}
 		Text {
 			accessible-role: AccessibleRole.none;

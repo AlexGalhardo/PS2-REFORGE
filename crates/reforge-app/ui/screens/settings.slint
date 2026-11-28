@@ -1,6 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Palette, Metrics, Type, Focus, Motion } from "../theme.slint";
 import { Ui } from "../ui.slint";
+import { Labels } from "../labels.slint";
 import { SettingKind } from "../types.slint";
 import { Button, ButtonVariant } from "../components/button.slint";
 import { Toggle } from "../components/toggle.slint";
@@ -91,13 +92,34 @@ export component SettingsScreen inherits Rectangle {
 			for s in Ui.settings: Card {
 				HorizontalLayout {
 					spacing: Metrics.space-3;
-					Text {
-						text: s.key;
+					VerticalLayout {
 						horizontal-stretch: 1;
-						color: Palette.text-primary;
-						vertical-alignment: center;
-						font-family: Type.mono-family;
-						font-size: Type.mono-size;
+						spacing: Metrics.space-1;
+						accessible-role: AccessibleRole.text;
+						accessible-label: s.key;
+						Text {
+							accessible-role: AccessibleRole.none;
+							text: Labels.setting-title(s.key);
+							color: Palette.text-primary;
+							font-family: Type.body-strong-family;
+							font-weight: Type.body-strong-weight;
+							font-size: Type.body-strong-size;
+						}
+						Text {
+							accessible-role: AccessibleRole.none;
+							text: Labels.setting-help(s.key);
+							color: Palette.text-secondary;
+							wrap: word-wrap;
+							font-family: Type.caption-family;
+							font-size: Type.caption-size;
+						}
+						Text {
+							accessible-role: AccessibleRole.none;
+							text: s.key;
+							color: Palette.text-muted;
+							font-family: Type.mono-family;
+							font-size: Type.caption-size;
+						}
 					}
 					if s.note != "": Tag {
 						text: s.note;
@@ -118,7 +140,7 @@ export component SettingsScreen inherits Rectangle {
 					}
 				}
 				if s.kind == SettingKind.toggle: Toggle {
-					text: s.key;
+					text: Labels.setting-title(s.key);
 					checked: s.bool-value;
 					enabled: !root.modal;
 					toggled(on) => {
@@ -166,7 +188,7 @@ export component SettingsScreen inherits Rectangle {
 					}
 				}
 				if s.kind == SettingKind.text: SearchField {
-					placeholder: s.key;
+					placeholder: Labels.setting-title(s.key);
 					text: s.value;
 					enabled: !root.modal;
 					accepted(t) => {
@@ -177,7 +199,7 @@ export component SettingsScreen inherits Rectangle {
 			Card {
 				title: @tr("About");
 				Text {
-					text: @tr("PS2 REFORGE ") + Ui.app-version;
+					text: @tr("PS2-REFORGE ") + Ui.app-version;
 					color: Palette.text-primary;
 					font-family: Type.body-strong-family;
 					font-weight: Type.body-strong-weight;

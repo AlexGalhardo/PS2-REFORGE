@@ -29,7 +29,7 @@ fn stage(number: i32, name: &str, status: &str, tone: i32) -> StageRow {
 fn tiles_and_rows_carry_title_serial_state_and_selection() {
 	init();
 	let gallery = Gallery::new().expect("gallery");
-	let items = find(&gallery, "Sample Game SLUS-00000, built");
+	let items = find(&gallery, "Sample Game SLUS-00000, Built");
 	let roles: Vec<_> = items
 		.iter()
 		.filter_map(i_slint_backend_testing::ElementHandle::accessible_role)
@@ -41,7 +41,7 @@ fn tiles_and_rows_carry_title_serial_state_and_selection() {
 		.map(|e| e.accessible_item_selected() == Some(true))
 		.collect();
 	assert_eq!(selected.iter().filter(|s| **s).count(), 1);
-	let missing = find(&gallery, "Missing Game SLUS-00001, imported");
+	let missing = find(&gallery, "Missing Game SLUS-00001, Imported");
 	assert_eq!(missing.len(), 2);
 	assert_eq!(
 		missing

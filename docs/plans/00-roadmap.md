@@ -60,7 +60,7 @@ Owner roles follow the senior profiles of the agent workflow. Sizes: S up to one
 | [EPIC-003](003-executable-analysis.md) | Executable analysis | 1 | M1a | P1 | L | Rust systems | 001 | `reforge-analysis` | DONE (2026-11-28, `47e8245` to `65025b9`) | v0.1.0 |
 | [EPIC-004](004-engine-adapter.md) | Engine adapter and toolchain | 1 | M1a | P0 | L | Rust systems | 001 | `reforge-engine` | DONE (2026-11-28, `b159a7e` to `2241f6c`) | v0.1.0 |
 | [EPIC-005](005-cli.md) | Command-line interface | 1 | M1a | P0 | M | Rust systems | 001; delivery 2: 007 delivery 2, 006 | `reforge-cli` | IN PROGRESS (delivery 1 integrated 2026-11-28, `848d778` to `01ec224`; delivery 2 first part `42d44b4` to `7e50d91`) | v0.1.0 |
-| [EPIC-006](006-compatibility-report.md) | Compatibility report | 1 | M1a | P1 | M | Rust systems | 007 delivery 2 | `reforge-core` (report module) | TODO | v0.1.0 |
+| [EPIC-006](006-compatibility-report.md) | Compatibility report | 1 | M1a | P1 | M | Rust systems | 007 delivery 2 | `reforge-core` (report module) | DONE (2026-11-28, `7979c1d` to `611a861`) | v0.1.0 |
 | [EPIC-007](007-library-store-and-jobs.md) | Library store and jobs | 1 | M1a | P0 | L | Rust systems | 001; delivery 2: 002, 003, 004 | `reforge-core` | DONE (2026-11-28; delivery 1 `af61542` to `975c164`, delivery 2 `0361c96` to `cbb8f17`) | v0.1.0 |
 | [EPIC-008](008-gui-shell-import-build-flow.md) | GUI shell with import and build flow | 1 | M1b | P0 for M1b | L | Slint UI | 005, 006, 007, GUI design gate | `reforge-app` (new) | BLOCKED (GUI design gate) | v0.2.0 |
 | [EPIC-009](009-settings.md) | Settings | 2 | M2 | P1 | M | Rust systems, Slint UI | 007, 004, 005; GUI parts 008 | core, cli, app | TODO (not scheduled) | v0.3.0 |

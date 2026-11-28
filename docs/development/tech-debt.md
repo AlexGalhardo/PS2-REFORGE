@@ -203,6 +203,14 @@ Each entry has these fields.
 - Payment condition: `TASK-082` and `TASK-083`.
 - Owner: Senior C. Status: scheduled (EPIC-005 delivery 2, second part).
 
+### TD-023: Compatibility report residual items after EPIC-006
+
+- Area: architecture, tests. Severity: LOW. Created: 2026-11-28.
+- Description: SDD-000 section 3.2 has no `experimental` to `playable` transition, so a C6 or higher report for an experimental game keeps its state with a warning (pinned by a test; question raised with the maintainers); an invalid evidence record is `RF-CFG-002` for lack of a better registry code; `compat-report.json` carries the extra optional key `first_failing`; the report files are written under the game lock and the state update follows after its release (a crash in between is corrected by the next report run); the bounded evidence read keeps only a 10 s guard against a hang, the bound itself is proven by record counts.
+- Impact: an experimental game never becomes playable through a report until the table changes.
+- Payment condition: the maintainers' decision on the state table; before the GUI shows report states.
+- Owner: Senior A. Status: open.
+
 ## How to use this register
 
 1. Add an entry when you leave a known gap; a task that creates debt is not done until the entry exists.

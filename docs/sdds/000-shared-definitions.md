@@ -530,6 +530,7 @@ One file per report, `games/<GameId>/reports/<BuildId>.json`; the `.md` file is 
 | `frame_time` | object or null | `{ mean_ms: number, p95_ms: number, p99_ms: number, samples: integer }`; required from C7 |
 | `known_issues` | array | `[ { id: string, summary: string, subsystem: string, severity: string } ]` |
 | `next_steps` | array of strings | Short suggestions |
+| `first_failing` | object or null | `{ level: "C1".."C9", reason: string }`, the first level whose evidence is missing or rejected; optional, added by EPIC-006 for `FR-COMPAT-004` |
 
 ### 11.7 `library.json`
 

@@ -35,6 +35,20 @@ pub const FLAG_BUILD: CommandFlag = CommandFlag {
 	help: "Run this build instead of the latest successful one",
 };
 
+/// `config get|set|list --game <GameId>`.
+pub const FLAG_GAME: CommandFlag = CommandFlag {
+	long: "--game",
+	value: Some("GameId"),
+	help: "Use the per-game scope",
+};
+
+/// `library remove --yes`.
+pub const FLAG_YES: CommandFlag = CommandFlag {
+	long: "--yes",
+	value: None,
+	help: "Confirm the removal; the CLI never prompts",
+};
+
 /// A command or subcommand that takes arguments and runs.
 #[derive(Debug, Clone, Copy)]
 pub struct Leaf {
@@ -81,6 +95,18 @@ const fn leaf(args: &'static [Arg], summary: &'static str) -> Leaf {
 	}
 }
 
+const fn leaf_with(
+	args: &'static [Arg],
+	flags: &'static [CommandFlag],
+	summary: &'static str,
+) -> Leaf {
+	Leaf {
+		args,
+		flags,
+		summary,
+	}
+}
+
 /// Every command of the command-line interface (SDD-000 section 6.2) and nothing else.
 pub const COMMANDS: &[Command] = &[
 	Command {
@@ -114,7 +140,11 @@ pub const COMMANDS: &[Command] = &[
 			("show", leaf(&[text("GameId")], "Show one entry")),
 			(
 				"remove",
-				leaf(&[text("GameId")], "Remove the game from the library"),
+				leaf_with(
+					&[text("GameId")],
+					&[FLAG_YES],
+					"Remove the game from the library; needs --yes",
+				),
 			),
 		]),
 	},
@@ -162,17 +192,25 @@ pub const COMMANDS: &[Command] = &[
 		name: "config",
 		summary: "Settings",
 		shape: Shape::Group(&[
-			("get", leaf(&[text("key")], "Print one setting")),
+			(
+				"get",
+				leaf_with(&[text("key")], &[FLAG_GAME], "Print one setting"),
+			),
 			(
 				"set",
-				leaf(
+				leaf_with(
 					&[text("key"), text("value")],
+					&[FLAG_GAME],
 					"Validate and store a setting",
 				),
 			),
 			(
 				"list",
-				leaf(&[], "Print all settings with defaults and sources"),
+				leaf_with(
+					&[],
+					&[FLAG_GAME],
+					"Print all settings with defaults and sources",
+				),
 			),
 		]),
 	},
@@ -417,13 +455,32 @@ mod tests {
 	}
 
 	#[test]
-	fn only_run_takes_a_command_flag_in_this_table() {
-		let with_flags: Vec<&str> = COMMANDS
-			.iter()
-			.filter(|c| matches!(c.shape, Shape::Leaf(l) if !l.flags.is_empty()))
-			.map(|c| c.name)
-			.collect();
-		assert_eq!(with_flags, ["run"]);
+	fn command_flags_are_exactly_build_game_and_yes_where_registered() {
+		let mut found = Vec::new();
+		for c in COMMANDS {
+			let leaves: Vec<(String, Leaf)> = match c.shape {
+				Shape::Leaf(l) => vec![(c.name.to_owned(), l)],
+				Shape::Group(subs) => subs
+					.iter()
+					.map(|(s, l)| (format!("{} {s}", c.name), *l))
+					.collect(),
+			};
+			for (path, l) in leaves {
+				for f in l.flags {
+					found.push(format!("{path}:{}", f.long));
+				}
+			}
+		}
+		assert_eq!(
+			found,
+			[
+				"library remove:--yes",
+				"run:--build",
+				"config get:--game",
+				"config set:--game",
+				"config list:--game",
+			]
+		);
 	}
 
 	#[test]

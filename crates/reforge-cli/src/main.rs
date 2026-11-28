@@ -20,7 +20,7 @@ const EXIT_USAGE: u8 = 2;
 fn main() -> ExitCode {
 	let argv: Vec<String> = std::env::args().skip(1).collect();
 	match parse(&argv) {
-		Ok(Action::Version) => {
+		Ok(Action::Version { .. }) => {
 			println!("reforge {}", env!("CARGO_PKG_VERSION"));
 			ExitCode::SUCCESS
 		}
@@ -36,7 +36,7 @@ fn main() -> ExitCode {
 			ExitCode::from(EXIT_FAILURE)
 		}
 		Err(e) => {
-			eprintln!("error: {e}");
+			eprintln!("error: {} [{}]", e.message(), args::UsageError::CODE);
 			eprintln!("Try 'reforge --help' for usage.");
 			ExitCode::from(EXIT_USAGE)
 		}

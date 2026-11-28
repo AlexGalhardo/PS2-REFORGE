@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use reforge_core::GameId;
 
-use crate::commands::{self, ArgKind, Leaf, Shape};
+use crate::commands::{self, ArgKind, CommandFlag, Leaf, Shape};
 
 #[derive(Debug, Default, PartialEq, Eq)]
 // Independent on/off switches mirroring the CLI flags; an enum per flag would add nothing.
@@ -24,18 +24,36 @@ pub struct Invocation {
 	pub command: String,
 	pub args: Vec<String>,
 	pub build: Option<String>,
+	/// `--game`, accepted by `config` only.
+	pub game: Option<GameId>,
+	/// `--yes`, accepted by `library remove` only.
+	pub yes: bool,
 	pub flags: GlobalFlags,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Action {
-	Version,
+	/// `--version`; `json` is true when `--json` appears anywhere.
+	Version {
+		json: bool,
+	},
 	Help,
 	Command(Invocation),
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct UsageError(String);
+
+impl UsageError {
+	/// Stable error code of every usage error (SDD-000 registry; EPIC-005 decision D-5).
+	pub const CODE: &'static str = "RF-CFG-004";
+
+	/// Human message without the code.
+	#[must_use]
+	pub fn message(&self) -> &str {
+		&self.0
+	}
+}
 
 impl fmt::Display for UsageError {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -47,35 +65,98 @@ fn usage<T>(msg: impl Into<String>) -> Result<T, UsageError> {
 	Err(UsageError(msg.into()))
 }
 
+/// Flags that only some commands accept; collected first, checked once the command is known.
+#[derive(Default)]
+struct Given {
+	build: Option<String>,
+	game: Option<String>,
+	yes: bool,
+}
+
+/// Splits `--flag=value` into the flag and its inline value.
+fn split_inline(arg: &str) -> (&str, Option<&str>) {
+	if arg.starts_with("--")
+		&& let Some((flag, value)) = arg.split_once('=')
+	{
+		return (flag, Some(value));
+	}
+	(arg, None)
+}
+
+/// Value of a flag that takes one: the inline value or the next argument.
+fn take_value<'a>(
+	flag: &str,
+	inline: Option<&'a str>,
+	it: &mut impl Iterator<Item = &'a String>,
+) -> Result<&'a str, UsageError> {
+	match inline {
+		Some(v) => Ok(v),
+		None => match it.next() {
+			Some(v) => Ok(v.as_str()),
+			None => usage(format!("{flag} requires a value")),
+		},
+	}
+}
+
+/// After `--help` or `--version` the rest is only scanned for `--json`.
+fn json_in_rest<'a>(mut it: impl Iterator<Item = &'a String>) -> bool {
+	it.by_ref()
+		.take_while(|a| a.as_str() != "--")
+		.any(|a| a == "--json")
+}
+
 /// Parses the arguments after the program name.
 pub fn parse(argv: &[String]) -> Result<Action, UsageError> {
 	let mut flags = GlobalFlags::default();
-	let mut build = None;
+	let mut given = Given::default();
 	let mut positional: Vec<&str> = Vec::new();
 	let mut it = argv.iter();
 	while let Some(arg) = it.next() {
-		match arg.as_str() {
+		if arg == "--" {
+			positional.extend(it.by_ref().map(String::as_str));
+			break;
+		}
+		let (flag, inline) = split_inline(arg);
+		match flag {
 			"-h" | "--help" => return Ok(Action::Help),
-			"-V" | "--version" => return Ok(Action::Version),
-			"--json" => flags.json = true,
-			"--offline" => flags.offline = true,
-			"--verbose" => flags.verbose = true,
-			"--quiet" => flags.quiet = true,
-			"--data-dir" => match it.next() {
-				Some(v) => flags.data_dir = Some(PathBuf::from(v)),
-				None => return usage("--data-dir requires a value"),
-			},
-			"--build" => match it.next() {
-				Some(v) => build = Some(v.clone()),
-				None => return usage("--build requires a value"),
-			},
+			"-V" | "--version" => {
+				return Ok(Action::Version {
+					json: flags.json || json_in_rest(it),
+				});
+			}
+			"--json" | "--offline" | "--verbose" | "--quiet" | "--yes" => {
+				if inline.is_some() {
+					return usage(format!("{flag} does not take a value"));
+				}
+				match flag {
+					"--json" => flags.json = true,
+					"--offline" => flags.offline = true,
+					"--verbose" => flags.verbose = true,
+					"--quiet" => flags.quiet = true,
+					_ => given.yes = true,
+				}
+			}
+			"--data-dir" => {
+				flags.data_dir = Some(PathBuf::from(take_value(flag, inline, &mut it)?));
+			}
+			"--build" => {
+				let v = take_value(flag, inline, &mut it)?;
+				if v.is_empty() {
+					return usage("--build requires a non-empty value");
+				}
+				given.build = Some(v.to_owned());
+			}
+			"--game" => given.game = Some(take_value(flag, inline, &mut it)?.to_owned()),
 			other if other.starts_with('-') && other.len() > 1 => {
 				return usage(format!("unknown flag: {other}"));
 			}
-			other => positional.push(other),
+			_ => positional.push(arg),
 		}
 	}
 
+	if flags.verbose && flags.quiet {
+		return usage("--verbose and --quiet cannot be used together");
+	}
 	let Some((&name, rest)) = positional.split_first() else {
 		return usage("no command given");
 	};
@@ -86,22 +167,44 @@ pub fn parse(argv: &[String]) -> Result<Action, UsageError> {
 		Shape::Leaf(leaf) => (name.to_owned(), leaf, rest),
 		Shape::Group(subs) => subcommand(name, rest, subs)?,
 	};
-	if build.is_some() && !leaf.flags.contains(&commands::FLAG_BUILD) {
-		return usage(format!("--build is not valid for '{path}'"));
-	}
+	check_flags_allowed(&path, &leaf, &given)?;
 	check_arity(&path, cmd_args, leaf.args.len())?;
 	for (arg, value) in leaf.args.iter().zip(cmd_args) {
 		if arg.kind == ArgKind::GameId {
 			validate_game_id(value)?;
 		}
 	}
+	let game = match &given.game {
+		Some(raw) => Some(raw.parse::<GameId>().or_else(|e| {
+			usage(format!(
+				"--game: {e} (expected a GameId such as SLUS-21672)"
+			))
+		})?),
+		None => None,
+	};
 
 	Ok(Action::Command(Invocation {
 		command: path,
 		args: cmd_args.iter().map(|s| (*s).to_owned()).collect(),
-		build,
+		build: given.build,
+		game,
+		yes: given.yes,
 		flags,
 	}))
+}
+
+fn check_flags_allowed(path: &str, leaf: &Leaf, given: &Given) -> Result<(), UsageError> {
+	let used = [
+		(given.build.is_some(), "--build"),
+		(given.game.is_some(), "--game"),
+		(given.yes, "--yes"),
+	];
+	for (present, name) in used {
+		if present && !leaf.flags.iter().any(|f: &CommandFlag| f.long == name) {
+			return usage(format!("{name} is not valid for '{path}'"));
+		}
+	}
+	Ok(())
 }
 
 fn check_arity(command: &str, args: &[&str], want: usize) -> Result<(), UsageError> {
@@ -153,12 +256,35 @@ mod tests {
 		}
 	}
 
+	fn rejected(args: &[&str]) -> String {
+		p(args).unwrap_err().to_string()
+	}
+
 	#[test]
 	fn version_and_help() {
-		assert_eq!(p(&["--version"]), Ok(Action::Version));
-		assert_eq!(p(&["-V"]), Ok(Action::Version));
+		assert_eq!(p(&["--version"]), Ok(Action::Version { json: false }));
+		assert_eq!(p(&["-V"]), Ok(Action::Version { json: false }));
 		assert_eq!(p(&["--help"]), Ok(Action::Help));
 		assert_eq!(p(&["build", "-h"]), Ok(Action::Help));
+	}
+
+	#[test]
+	fn help_and_version_see_json_wherever_it_appears() {
+		for args in [
+			&["--json", "--version"][..],
+			&["--version", "--json"],
+			&["build", "--json", "-V"],
+			&["-V", "x", "--json"],
+		] {
+			assert_eq!(p(args), Ok(Action::Version { json: true }), "{args:?}");
+		}
+		assert_eq!(p(&["--json", "--help"]), Ok(Action::Help));
+		assert_eq!(p(&["--help", "--json"]), Ok(Action::Help));
+		// Only arguments before `--` count.
+		assert_eq!(
+			p(&["--version", "--", "--json"]),
+			Ok(Action::Version { json: false })
+		);
 	}
 
 	#[test]
@@ -203,6 +329,138 @@ mod tests {
 	}
 
 	#[test]
+	fn build_value_is_not_validated_beyond_non_empty() {
+		assert_eq!(
+			command(&["run", "SLUS-21672", "--build", "bld-x"])
+				.build
+				.as_deref(),
+			Some("bld-x")
+		);
+		assert!(p(&["run", "SLUS-21672", "--build="]).is_err());
+	}
+
+	#[test]
+	fn game_flag_is_accepted_by_config_only() {
+		for args in [
+			&["config", "get", "run.scale", "--game", "SLUS-21672"][..],
+			&["config", "set", "run.scale", "2", "--game", "SLUS-21672"],
+			&["--game", "SLUS-21672", "config", "list"],
+		] {
+			assert_eq!(
+				command(args).game.map(|g| g.to_string()),
+				Some("SLUS-21672".to_owned())
+			);
+		}
+		assert_eq!(command(&["config", "list"]).game, None);
+		for args in [
+			&["build", "SLUS-21672", "--game", "SLUS-21672"][..],
+			&["doctor", "--game", "SLUS-21672"],
+			&["library", "list", "--game", "SLUS-21672"],
+		] {
+			assert!(rejected(args).contains("--game is not valid"), "{args:?}");
+		}
+		assert!(p(&["config", "list", "--game", "bad-id"]).is_err());
+		assert!(p(&["config", "list", "--game"]).is_err());
+	}
+
+	#[test]
+	fn yes_flag_is_accepted_by_library_remove_only() {
+		let i = command(&["library", "remove", "SLUS-21672", "--yes"]);
+		assert!(i.yes);
+		assert!(!command(&["library", "remove", "SLUS-21672"]).yes);
+		for args in [
+			&["run", "SLUS-21672", "--yes"][..],
+			&["library", "list", "--yes"],
+			&["engine", "prepare", "--yes"],
+		] {
+			assert!(rejected(args).contains("--yes is not valid"), "{args:?}");
+		}
+		assert!(p(&["library", "remove", "SLUS-21672", "--yes=1"]).is_err());
+	}
+
+	#[test]
+	fn build_flag_is_rejected_outside_run() {
+		assert!(
+			rejected(&["build", "SLUS-21672", "--build", "x"]).contains("--build is not valid")
+		);
+	}
+
+	#[test]
+	fn equals_form_matches_the_separate_form() {
+		assert_eq!(
+			command(&["run", "SLUS-21672", "--build=b1", "--data-dir=some/dir"]),
+			command(&[
+				"run",
+				"SLUS-21672",
+				"--build",
+				"b1",
+				"--data-dir",
+				"some/dir"
+			])
+		);
+		// The value may itself contain `=`.
+		assert_eq!(
+			command(&["doctor", "--data-dir=a=b"]).flags.data_dir,
+			Some(PathBuf::from("a=b"))
+		);
+		assert_eq!(
+			command(&["doctor", "--data-dir="]).flags.data_dir,
+			Some(PathBuf::new())
+		);
+	}
+
+	#[test]
+	fn switches_reject_inline_values() {
+		for arg in ["--json=1", "--offline=true", "--verbose=x", "--quiet=0"] {
+			assert!(rejected(&["doctor", arg]).contains("does not take a value"));
+		}
+	}
+
+	#[test]
+	fn double_dash_ends_flag_parsing() {
+		let i = command(&["identify", "--", "--weird-name.iso"]);
+		assert_eq!(i.args, ["--weird-name.iso"]);
+		let i = command(&["--json", "--", "identify", "-x"]);
+		assert_eq!(i.args, ["-x"]);
+		assert!(i.flags.json);
+		assert!(p(&["identify", "--weird-name.iso"]).is_err());
+		// A flag after the terminator is a positional, so arity fails.
+		assert!(p(&["doctor", "--", "--json"]).is_err());
+		assert!(p(&["--"]).is_err());
+	}
+
+	#[test]
+	fn verbose_with_quiet_is_a_usage_error_with_the_registry_code() {
+		for args in [
+			&["--verbose", "--quiet", "doctor"][..],
+			&["doctor", "--quiet", "--verbose"],
+		] {
+			let e = p(args).unwrap_err();
+			assert_eq!(UsageError::CODE, "RF-CFG-004");
+			assert!(e.message().contains("--verbose"));
+		}
+	}
+
+	#[test]
+	fn repeated_flags_keep_the_last_value() {
+		let i = command(&["doctor", "--data-dir", "a", "--data-dir=b"]);
+		assert_eq!(i.flags.data_dir, Some(PathBuf::from("b")));
+		let i = command(&["run", "SLUS-21672", "--build", "x", "--build", "y"]);
+		assert_eq!(i.build.as_deref(), Some("y"));
+	}
+
+	#[test]
+	fn missing_values_are_usage_errors() {
+		for args in [
+			&["doctor", "--data-dir"][..],
+			&["run", "SLUS-21672", "--build"],
+			&["config", "list", "--game"],
+		] {
+			assert!(rejected(args).contains("requires a value"), "{args:?}");
+		}
+	}
+
+	#[test]
 	fn usage_errors() {
 		for args in [
 			&[][..],
@@ -223,6 +481,28 @@ mod tests {
 			&["run", "SLUS-21672", "--build"],
 		] {
 			assert!(p(args).is_err(), "{args:?}");
+		}
+	}
+
+	#[test]
+	fn proposed_flags_are_unknown() {
+		for flag in [
+			"--recursive",
+			"--state",
+			"--everything",
+			"--jobs",
+			"--rounds",
+			"--frames",
+			"--no-explore",
+			"--attest",
+			"--note",
+			"--include-image-hash",
+			"--bundle",
+		] {
+			assert!(
+				rejected(&["doctor", flag]).contains("unknown flag"),
+				"{flag}"
+			);
 		}
 	}
 }

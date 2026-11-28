@@ -9,6 +9,7 @@ mod error;
 mod iop;
 mod limits;
 mod reader;
+mod report;
 mod sweep;
 mod syscall;
 mod vu;

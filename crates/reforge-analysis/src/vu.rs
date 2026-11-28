@@ -120,7 +120,7 @@ fn scan_region(
 		if index.is_multiple_of(CANCEL_EVERY_PAIRS) && cancel.load(Ordering::Relaxed) {
 			return Err(ElfError::Cancelled);
 		}
-		let hit = pair_at(bytes, at).is_some_and(|p| p == NOP_PAIR || p == END_PAIR);
+		let hit = is_hit(bytes, at);
 		let slot = index % WINDOW_PAIRS;
 		if let Some(old) = ring.get_mut(slot) {
 			if index >= WINDOW_PAIRS && *old {
@@ -158,6 +158,23 @@ fn scan_region(
 		out.push((r.start, r.end, r.best));
 	}
 	Ok(())
+}
+
+fn is_hit(bytes: &[u8], at: usize) -> bool {
+	pair_at(bytes, at).is_some_and(|p| p == NOP_PAIR || p == END_PAIR)
+}
+
+/// Shrinks a window-granular region to its first and last matching pairs.
+fn trim_region(bytes: &[u8], start: usize, end: usize) -> (usize, usize) {
+	let mut s = start;
+	while s + PAIR_BYTES <= end && !is_hit(bytes, s) {
+		s += PAIR_BYTES;
+	}
+	let mut e = end;
+	while e >= s + PAIR_BYTES && !is_hit(bytes, e - PAIR_BYTES) {
+		e -= PAIR_BYTES;
+	}
+	(s, e)
 }
 
 fn overlaps(a: (u64, u64), b: (u64, u64)) -> bool {
@@ -198,6 +215,7 @@ pub fn find_vu_candidates(
 		scan_region(bytes, region, cancel, &mut found)?;
 	}
 	for (s, e, best) in found {
+		let (s, e) = trim_region(bytes, s, e);
 		let range = (s as u64, e as u64);
 		if name_ranges.iter().any(|&n| overlaps(n, range)) {
 			continue;
@@ -317,7 +335,8 @@ mod tests {
 		let s = scan(&base().blob(&eight));
 		assert_eq!(s.candidates.len(), 1);
 		assert!((s.candidates[0].score - 0.25).abs() < 1e-12);
-		assert_eq!(s.candidates[0].length_bytes, 256);
+		// First hit at pair 0, last at pair 28: 29 pairs.
+		assert_eq!(s.candidates[0].length_bytes, 232);
 		assert_eq!(scan(&base().blob(&seven)).candidates.len(), 0);
 	}
 

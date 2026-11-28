@@ -1,0 +1,165 @@
+{
+  "input": {
+    "boot_name": "BOOT.ELF",
+    "size_bytes": 2056
+  },
+  "elf": {
+    "class": 32,
+    "endian": "little",
+    "type": "exec",
+    "machine": "mips",
+    "flags": "0x20924001",
+    "entry": "0x00100000"
+  },
+  "segments": [
+    {
+      "index": 0,
+      "vaddr": "0x00100000",
+      "file_offset": "0x00000080",
+      "file_size": 188,
+      "mem_size": 188,
+      "flags": "r-x"
+    },
+    {
+      "index": 1,
+      "vaddr": "0x00200000",
+      "file_offset": "0x00000140",
+      "file_size": 8,
+      "mem_size": 4104,
+      "flags": "rw-"
+    }
+  ],
+  "sections": [
+    {
+      "name": ".vudata",
+      "type": "progbits",
+      "addr": "0x00000000",
+      "size": 64,
+      "flags": "a"
+    },
+    {
+      "name": ".shstrtab",
+      "type": "strtab",
+      "addr": "0x00000000",
+      "size": 31,
+      "flags": ""
+    },
+    {
+      "name": ".text",
+      "type": "progbits",
+      "addr": "0x00100000",
+      "size": 16,
+      "flags": "ax"
+    },
+    {
+      "name": ".data",
+      "type": "progbits",
+      "addr": "0x00200000",
+      "size": 8,
+      "flags": "wa"
+    }
+  ],
+  "instruction_stats": {
+    "words_swept": 47,
+    "by_class": {
+      "nop": 10,
+      "alu_immediate": 5,
+      "load": 1,
+      "store": 1,
+      "load128": 1,
+      "store128": 1,
+      "branch": 1,
+      "jump_link": 3,
+      "jump_register": 6,
+      "syscall": 4,
+      "cop0": 1,
+      "cop1_fpu": 1,
+      "cop2_vu0_macro": 1,
+      "mmi": 2,
+      "unknown": 9
+    },
+    "unknown_share": 0.1915,
+    "jump_link_words": 3,
+    "distinct_call_targets": 2,
+    "return_jumps": 4,
+    "other_register_jumps": 1,
+    "register_link_jumps": 1,
+    "syscall_words": 4
+  },
+  "syscall_stubs": {
+    "count": 3,
+    "items": [
+      {
+        "address": "0x00100034",
+        "number": -60
+      },
+      {
+        "address": "0x00100044",
+        "number": 60
+      },
+      {
+        "address": "0x00100054",
+        "number": 7
+      }
+    ],
+    "histogram": [
+      {
+        "number": -60,
+        "count": 1
+      },
+      {
+        "number": 7,
+        "count": 1
+      },
+      {
+        "number": 60,
+        "count": 1
+      }
+    ],
+    "unmatched_syscall_words": 1
+  },
+  "iop_modules": [
+    {
+      "source": "embedded",
+      "offset": "0x000001b0",
+      "name": "example_mod",
+      "version": "1.2",
+      "size_bytes": 360,
+      "sha256": "c1cff6a902b88ea2ef60dd7108e2e0be290c7150454db517de0cb65784538d95"
+    },
+    {
+      "source": "disc-file",
+      "file": "EXAMPLE.IRX",
+      "name": "example_drv",
+      "version": "2.0",
+      "size_bytes": 376,
+      "sha256": "a5c8d5565c971da48902a0af1666178f9b42f887c95a0b908f14427d6398078a"
+    }
+  ],
+  "vu_candidates": [
+    {
+      "offset": "0x00000170",
+      "length_bytes": 64,
+      "confidence": "name",
+      "score": 1.0
+    },
+    {
+      "offset": "0x00000320",
+      "length_bytes": 1016,
+      "confidence": "heuristic",
+      "score": 0.5
+    }
+  ],
+  "warnings": [],
+  "limits_hit": [],
+  "evidence": {
+    "level": "C2",
+    "criteria": {
+      "elf_parsed": true,
+      "has_executable_segment": true,
+      "entry_in_executable_segment": true,
+      "statistics_computed": true
+    },
+    "satisfied": true
+  }
+}

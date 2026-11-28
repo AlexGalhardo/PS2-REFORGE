@@ -6,6 +6,9 @@ use crate::checkpoint::{CheckpointFile, MemoryRange};
 use crate::diff::diff_ranges;
 use crate::source::StateSource;
 
+/// Most mask ranges a [`Harness`] accepts.
+pub const MAX_MASK_RANGES: usize = 1024;
+
 /// Default number of difference runs kept in a [`Divergence`].
 pub const DEFAULT_MAX_RUNS: usize = 16;
 
@@ -114,10 +117,19 @@ where
 	///
 	/// # Errors
 	///
-	/// A stepper or source failure, or a source that returns a different
+	/// [`OracleError::Setup`] or [`OracleError::Limit`] for invalid
+	/// checkpoints or mask ranges (checked before anything runs); a stepper or
+	/// source failure, or a source that returns a different
 	/// number of bytes than asked, is returned as an error and is never
 	/// reported as a divergence.
 	pub fn run(&mut self) -> Result<HarnessReport, OracleError> {
+		self.checkpoints.validate()?;
+		if self.mask.len() > MAX_MASK_RANGES {
+			return Err(OracleError::Limit("too many mask ranges".into()));
+		}
+		for m in &self.mask {
+			m.validate()?;
+		}
 		let mut compared: u32 = 0;
 		for checkpoint in &self.checkpoints.checkpoints {
 			self.reference.advance_to(&checkpoint.name)?;
@@ -348,6 +360,59 @@ mod tests {
 		let d = report.first_divergence.clone().expect("divergence");
 		assert_eq!(d.runs_omitted, 1);
 		assert!(report.to_json().contains(r#""runs_omitted":1"#));
+	}
+
+	#[test]
+	fn invalid_checkpoints_and_masks_are_rejected_before_any_step() {
+		let rg = |address, length| MemoryRange { address, length };
+		let cp = |name: &str, ranges: Vec<MemoryRange>| Checkpoint {
+			name: name.into(),
+			ranges,
+		};
+		let bad_files = [
+			CheckpointFile::default(),
+			CheckpointFile {
+				checkpoints: vec![cp("a", vec![rg(0, 4)]), cp("a", vec![rg(8, 4)])],
+			},
+			CheckpointFile {
+				checkpoints: vec![cp("", vec![rg(0, 4)])],
+			},
+			CheckpointFile {
+				checkpoints: vec![cp("a", vec![])],
+			},
+			CheckpointFile {
+				checkpoints: vec![cp("a", vec![rg(0, 8), rg(4, 8)])],
+			},
+			CheckpointFile {
+				checkpoints: vec![cp(
+					"a",
+					vec![rg(0, crate::checkpoint::MAX_RANGE_LENGTH + 1)],
+				)],
+			},
+			CheckpointFile {
+				checkpoints: vec![cp("a", vec![rg(u32::MAX, 2)])],
+			},
+		];
+		for bad in bad_files {
+			let (log, a, b) = pair();
+			let err = Harness::new(a, b, bad).run().expect_err("must be rejected");
+			assert!(matches!(err.kind(), "setup" | "limit"), "{}", err.kind());
+			assert!(log.borrow().is_empty(), "nothing may run");
+		}
+		let (log, a, b) = pair();
+		let err = Harness::new(a, b, file(1))
+			.with_mask(vec![rg(0, 0)])
+			.run()
+			.expect_err("empty mask range");
+		assert_eq!(err.kind(), "setup");
+		let (_log, a, b) = pair();
+		let many = vec![rg(0, 1); MAX_MASK_RANGES + 1];
+		let err = Harness::new(a, b, file(1))
+			.with_mask(many)
+			.run()
+			.expect_err("too many mask ranges");
+		assert_eq!(err.kind(), "limit");
+		assert!(log.borrow().is_empty());
 	}
 
 	#[test]

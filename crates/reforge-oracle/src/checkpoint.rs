@@ -171,22 +171,36 @@ impl CheckpointFile {
 		}
 		let raw: RawFile = toml::from_str(text)
 			.map_err(|_| OracleError::Setup("checkpoint file is not valid".into()))?;
-		if raw.checkpoint.is_empty() {
+		let file = Self {
+			checkpoints: raw.checkpoint,
+		};
+		file.validate()?;
+		Ok(file)
+	}
+
+	/// Checks the whole file: not empty, within [`MAX_CHECKPOINTS`], unique
+	/// names and every checkpoint valid. Fields are public, so the harness
+	/// calls this again before it runs.
+	///
+	/// # Errors
+	///
+	/// [`OracleError::Limit`] for too many checkpoints; [`OracleError::Setup`]
+	/// for an empty file, duplicate names or an invalid checkpoint.
+	pub fn validate(&self) -> Result<(), OracleError> {
+		if self.checkpoints.is_empty() {
 			return Err(OracleError::Setup("the file has no checkpoint".into()));
 		}
-		if raw.checkpoint.len() > MAX_CHECKPOINTS {
+		if self.checkpoints.len() > MAX_CHECKPOINTS {
 			return Err(OracleError::Limit("too many checkpoints".into()));
 		}
 		let mut names = std::collections::HashSet::new();
-		for c in &raw.checkpoint {
+		for c in &self.checkpoints {
 			c.validate()?;
 			if !names.insert(c.name.as_str()) {
 				return Err(OracleError::Setup("duplicate checkpoint name".into()));
 			}
 		}
-		Ok(Self {
-			checkpoints: raw.checkpoint,
-		})
+		Ok(())
 	}
 }
 

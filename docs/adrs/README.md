@@ -23,6 +23,8 @@
 | [0010](0010-slint-generated-unsafe.md) | `unsafe_code` lint level for the Slint application crate | Accepted | `reforge-app` alone uses `deny` instead of `forbid` because Slint-generated code cannot compile under `forbid`; own code stays free of `unsafe` |
 | [0011](0011-distribution-and-updates.md) | Distribution, signing and updates | Accepted | Portable Windows archive first, per-user Inno Setup installer after re-verification, unsigned and labelled, draft-only release; the update flow is EPIC-023 |
 | [0012](0012-launcher-auto-update.md) | Launcher auto-update | Proposed | Opt-in automatic update, off by default; a minisign signature over a small manifest is the one trust root, keys built in, applied at start by a journaled swap with rollback, no telemetry and no new HTTP crate |
+| [0013](0013-gpl-licence-and-native-engine.md) | GPL-3.0 licence and provenance rules for the native engine | Proposed | Proposes GPL-3.0-or-later for project code (`reforge-app` GPL-3.0-only) and provenance rules for any ported code; nothing changes until it is accepted and the switch is done, ADR-0001 applies meanwhile |
+| [0014](0014-native-engine-architecture.md) | Native engine architecture and migration route | Proposed | Staged mix: import the C++ engine unchanged first, keep it a separate child process, add Rust modules and PCSX2 ports later one at a time with a recorded go or no-go; plan in EPIC-026 |
 
 ## Deferred decisions
 

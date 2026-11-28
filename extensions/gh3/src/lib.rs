@@ -3,6 +3,7 @@
 //! Not affiliated with or endorsed by the owners of the game or of any song.
 #![forbid(unsafe_code)]
 
+pub mod chart;
 pub mod error;
 pub mod ext_data;
 pub mod gate;
@@ -11,6 +12,7 @@ pub mod limits;
 pub mod notice;
 pub mod textin;
 
+pub use chart::{SongChart, parse_chart};
 pub use error::{GhCode, GhError, PackRejection, Reason, RejectFile};
 pub use gate::{Gate, GateReport, LevelUnavailable, SUPPORTED_GAMES, check, gate, latest_level};
 pub use ini::{SongMeta, parse_song_ini};

@@ -11,6 +11,12 @@ pub fn init() {
 	i_slint_backend_testing::init_no_event_loop();
 }
 
+/// Lets pending property-change handlers and timers run (no event loop in the testing backend).
+pub fn settle() {
+	i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(50));
+	slint::platform::update_timers_and_animations();
+}
+
 pub fn press(window: &slint::Window, key: Key) {
 	let text: SharedString = key.into();
 	window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });

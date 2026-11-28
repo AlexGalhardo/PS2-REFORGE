@@ -1,0 +1,91 @@
+import { Palette, Metrics, Type, Motion } from "../theme.slint";
+import { GameRow } from "../types.slint";
+import { CBadge, BadgeSize } from "cbadge.slint";
+import { FocusRing } from "focus-ring.slint";
+
+// One game in the grid. It is not a focus stop by itself: the grid owns one focus stop and
+// marks the tile under the cursor with `focused`.
+export component GameTile inherits Rectangle {
+	in property <GameRow> game;
+	in property <bool> focused;
+	in property <bool> enabled: true;
+	callback clicked();
+	width: Metrics.size-tile-width;
+	height: Metrics.size-tile-height;
+	background: ta.pressed ? Palette.surface-pressed : ta.has-hover && root.enabled ? Palette.surface-hover : Palette.surface-default;
+	border-radius: Metrics.radius-md;
+	border-width: Metrics.border-width;
+	border-color: Palette.border-subtle;
+	accessible-role: AccessibleRole.list-item;
+	accessible-label: root.game.title + " " + root.game.serial + ", " + root.game.state;
+	accessible-item-selectable: true;
+	accessible-item-selected: root.focused;
+	accessible-enabled: root.enabled;
+	accessible-action-default => {
+		if (root.enabled) {
+			root.clicked();
+		}
+	}
+	animate background { duration: Motion.duration-fast; }
+	VerticalLayout {
+		padding: Metrics.space-2;
+		spacing: Metrics.space-2;
+		Rectangle {
+			border-radius: Metrics.radius-sm;
+			background: @linear-gradient(135deg, Palette.surface-sunken 0%, Palette.accent-default.mix(Palette.surface-sunken, 0.5 + root.game.tint * 0.4) 100%);
+			Text {
+				accessible-role: AccessibleRole.none;
+				text: root.game.monogram;
+				color: Palette.text-on-accent;
+				horizontal-alignment: center;
+				vertical-alignment: center;
+				font-family: Type.display-family;
+				font-weight: Type.display-weight;
+				font-size: Type.display-size;
+			}
+		}
+		Text {
+			accessible-role: AccessibleRole.none;
+			text: root.game.title;
+			color: root.enabled ? Palette.text-primary : Palette.text-disabled;
+			font-family: Type.body-strong-family;
+			font-weight: Type.body-strong-weight;
+			font-size: Type.body-strong-size;
+			overflow: elide;
+		}
+		HorizontalLayout {
+			spacing: Metrics.space-2;
+			Text {
+				accessible-role: AccessibleRole.none;
+				text: root.game.serial;
+				horizontal-stretch: 1;
+				color: Palette.text-muted;
+				vertical-alignment: center;
+				font-family: Type.mono-family;
+				font-size: Type.mono-size;
+				overflow: elide;
+			}
+			CBadge {
+				level: root.game.level;
+				size: BadgeSize.sm;
+			}
+		}
+		if !root.game.image-ok: Text {
+			accessible-role: AccessibleRole.none;
+			text: @tr("Image missing or changed");
+			color: Palette.status-danger;
+			font-family: Type.caption-family;
+			font-size: Type.caption-size;
+			overflow: elide;
+		}
+	}
+	ta := TouchArea {
+		enabled: root.enabled;
+		clicked => {
+			root.clicked();
+		}
+	}
+	FocusRing {
+		active: root.focused && root.enabled;
+	}
+}

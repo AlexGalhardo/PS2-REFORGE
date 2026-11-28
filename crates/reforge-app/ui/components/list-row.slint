@@ -1,0 +1,94 @@
+import { Palette, Metrics, Type, Motion } from "../theme.slint";
+import { GameRow } from "../types.slint";
+import { CBadge, BadgeSize } from "cbadge.slint";
+import { Tag, TagTone } from "tag.slint";
+import { FocusRing } from "focus-ring.slint";
+
+export component ListRow inherits Rectangle {
+	in property <GameRow> game;
+	in property <bool> focused;
+	in property <bool> enabled: true;
+	callback clicked();
+	height: Metrics.size-control-height + Metrics.space-3;
+	background: root.focused ? Palette.surface-selected : ta.pressed ? Palette.surface-pressed : ta.has-hover && root.enabled ? Palette.surface-hover : Palette.surface-default;
+	border-radius: Metrics.radius-sm;
+	accessible-role: AccessibleRole.list-item;
+	accessible-label: root.game.title + " " + root.game.serial + ", " + root.game.state;
+	accessible-item-selectable: true;
+	accessible-item-selected: root.focused;
+	accessible-enabled: root.enabled;
+	accessible-action-default => {
+		if (root.enabled) {
+			root.clicked();
+		}
+	}
+	animate background { duration: Motion.duration-fast; }
+	HorizontalLayout {
+		padding-left: Metrics.space-3;
+		padding-right: Metrics.space-3;
+		spacing: Metrics.space-4;
+		Text {
+			accessible-role: AccessibleRole.none;
+			text: root.game.title;
+			horizontal-stretch: 3;
+			color: root.enabled ? Palette.text-primary : Palette.text-disabled;
+			vertical-alignment: center;
+			font-family: Type.body-strong-family;
+			font-weight: Type.body-strong-weight;
+			font-size: Type.body-strong-size;
+			overflow: elide;
+		}
+		Text {
+			accessible-role: AccessibleRole.none;
+			text: root.game.serial;
+			horizontal-stretch: 1;
+			color: Palette.text-muted;
+			vertical-alignment: center;
+			font-family: Type.mono-family;
+			font-size: Type.mono-size;
+			overflow: elide;
+		}
+		Text {
+			accessible-role: AccessibleRole.none;
+			text: root.game.region;
+			horizontal-stretch: 1;
+			color: Palette.text-secondary;
+			vertical-alignment: center;
+			font-family: Type.body-family;
+			font-size: Type.body-size;
+			overflow: elide;
+		}
+		Tag {
+			text: root.game.state;
+			tone: root.game.state-tone == 1 ? TagTone.info : root.game.state-tone == 2 ? TagTone.success : root.game.state-tone == 3 ? TagTone.warning : root.game.state-tone == 4 ? TagTone.danger : TagTone.neutral;
+			y: (root.height - self.height) / 2;
+			horizontal-stretch: 0;
+		}
+		CBadge {
+			level: root.game.level;
+			size: BadgeSize.md;
+			y: (root.height - self.height) / 2;
+			horizontal-stretch: 0;
+		}
+		Text {
+			accessible-role: AccessibleRole.none;
+			text: root.game.last-played;
+			horizontal-stretch: 1;
+			color: Palette.text-muted;
+			vertical-alignment: center;
+			font-family: Type.caption-family;
+			font-size: Type.caption-size;
+			overflow: elide;
+		}
+	}
+	ta := TouchArea {
+		enabled: root.enabled;
+		clicked => {
+			root.clicked();
+		}
+	}
+	FocusRing {
+		active: root.focused && root.enabled;
+		corner: Metrics.radius-sm;
+	}
+}

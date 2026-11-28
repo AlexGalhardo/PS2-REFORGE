@@ -1,0 +1,70 @@
+import { Palette, Metrics, Type } from "../theme.slint";
+import { Button, ButtonVariant } from "button.slint";
+
+export enum ToastKind { info, success, warning, danger }
+
+// A message that stays until dismissed. The glyph and the title carry the kind, not the colour.
+export component Toast inherits Rectangle {
+	in property <ToastKind> kind: ToastKind.info;
+	in property <string> title;
+	in property <string> message;
+	in property <string> dismiss-text;
+	callback dismissed();
+	property <color> ink: root.kind == ToastKind.success ? Palette.status-success
+		: root.kind == ToastKind.warning ? Palette.status-warning
+		: root.kind == ToastKind.danger ? Palette.status-danger
+		: Palette.status-info;
+	property <string> glyph: root.kind == ToastKind.success ? @tr("OK")
+		: root.kind == ToastKind.warning ? @tr("!")
+		: root.kind == ToastKind.danger ? @tr("X")
+		: @tr("i");
+	background: Palette.surface-default;
+	border-radius: Metrics.radius-md;
+	border-width: Metrics.border-width;
+	border-color: root.ink;
+	accessible-role: AccessibleRole.groupbox;
+	accessible-label: root.title + ". " + root.message;
+	accessible-live-region: assertive;
+	HorizontalLayout {
+		padding: Metrics.space-3;
+		spacing: Metrics.space-3;
+		Text {
+			accessible-role: AccessibleRole.none;
+			text: root.glyph;
+			color: root.ink;
+			vertical-alignment: center;
+			font-family: Type.h3-family;
+			font-weight: Type.h3-weight;
+			font-size: Type.h3-size;
+		}
+		VerticalLayout {
+			horizontal-stretch: 1;
+			alignment: center;
+			Text {
+				accessible-role: AccessibleRole.none;
+				text: root.title;
+				color: Palette.text-primary;
+				font-family: Type.body-strong-family;
+				font-weight: Type.body-strong-weight;
+				font-size: Type.body-strong-size;
+				wrap: word-wrap;
+			}
+			Text {
+				accessible-role: AccessibleRole.none;
+				text: root.message;
+				color: Palette.text-secondary;
+				font-family: Type.body-family;
+				font-size: Type.body-size;
+				wrap: word-wrap;
+			}
+		}
+		Button {
+			text: root.dismiss-text;
+			variant: ButtonVariant.ghost;
+			y: (root.height - self.height) / 2;
+			clicked => {
+				root.dismissed();
+			}
+		}
+	}
+}

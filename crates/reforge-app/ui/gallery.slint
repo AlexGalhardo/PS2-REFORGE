@@ -7,6 +7,14 @@ import { Toggle } from "components/toggle.slint";
 import { SearchField } from "components/search-field.slint";
 import { NavItem } from "components/nav-item.slint";
 import { Tab } from "components/tab.slint";
+import { GameTile } from "components/game-tile.slint";
+import { ListRow } from "components/list-row.slint";
+import { Toast, ToastKind } from "components/toast.slint";
+import { Dialog } from "components/dialog.slint";
+import { StageList } from "components/stage-list.slint";
+import { LogView } from "components/log-view.slint";
+import { ButtonPrompt } from "components/button-prompt.slint";
+import { GameRow, StageRow, LogLine } from "types.slint";
 
 // Every component in every state, for the component tests (never shown in the application).
 export component Gallery inherits Window {
@@ -14,6 +22,35 @@ export component Gallery inherits Window {
 	preferred-width: Metrics.window-width;
 	preferred-height: Metrics.window-height;
 	in-out property <int> clicks;
+	in-out property <bool> dialog-open;
+	in property <GameRow> sample: {
+		id: "SLUS-00000",
+		title: @tr("Sample Game"),
+		serial: "SLUS-00000",
+		monogram: "SG",
+		region: "NTSC-U",
+		state: "built",
+		state-tone: 2,
+		level: 3,
+		image-ok: true,
+		last-played: "-",
+		tint: 0.3,
+	};
+	in property <GameRow> sample-missing: {
+		id: "SLUS-00001",
+		title: @tr("Missing Game"),
+		serial: "SLUS-00001",
+		monogram: "MG",
+		region: "PAL",
+		state: "imported",
+		state-tone: 0,
+		level: 1,
+		image-ok: false,
+		last-played: "-",
+		tint: 0.7,
+	};
+	in property <[StageRow]> stages;
+	in property <[LogLine]> lines;
 	VerticalLayout {
 		padding: Metrics.space-4;
 		spacing: Metrics.space-3;
@@ -73,5 +110,61 @@ export component Gallery inherits Window {
 			Tab { text: @tr("Gallery tab selected"); selected: true; }
 			Tab { text: @tr("Gallery tab disabled"); enabled: false; }
 		}
+		HorizontalLayout {
+			spacing: Metrics.space-2;
+			GameTile { game: root.sample; focused: true; }
+			GameTile { game: root.sample-missing; }
+			GameTile { game: root.sample; enabled: false; }
+		}
+		ListRow { game: root.sample; }
+		ListRow { game: root.sample-missing; focused: true; }
+		Toast { kind: ToastKind.info; title: @tr("Gallery toast info"); message: @tr("Message"); dismiss-text: @tr("Dismiss"); }
+		Toast { kind: ToastKind.danger; title: @tr("Gallery toast danger"); message: @tr("Message"); dismiss-text: @tr("Dismiss"); }
+		StageList { stages: root.stages; }
+		LogView { lines: root.lines; empty-text: @tr("No log lines yet"); height: Metrics.size-tile-width; }
+		ButtonPrompt { glyph: @tr("Esc"); text: @tr("Back"); }
+		opener := Button {
+			text: @tr("Gallery open dialog");
+			clicked => {
+				root.dialog-open = true;
+			}
+		}
+	}	if root.dialog-open: Dialog {
+		title: @tr("Gallery dialog");
+		property <int> focus-index: 1;
+		dismissed => {
+			root.close-dialog();
+		}
+		ready => {
+			cancel.grab-focus();
+		}
+		tab(forward) => {
+			self.focus-index = mod(self.focus-index + 1, 2);
+			if (self.focus-index == 0) {
+				confirm.grab-focus();
+			} else {
+				cancel.grab-focus();
+			}
+		}
+		HorizontalLayout {
+			spacing: Metrics.space-2;
+			confirm := Button {
+				text: @tr("Gallery dialog confirm");
+				variant: ButtonVariant.danger;
+				clicked => {
+					root.close-dialog();
+				}
+			}
+			cancel := Button {
+				text: @tr("Gallery dialog cancel");
+				clicked => {
+					root.close-dialog();
+				}
+			}
+		}
+	}
+	public function close-dialog() {
+		root.dialog-open = false;
+		opener.grab-focus();
 	}
 }

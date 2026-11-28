@@ -1,0 +1,74 @@
+import { Palette, Metrics, Type, Motion } from "../theme.slint";
+
+// A modal layer: a scrim that swallows pointer input, a panel with a title and the content,
+// Escape to dismiss and Tab and Shift+Tab reported to the host through `tab(forward)` so the
+// host keeps focus inside its own controls. The host gives the initial focus in `ready` and
+// restores the focus to the opener when it closes the dialog.
+export component Dialog inherits Rectangle {
+	in property <string> title;
+	in property <length> panel-width: Metrics.size-tile-width * 3;
+	callback dismissed();
+	callback tab(bool);
+	// Fired once, right after the dialog exists in the window; an item cannot take focus
+	// from `init`, so the host gives the initial focus here.
+	callback ready();
+	Timer {
+		running: true;
+		interval: Motion.duration-instant;
+		triggered => {
+			self.running = false;
+			root.ready();
+		}
+	}
+	background: Palette.overlay-scrim;
+	accessible-role: AccessibleRole.groupbox;
+	accessible-label: root.title;
+	TouchArea {
+		// Swallows pointer input for everything below the layer.
+	}
+	FocusScope {
+		focus-on-click: false;
+		key-pressed(event) => {
+			if (event.text == Key.Escape) {
+				root.dismissed();
+				return accept;
+			}
+			if (event.text == Key.Tab) {
+				root.tab(!event.modifiers.shift);
+				return accept;
+			}
+			if (event.text == Key.Backtab) {
+				root.tab(false);
+				return accept;
+			}
+			return reject;
+		}
+		panel := Rectangle {
+			width: min(root.panel-width, root.width - Metrics.space-6 * 2);
+			height: content.preferred-height + Metrics.space-6 * 2;
+			x: (root.width - self.width) / 2;
+			y: (root.height - self.height) / 2;
+			background: Palette.overlay-panel;
+			border-radius: Metrics.radius-lg;
+			border-width: Metrics.border-width;
+			border-color: Palette.border-strong;
+			drop-shadow-blur: Metrics.space-6;
+			drop-shadow-color: Palette.scrim;
+			drop-shadow-offset-y: Metrics.space-2;
+			content := VerticalLayout {
+				padding: Metrics.space-6;
+				spacing: Metrics.space-4;
+				Text {
+					accessible-role: AccessibleRole.none;
+					text: root.title;
+					color: Palette.text-primary;
+					font-family: Type.h2-family;
+					font-weight: Type.h2-weight;
+					font-size: Type.h2-size;
+					wrap: word-wrap;
+				}
+				@children
+			}
+		}
+	}
+}

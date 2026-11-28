@@ -5,4 +5,5 @@ pub mod action;
 pub mod device;
 pub mod dispatch;
 pub mod keyboard;
+pub mod pad;
 pub mod repeat;

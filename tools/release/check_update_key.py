@@ -31,7 +31,7 @@ DEFAULT_FIXTURES = REPO / "crates" / "reforge-core" / "tests" / "fixtures" / "up
 KEY_ID_RE = re.compile(r"^[0-9A-F]{16}\Z")
 KEY_LINE_RE = re.compile(r"^RW[A-Za-z0-9+/]{54}$")
 # Built at run time so this file never contains the header it searches for.
-SECRET_MARKERS = ("minisign encrypted " + "secret key", "RWRTY0Iy")
+SECRET_MARKERS = ("minisign encrypted " + "secret key", "RWRT" + "Y0Iy")
 MAX_SCAN_BYTES = 1 << 20
 
 
@@ -59,7 +59,7 @@ def read_keyfile(path):
 	try:
 		raw = pathlib.Path(path).read_bytes()
 	except OSError as err:
-		raise KeyError_(f"cannot read the key file {path}: {err}. Not created yet: the real keys are the owner's task TASK-449") from err
+		raise KeyError_(f"cannot read the key file {pathlib.Path(path).name}: {err.strerror or err}. Not created yet: the real keys are the owner's task TASK-449") from err
 	if raw.startswith(b"\xef\xbb\xbf"):
 		raise KeyError_("the key file starts with a byte order mark")
 	if b"\r" in raw:

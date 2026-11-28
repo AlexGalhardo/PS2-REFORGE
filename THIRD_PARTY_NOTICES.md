@@ -345,6 +345,47 @@ Pinned versions, exactly as in `docs/engine/pin-record.md`; licences are the mai
 - SDL2 2.32.10 (zlib licence).
 - DirectX Shader Compiler v1.9.2609 (Microsoft's own terms and the LLVM licence).
 
+## Installer runtime (Inno Setup)
+
+The per-user installer `ps2-reforge-X.Y.Z-windows-x64-setup.exe` is compiled with Inno Setup 7.1.1, and the compiled installer contains Inno Setup's own setup and uninstall code. The portable archive does not contain it. This notice is shipped in every archive and installed by the installer so that it travels with the installer's runtime. The compiler is downloaded on the build runner only, pinned by size and SHA-256 (`tools/release/installer/inno-pin.toml`), and is not redistributed. The installer is unmodified Inno Setup runtime plus this project's script; it is not an Inno Setup product.
+
+The licence text below is `license.txt` of the tag `is-7_1_1` of `https://github.com/jrsoftware/issrc`, copied verbatim (line ends normalised to LF), observed on 2026-11-28. SHA-256 of the original file: `2e5346868c2a18434489824e11d65c3031620f792fefc415d05f19cd441abf5c`, the same value recorded in ADR-0011 for the text on the vendor download page.
+
+```text
+Inno Setup License
+==================
+
+Except where otherwise noted, all of the documentation and software included in the Inno
+Setup package is copyrighted by Jordan Russell.
+
+Copyright (C) 1997-2026 Jordan Russell. All rights reserved.
+Portions Copyright (C) 2000-2026 Martijn Laan. All rights reserved.
+
+This software is provided "as-is," without any express or implied warranty. In no event shall
+the author be held liable for any damages arising from the use of this software.
+
+Permission is granted to anyone to use this software for any purpose, including commercial
+applications, and to alter and redistribute it, provided that the following conditions are met:
+
+1. All redistributions of source code files must retain all copyright notices that are currently
+   in place, and this list of conditions without modification.
+
+2. All redistributions in binary form must retain all occurrences of the above copyright notice
+   and web site addresses that are currently in place (for example, in the About boxes).
+
+3. The origin of this software must not be misrepresented; you must not claim that you wrote
+   the original software. If you use this software to distribute a product, an acknowledgment
+   in the product documentation would be appreciated but is not required.
+
+4. Modified versions in source or binary form must be plainly marked as such, and must not
+   be misrepresented as being the original software.
+
+
+Jordan Russell
+jr-2020 AT jrsoftware.org
+https://jrsoftware.org/
+```
+
 ## Source
 
 The corresponding source of every binary in a release archive is the repository at the tag the archive was built from, `https://github.com/AlexGalhardo/PS2-REFORGE`. `README-PORTABLE.txt` in the archive names the tag and the commit. The tag of a published release is never moved or deleted.

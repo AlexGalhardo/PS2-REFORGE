@@ -1,0 +1,121 @@
+name: Release check
+
+# Dry run of the release packaging (EPIC-017). Builds, packages and checks the
+# portable archive and uploads it as a workflow artefact for 7 days. It
+# publishes nothing: no release, no tag, no secret other than the read-only
+# GITHUB_TOKEN. The real release is release.yml, started by a tag.
+on:
+  pull_request:
+    paths:
+      - "tools/release/**"
+      - ".github/workflows/release*.yml"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "THIRD_PARTY_NOTICES.md"
+      - "LICENSE*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-check-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  scripts:
+    name: scripts (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup toolchain install --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Print the Python version
+        shell: bash
+        run: python -I -c "import sys; print(sys.version)"
+      - name: Script unit tests
+        shell: bash
+        run: python -I -m unittest discover -s tools/release/tests
+      - name: Workflow lint
+        shell: bash
+        run: python -I tools/release/check_workflows.py .github/workflows/release-check.yml
+
+  package:
+    name: package (windows-x64 portable)
+    needs: scripts
+    runs-on: windows-2025
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup toolchain install --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Read the workspace version and the commit time
+        shell: bash
+        run: |
+          version=$(python -I -c "import re, tomllib; v = tomllib.load(open('Cargo.toml', 'rb'))['workspace']['package']['version']; assert re.fullmatch(r'[0-9]+[.][0-9]+[.][0-9]+', v), 'bad version'; print(v)")
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+      - name: Build the release binaries
+        shell: bash
+        run: |
+          packages="-p reforge-cli"
+          if [ -d crates/reforge-app ]; then packages="$packages -p reforge-app"; fi
+          cargo build --release --locked $packages
+      - name: Version agreement
+        shell: bash
+        run: |
+          app=""
+          if [ -f target/release/reforge-app.exe ]; then app="--app target/release/reforge-app.exe"; fi
+          python -I tools/release/check_version.py --tag "v$VERSION" --bin target/release/reforge.exe $app
+      - name: Statements, notices and repository tree
+        shell: bash
+        run: |
+          python -I tools/release/check_statements.py
+          python -I tools/release/check_notices.py
+          python -I tools/release/check_content.py . --kind tree
+      - name: SBOM
+        shell: bash
+        run: python -I tools/release/gen_sbom.py --out dist/SBOM.cdx.json
+      - name: Package the portable archive
+        shell: bash
+        run: python -I tools/release/package_windows.py --version "$VERSION" --target-dir target/release --out dist/
+      - name: Content check on the zip
+        shell: bash
+        run: python -I tools/release/check_content.py "dist/ps2-reforge-$VERSION-windows-x64-portable.zip"
+      - name: Release notes
+        shell: bash
+        run: python -I tools/release/notes.py --version "$VERSION" --dist dist/ --out dist/RELEASE_NOTES.md
+      - name: Checksums
+        shell: bash
+        run: |
+          python -I tools/release/write_checksums.py "dist/ps2-reforge-$VERSION-windows-x64-portable.zip" dist/SBOM.cdx.json dist/RELEASE_NOTES.md --out dist/SHA256SUMS
+          python -I tools/release/verify_checksums.py dist/SHA256SUMS
+          cd dist && sha256sum --check SHA256SUMS
+      - name: Upload the staging output (7 days, nothing is published)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-check-dist
+          path: dist/
+          retention-days: 7
+          if-no-files-found: error

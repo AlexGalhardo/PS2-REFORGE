@@ -27,3 +27,22 @@ tasks:
       - task: fmt-check
       - task: lint
       - task: test
+
+  release-check:
+    desc: Release script tests and checks (EPIC-017); needs Python 3
+    cmds:
+      - python -I -m unittest discover -s tools/release/tests
+      - python -I tools/release/check_workflows.py .github/workflows/release-check.yml
+      - python -I tools/release/check_statements.py
+      - python -I tools/release/check_notices.py
+      - python -I tools/release/check_content.py . --kind tree
+
+  release-package:
+    desc: Build the portable Windows archive into dist/ (Windows, release build)
+    vars:
+      VERSION:
+        sh: python -I -c "import tomllib; print(tomllib.load(open('Cargo.toml', 'rb'))['workspace']['package']['version'])"
+    cmds:
+      - cargo build --release --locked -p reforge-cli
+      - python -I tools/release/gen_sbom.py --out dist/SBOM.cdx.json
+      - python -I tools/release/package_windows.py --version {{.VERSION}} --target-dir target/release --out dist/

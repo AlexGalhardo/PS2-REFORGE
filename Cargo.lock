@@ -504,6 +504,9 @@ name = "reforge-engine"
 version = "0.1.0"
 dependencies = [
  "reforge-disc",
+ "serde",
+ "sha2",
+ "toml",
 ]
 
 [[package]]

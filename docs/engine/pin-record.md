@@ -153,8 +153,17 @@ Expected output starts with `7b39ec1dc6b19b1d`. With `head -n 6` it starts with 
 
 ## 6. Local smoke aggregates
 
-Filled by `TASK-306` (real `prepare`, `verify`, offline repeat) and `TASK-307` (synthetic build). Aggregates only: durations, byte counts, exit codes.
+Real `prepare`, `verify` and an offline repeat (`TASK-306`), and the synthetic build (`TASK-307`, `docs/engine/smoke-without-disc.md`). Aggregates only: durations, byte counts, exit codes. Run on 2026-11-28 on Windows 11 x86-64 with the debug build of `reforge`, a fresh data directory 116 characters long (a path of that length worked; the engine tree has deep paths), the network enabled for the first run only. Durations vary by machine.
 
-| Step | Result |
-| --- | --- |
-| Not yet run | pending |
+| Step | Exit code | Duration | Result |
+| --- | --- | --- | --- |
+| `reforge config set engine.commit 955a125621343c5dfbb08d3e9724fea4d6bfb299` | 0 | 7 s | Needed once: the core has no default for `engine.commit` yet |
+| `reforge engine status` before | 0 | under 1 s | `not-prepared` |
+| `reforge engine prepare` | 0 | 379 s | `prepared`, `tools_ok true`; 10 verified downloads (snapshot 1,576,484 bytes and the nine archives); the portable script log is 2,898 bytes and the set-up script log 3,778 bytes |
+| `reforge --json engine verify` | 0 | 19 s of job time (36 s with start-up) | 336 items, 0 mismatches; 9 `archive:` and 9 `marker:` items among them, each `ok` |
+| `reforge engine status` after | 0 | under 1 s | `prepared`, `tools_ok true`, toolchain manifest hash `7b39ec1dc6b19b1d6b1ac801cfbe5e20ac26232bcafa91b84b055855c5161f8e` |
+| `reforge --offline engine prepare` | 0 | 15 s | Already prepared and verified; no network access was needed |
+
+Disk after the first run: the engine folder holds about 1.75 GB and the download cache about 0.4 GB. Besides the data directory only the `reforge` binary's own build outputs were written. One folder, `Microsoft/Windows/PowerShell/ModuleAnalysisCache`, appears in the engine root: Windows PowerShell writes it there because the child environment has no profile folder. It is inside the engine folder and is not part of the verified tree.
+
+Synthetic build (`TASK-307`): translate 1 s, configure 6 s, build 30 s (88 steps), run 120 frames 10 s, all exit 0; the run ended with `[ee] halted: frame limit reached`.

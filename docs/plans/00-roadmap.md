@@ -62,7 +62,7 @@ Owner roles follow the senior profiles of the agent workflow. Sizes: S up to one
 | [EPIC-005](005-cli.md) | Command-line interface | 1 | M1a | P0 | M | Rust systems | 001; delivery 2: 007 delivery 2, 006 | `reforge-cli` | DONE (delivery 1 integrated 2026-11-28, `848d778` to `01ec224`; delivery 2 `42d44b4` to `7e50d91` and `93ac2c8` to `b31a74f`) | v0.1.0 |
 | [EPIC-006](006-compatibility-report.md) | Compatibility report | 1 | M1a | P1 | M | Rust systems | 007 delivery 2 | `reforge-core` (report module) | DONE (2026-11-28, `7979c1d` to `611a861`) | v0.1.0 |
 | [EPIC-007](007-library-store-and-jobs.md) | Library store and jobs | 1 | M1a | P0 | L | Rust systems | 001; delivery 2: 002, 003, 004 | `reforge-core` | DONE (2026-11-28; delivery 1 `af61542` to `975c164`, delivery 2 `0361c96` to `cbb8f17`) | v0.1.0 |
-| [EPIC-008](008-gui-shell-import-build-flow.md) | GUI shell with import and build flow | 1 | M1b | P0 for M1b | L | Slint UI | 005, 006, 007, GUI design gate | `reforge-app` (new) | TODO (detailed 2026-11-28; gate B-2 resolved; tasks `TASK-210` to `TASK-225`, `TASK-226` to `TASK-229` reserved; waits for plan section 6.3 and owner questions Q-1 to Q-11 only for the reserved tasks) | v0.4.0 |
+| [EPIC-008](008-gui-shell-import-build-flow.md) | GUI shell with import and build flow | 1 | M1b | P0 for M1b | L | Slint UI | 005, 006, 007, GUI design gate | `reforge-app` (new) | TODO (detailed 2026-11-28 and revised after specialist review; gate B-2 resolved; tasks `TASK-210` to `TASK-226`, `TASK-227` to `TASK-229` reserved; waits for plan section 6.3 (proposed ADR-0010, Linux CI packages, SDD-000 names) and owner questions Q-1 to Q-6, Q-10 to Q-12 only for the reserved tasks and the ADR; Q-7 to Q-9 closed) | v0.4.0 |
 | [EPIC-009](009-settings.md) | Settings | 2 | M2 | P1 | M | Rust systems, Slint UI | 007, 004, 005; GUI parts 008 | core, cli (app after the GUI gate) | DONE for the library and CLI parts (2026-11-28, `release/v0.2.0`, `c143ab8` to `523886a`); TASK-204 to TASK-209 blocked (D-033, SDD-030 O-10, GUI) | v0.2.0 (library and CLI); GUI later |
 | [EPIC-010](010-saves.md) | Saves | 2 | M3 | P2 | M | Rust systems | 007, 004, 005 | core, cli | TODO (detailed plan approved 2026-11-28 by specialist-security after five rounds, `aed972f`, last notes fixed by the orchestrator) | v0.4.0 |
 | [EPIC-011](011-cheats-and-patches.md) | Cheats and patches | 2 | M4 | P2 | L | Rust systems | 007, 004, 005 | core, cli | TODO (detailed plan approved 2026-11-28 by specialist-security after five rounds, `9e73af3`; library and CLI parts) | v0.4.0 |
@@ -96,7 +96,7 @@ Task identifiers are globally unique and never reused.
 | 010 | `TASK-150` to `TASK-169` | reserved | plan blocked (D-035) |
 | 011 | `TASK-170` to `TASK-189` | reserved | plan blocked (D-034) |
 | 009 | `TASK-190` to `TASK-209` | 14 (`190` to `203`); `204` to `209` reserved, blocked | integrated in `release/v0.2.0` |
-| 008 | `TASK-210` to `TASK-229` | 16 (`210` to `225`); `226` to `229` reserved, waiting | delivery 1; delivery 2 (TV mode) takes the next free block when detailed |
+| 008 | `TASK-210` to `TASK-229` | 17 (`210` to `226`); `227` to `229` reserved, waiting | delivery 1; delivery 2 (TV mode) takes the next free block when detailed |
 | 012, 013, 015 to 020 | from `TASK-230` upward, blocks of 20 | 0 | assigned when each detailed epic is written |
 | 021 | `TASK-370` to `TASK-389` | 20 (all) | `370` to `384` launcher half; `385` to `389` runtime half, BLOCKED on B-1 |
 
@@ -204,7 +204,7 @@ Versions observed on the crates.io index on 2026-11-28 as the latest stable rele
 | `tempfile` (dev) | 3.27.0 | 002, 004, 005, 007, 014 |
 | `slint` | 1.19.1 (published 2026-11-24, observed 2026-11-28 on crates.io); exact pin `=1.19.1`, owner-approved for `reforge-app` only, used under GPLv3 (ADR-0001) | 008 |
 | `slint-build` (build) | 1.19.1, same pin | 008 |
-| `i-slint-backend-testing` (dev) | 1.19.1, same pin; not yet approved (EPIC-008 question Q-7) | 008 |
+| `i-slint-backend-testing` (dev) | 1.19.1, same pin; approved by the owner on 2026-11-28 as part of the Slint family, dev-dependency of `reforge-app` only (EPIC-008 Q-7 closed) | 008 |
 
 ## 8. Blockers and decisions needed
 
@@ -222,6 +222,7 @@ Record format as in `.agents/rules/plans.md`: reason, options, recommendation. A
 | B-8 | Registry additions that the SDDs ask for: Proposed flags of SDD-050 (`--recursive`, `--state`, `--everything`, `--jobs`, `--rounds`, `--frames`, `--no-explore`, `--attest`, `--note`, `--include-image-hash`, `--bundle`), a code for "same serial, different image" and for "job interrupted", warning codes `RF-ELF-W01` to `W05` | EPIC-005, 006, 007 | Register in SDD-000 before the first use; or leave out | The orchestrator registers the ones the maintainers want after reading the Wave A hand-offs |
 | B-9 | The `chd` crate may not read a synthetic CHD or a CD-style CHD as SDD-010 expects (open question O-1) | EPIC-002 | Fixture produced locally with a trusted tool from synthetic data; own minimal reader as a separate epic | Decide after the EPIC-002 hand-off |
 | B-10 | Diagnostic bundle archive format (a directory is written until decided) | EPIC-007 `doctor` | Approve an archive crate or use a system tool | Directory until needed |
+| B-11 | Core accessors needed by the GUI that do not exist: set a display name and a cover from a local file (`FR-LIB-008`), several builds with an active build and deletion of an inactive build with disk usage (`FR-LIB-009`), and a read-only download plan of the engine (archives, origins, sizes) for the consent dialog (`FR-DIST-002`) | EPIC-008 (these GUI parts, moved out in its section 4.3), and the core and CLI side that the CLI-first rule requires | One core and CLI epic or task block for the three accessors; or one each when the need arises | Schedule one small core and CLI task block after EPIC-008 delivery 1 starts, in the order download plan (unblocks `TASK-229`), then builds, then title and cover; until then the three requirements are open and the GUI shows no control for them |
 
 ## 9. First release: `release/v0.1.0`
 

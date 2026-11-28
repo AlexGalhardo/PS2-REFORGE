@@ -6,6 +6,7 @@
 - The columns Task and Evidence are added in the roadmap stage, when epics and tasks are fixed; they are intentionally absent now.
 - Epic identifiers are provisional (see the stage 4 brief); the final list and numbering are fixed in the roadmap stage.
 - ADR-0001 exists; ADR-0002 to ADR-0009 and SDD-000 to SDD-050 are being written and are referenced by number only.
+- Partly open after EPIC-008 delivery 1 (see `docs/plans/008-gui-shell-import-build-flow.md`, section 4.3): `FR-IMPORT-001` (path entry only; the file picker and drag and drop are reserved), `FR-LIB-008`, `FR-LIB-009` and `FR-DIST-002` (blocked on core accessors, roadmap blocker B-11).
 - A dash in the ADR or SDD column means that no decision record or design document in the current set covers the requirement; these are gaps to review.
 - Verification names the method (test, inspection, demonstration, measurement, analysis) and the PRD number that holds the acceptance criterion.
 

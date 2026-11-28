@@ -20,6 +20,7 @@
 | [0007](0007-ai-assisted-contributions.md) | AI-assisted contributions | Accepted | Allowed here and in the fork with disclosure and human review; no contact with third-party repositories without approval |
 | [0008](0008-runtime-reference-architecture.md) | Runtime reference architecture | Accepted as a description of the first engine; reference for an own engine Proposed | HLE EE kernel without BIOS, real IOP modules on a reimplemented IOP kernel, recorded and translated VU programs, AOT plus run-time fallback |
 | [0009](0009-cli-first-mcp-later.md) | CLI first, MCP server later | Accepted | Every GUI capability exists first in the CLI with JSON output; the MCP server is a thin later wrapper |
+| [0010](0010-slint-generated-unsafe.md) | `unsafe_code` lint level for the Slint application crate | Proposed | `reforge-app` alone uses `deny` instead of `forbid` because Slint-generated code cannot compile under `forbid`; own code stays free of `unsafe` |
 
 ## Deferred decisions
 

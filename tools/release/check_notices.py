@@ -178,8 +178,17 @@ def allowed_licenses(deny_path):
 	return set(lic.get("allow", [])), exceptions
 
 
-def check(meta, roots, notices_text, deny_path):
-	findings = []
+REQUIRED_SECTIONS = ("## Downloaded, not distributed", "## Source", "## Never distributed")
+
+
+def check_sections(text):
+	"""The statements D-7 and D-19 require; the EPIC-016 text may still be pending."""
+	lines = {ln.strip() for ln in text.splitlines()}
+	return [f"THIRD_PARTY_NOTICES.md has no '{h}' section" for h in REQUIRED_SECTIONS if h not in lines]
+
+
+def check(meta, roots, notices_text, deny_path, require_sections=False):
+	findings = check_sections(notices_text) if require_sections else []
 	try:
 		rows, errors = parse_table(notices_text)
 	except ValueError as err:
@@ -229,7 +238,7 @@ def main(argv=None):
 	try:
 		meta = load_metadata(args.metadata)
 		text = args.notices.read_text(encoding="utf-8")
-		findings = check(meta, args.roots or DEFAULT_ROOTS, text, args.deny)
+		findings = check(meta, args.roots or DEFAULT_ROOTS, text, args.deny, require_sections=True)
 	except (OSError, RuntimeError, ValueError, KeyError, tomllib.TOMLDecodeError) as err:
 		print(f"check_notices: {err}", file=sys.stderr)
 		return 2

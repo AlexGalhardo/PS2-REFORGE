@@ -17,7 +17,7 @@ Unless you explicitly state otherwise, any contribution intentionally submitted 
 
 ## Desktop application
 
-The desktop application (`reforge-app`, planned and not yet created) is distributed under GPL-3.0. Only the distributed application is affected; the crates it depends on stay under `MIT OR Apache-2.0`.
+The desktop application (`reforge-app`, planned and not yet created) is distributed under GPL-3.0; the full text is in [`LICENSE-GPL-3.0`](LICENSE-GPL-3.0). Only the distributed application is affected; the crates it depends on stay under `MIT OR Apache-2.0`.
 
 ## Provenance
 

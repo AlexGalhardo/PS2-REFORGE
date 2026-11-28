@@ -33,6 +33,9 @@ Intro.
 """
 
 
+SECTIONS = "\n## Downloaded, not distributed\n\n## Source\n\n## Never distributed\n"
+
+
 def pkg(name, version, lic, source="registry+https://github.com/rust-lang/crates.io-index"):
 	return {"id": f"{name} {version}", "name": name, "version": version, "license": lic, "source": source}
 
@@ -161,6 +164,13 @@ class Agreement(NoticeCase):
 		f = self.run_check([pkg("alpha", "1.0.0", "MIT OR Apache-2.0")], [("app 0.1.0", "alpha 1.0.0", None)], bad)
 		self.assertTrue(any("3 versions" in x for x in f))
 
+	def test_required_sections(self):
+		self.assertEqual(len(cn.check_sections(TABLE)), 3)
+		full = TABLE + "\n## Downloaded, not distributed\n\n## Source\n\n## Never distributed\n"
+		self.assertEqual(cn.check_sections(full), [])
+		f = cn.check(meta([], [], members=("app 0.1.0",)) | {"packages": [pkg("app", "0.1.0", "MIT", source=None)]}, ["app"], TABLE, self.deny, require_sections=True)
+		self.assertEqual(len(f), 3)
+
 	def test_no_root_package(self):
 		with self.assertRaises(RuntimeError):
 			cn.check(meta([], []), ["nothing"], TABLE, self.deny)
@@ -172,7 +182,7 @@ class Cli(unittest.TestCase):
 			d = pathlib.Path(d)
 			app = pkg("reforge-cli", "0.1.0", "MIT", source=None)
 			(d / "m.json").write_text(json.dumps(meta([app], [], members=("reforge-cli 0.1.0",))), encoding="utf-8")
-			(d / "n.md").write_text(TABLE, encoding="utf-8")
+			(d / "n.md").write_text(TABLE + SECTIONS, encoding="utf-8")
 			(d / "deny.toml").write_text(DENY, encoding="utf-8")
 			args = ["--metadata", str(d / "m.json"), "--notices", str(d / "n.md"), "--deny", str(d / "deny.toml")]
 			with contextlib.redirect_stdout(io.StringIO()):

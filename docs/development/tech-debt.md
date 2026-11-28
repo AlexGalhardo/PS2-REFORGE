@@ -274,10 +274,10 @@ Each entry has these fields.
 ### TD-031: Large test fixtures allocate real disk space on Windows
 
 - Area: tests. Severity: MEDIUM. Created: 2026-11-28.
-- Description: tests that call `set_len` to make "sparse" files allocate real space on NTFS. In `reforge-core` three over-cap fixtures of 8 GiB each filled the disk during parallel runs and were cut to the cap plus one byte (`2f200bb`). Remaining: `crates/reforge-disc/tests/limits.rs` (2 GiB, `identify_on_a_2_gib_sparse_image_is_fast`), `crates/reforge-disc/src/image.rs` (two files of about 703 MiB in a loop, and 64 MiB), `crates/reforge-oracle/src/snapshot.rs` (about 64 MiB).
+- Description: tests that call `set_len` to make "sparse" files allocate real space on NTFS. In `reforge-core` three over-cap fixtures of 8 GiB each filled the disk during parallel runs and were cut to the cap plus one byte (`2f200bb`). Then (reviewed by specialist-qa) the disc tests use a wrapping sector source that reports the sector count and counts reads, so no 2 GiB, 703 MiB or 64 MiB file is written; the 2 GiB `identify` test asserts fewer than 64 sectors read instead of a timing; the oversized snapshot test keeps one file of about 64 MiB (the limit is a constant) and removes it at once. Residual: no test opens a real 2 GiB file under the default limits.
 - Impact: a full disk during a local or CI run makes unrelated tests fail with `StorageFull`.
 - Payment condition: before v0.4.0 is released.
-- Owner: Senior A (disc), Senior E (oracle). Status: open.
+- Owner: Senior A (disc), Senior E (oracle). Status: resolved.
 
 ## How to use this register
 

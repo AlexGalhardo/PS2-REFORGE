@@ -87,3 +87,55 @@ jobs:
             !target
             !**/node_modules
             !site/dist
+
+  # EPIC-020: the extension has its own workspace and lock file under extensions/gh3.
+  extension:
+    name: extension (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        working-directory: extensions/gh3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup toolchain install --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: extensions/gh3
+      - name: fmt
+        if: runner.os == 'Linux'
+        run: cargo fmt --all --check
+      - run: cargo clippy --all-targets --all-features --locked -- -D warnings
+      - run: cargo test --locked
+      - run: cargo test --locked --features test-support
+
+  # EPIC-020 FR-GH-001, FR-VISION-011: the core builds and passes with the extension removed.
+  core-without-extension:
+    name: core without the extension
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup toolchain install --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: The root workspace lists no extension package
+        run: |
+          if cargo metadata --no-deps --format-version 1 | grep -q "reforge-gh3"; then
+            echo "the root workspace contains the extension"
+            exit 1
+          fi
+      - name: Remove the extension directory
+        run: rm -rf extensions
+      - run: cargo test --workspace --locked

@@ -78,3 +78,37 @@ fn usage_errors_exit_2() {
 		assert!(!out.stderr.is_empty(), "{args:?}");
 	}
 }
+
+fn non_unicode_arg() -> std::ffi::OsString {
+	#[cfg(unix)]
+	{
+		use std::os::unix::ffi::OsStringExt;
+		std::ffi::OsString::from_vec(b"caf\xe9.iso".to_vec())
+	}
+	#[cfg(windows)]
+	{
+		use std::os::windows::ffi::OsStringExt;
+		std::ffi::OsString::from_wide(&[0x0061, 0xD800, 0x0062])
+	}
+}
+
+#[test]
+fn non_unicode_argument_is_a_coded_usage_error_never_a_panic() {
+	for json in [false, true] {
+		let dir = tempfile::tempdir().unwrap();
+		let mut cmd = Command::new(env!("CARGO_BIN_EXE_reforge"));
+		if json {
+			cmd.arg("--json");
+		}
+		let out = cmd
+			.arg("identify")
+			.arg(non_unicode_arg())
+			.env("REFORGE_DATA_DIR", dir.path().join("data"))
+			.output()
+			.unwrap();
+		assert_eq!(out.status.code(), Some(2), "json={json}");
+		let all = format!("{}{}", text(&out.stdout), text(&out.stderr));
+		assert!(all.contains("RF-CFG-004"), "json={json}: {all}");
+		assert!(!all.contains("panicked"), "json={json}: {all}");
+	}
+}

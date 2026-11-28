@@ -48,6 +48,13 @@ impl UsageError {
 	/// Stable error code of every usage error (SDD-000 registry; EPIC-005 decision D-5).
 	pub const CODE: &'static str = "RF-CFG-004";
 
+	/// A command-line argument that is not valid Unicode (BUG-006). Arguments are kept as UTF-8
+	/// strings throughout, so such a path is refused instead of being converted lossily.
+	#[must_use]
+	pub fn non_unicode_argument() -> Self {
+		Self("an argument is not valid Unicode".to_owned())
+	}
+
 	/// Human message without the code.
 	#[must_use]
 	pub fn message(&self) -> &str {

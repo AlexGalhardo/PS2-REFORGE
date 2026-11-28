@@ -4,13 +4,23 @@ use std::io::IsTerminal;
 use std::process::ExitCode;
 
 use reforge_cli::app::{self, Streams};
-use reforge_cli::args::{Action, parse};
+use reforge_cli::args::{Action, UsageError, parse};
 use reforge_cli::core_backend::CoreBackend;
 use reforge_cli::env::{self, Environment, Platform};
 use reforge_cli::render::human::{SystemClock, use_color};
 
 fn main() -> ExitCode {
-	let argv: Vec<String> = std::env::args().skip(1).collect();
+	let raw: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+	// `args()` would panic on a non-Unicode argument; a lossy copy is still enough to see `--json`.
+	let converted: Result<Vec<String>, _> = raw
+		.iter()
+		.map(|a| a.to_str().map(str::to_owned).ok_or(()))
+		.collect();
+	let argv = converted.clone().unwrap_or_else(|()| {
+		raw.iter()
+			.map(|a| a.to_string_lossy().into_owned())
+			.collect()
+	});
 	let mut out = std::io::stdout().lock();
 	let mut err = std::io::stderr().lock();
 	let no_color = std::env::var("NO_COLOR").ok();
@@ -24,7 +34,12 @@ fn main() -> ExitCode {
 		clock: &clock,
 	};
 
-	let status = match parse(&argv) {
+	let parsed = if converted.is_ok() {
+		parse(&argv)
+	} else {
+		Err(UsageError::non_unicode_argument())
+	};
+	let status = match parsed {
 		Ok(Action::Version { json }) => app::version(json, &mut streams),
 		Ok(Action::Help) => app::help(&mut streams),
 		Ok(Action::Command(invocation)) => {

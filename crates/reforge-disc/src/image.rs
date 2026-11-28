@@ -495,6 +495,24 @@ mod tests {
 	}
 
 	#[test]
+	fn identify_drops_invalid_version_and_video_mode() {
+		let b = IsoBuilder::new()
+			.version(Some("\0\0\0abc"))
+			.video_mode(Some("BOGUS"));
+		let (_dir, d) = open_built(&b, "x.iso");
+		let id = d.identify().unwrap();
+		assert_eq!(id.disc_version, None);
+		assert_eq!(id.video_mode, None);
+		let b = IsoBuilder::new()
+			.version(Some("1.00"))
+			.video_mode(Some("pal"));
+		let (_dir, d) = open_built(&b, "y.iso");
+		let id = d.identify().unwrap();
+		assert_eq!(id.disc_version.as_deref(), Some("1.00"));
+		assert_eq!(id.video_mode.as_deref(), Some("PAL"));
+	}
+
+	#[test]
 	fn identify_reads_serial_region_version_and_boot_size() {
 		let b = IsoBuilder::new()
 			.serial("SCES_500.01")

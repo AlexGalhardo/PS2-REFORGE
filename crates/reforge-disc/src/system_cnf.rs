@@ -43,11 +43,14 @@ pub struct SystemCnf {
 	pub boot_file: String,
 	/// Canonical game identifier derived from the executable name.
 	pub game_id: GameId,
-	/// Disc revision (`VER`), if present.
+	/// Disc revision (`VER`), if present and printable ASCII of at most 16 characters.
 	pub version: Option<String>,
-	/// Video mode (`VMODE`), if present.
+	/// Video mode (`VMODE`), `NTSC` or `PAL` (upper case), otherwise `None`.
 	pub video_mode: Option<String>,
 }
+
+/// Longest `VER` value kept, in characters (real discs use `1.00` style values).
+pub(crate) const MAX_VERSION_CHARS: usize = 16;
 
 impl SystemCnf {
 	/// Parses the text of a `SYSTEM.CNF` file.
@@ -88,10 +91,24 @@ impl SystemCnf {
 		Ok(Self {
 			boot_file,
 			game_id,
-			version: version.filter(|v| !v.is_empty()),
-			video_mode: video_mode.filter(|v| !v.is_empty()),
+			version: version.filter(|v| valid_version(v)),
+			video_mode: video_mode.and_then(|v| canonical_video_mode(&v)),
 		})
 	}
+}
+
+/// Short printable ASCII without spaces; anything else is dropped, never an error.
+fn valid_version(v: &str) -> bool {
+	!v.is_empty()
+		&& v.chars().count() <= MAX_VERSION_CHARS
+		&& v.chars().all(|c| c.is_ascii_graphic())
+}
+
+fn canonical_video_mode(v: &str) -> Option<String> {
+	["NTSC", "PAL"]
+		.into_iter()
+		.find(|m| v.eq_ignore_ascii_case(m))
+		.map(str::to_owned)
 }
 
 fn boot_file_name(boot2: &str) -> Result<String, SystemCnfError> {
@@ -362,5 +379,58 @@ mod tests {
 	fn bytes_survive_binary_garbage() {
 		let junk: Vec<u8> = (0..=255u8).cycle().take(3000).collect();
 		assert_eq!(code(parse_system_cnf(&junk)), Some("RF-DISC-006"));
+	}
+
+	fn cnf_values(ver: &str, vmode: &str) -> (Option<String>, Option<String>) {
+		let text = format!("BOOT2 = cdrom0:\\SLUS_216.72;1\nVER = {ver}\nVMODE = {vmode}\n");
+		let a = SystemCnf::parse(&text).unwrap();
+		let b = parse_system_cnf(text.as_bytes()).unwrap();
+		assert_eq!(a, b);
+		(a.version, a.video_mode)
+	}
+
+	#[test]
+	fn valid_version_and_video_mode_are_unchanged() {
+		assert_eq!(
+			cnf_values("1.00", "NTSC"),
+			(Some("1.00".into()), Some("NTSC".into()))
+		);
+		assert_eq!(
+			cnf_values("12.34-a_b", "PAL"),
+			(Some("12.34-a_b".into()), Some("PAL".into()))
+		);
+	}
+
+	#[test]
+	fn version_with_nul_or_control_characters_is_dropped() {
+		for bad in [
+			"\0\0\0abc",
+			"1.\x0100",
+			"1.0\x7f",
+			"1.\0",
+			"\u{e9}1.0",
+			"1 .0",
+		] {
+			assert_eq!(cnf_values(bad, "NTSC").0, None, "{bad:?}");
+		}
+	}
+
+	#[test]
+	fn over_long_version_is_dropped_and_the_cap_is_accepted() {
+		assert_eq!(
+			cnf_values(&"1".repeat(MAX_VERSION_CHARS + 1), "NTSC").0,
+			None
+		);
+		let ok = "1".repeat(MAX_VERSION_CHARS);
+		assert_eq!(cnf_values(&ok, "NTSC").0, Some(ok));
+	}
+
+	#[test]
+	fn video_mode_is_only_ntsc_or_pal_in_upper_case() {
+		assert_eq!(cnf_values("1.00", "BOGUS").1, None);
+		assert_eq!(cnf_values("1.00", "NTSC2").1, None);
+		assert_eq!(cnf_values("1.00", "").1, None);
+		assert_eq!(cnf_values("1.00", "pal").1.as_deref(), Some("PAL"));
+		assert_eq!(cnf_values("1.00", "Ntsc").1.as_deref(), Some("NTSC"));
 	}
 }

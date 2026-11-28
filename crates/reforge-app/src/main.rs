@@ -9,7 +9,12 @@ use reforge_core::{Core, CoreOptions, HasErrorCode};
 use slint::ComponentHandle;
 
 fn main() -> ExitCode {
-	let args = match args::parse(std::env::args().skip(1), |k| std::env::var(k).ok()) {
+	let raw: Vec<String> = std::env::args().skip(1).collect();
+	if args::is_version_request(&raw) {
+		println!("{}", args::version_line());
+		return ExitCode::SUCCESS;
+	}
+	let args = match args::parse(raw, |k| std::env::var(k).ok()) {
 		Ok(a) => a,
 		Err(e) => {
 			eprintln!("reforge-app: {e}");

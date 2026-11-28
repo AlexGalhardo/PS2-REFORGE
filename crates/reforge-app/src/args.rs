@@ -23,6 +23,20 @@ impl std::fmt::Display for UsageError {
 
 impl std::error::Error for UsageError {}
 
+/// True when the only argument is `--version`: the app prints its version and exits without
+/// opening the data directory or a window. Release checks (EPIC-017) and the update sanity check
+/// (EPIC-023) rely on it. Combined with any other argument it is a usage error in [`parse`].
+#[must_use]
+pub fn is_version_request(args: &[String]) -> bool {
+	matches!(args, [only] if only == "--version")
+}
+
+/// The line `--version` prints.
+#[must_use]
+pub fn version_line() -> String {
+	format!("reforge-app {}", env!("CARGO_PKG_VERSION"))
+}
+
 /// Parses `args` (without the program name). `env` reads one environment variable.
 ///
 /// The data directory follows the command line: `--data-dir`, then `REFORGE_DATA_DIR`, then
@@ -129,6 +143,19 @@ mod tests {
 		assert!(!c.reduced_motion);
 		let d = run(&[], &[("REFORGE_DATA_DIR", "e")]).unwrap_or_default();
 		assert_eq!(d.data_dir, PathBuf::from("e"));
+	}
+
+	#[test]
+	fn version_is_a_request_only_on_its_own() {
+		let one = |a: &[&str]| a.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+		assert!(is_version_request(&one(&["--version"])));
+		assert!(!is_version_request(&one(&[])));
+		assert!(!is_version_request(&one(&["--version", "--offline"])));
+		assert!(run(&["--version", "--offline"], &[("REFORGE_DATA_DIR", "e")]).is_err());
+		assert_eq!(
+			version_line(),
+			format!("reforge-app {}", env!("CARGO_PKG_VERSION"))
+		);
 	}
 
 	#[test]

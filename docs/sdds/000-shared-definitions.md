@@ -203,7 +203,7 @@ Binary: `reforge`. Planned.
 | `--quiet` | Only errors on stderr; no progress rendering. Does not suppress `--json` output |
 | `--version`, `--help` | Standard; `--version` prints the application version and, with `--json`, the schema versions it reads and writes |
 
-The desktop application `reforge-app` (EPIC-008) takes no subcommand and accepts only three options: `--data-dir <path>` and `--offline`, with the same meaning and precedence as above, and `--reduced-motion`, which turns off non-essential animation (also set by `REFORGE_REDUCED_MOTION`, section 9.2). Any other argument is a usage error.
+The desktop application `reforge-app` (EPIC-008) takes no subcommand and accepts only three options: `--data-dir <path>` and `--offline`, with the same meaning and precedence as above, and `--reduced-motion`, which turns off non-essential animation (also set by `REFORGE_REDUCED_MOTION`, section 9.2). `--version` on its own prints `reforge-app <version>` and exits with code 0 without opening the data directory or a window. Any other argument is a usage error.
 
 `--verbose` and `--quiet` together are a usage error (`RF-CFG-004`, exit code 2). Without `--json`, output is for humans and is not a stable contract; with `--json` the shapes in this document are stable within a `schema_version`.
 

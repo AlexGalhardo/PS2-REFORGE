@@ -14,7 +14,7 @@ use crate::hash::{BUFFER_BYTES, Sha256Hex, hash_reader, pump};
 use crate::identity::{BootExecutable, CD_MAX_SECTORS, Identity, Media, Region};
 use crate::iso9660::{Pvd, RawEntry, check_extent, read_dir, read_pvd, resolve};
 use crate::limits::DiscLimits;
-use crate::source::{Detected, IsoSource, SECTOR, SectorSource, detect_format};
+use crate::source::{Detected, IsoSource, SECTOR, SectorReader, SectorSource, detect_format};
 use crate::system_cnf::parse_system_cnf_capped;
 
 /// Container format of an image.
@@ -284,21 +284,45 @@ impl DiscImage {
 	) -> Result<ExportReport, DiscError> {
 		let mut file = open_read_only(&self.path)?;
 		self.ensure_unchanged(&file)?;
-		let (sha256, written) = pump(
-			&mut file,
-			Some(out),
-			self.file_size,
-			BUFFER_BYTES,
-			progress,
-			cancel,
-			|kind| DiscError::Io {
-				kind,
-				context: "reading the image for export",
-			},
-		)?;
-		if written != self.file_size {
-			return Err(changed());
-		}
+		let read_error = |kind| DiscError::Io {
+			kind,
+			context: "reading the image for export",
+		};
+		let (sha256, written) = match self.format {
+			ImageFormat::Iso => {
+				let r = pump(
+					&mut file,
+					Some(out),
+					self.file_size,
+					BUFFER_BYTES,
+					progress,
+					cancel,
+					read_error,
+				)?;
+				if r.1 != self.file_size {
+					return Err(changed());
+				}
+				r
+			}
+			ImageFormat::Chd => {
+				let mut source = self.source.borrow_mut();
+				let total = source.logical_sectors().saturating_mul(SECTOR as u64);
+				let mut reader = SectorReader::new(source.as_mut());
+				let r = pump(
+					&mut reader,
+					Some(out),
+					total,
+					BUFFER_BYTES,
+					progress,
+					cancel,
+					read_error,
+				);
+				match (r, reader.error.take()) {
+					(Err(_), Some(e)) => return Err(e),
+					(r, _) => r?,
+				}
+			}
+		};
 		self.ensure_unchanged(&file)?;
 		Ok(ExportReport {
 			bytes_written: written,

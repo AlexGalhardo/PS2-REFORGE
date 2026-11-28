@@ -109,6 +109,55 @@ impl SectorSource for IsoSource {
 	}
 }
 
+/// Reads the logical sectors of a source in order as a byte stream.
+///
+/// A failing sector keeps its [`DiscError`] in `error` so the caller can report the real code.
+pub(crate) struct SectorReader<'a> {
+	source: &'a mut dyn SectorSource,
+	next: u64,
+	end: u64,
+	buf: [u8; SECTOR],
+	pos: usize,
+	pub(crate) error: Option<DiscError>,
+}
+
+impl<'a> SectorReader<'a> {
+	pub(crate) fn new(source: &'a mut dyn SectorSource) -> Self {
+		let end = source.logical_sectors();
+		Self {
+			source,
+			next: 0,
+			end,
+			buf: [0; SECTOR],
+			pos: SECTOR,
+			error: None,
+		}
+	}
+}
+
+impl Read for SectorReader<'_> {
+	fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+		if self.pos >= SECTOR {
+			if self.next >= self.end {
+				return Ok(0);
+			}
+			if let Err(e) = self.source.read_sector(self.next, &mut self.buf) {
+				self.error = Some(e);
+				return Err(std::io::Error::other("sector read failed"));
+			}
+			self.next += 1;
+			self.pos = 0;
+		}
+		let rest = self.buf.get(self.pos..).unwrap_or_default();
+		let n = rest.len().min(out.len());
+		if let (Some(dst), Some(src)) = (out.get_mut(..n), rest.get(..n)) {
+			dst.copy_from_slice(src);
+		}
+		self.pos += n;
+		Ok(n)
+	}
+}
+
 /// In-memory source for unit tests.
 #[cfg(test)]
 pub(crate) struct MemSource(Vec<u8>);

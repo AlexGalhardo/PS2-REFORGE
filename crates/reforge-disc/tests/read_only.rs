@@ -7,7 +7,7 @@ mod suite {
 	use std::sync::atomic::AtomicBool;
 	use std::time::SystemTime;
 
-	use reforge_disc::test_support::{Corruption, IsoBuilder};
+	use reforge_disc::test_support::{CdTrack, ChdCorruption, ChdWriter, Corruption, IsoBuilder};
 	use reforge_disc::{DiscImage, DiscLimits};
 
 	#[derive(Debug, PartialEq, Eq)]
@@ -95,6 +95,25 @@ mod suite {
 		];
 		for c in variants {
 			check(&format!("{c:?}"), &IsoBuilder::new().corrupt(c).build());
+		}
+	}
+
+	#[test]
+	fn chd_images_are_untouched() {
+		let iso = IsoBuilder::new().build();
+		assert_eq!(check("chd dvd", &ChdWriter::new(iso.clone()).build()), 7);
+		let cd = ChdWriter::new(iso.clone()).cd_style(CdTrack::Mode2Raw);
+		assert_eq!(check("chd cd", &cd.build()), 7);
+		for c in [
+			ChdCorruption::OversizeHunk,
+			ChdCorruption::ImpossibleMap,
+			ChdCorruption::Parent,
+			ChdCorruption::TruncatedHunks,
+		] {
+			check(
+				&format!("{c:?}"),
+				&ChdWriter::new(iso.clone()).corrupt(c).build(),
+			);
 		}
 	}
 

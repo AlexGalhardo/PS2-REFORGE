@@ -36,6 +36,7 @@ struct HunkCache {
 	entries: HashMap<u32, (u64, Vec<u8>)>,
 	capacity: usize,
 	clock: u64,
+	#[cfg(test)]
 	peak: usize,
 }
 
@@ -46,6 +47,7 @@ impl HunkCache {
 			entries: HashMap::new(),
 			capacity,
 			clock: 0,
+			#[cfg(test)]
 			peak: 0,
 		}
 	}
@@ -74,7 +76,10 @@ impl HunkCache {
 		}
 		self.clock += 1;
 		self.entries.insert(hunk, (self.clock, data));
-		self.peak = self.peak.max(self.entries.len());
+		#[cfg(test)]
+		{
+			self.peak = self.peak.max(self.entries.len());
+		}
 	}
 }
 
@@ -85,6 +90,8 @@ pub(crate) struct ChdSource {
 	cache: HunkCache,
 	compressed: Vec<u8>,
 	file_size: u64,
+	#[cfg(test)]
+	decodes: usize,
 }
 
 fn decode_error(err: &chd::Error) -> DiscError {
@@ -211,6 +218,8 @@ impl ChdSource {
 			cache: HunkCache::new(limits.chd_cache_bytes, hunk_len),
 			compressed: Vec::new(),
 			file_size,
+			#[cfg(test)]
+			decodes: 0,
 		})
 	}
 
@@ -227,6 +236,10 @@ impl ChdSource {
 		if stored_end.is_none_or(|end| end > self.file_size) {
 			return Err(DiscError::ChdDecode("a hunk lies outside the file"));
 		}
+		#[cfg(test)]
+		{
+			self.decodes += 1;
+		}
 		let mut out = vec![0u8; self.geometry.hunk_bytes];
 		let mut h = self.chd.hunk(hunk).map_err(|e| decode_error(&e))?;
 		h.read_hunk_in(&mut self.compressed, &mut out)
@@ -238,6 +251,17 @@ impl ChdSource {
 				other => decode_error(&other),
 			})?;
 		Ok(out)
+	}
+}
+
+#[cfg(test)]
+impl ChdSource {
+	fn cache_peak(&self) -> usize {
+		self.cache.peak
+	}
+
+	fn cache_capacity(&self) -> usize {
+		self.cache.capacity
 	}
 }
 
@@ -283,9 +307,10 @@ impl SectorSource for ChdSource {
 mod tests {
 	use super::*;
 	use crate::image::{DiscImage, ImageFormat};
-	use crate::test_support::{ChdCorruption, ChdWriter, IsoBuilder};
+	use crate::test_support::{CdTrack, ChdCorruption, ChdWriter, IsoBuilder};
 	use sha2::Digest;
 	use std::path::PathBuf;
+	use std::sync::atomic::AtomicBool;
 
 	fn open(chd: &ChdWriter, dir: &tempfile::TempDir) -> Result<DiscImage, DiscError> {
 		let p: PathBuf = dir.path().join("disc.iso");
@@ -383,5 +408,117 @@ mod tests {
 		let mut h = sha2::Sha256::new();
 		h.update(w.build());
 		assert_eq!(got, crate::hash::Sha256Hex::from_digest(&h.finalize()));
+	}
+
+	#[test]
+	fn chd_cd_identifies_both_track_layouts_like_the_plain_iso() {
+		let dir = tempfile::tempdir().unwrap();
+		let iso = IsoBuilder::new().boot_bytes(vec![6; 7000]).build();
+		let plain = dir.path().join("plain.iso");
+		std::fs::write(&plain, &iso).unwrap();
+		let want = DiscImage::open(&plain, &DiscLimits::default())
+			.unwrap()
+			.identify()
+			.unwrap();
+		for track in [CdTrack::Mode1Raw, CdTrack::Mode2Raw] {
+			let image = open(&ChdWriter::new(iso.clone()).cd_style(track), &dir).unwrap();
+			assert_eq!(image.logical_sectors(), (iso.len() / 2048) as u64);
+			let mut got = image.identify().unwrap();
+			got.image_format = ImageFormat::Iso;
+			got.image_size_bytes = want.image_size_bytes;
+			assert_eq!(got, want, "{track:?}");
+			assert_eq!(
+				image.read_file("SLUS_216.72", 1 << 20).unwrap(),
+				vec![6; 7000]
+			);
+		}
+	}
+
+	#[test]
+	fn chd_cd_export_equals_the_source_iso() {
+		let dir = tempfile::tempdir().unwrap();
+		let iso = IsoBuilder::new().file("A.BIN", vec![9; 50_000]).build();
+		for w in [
+			ChdWriter::new(iso.clone()).cd_style(CdTrack::Mode2Raw),
+			ChdWriter::new(iso.clone())
+				.cd_style(CdTrack::Mode1Raw)
+				.units_per_hunk(3),
+			ChdWriter::new(iso.clone()),
+		] {
+			let image = open(&w, &dir).unwrap();
+			let mut out = Vec::new();
+			let mut last = (0, 0);
+			let report = image
+				.export_iso(&mut out, &mut |a, b| last = (a, b), &AtomicBool::new(false))
+				.unwrap();
+			assert_eq!(out, iso);
+			assert_eq!(report.bytes_written, iso.len() as u64);
+			assert_eq!(last, (iso.len() as u64, iso.len() as u64));
+			let mut h = sha2::Sha256::new();
+			h.update(&iso);
+			assert_eq!(
+				report.sha256,
+				crate::hash::Sha256Hex::from_digest(&h.finalize())
+			);
+		}
+	}
+
+	#[test]
+	fn chd_export_reports_decode_errors_with_their_own_code() {
+		let dir = tempfile::tempdir().unwrap();
+		let w = ChdWriter::new(IsoBuilder::new().build()).corrupt(ChdCorruption::TruncatedHunks);
+		let image = open(&w, &dir).unwrap();
+		let e = image
+			.export_iso(&mut Vec::new(), &mut |_, _| {}, &AtomicBool::new(false))
+			.unwrap_err();
+		assert_eq!(e.code(), Some("RF-DISC-005"));
+	}
+
+	#[test]
+	fn chd_cd_rejects_non_data_tracks_and_bad_metadata() {
+		assert!(cd_geometry("TRACK:1 TYPE:AUDIO FRAMES:10", 19584).is_err());
+		assert!(cd_geometry("TRACK:2 TYPE:MODE1_RAW FRAMES:10", 19584).is_err());
+		assert!(cd_geometry("TRACK:1 TYPE:MODE1_RAW", 19584).is_err());
+		let g = cd_geometry("TRACK:1 TYPE:MODE2_RAW SUBTYPE:NONE FRAMES:42", 19584).unwrap();
+		assert_eq!((g.data_offset, g.sectors, g.unit_bytes), (24, 42, 2448));
+	}
+
+	#[test]
+	fn chd_cd_cache_never_exceeds_its_bound_and_serves_repeats() {
+		let dir = tempfile::tempdir().unwrap();
+		let iso = IsoBuilder::new().boot_bytes(vec![1; 200_000]).build();
+		let p = dir.path().join("c.chd");
+		ChdWriter::new(iso.clone()).write_to(&p).unwrap();
+		let limits = DiscLimits {
+			chd_cache_bytes: 3 * 4096,
+			..DiscLimits::default()
+		};
+		let mut src = ChdSource::open(std::fs::File::open(&p).unwrap(), &limits).unwrap();
+		assert_eq!(src.cache_capacity(), 3);
+		let mut buf = [0u8; SECTOR];
+		for lba in (0..src.logical_sectors()).chain(0..src.logical_sectors()) {
+			src.read_sector(lba, &mut buf).unwrap();
+			let start = usize::try_from(lba).unwrap() * SECTOR;
+			assert_eq!(&buf[..], &iso[start..start + SECTOR], "sector {lba}");
+			assert!(src.cache_peak() <= src.cache_capacity());
+		}
+		assert_eq!(src.cache_peak(), 3);
+		let before = src.decodes;
+		src.read_sector(src.logical_sectors() - 1, &mut buf)
+			.unwrap();
+		src.read_sector(src.logical_sectors() - 1, &mut buf)
+			.unwrap();
+		assert_eq!(
+			src.decodes, before,
+			"most recent hunk is served from the cache"
+		);
+		let zero = DiscLimits {
+			chd_cache_bytes: 0,
+			..DiscLimits::default()
+		};
+		let mut src = ChdSource::open(std::fs::File::open(&p).unwrap(), &zero).unwrap();
+		src.read_sector(16, &mut buf).unwrap();
+		src.read_sector(16, &mut buf).unwrap();
+		assert_eq!(src.cache_peak(), 0);
 	}
 }

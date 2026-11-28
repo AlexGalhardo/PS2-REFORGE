@@ -1,10 +1,11 @@
 ---
 // Adapted from stuarty/site (MIT, same author): the order of the sections and the alternating path.
 import Footer from "@/components/Footer.astro";
-import { commandNotes, library, promises, roadmap, steps } from "@/components/landing/content";
+import { commandNotes, flow, library, promises, roadmap } from "@/components/landing/content";
 import Downloads from "@/components/landing/Downloads.astro";
 import Icon from "@/components/landing/Icon.astro";
 import Shot from "@/components/landing/Shot.astro";
+import Sketch from "@/components/landing/Sketch.astro";
 import Terminal from "@/components/landing/Terminal.astro";
 import ZoomDialog from "@/components/landing/ZoomDialog.astro";
 import Base from "@/layouts/Base.astro";
@@ -19,8 +20,8 @@ import "@/styles/landing.css";
 				<div class="lp-head lp-head-hero">
 					<h1 id="lp-title" class="lp-display"><span class="lp-hot">Rebuild the discs you own</span> as native PC programs</h1>
 					<p class="lp-lead">
-						PS2-REFORGE translates your disc image into code for your PC before you play, with one launcher to follow every
-						step. It is experimental: no game is playable yet.
+						PS2-REFORGE translates your disc image into code for your PC before you play. It is experimental: no game is
+						playable yet.
 					</p>
 				</div>
 				<Downloads />
@@ -39,13 +40,13 @@ import "@/styles/landing.css";
 		<section class="lp-section lp-band" aria-labelledby="lp-path">
 			<div class="lp-container">
 				<div class="lp-head" data-reveal>
-					<p class="lp-eyebrow">The launcher</p>
-					<h2 id="lp-path" class="lp-title">From your disc to a build you can follow</h2>
-					<p class="lp-lead">Every step shows what happened and what comes next. The captures show sample data: no real game is playable yet.</p>
+					<p class="lp-planned"><Icon name="clock" size={18} /> {flow.status}</p>
+					<h2 id="lp-path" class="lp-title">{flow.title}</h2>
+					<p class="lp-lead">{flow.lead}</p>
 				</div>
 				<ol class="lp-steps">
 					{
-						steps.map((s, i) => (
+						flow.steps.map((s, i) => (
 							<li class="lp-step">
 								<div class="lp-step-text" data-reveal>
 									<span class="lp-n" aria-hidden="true">
@@ -55,7 +56,7 @@ import "@/styles/landing.css";
 									<p class="lp-lead">{s.text}</p>
 								</div>
 								<div data-reveal>
-									<Shot screen={s.screen} crop={s.crop} />
+									{s.capture ? <Shot {...s.capture} /> : <Sketch {...s.sketch} note={flow.sketchNote} />}
 								</div>
 							</li>
 						))
@@ -95,7 +96,7 @@ import "@/styles/landing.css";
 				<div class="lp-head" data-reveal>
 					<p class="lp-eyebrow">Command line</p>
 					<h2 id="lp-cli" class="lp-title">Prefer a terminal?</h2>
-					<p class="lp-lead">The reforge command covers the same steps. The output formats are real, the values are samples, and some rows are left out.</p>
+					<p class="lp-lead">The reforge command works today, but no game is playable yet. The output formats are real, the values are samples, and some rows are left out.</p>
 				</div>
 				<div class="lp-cli">
 					<Terminal />

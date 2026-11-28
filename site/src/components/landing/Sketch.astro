@@ -1,0 +1,55 @@
+---
+// A drawing for a step that has no capture yet. It has no window, buttons or text fields, so it does not look like
+// the launcher, and its caption says what it is. `steps` in content.ts replaces it with a capture.
+import type { Art } from "./content";
+
+interface Props {
+	art: Art;
+	label: string;
+	note: string;
+}
+
+const { art, label, note } = Astro.props;
+---
+
+<figure class="lp-sketch">
+	<svg viewBox="0 0 800 440" role="img" aria-label={label}>
+		{
+			art === "disc" && (
+				<>
+					<circle class="soft" cx="400" cy="158" r="112" />
+					<circle cx="400" cy="158" r="40" />
+					<circle class="page" cx="400" cy="158" r="15" />
+					<path class="thin" d="M323 127a83 83 0 0 1 46-46M477 189a83 83 0 0 1-46 46" />
+					<path class="hot" d="M400 292v68M372 334l28 28 28-28" />
+					<path d="M236 314v54a28 28 0 0 0 28 28h272a28 28 0 0 0 28-28v-54" />
+				</>
+			)
+		}
+		{
+			art === "folder" && (
+				<>
+					<path class="soft" d="M214 368V132a22 22 0 0 1 22-22h112l38 40h178a22 22 0 0 1 22 22v196Z" />
+					<path class="hot" d="M356 92V72M400 92V72M444 92V72M334 120h-20M334 160h-20M466 120h20M466 160h20" />
+					<rect class="chip" x="334" y="92" width="132" height="132" rx="16" />
+					<rect class="thin" x="364" y="122" width="72" height="72" rx="8" />
+					<path class="front" d="M196 210h408a18 18 0 0 1 18 21l-25 142a28 28 0 0 1-28 23H231a28 28 0 0 1-28-23l-25-142a18 18 0 0 1 18-21Z" />
+				</>
+			)
+		}
+		{
+			art === "build" && (
+				<>
+					<path class="soft" d="M198 236h384v44c-62 4-102 26-112 66h44v50H286v-50h42c-8-42-58-64-130-110Z" />
+					<rect class="metal" x="330" y="210" width="124" height="26" rx="6" />
+					<g transform="translate(402 152) rotate(-24)">
+						<path class="handle" d="M48-2h220" />
+						<rect class="chip" x="-46" y="-42" width="94" height="80" rx="10" />
+					</g>
+					<path class="hot" d="M304 190l-30-18M296 216h-38M318 164l-18-30M480 206l30-14M484 226h36" />
+				</>
+			)
+		}
+	</svg>
+	<figcaption>{note}</figcaption>
+</figure>

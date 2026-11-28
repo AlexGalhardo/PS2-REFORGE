@@ -1,14 +1,8 @@
 // The copy of the landing page. Every claim follows the code and docs/plans/00-roadmap.md:
 // what has not shipped is listed only in `roadmap`.
 import type { ImageMetadata } from "astro";
-import detailDark from "@/assets/launcher/detail-dark.png";
-import detailLight from "@/assets/launcher/detail-light.png";
-import jobsDark from "@/assets/launcher/jobs-dark.png";
-import jobsLight from "@/assets/launcher/jobs-light.png";
 import libraryDark from "@/assets/launcher/library-dark.png";
 import libraryLight from "@/assets/launcher/library-light.png";
-import settingsDark from "@/assets/launcher/settings-dark.png";
-import settingsLight from "@/assets/launcher/settings-light.png";
 
 /** The part of a capture to show: its left edge, top edge and width, in pixels of the 1280x800 original. */
 export interface Crop {
@@ -25,13 +19,17 @@ export interface Screen {
 	phone: Crop;
 }
 
+/** The drawings of Sketch.astro. */
+export type Art = "disc" | "folder" | "build";
+
 export interface Step {
 	id: string;
 	title: string;
 	text: string;
-	screen: Screen;
-	/** A step shows the part it talks about, large enough to read. The whole window opens on a click. */
-	crop: Crop;
+	/** Shown until `capture` is set. */
+	sketch: { art: Art; label: string };
+	/** A real capture of this step. It replaces the drawing. `crop` shows only the part the step is about. */
+	capture?: { screen: Screen; crop?: Crop };
 }
 
 export const library: Screen = {
@@ -41,55 +39,36 @@ export const library: Screen = {
 	phone: { x: 258, y: 8, w: 608 },
 };
 
-export const steps: readonly Step[] = [
-	{
-		id: "add",
-		title: "Add your disc",
-		text: "Give the launcher the path of a disc image you made. It reads the image and shows what it found before you add it.",
-		screen: {
-			...library,
-			alt: "The top of the launcher's library: buttons to sort, change the view, scan library folders and add a disc, above three sample games.",
-			phone: { x: 666, y: 50, w: 608 },
+/**
+ * The flow we want. The launcher does not work like this yet: it has no drag and drop and no output folder.
+ * When it does, change all of `flow` and add a `capture` to each step.
+ */
+export const flow = {
+	status: "Planned: not in the launcher yet",
+	title: "Your disc, a folder, and Build",
+	lead: "This is the simple path we are working towards. The launcher does not work this way yet, and no game is playable yet.",
+	sketchNote: "Drawing, not a screenshot",
+	steps: [
+		{
+			id: "disc",
+			title: "Add your disc",
+			text: "Drag in your game's .iso file, or click to choose it.",
+			sketch: { art: "disc", label: "Drawing of a disc going into a tray" },
 		},
-		crop: { x: 666, y: 50, w: 608 },
-	},
-	{
-		id: "check",
-		title: "Check the evidence",
-		text: "Each game has a page with its level, the evidence behind it and what the next level still needs.",
-		screen: {
-			dark: detailDark,
-			light: detailLight,
-			alt: "The page of a sample game: its title, serial and level, buttons to play, build again, analyse and open its settings, and an evidence ladder that names what proves each level.",
-			phone: { x: 258, y: 28, w: 634 },
+		{
+			id: "folder",
+			title: "Choose a folder",
+			text: "Pick where to save the finished program.",
+			sketch: { art: "folder", label: "Drawing of a chip going into a folder" },
 		},
-		crop: { x: 256, y: 24, w: 1024 },
-	},
-	{
-		id: "build",
-		title: "Follow the build",
-		text: "See each build stage as it runs, with its time and the engine log. You can copy the log or cancel the job.",
-		screen: {
-			dark: jobsDark,
-			light: jobsLight,
-			alt: "A sample build in progress: a progress bar, six stages with three finished and one running, and an engine log with a warning about a skipped block.",
-			phone: { x: 566, y: 4, w: 712 },
+		{
+			id: "build",
+			title: "Click Build",
+			text: "That's it. Everything else is automatic.",
+			sketch: { art: "build", label: "Drawing of a hammer striking hot metal on an anvil" },
 		},
-		crop: { x: 562, y: 4, w: 718 },
-	},
-	{
-		id: "tune",
-		title: "Set it your way",
-		text: "Change settings for every game or just one. Each row shows where its value comes from, and Reset clears your change.",
-		screen: {
-			dark: settingsDark,
-			light: settingsLight,
-			alt: "The global settings: library folders, engine, engine version and build jobs. Each row shows its configuration key and where its value comes from.",
-			phone: { x: 260, y: 20, w: 640 },
-		},
-		crop: { x: 256, y: 20, w: 1024 },
-	},
-];
+	] as readonly Step[],
+} as const;
 
 export const promises = [
 	{

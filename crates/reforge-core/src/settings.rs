@@ -210,6 +210,20 @@ const KEYS: &[KeyDef] = &[
 		per_game: false,
 		not_applied: false,
 	},
+	KeyDef {
+		name: "saves.backup_retention",
+		kind: Kind::Int { min: 1, max: 100 },
+		default: Default::Int(5),
+		per_game: true,
+		not_applied: false,
+	},
+	KeyDef {
+		name: "saves.auto_backup",
+		kind: Kind::Bool,
+		default: Default::Bool(true),
+		per_game: true,
+		not_applied: false,
+	},
 ];
 
 /// What a caller needs to know about one settings key (SDD-000 section 9.1).
@@ -816,7 +830,7 @@ mod registry {
 	}
 
 	#[test]
-	fn has_the_eleven_keys_in_list_order() {
+	fn has_the_thirteen_keys_in_list_order() {
 		let names: Vec<&str> = registry().iter().map(|k| k.name).collect();
 		assert_eq!(
 			names,
@@ -832,6 +846,8 @@ mod registry {
 				"run.fullscreen",
 				"ui.language",
 				"ui.theme",
+				"saves.backup_retention",
+				"saves.auto_backup",
 			]
 		);
 		let dir = tempfile::tempdir().expect("tempdir");
@@ -1017,6 +1033,20 @@ mod tests {
 			),
 			("run.scale", "2".into(), "3".into(), json!(2), json!(3)),
 			(
+				"saves.backup_retention",
+				"7".into(),
+				"9".into(),
+				json!(7),
+				json!(9),
+			),
+			(
+				"saves.auto_backup",
+				"false".into(),
+				"true".into(),
+				json!(false),
+				json!(true),
+			),
+			(
 				"run.fullscreen",
 				"true".into(),
 				"false".into(),
@@ -1044,7 +1074,7 @@ mod tests {
 	fn defaults_follow_the_registry() {
 		let rig = rig();
 		let all = store(&rig).list(None).expect("list");
-		assert_eq!(all.len(), 11);
+		assert_eq!(all.len(), 13);
 		assert!(all.iter().all(|r| r.source == Source::Default));
 		let by_key = |k: &str| all.iter().find(|r| r.key == k).expect("key").value.clone();
 		assert_eq!(by_key("paths.library_dirs"), json!([]));
@@ -1057,6 +1087,44 @@ mod tests {
 		assert_eq!(by_key("run.fullscreen"), json!(false));
 		assert_eq!(by_key("ui.language"), json!("en"));
 		assert_eq!(by_key("ui.theme"), json!("system"));
+		assert_eq!(by_key("saves.backup_retention"), json!(5));
+		assert_eq!(by_key("saves.auto_backup"), json!(true));
+	}
+
+	#[test]
+	fn saves_keys_resolve_per_game_over_global_and_refuse_bad_values() {
+		let rig = rig();
+		let g = with_game(&rig);
+		let s = store(&rig);
+		let got = |s: &SettingsStore, key: &str| s.get(key, Some(&g)).expect("get");
+		assert_eq!(got(&s, "saves.backup_retention").source, Source::Default);
+		s.set("saves.backup_retention", "7", None).expect("global");
+		assert_eq!(got(&s, "saves.backup_retention").value, json!(7));
+		s.set("saves.backup_retention", "3", Some(&g))
+			.expect("game");
+		let eff = got(&s, "saves.backup_retention");
+		assert_eq!(eff.value, json!(3));
+		assert_ne!(eff.source, Source::Default);
+		s.set("saves.auto_backup", "false", Some(&g)).expect("game");
+		assert_eq!(got(&s, "saves.auto_backup").value, json!(false));
+		for (key, bad) in [
+			("saves.backup_retention", "0"),
+			("saves.backup_retention", "101"),
+			("saves.backup_retention", "yes"),
+			("saves.auto_backup", "maybe"),
+		] {
+			let err = s.set(key, bad, None).expect_err(bad);
+			assert_eq!(code(&err), Some("RF-CFG-002"), "{key}={bad}");
+		}
+		let err = s.set("saves.nope", "1", None).expect_err("unknown");
+		assert_eq!(code(&err), Some("RF-CFG-001"));
+		assert!(
+			store(&rig)
+				.list(None)
+				.expect("list")
+				.iter()
+				.all(|r| !r.not_applied || r.key == "run.backend" || r.key == "run.fullscreen")
+		);
 	}
 
 	#[test]

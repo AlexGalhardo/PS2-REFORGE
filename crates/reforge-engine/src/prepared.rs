@@ -1,7 +1,7 @@
 //! The preparation record `.reforge-prepared.json` and the states derived from it.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -97,7 +97,33 @@ pub(crate) fn read_record(engine_root: &Path) -> Result<Option<PreparedRecord>, 
 			"preparation record has an unknown schema version".into(),
 		));
 	}
+	// The record sits on disk next to untrusted build output; its paths are joined to the
+	// engine root, so an absolute or climbing path would reach outside it.
+	let paths = rec
+		.snapshot
+		.tree
+		.iter()
+		.map(|e| e.path.as_str())
+		.chain(rec.tools.iter().map(|t| t.path.as_str()));
+	for p in paths {
+		if !is_confined_relative(p) {
+			return Err(EngineError::NotPrepared(
+				"preparation record names a path outside the engine root".into(),
+			));
+		}
+	}
 	Ok(Some(rec))
+}
+
+/// A non-empty relative path made of plain names only.
+fn is_confined_relative(path: &str) -> bool {
+	!path.is_empty()
+		&& !path
+			.chars()
+			.any(|c| c.is_control() || c == ':' || c == char::from(92))
+		&& Path::new(path)
+			.components()
+			.all(|c| matches!(c, Component::Normal(_)))
 }
 
 /// Writes the record atomically.
@@ -280,6 +306,55 @@ mod tests {
 		// The state degrades to Partial instead of failing.
 		let st = compute_status(dir.path(), &rref()).unwrap();
 		assert_eq!(st.state, EngineState::Partial);
+	}
+
+	fn record_with(tree_path: &str, tool_path: &str) -> PreparedRecord {
+		PreparedRecord {
+			schema_version: 1,
+			engine_ref: EngineRefRecord::of(&rref()),
+			prepared_at: "2026-01-01T00:00:00Z".into(),
+			snapshot: SnapshotRecord {
+				sha256: "0".repeat(64),
+				tree: vec![TreeEntry {
+					path: tree_path.into(),
+					sha256: "0".repeat(64),
+					size_bytes: 0,
+				}],
+			},
+			toolchain: Vec::new(),
+			tools: vec![ToolRecord {
+				name: "t".into(),
+				path: tool_path.into(),
+			}],
+		}
+	}
+
+	#[test]
+	fn a_record_with_paths_outside_the_engine_root_is_refused() {
+		let dir = tempfile::tempdir().unwrap();
+		write_record(dir.path(), &record_with("scripts/port.sh", "tools/bin/t")).unwrap();
+		assert!(read_record(dir.path()).unwrap().is_some());
+		for bad in [
+			"../x",
+			"a/../../x",
+			"/etc/passwd",
+			"C:/x",
+			"a\\..\\b",
+			"",
+			"./x",
+		] {
+			for rec in [record_with(bad, "ok/t"), record_with("ok/f", bad)] {
+				write_record(dir.path(), &rec).unwrap();
+				assert_eq!(
+					read_record(dir.path()).unwrap_err().code(),
+					Some("RF-ENGINE-001"),
+					"{bad:?}"
+				);
+				// Status degrades instead of touching the path.
+				let st = compute_status(dir.path(), &rref()).unwrap();
+				assert_eq!(st.state, EngineState::Partial);
+			}
+		}
 	}
 
 	#[test]

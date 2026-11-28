@@ -142,15 +142,19 @@ pub(crate) fn check_extent(extent: Extent, total_sectors: u64) -> Result<(), Dis
 	Ok(())
 }
 
+/// Names that are unsafe as a host path component are skipped, not reported as corruption: the
+/// epic maps them to "not returned" (TASK-014), so one hostile name cannot fail a whole listing.
 fn entry_name(raw: &[u8]) -> Option<String> {
 	let base = match raw.iter().rposition(|&b| b == b';') {
 		Some(i) => raw.get(..i)?,
 		None => raw,
 	};
 	if base.is_empty()
+		|| base == b"."
+		|| base == b".."
 		|| !base
 			.iter()
-			.all(|&b| (0x20..0x7f).contains(&b) && b != b'/' && b != b'\\')
+			.all(|&b| (0x20..0x7f).contains(&b) && !matches!(b, b'/' | b'\\' | b':'))
 	{
 		return None;
 	}
@@ -357,6 +361,25 @@ mod dir {
 			find(&b, "A/B/C", &limits).unwrap_err().code(),
 			Some("RF-DISC-007")
 		);
+	}
+
+	#[test]
+	fn dot_and_drive_like_names_are_not_entries() {
+		for raw in [
+			&b"."[..],
+			b"..",
+			b"..;1",
+			b"C:",
+			b"C:EVIL.TXT",
+			b"A:B;1",
+			b"A/B",
+			b"A\\B",
+		] {
+			assert_eq!(entry_name(raw), None, "{raw:?}");
+		}
+		assert_eq!(entry_name(b"SLUS_216.72;1").as_deref(), Some("SLUS_216.72"));
+		assert_eq!(entry_name(b"...").as_deref(), Some("..."));
+		assert_eq!(entry_name(b"A.B.C").as_deref(), Some("A.B.C"));
 	}
 
 	#[test]

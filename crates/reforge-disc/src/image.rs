@@ -29,7 +29,11 @@ pub enum ImageFormat {
 /// One entry of a disc directory.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DirEntry {
-	/// Name without version suffix; never contains separators or control characters.
+	/// Name without version suffix; never contains separators, `:`, control characters, and is
+	/// never `.` or `..`.
+	///
+	/// It is still disc-controlled text: never use it as a host path component without
+	/// building the path yourself (reserved device names and trailing dots are not filtered).
 	pub name: String,
 	/// Whether the entry is a directory.
 	pub is_dir: bool,

@@ -31,6 +31,7 @@ pub use lookup::{
 	ProviderError, RejectedCandidate,
 };
 pub use name::validate_patch_name;
+pub(crate) use validate::hex_lower;
 pub use validate::{validate_patch_bytes, validate_patch_text};
 
 /// Why a patch file, name or text was refused. A closed set: no variant carries content.

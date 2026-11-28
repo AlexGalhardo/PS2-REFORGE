@@ -16,28 +16,9 @@ sha2 = { version = "=0.11.2", default-features = false }
 
 [dev-dependencies]
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
+# Enables the synthetic builders for the integration tests under plain `cargo test`.
+reforge-analysis = { path = ".", features = ["test-support"] }
 
 [features]
 # Synthetic ELF and IOP module builders for tests; never needed at run time.
 test-support = []
-
-# Integration tests use the builders, so they need the feature.
-[[test]]
-name = "golden"
-required-features = ["test-support"]
-
-[[test]]
-name = "privacy"
-required-features = ["test-support"]
-
-[[test]]
-name = "hostile"
-required-features = ["test-support"]
-
-[[test]]
-name = "properties"
-required-features = ["test-support"]
-
-[[test]]
-name = "contract"
-required-features = ["test-support"]

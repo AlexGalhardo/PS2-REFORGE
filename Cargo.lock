@@ -464,6 +464,7 @@ name = "reforge-analysis"
 version = "0.1.0"
 dependencies = [
  "proptest",
+ "reforge-analysis",
  "serde",
  "serde_json",
  "sha2",

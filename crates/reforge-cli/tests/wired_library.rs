@@ -171,7 +171,17 @@ fn an_empty_image_argument_is_an_unreadable_image() {
 		json.extend_from_slice(args);
 		let out = rig.reforge(&json);
 		assert_eq!(out.status.code(), Some(10), "{args:?} {}", stderr(&out));
-		let last = lines(&out).pop().expect("a document");
+		let docs = lines(&out);
+		assert_eq!(
+			docs.len(),
+			1,
+			"{args:?} stdout holds one document: {docs:?}"
+		);
+		assert!(
+			docs.iter().all(|d| d["event"] != "job.started"),
+			"{args:?} no job started: {docs:?}"
+		);
+		let last = docs[0].clone();
 		let error = if last["ok"] == false {
 			&last["error"]
 		} else {
@@ -199,7 +209,17 @@ fn a_directory_given_as_an_image_says_so() {
 		json.push(path_str(&dir));
 		let out = rig.reforge(&json);
 		assert_eq!(out.status.code(), Some(10), "{args:?} {}", stderr(&out));
-		let last = lines(&out).pop().expect("a document");
+		let docs = lines(&out);
+		assert_eq!(
+			docs.len(),
+			1,
+			"{args:?} stdout holds one document: {docs:?}"
+		);
+		assert!(
+			docs.iter().all(|d| d["event"] != "job.started"),
+			"{args:?} no job started: {docs:?}"
+		);
+		let last = docs[0].clone();
 		let error = if last["ok"] == false {
 			&last["error"]
 		} else {
@@ -208,6 +228,12 @@ fn a_directory_given_as_an_image_says_so() {
 		assert_eq!(error["code"], "RF-DISC-001", "{args:?} {last}");
 		let message = error["message"].as_str().expect("message");
 		assert!(message.contains("is a directory"), "{message}");
+		let stdout = String::from_utf8_lossy(&out.stdout);
+		let escaped = serde_json::to_string(path_str(&dir)).expect("json string");
+		assert!(
+			!stdout.contains(path_str(&dir)) && !stdout.contains(escaped.trim_matches('"')),
+			"the directory path is not echoed on stdout"
+		);
 		assert!(!message.contains("permission"), "{message}");
 	}
 }

@@ -193,6 +193,13 @@ fn no_output_holds_a_host_path_a_foreign_hash_or_a_disc_file_name() {
 			})
 			.expect("the identify step")
 			.expect("the image hash");
+		assert!(
+			image_hash.len() == 64
+				&& image_hash
+					.bytes()
+					.all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+			"the extracted image hash is 64 lowercase hex digits: {image_hash:?}"
+		);
 		let mode = if json { "json" } else { "human" };
 		for (name, _, run) in &runs {
 			// The image path is what the user typed, so the output may repeat it.

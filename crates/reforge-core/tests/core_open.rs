@@ -281,6 +281,142 @@ fn doctor_runs_on_a_data_directory_that_cannot_be_written() {
 	assert!(report.failures >= 1);
 }
 
+/// Every file below `root` as (relative path, kind, size, mtime).
+fn tree_snapshot(root: &Path) -> Vec<(String, bool, u64, Option<SystemTime>)> {
+	fn walk(dir: &Path, root: &Path, out: &mut Vec<(String, bool, u64, Option<SystemTime>)>) {
+		for entry in fs::read_dir(dir).expect("read_dir").flatten() {
+			let meta = fs::symlink_metadata(entry.path()).expect("meta");
+			let rel = entry
+				.path()
+				.strip_prefix(root)
+				.expect("inside")
+				.to_string_lossy()
+				.into_owned();
+			out.push((rel, meta.is_dir(), meta.len(), meta.modified().ok()));
+			if meta.is_dir() {
+				walk(&entry.path(), root, out);
+			}
+		}
+	}
+	let mut out = Vec::new();
+	walk(root, root, &mut out);
+	out.sort_by(|a, b| a.0.cmp(&b.0));
+	out
+}
+
+#[test]
+fn the_diagnostic_core_changes_nothing_in_the_blocked_directory() {
+	let tmp = tempfile::tempdir().expect("tempdir");
+	block_writes(tmp.path());
+	let game = tmp.path().join("games").join(GAME);
+	fs::create_dir_all(&game).expect("game dir");
+	fs::write(
+		game.join("settings.toml"),
+		"[network]
+allow_toolchain_download = false
+",
+	)
+	.expect("settings");
+	fs::write(tmp.path().join("library.json"), b"{\"schema_version\":0}").expect("old index");
+	fs::write(tmp.path().join(".tmp-stale-file.tmp"), b"x").expect("temp");
+
+	let before = tree_snapshot(tmp.path());
+	let core = Core::open_for_doctor(options(tmp.path())).expect("diagnostic open");
+	let report = core.doctor().expect("doctor");
+	assert_eq!(
+		check(&report, "data-dir-writable").status,
+		CheckStatus::Fail
+	);
+	let _ = core.library().list();
+	let _ = core.settings().list(Some(&game_id()));
+	assert_eq!(tree_snapshot(tmp.path()), before);
+}
+
+#[test]
+fn open_for_doctor_fails_when_a_fixed_directory_is_a_file() {
+	let tmp = tempfile::tempdir().expect("tempdir");
+	fs::write(tmp.path().join("games"), b"x").expect("file named games");
+	let err = Core::open_for_doctor(options(tmp.path()))
+		.err()
+		.expect("must fail");
+	assert!(err.code().is_some());
+	assert_ne!(err.code(), Some("RF-IO-006"), "not the unwritable fallback");
+	assert!(Core::open(options(tmp.path())).is_err());
+}
+
+#[cfg(windows)]
+fn plant_link(target: &Path, link: &Path) {
+	let out = std::process::Command::new("cmd")
+		.args(["/C", "mklink", "/J"])
+		.arg(link)
+		.arg(target)
+		.output()
+		.expect("run cmd");
+	assert!(out.status.success(), "mklink /J failed: {out:?}");
+}
+
+#[cfg(unix)]
+fn plant_link(target: &Path, link: &Path) {
+	std::os::unix::fs::symlink(target, link).expect("symlink");
+}
+
+#[cfg(any(unix, windows))]
+#[test]
+fn open_for_doctor_refuses_a_link_in_place_of_a_fixed_directory() {
+	let tmp = tempfile::tempdir().expect("tempdir");
+	let outside = tmp.path().join("outside");
+	fs::create_dir(&outside).expect("outside");
+	let root = tmp.path().join("data");
+	fs::create_dir(&root).expect("root");
+	plant_link(&outside, &root.join("games"));
+	let err = Core::open_for_doctor(options(&root)).err().expect("fails");
+	assert_eq!(err.code(), Some("RF-IO-004"));
+	assert_eq!(
+		Core::open(options(&root)).err().and_then(|e| e.code()),
+		Some("RF-IO-004")
+	);
+	assert_eq!(fs::read_dir(&outside).expect("outside").count(), 0);
+}
+
+#[test]
+fn doctor_reports_on_a_half_created_directory_that_cannot_be_written() {
+	let tmp = tempfile::tempdir().expect("tempdir");
+	// Only some fixed directories exist; the probe name is taken by a directory.
+	fs::create_dir(tmp.path().join("games")).expect("games");
+	fs::create_dir(tmp.path().join(".reforge-write-probe")).expect("block");
+	let core = Core::open_for_doctor(options(tmp.path())).expect("diagnostic open");
+	let report = core.doctor().expect("doctor");
+	assert_eq!(
+		check(&report, "data-dir-writable").status,
+		CheckStatus::Fail
+	);
+}
+
+#[cfg(unix)]
+#[test]
+fn doctor_reports_on_a_read_only_directory_with_missing_fixed_directories() {
+	use std::os::unix::fs::PermissionsExt;
+
+	let tmp = tempfile::tempdir().expect("tempdir");
+	let root = tmp.path().join("ro");
+	fs::create_dir(&root).expect("mkdir");
+	fs::set_permissions(&root, fs::Permissions::from_mode(0o500)).expect("chmod");
+	let writable_anyway = File::create(root.join("probe")).is_ok();
+	let opened = Core::open_for_doctor(options(&root));
+	let report = opened.as_ref().ok().map(|c| c.doctor());
+	let after = fs::read_dir(&root).expect("dir").count();
+	fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).expect("restore");
+	if writable_anyway {
+		return; // running as a user that ignores permissions
+	}
+	let report = report.expect("diagnostic open").expect("doctor");
+	assert_eq!(
+		check(&report, "data-dir-writable").status,
+		CheckStatus::Fail
+	);
+	assert_eq!(after, 0, "nothing created");
+}
+
 #[test]
 fn open_for_doctor_still_refuses_a_path_that_is_not_a_directory() {
 	let tmp = tempfile::tempdir().expect("tempdir");

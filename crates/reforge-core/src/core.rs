@@ -139,13 +139,7 @@ impl Core {
 	/// As [`Core::open`].
 	pub fn open_with(options: CoreOptions, deps: CoreDeps) -> Result<Self, CoreError> {
 		let layout = DataDirLayout::new(options.data_dir);
-		layout.ensure_dirs().map_err(|e| {
-			if e.code() == Some(ErrorCode::IO_DATA_DIR.as_str()) {
-				e
-			} else {
-				data_dir_error(e.detail().unwrap_or("create directories").to_owned())
-			}
-		})?;
+		layout.ensure_dirs()?;
 		probe_writable(layout.root())?;
 		let stale_temps_removed = cleanup_stale_temps(layout.root())?;
 		let processes: Arc<dyn ProcessOps> = deps
@@ -177,37 +171,56 @@ impl Core {
 		))
 	}
 
-	/// Opens a data directory for `doctor` only.
+	/// Opens a data directory for `doctor` only. Not for any other command: write commands
+	/// (`set`, `build`, `run`, `identify`, `analyze`, ...) on a `Core` returned in the
+	/// diagnostic mode fail, because the directory cannot be written.
 	///
-	/// Like [`Core::open`], and when that fails with `RF-IO-006` on a directory that exists,
-	/// a `Core` that changes nothing: it skips the write probe, the stale-temporary clean-up
-	/// and every recovery, so `doctor` can report the failed `data-dir-writable` check
-	/// (SDD-050 section 6.9). Every other command keeps requiring a writable directory.
+	/// The layout is created first and every error from that step is returned unchanged:
+	/// a file where a fixed directory belongs, or a link planted in its place (`RF-IO-004`),
+	/// is a failure of `open_for_doctor`, never a diagnostic `Core`. Only when the directory
+	/// exists and cannot be written (the write probe fails with `RF-IO-006`, or the missing
+	/// fixed directories cannot be created for lack of permission, `RF-IO-002`) does it return
+	/// a `Core` that changes nothing: no probe, no stale-temporary clean-up, no recovery. Its
+	/// reads (`SettingsStore::list`, `LibraryStore::list`, `read_version`) never write, so
+	/// `doctor` can report the failed `data-dir-writable` check (SDD-050 section 6.9).
 	///
 	/// # Errors
-	/// As [`Core::open`], except `RF-IO-006` for a directory that exists but is not writable.
+	/// As [`Core::open`], except that an unwritable existing directory is not an error.
 	pub fn open_for_doctor(options: CoreOptions) -> Result<Self, CoreError> {
-		let root = options.data_dir.clone();
-		let offline = options.offline;
-		match Self::open(options) {
-			Err(e) if e.code() == Some(ErrorCode::IO_DATA_DIR.as_str()) && root.is_dir() => {
-				let layout = DataDirLayout::new(root);
-				let settings = SettingsStore::new(&layout, offline)?;
-				Ok(Self::assemble(
-					layout,
-					settings,
-					CoreDeps::default(),
-					OpenReport {
-						stale_temps_removed: 0,
-						index: RecoveryOutcome::NotNeeded,
-						index_error: None,
-						interrupted_jobs: Vec::new(),
-					},
-					offline,
-				))
+		let layout = DataDirLayout::new(options.data_dir.clone());
+		match layout.ensure_dirs() {
+			Ok(()) => {}
+			Err(e)
+				if e.code() == Some(ErrorCode::IO_PERMISSION.as_str())
+					&& layout.root().is_dir() =>
+			{
+				return Self::diagnostic(layout, options.offline);
 			}
-			other => other,
+			Err(e) => return Err(e),
 		}
+		match probe_writable(layout.root()) {
+			Ok(()) => Self::open(options),
+			Err(e) if e.code() == Some(ErrorCode::IO_DATA_DIR.as_str()) => {
+				Self::diagnostic(layout, options.offline)
+			}
+			Err(e) => Err(e),
+		}
+	}
+
+	fn diagnostic(layout: DataDirLayout, offline: bool) -> Result<Self, CoreError> {
+		let settings = SettingsStore::new(&layout, offline)?;
+		Ok(Self::assemble(
+			layout,
+			settings,
+			CoreDeps::default(),
+			OpenReport {
+				stale_temps_removed: 0,
+				index: RecoveryOutcome::NotNeeded,
+				index_error: None,
+				interrupted_jobs: Vec::new(),
+			},
+			offline,
+		))
 	}
 
 	fn assemble(

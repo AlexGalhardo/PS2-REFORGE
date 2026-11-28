@@ -3,7 +3,7 @@
 mod support;
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use proptest::prelude::*;
 use reforge_core::{CompatLevel, GameId};
@@ -224,6 +224,33 @@ fn a_report_that_is_a_link_or_a_directory_is_blocked() {
 
 	fs::create_dir(&link).expect("dir in place of report");
 	assert_eq!(blocked_with(&layout), LevelUnavailable::ReportNotRegular);
+}
+
+fn symlink_dir(target: &Path, link: &Path) -> Result<(), String> {
+	#[cfg(windows)]
+	let result = std::os::windows::fs::symlink_dir(target, link);
+	#[cfg(unix)]
+	let result = std::os::unix::fs::symlink(target, link);
+	result.map_err(|e| e.to_string())
+}
+
+#[test]
+fn a_reports_directory_that_is_a_link_is_blocked() {
+	let dir = tempfile::tempdir().expect("tempdir");
+	let layout = layout(dir.path());
+	write_library(&layout, vec![entry(support::GAME, Some(LATEST))]);
+	let outside = tempfile::tempdir().expect("outside");
+	fs::write(
+		outside.path().join(format!("{LATEST}.json")),
+		report_json(support::GAME, LATEST, "C9"),
+	)
+	.expect("write");
+
+	let reports = layout.reports_dir(&game());
+	fs::create_dir_all(reports.parent().expect("parent")).expect("dir");
+	if link_made_or_skip(symlink_dir(outside.path(), &reports)) {
+		assert_eq!(blocked_with(&layout), LevelUnavailable::UnsafeReportPath);
+	}
 }
 
 proptest! {

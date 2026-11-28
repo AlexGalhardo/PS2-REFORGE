@@ -126,13 +126,13 @@ pub fn latest_level(
 		.ok_or(LevelUnavailable::NoLatestBuild)?;
 	let build = BuildId::parse(&raw_id).map_err(|_| LevelUnavailable::BadBuildId)?;
 
+	// The directory is confined, and the file name comes from a parsed `BuildId`, so it is one
+	// plain component. `confine` also refuses a link in the last component, which would hide the
+	// more precise `ReportIsLink` below; the file is never opened before that check.
 	let path = layout
-		.confine(
-			&layout
-				.reports_dir(game)
-				.join(format!("{}.json", build.as_str())),
-		)
-		.map_err(|_| LevelUnavailable::UnsafeReportPath)?;
+		.confine(&layout.reports_dir(game))
+		.map_err(|_| LevelUnavailable::UnsafeReportPath)?
+		.join(format!("{}.json", build.as_str()));
 	let meta = match fs::symlink_metadata(&path) {
 		Ok(m) => m,
 		Err(e) if e.kind() == std::io::ErrorKind::NotFound => {

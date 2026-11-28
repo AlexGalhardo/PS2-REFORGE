@@ -25,7 +25,7 @@ use crate::error::{CoreError, ErrorCode};
 use crate::layout::create_private_dir;
 use crate::locks::{LockGuard, LockManager, LockName};
 use crate::records::{IdentityRecord, RECORD_POLICY};
-use crate::schema::read_versioned_readonly;
+use crate::schema::{MAX_STORED_READ, read_versioned_readonly};
 use crate::time::utc_now;
 
 /// An error for a refused patch, naming the validated file name and the rule broken.
@@ -83,7 +83,8 @@ impl PatchesApi<'_> {
 		if fs::symlink_metadata(&path).is_err() {
 			return Ok(None);
 		}
-		let record: IdentityRecord = read_versioned_readonly(&path, &RECORD_POLICY)?;
+		let record: IdentityRecord =
+			read_versioned_readonly(&path, &RECORD_POLICY, MAX_STORED_READ)?;
 		Ok(record.disc_version)
 	}
 

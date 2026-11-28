@@ -113,7 +113,7 @@ impl LibraryStore {
 				continue;
 			}
 			let identity: Result<IdentityRecord, CoreError> =
-				read_versioned_readonly(&identity_path, &RECORD_POLICY);
+				read_versioned_readonly(&identity_path, &RECORD_POLICY, MAX_STORED_READ);
 			match identity {
 				Ok(record) if record.game_id == id.as_str() => {
 					let mut entry = entry_from(&record)?;
@@ -140,8 +140,11 @@ impl LibraryStore {
 /// leaves the entry at C1. Higher levels need build and run records with an engine
 /// reference and are not derived here.
 fn analysis_proves_c2(layout: &DataDirLayout, id: &GameId, identity: &IdentityRecord) -> bool {
-	let Ok(doc) = read_versioned_readonly::<Value>(&layout.analysis_path(id), &RECORD_POLICY)
-	else {
+	let Ok(doc) = read_versioned_readonly::<Value>(
+		&layout.analysis_path(id),
+		&RECORD_POLICY,
+		MAX_STORED_READ,
+	) else {
 		return false;
 	};
 	doc.get("game_id").and_then(Value::as_str) == Some(id.as_str())

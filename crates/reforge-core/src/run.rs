@@ -23,7 +23,7 @@ use crate::engine_service::{JobSink, require_prepared};
 use crate::error::{CoreError, ErrorCode, HasErrorCode};
 use crate::events::LogLevel;
 use crate::layout::create_private_dir;
-use crate::locks::LockName;
+use crate::locks::{LockGuard, LockName};
 use crate::scheduler::{JobCtx, JobHandle};
 use crate::state::{GameEvent, JobKind};
 use crate::time::utc_now;
@@ -168,11 +168,12 @@ impl RunJob {
 
 	fn run_locked(&self, ctx: &JobCtx<'_>, started: &mut bool) -> Result<Value, CoreError> {
 		let svc = &self.svc;
-		let _game = svc
+		let game_lock = svc
 			.lock_manager()
 			.acquire(&LockName::Game(self.id.clone()))?;
 		let entry = svc.library.get(&self.id)?;
 		refuse_a_bad_card(svc, &self.id)?;
+		self.auto_backup(ctx, &game_lock);
 		let disc = private_disc(svc, &entry, ctx)?;
 		let saves = svc.layout.saves_dir(&self.id);
 		create_private_dir(&saves)
@@ -230,6 +231,49 @@ impl RunJob {
 			"exit_code": outcome.exit_code,
 			"duration_ms": outcome.duration_ms,
 		}))
+	}
+
+	/// The automatic backup before the first launch of a build (D-11). A failure only warns:
+	/// refusing to play is worse than a missing convenience copy.
+	fn auto_backup(&self, ctx: &JobCtx<'_>, lock: &LockGuard) {
+		use crate::saves::ops::{backup_locked, has_pre_run_backup, prune};
+
+		let svc = &self.svc;
+		let enabled = svc
+			.settings
+			.get("saves.auto_backup", Some(&self.id))
+			.ok()
+			.and_then(|v| v.value.as_bool())
+			.unwrap_or(true);
+		let card_exists =
+			std::fs::symlink_metadata(svc.layout.saves_dir(&self.id).join(crate::saves::CARD_FILE))
+				.is_ok_and(|m| m.is_file());
+		let build = self.build_id.as_str();
+		if !enabled || !card_exists || has_pre_run_backup(svc, &self.id, build) {
+			return;
+		}
+		let warn = |what: &str, e: &CoreError| {
+			ctx.log(
+				LogLevel::Warn,
+				format!("{what}: {}", e.code().unwrap_or("RF-IO-001")),
+			);
+		};
+		match backup_locked(
+			svc,
+			&self.id,
+			lock,
+			crate::saves::BackupReason::PreRun,
+			Some(build),
+			None,
+		) {
+			Ok(summary) => {
+				let report = prune(svc, &self.id, lock, &[summary.backup_id]);
+				for (_, e) in &report.failed {
+					warn("an old backup could not be removed", e);
+				}
+			}
+			Err(e) => warn("the automatic backup before the run was not made", &e),
+		}
 	}
 
 	fn append_run_record(

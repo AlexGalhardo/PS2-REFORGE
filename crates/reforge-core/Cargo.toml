@@ -1,0 +1,16 @@
+[package]
+name = "reforge-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+reforge-disc = { path = "../reforge-disc" }
+reforge-analysis = { path = "../reforge-analysis" }
+reforge-engine = { path = "../reforge-engine" }
+

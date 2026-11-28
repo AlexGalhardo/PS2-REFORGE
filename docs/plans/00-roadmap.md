@@ -1,0 +1,298 @@
+# Roadmap of PS2-REFORGE
+
+## Summary
+
+- The order of the work: ten numbered phases, twenty epics, what each depends on, what runs side by side, what blocks, and which epic delivers each requirement of the first release. One epic is one file of this folder (`NNN-<slug>.md`, format of `templates/epic.md`).
+- The first release train is `release/v0.1.0`: milestone M1a, the vertical slice through the command line (identify, analyse, prepare the engine, build, run, report), with no GUI. Milestone M1b, the GUI import and build flow, is blocked on the GUI design gate (a maintainer choice among three visual directions); no GUI work is scheduled before it and `reforge-app` does not exist yet.
+- Wave A (parallel, disjoint crates): EPIC-002 `reforge-disc`, EPIC-003 `reforge-analysis`, EPIC-004 `reforge-engine`, EPIC-007 delivery 1 `reforge-core`, EPIC-005 delivery 1 `reforge-cli`. Wave B follows Wave A and has an internal order (section 6.2).
+- Detailed epics: 001 (done), 002 to 007, 014. Summary-form epics: 008 to 013 and 015 to 020. The eight detailed epics carry 106 tasks, 97 of them still to do (`TASK-001` to `TASK-132`, blocks in section 5).
+- Nothing here claims that code exists beyond the foundation workspace (28 passing tests). No platform is claimed as supported; "supported" means proven by a real test on that platform.
+
+## 1. How the work runs
+
+- Branches: `epic/NNN-description` from `release/v0.1.0`; one worktree per senior under `worktrees/`; only the orchestrator integrates and pushes. History is linear. Every commit ends with `Refs: EPIC-NNN TASK-NNN`.
+- A senior reads the whole epic, checks that what the epic says about the code is still true (otherwise stops and reports), then works the tasks in order: test, code, verification command, commit. Three reasoned attempts without a solution is a stop condition, never a reason to weaken a test.
+- Review is independent: the reviewer receives only the epic, its acceptance criteria and contracts, the diff and the final commit, and approves one specific commit. The orchestrator reruns the acceptance commands; a hand-off is a claim, not evidence.
+- Status values: `TODO`, `IN PROGRESS (<agent>, <date>)`, `BLOCKED (<reason>)`, `DONE (<date>, <commits>)`. Only the orchestrator writes the status column, in the same commit that integrates the epic.
+- Shared files: the root `Cargo.toml` is edited by no epic. `Cargo.lock` is changed only by `cargo` when an epic adds an allowed dependency to its own crate manifest; at integration the orchestrator resolves any `Cargo.lock` conflict by regenerating the file with `cargo build --workspace` and checks that every version equals the pin table of section 7. `docs/sdds/000-shared-definitions.md`, this roadmap and `CHANGELOG.md` are edited by the orchestrator only.
+- Allowed dependencies (exact stable versions, no pre-release): `serde`, `serde_json`, `toml`, `clap`, `sha2`, `thiserror`, `ulid`, `chd`; dev-only `proptest`, `tempfile`. Anything else is a blocker.
+- Tests use only synthetic, redistributable fixtures built in test code. No retail data. Agents never read the local-only folders. No task executes the third-party engine or downloads anything; the engine adapter is developed against a fake engine binary that prints the same stage lines.
+- Commit budget: the release branch holds about 90 commits (verify the platform limit when cutting). The first release adds EPIC-002 to 007 to the foundation: 84 task commits plus integration commits, under the cap. EPIC-014 (13 commits) goes to the next train unless the count allows it.
+
+## 2. Phases
+
+| Phase | Name | Goal | Exit criteria | Epics |
+| --- | --- | --- | --- | --- |
+| 0 | Foundation and Research | Decisions, specifications, spike on an existing engine, buildable workspace | Workspace builds with gates green (`cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`); ADRs, PRDs and SDDs written; spike S1 published; this roadmap and the Wave A epics written | 001 |
+| 1 | First Native Execution | M1 through an existing engine run as an external process: identify, analyse, prepare, build, run, report | Any title of the test set reaches gameplay (level C6, evidence recorded) through the project's own CLI on Windows 11 with the pinned engine; the report states level, engine reference and fallback fraction; the user's image is unchanged; `release/v0.1.0` integrated with the acceptance criteria of every epic passing | 002 to 008, 016 |
+| 2 | Universal Launcher MVP | Milestones M2 to M5, each usable alone: library and settings, saves, cheats and patches, mods | M2: library with global and per-game settings and controller navigation; M3: saves management; M4: patches from user-supplied files, online lookup opt-in per game; M5: data mods and memory patches; accessibility requirements met on shipped screens | 009 to 013, 017 (partly), 018 |
+| 3 | Compatibility Expansion | All six test titles measured, compatibility lab, fork fixes, Guitar Hero III investigation | Every title of the test set has a recorded level with evidence and either reaches C6 or has a documented blocker; per-title compatibility pages generated from stored reports; differential harness usable | 006 (extensions), 014, 015, 016 (fixes) |
+| 4 | Rust Recompilation Infrastructure | Own Rust engine components, only behind the gate | The gate criteria (G1 to G8 of the architecture overview) approved as an ADR; a component replaces a mature one only after parity and a measured gain | none yet |
+| 5 | Modern Runtime | Long-term renderer and runtime improvements | Renderer decision ADR after measurement of the frame-time split; measured gains on the test set | none yet |
+| 6 | Modding and Extensions | Function hooks, plugins, MCP server | Plugin model ADR accepted; plugin permission model tested; MCP server is a thin wrapper over the same core API | 012 (hooks and plugins), 019 |
+| 7 | Guitar Hero III Extension | Rhythm-title extension independent of the core | Extension runs without changes to universal crates; data policy respected | 020 |
+| 8 | Advanced Compatibility and Optimization | Stability and performance | Level C7 evidenced on the titles that reached C6; performance budgets met and measured | none yet |
+| 9 | Public Platform | Public name, distribution, updates, public compatibility database | Public name decided; installer and update flow decided and tested; compatibility database policy decided | 017 |
+
+Phases 0 and 1 are the only ones with scheduled epics. Epics are added to later phases when the previous phase is done or blocked.
+
+## 3. Milestones
+
+| Milestone | Content | Release train | Epics |
+| --- | --- | --- | --- |
+| M1a | Vertical slice from the CLI: identify, analyse, library, engine, build, run, report, config, doctor; God of War II as the reference title | `release/v0.1.0` | 001 to 007 (and 016 for the real pin) |
+| M1b | GUI import and build flow over the same core | `release/v0.2.0` (planned) | 008; blocked on the GUI design gate |
+| M2 | Library and settings (global and per game), controller navigation, accessibility | planned `v0.3.0` | 009, 013, 018 |
+| M3 | Saves management | planned `v0.4.0` | 010 |
+| M4 | Cheats and patches from user-supplied files | planned `v0.5.0` | 011 |
+| M5 | Mods: data replacement and memory patches | planned `v0.6.0` | 012 |
+
+Release numbers after `v0.1.0` are planning labels, not commitments. A requirement marked M1 in `docs/prds/traceability.md` whose epic list includes EPIC-008 is split: the command-line part belongs to M1a and the GUI part to M1b.
+
+## 4. Epic table
+
+Owner roles follow the senior profiles of the agent workflow. Sizes: S up to one day, M up to three days, L up to one week. Priorities: P0 critical path of the first release, P1 needed for the first release or its acceptance, P2 and P3 later.
+
+| ID | Name | Phase | Milestone | Priority | Size | Owner role | Depends on | Crates touched | Status | Target release |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [EPIC-001](001-workspace-foundation.md) | Workspace foundation | 0 | M1a | P0 | M | Rust systems | none | all five crates (scaffold) | DONE | v0.1.0 |
+| [EPIC-002](002-disc-identification.md) | Disc identification | 1 | M1a | P0 | L | Rust systems | 001 | `reforge-disc` | TODO | v0.1.0 |
+| [EPIC-003](003-executable-analysis.md) | Executable analysis | 1 | M1a | P1 | L | Rust systems | 001 | `reforge-analysis` | TODO | v0.1.0 |
+| [EPIC-004](004-engine-adapter.md) | Engine adapter and toolchain | 1 | M1a | P0 | L | Rust systems | 001 | `reforge-engine` | TODO | v0.1.0 |
+| [EPIC-005](005-cli.md) | Command-line interface | 1 | M1a | P0 | M | Rust systems | 001; delivery 2: 007 delivery 2, 006 | `reforge-cli` | TODO | v0.1.0 |
+| [EPIC-006](006-compatibility-report.md) | Compatibility report | 1 | M1a | P1 | M | Rust systems | 007 delivery 2 | `reforge-core` (report module) | TODO | v0.1.0 |
+| [EPIC-007](007-library-store-and-jobs.md) | Library store and jobs | 1 | M1a | P0 | L | Rust systems | 001; delivery 2: 002, 003, 004 | `reforge-core` | TODO | v0.1.0 |
+| [EPIC-008](008-gui-shell-import-build-flow.md) | GUI shell with import and build flow | 1 | M1b | P0 for M1b | L | Slint UI | 005, 006, 007, GUI design gate | `reforge-app` (new) | BLOCKED (GUI design gate) | v0.2.0 |
+| [EPIC-009](009-settings.md) | Settings | 2 | M2 | P1 | M | Rust systems, Slint UI | 007, 004, 005; GUI parts 008 | core, cli, app | TODO (not scheduled) | v0.3.0 |
+| [EPIC-010](010-saves.md) | Saves | 2 | M3 | P2 | M | Rust systems | 007, 004, 005 | core, cli | TODO (not scheduled) | v0.4.0 |
+| [EPIC-011](011-cheats-and-patches.md) | Cheats and patches | 2 | M4 | P2 | L | Rust systems | 007, 004, 005 | core, engine, cli | TODO (not scheduled) | v0.5.0 |
+| [EPIC-012](012-mods.md) | Mods | 2 and 6 | M5 | P3 | L | Rust systems, security | 007, 011, 004 | core, engine, cli | TODO (not scheduled) | v0.6.0 |
+| [EPIC-013](013-input-and-controller-navigation.md) | Input and controller navigation | 2 | M2 | P2 | M | Slint UI | 008, 009, 004 | `reforge-app`, core | TODO (not scheduled) | v0.3.0 |
+| [EPIC-014](014-oracle-and-differential-harness.md) | Oracle and differential test harness | 3 | none | P2 | M | Rust systems | 001 | `reforge-oracle` (new) | TODO (spare slot) | v0.2.0 (v0.1.0 if the commit cap allows) |
+| [EPIC-015](015-gh3-runtime-investigation.md) | Guitar Hero III runtime investigation | 3 | none | P2 | L | Runtime | 004, 006, 014, 016 | engine fork, core | TODO (not scheduled) | not assigned |
+| [EPIC-016](016-engine-fork-maintenance-and-attribution.md) | Engine fork maintenance and attribution | 1 and 3 | M1a (pin) | P1 | M | Platform, C++ | maintainer decisions | fork repository, notices | BLOCKED (maintainer decisions) | before the v0.1.0 smoke check |
+| [EPIC-017](017-distribution-and-installer.md) | Distribution and installer | 9 (parts earlier) | M2, phase 9 | P3 | L | Platform | 008, 016, offline-installer decision | packaging | TODO (not scheduled) | v0.3.0 onward |
+| [EPIC-018](018-accessibility-and-localisation.md) | Accessibility and localisation | 2 | M2 | P2 | M | Slint UI | 008, 009, 013 | `reforge-app` | TODO (not scheduled) | v0.3.0 |
+| [EPIC-019](019-mcp-server.md) | MCP server | 6 | phase 6 | P3 | M | Rust systems | 005, 007, dependency decision | `reforge-mcp` (new) | TODO (not scheduled) | not assigned |
+| [EPIC-020](020-gh3-extension.md) | Guitar Hero III extension | 7 | phase 7 | P3 | L | Runtime, UI | 015, 012, 008 | extension | TODO (not scheduled) | not assigned |
+
+EPIC-005 and EPIC-007 are delivered in two parts each (section 6) and keep one epic number, one branch name per delivery, and one status that becomes DONE when the second part is integrated.
+
+## 5. Task identifier blocks
+
+Task identifiers are globally unique and never reused.
+
+| Epic | Block | Used | Tasks |
+| --- | --- | --- | --- |
+| 001 | `TASK-001` to `TASK-009` | 9 | done |
+| 002 | `TASK-010` to `TASK-029` | 15 (`010` to `024`) | Wave A |
+| 003 | `TASK-030` to `TASK-049` | 15 (`030` to `044`) | Wave A |
+| 004 | `TASK-050` to `TASK-069` | 15 (`050` to `064`) | Wave A |
+| 005 | `TASK-070` to `TASK-089` | 14 (`070` to `083`) | `070` to `079` Wave A; `080` and `081` B2; `082` and `083` B3 |
+| 006 | `TASK-090` to `TASK-099` | 10 | Wave B2 |
+| 007 | `TASK-100` to `TASK-119` | 15 (`100` to `114`) | `100` to `111` Wave A; `112` to `114` B1 |
+| 014 | `TASK-120` to `TASK-139` | 13 (`120` to `132`) | spare slot |
+| 008 to 013, 015 to 020 | from `TASK-150` upward, blocks of 20 | 0 | assigned when each detailed epic is written |
+
+## 6. Dependencies, critical path and parallelism
+
+### 6.1 Dependency graph
+
+```mermaid
+flowchart TD
+    E001[EPIC-001 foundation DONE]
+    E002[EPIC-002 disc]
+    E003[EPIC-003 analysis]
+    E004[EPIC-004 engine adapter]
+    E007A[EPIC-007 delivery 1 core foundation]
+    E005A[EPIC-005 delivery 1 CLI infrastructure]
+    E007B[EPIC-007 delivery 2 core orchestration]
+    E005B["EPIC-005 delivery 2: CLI wiring, identify to run, config, doctor"]
+    E006[EPIC-006 compatibility report]
+    E005C[EPIC-005 report wiring and end-to-end matrix]
+    E014[EPIC-014 oracle harness]
+    E016[EPIC-016 fork pin and attribution]
+    SMOKE["v0.1.0 acceptance smoke check, maintainers machine"]
+    GATE{{"GUI design gate"}}
+    E008[EPIC-008 GUI shell, M1b]
+    E009[EPIC-009 settings]
+    E013[EPIC-013 input]
+    E018[EPIC-018 accessibility]
+    E010[EPIC-010 saves]
+    E011[EPIC-011 patches]
+    E012[EPIC-012 mods]
+    E015[EPIC-015 GH3 investigation]
+    E020[EPIC-020 GH3 extension]
+    E017[EPIC-017 distribution]
+    E019[EPIC-019 MCP]
+
+    E001 --> E002 & E003 & E004 & E007A & E005A & E014
+    E002 & E003 & E004 & E007A --> E007B
+    E007B --> E006
+    E007B & E005A --> E005B
+    E005B & E006 --> E005C
+    E005C --> SMOKE
+    E016 --> SMOKE
+    E005C & E006 & E007B & GATE --> E008
+    E008 --> E009 --> E013 --> E018
+    E007B --> E010 & E011
+    E011 --> E012
+    E004 & E006 & E014 & E016 --> E015
+    E015 & E012 & E008 --> E020
+    E008 & E016 --> E017
+    E005C & E007B --> E019
+```
+
+### 6.2 Parallelism plan
+
+**Wave A (first autonomous session, five seniors in parallel, disjoint crates).** Each senior works in its own worktree and branch from `release/v0.1.0`. Nobody edits another epic's crate, the root `Cargo.toml`, or any shared document.
+
+| Senior | Epic | Branch | Worktree | File scope |
+| --- | --- | --- | --- | --- |
+| `senior-a` | EPIC-002 disc identification | `epic/002-disc-identification` | `worktrees/senior-a` | `crates/reforge-disc/` |
+| `senior-b` | EPIC-004 engine adapter and toolchain | `epic/004-engine-adapter` | `worktrees/senior-b` | `crates/reforge-engine/` |
+| `senior-c` | EPIC-003 executable analysis | `epic/003-executable-analysis` | `worktrees/senior-c` | `crates/reforge-analysis/` |
+| `senior-d` | EPIC-007 delivery 1 core foundation | `epic/007-library-store-and-jobs` | `worktrees/senior-d` | `crates/reforge-core/` |
+| `senior-e` | EPIC-005 delivery 1 CLI infrastructure | `epic/005-cli-infrastructure` | `worktrees/senior-e` | `crates/reforge-cli/` |
+
+The assignment of names to epics is a recommendation; the orchestrator may swap it. EPIC-005 delivery 1 is restricted to infrastructure that needs no new API of the other crates: complete argument parsing, the human and JSON output layer, the event writer, exit-status handling, `config` and `doctor` handlers behind a `Backend` trait, and `--data-dir`, `--offline` and `REFORGE_LOG` resolution. EPIC-007 delivery 1 stops before identify, analyze, engine, build and run. Why the five can run together: each crate uses from the others only what already exists (`GameId` from `reforge-disc`, kept stable by EPIC-002); every new cross-crate name is introduced in Wave B.
+
+Recommended integration order at the end of Wave A (each branch rebased on the release branch, one at a time, gates rerun after each): EPIC-003, EPIC-002, EPIC-004, EPIC-005 delivery 1, EPIC-007 delivery 1. Review runs per branch before integration.
+
+**Wave B (after Wave A is integrated).** Wiring needs the Wave A contracts, and two of its pieces share a crate, so it has an internal order.
+
+| Step | Epic and tasks | Crate | May run with |
+| --- | --- | --- | --- |
+| B1 | EPIC-007 delivery 2: `TASK-112` to `TASK-114` (identify, library add, analyze, engine service, build and run jobs, orphan recovery) | `reforge-core` | EPIC-014 |
+| B2 | EPIC-006 compatibility report (`TASK-090` to `TASK-099`) and EPIC-005 delivery 2 first part: wiring of `identify`, `analyze`, `library`, `engine`, `build`, `run`, `config`, `doctor` (`TASK-080`, `TASK-081`) | `reforge-core` report module, `reforge-cli` | each other (disjoint crates) |
+| B3 | EPIC-005 delivery 2 second part: `report` wiring, removal of the interim marker, exit-code matrix and goldens (`TASK-082`, `TASK-083`) | `reforge-cli` | nothing |
+| spare | EPIC-014 oracle harness | `reforge-oracle` (new) | any step with a free slot |
+
+Never two agents in the same crate at the same time: EPIC-006 and EPIC-007 both touch `reforge-core`, hence B1 before B2.
+
+**After Wave B.** Release acceptance on `release/v0.1.0` (section 9). Then M1b waits for the GUI design gate; phase 2 epics are detailed when their dependencies are integrated.
+
+### 6.3 Critical path
+
+`EPIC-001` then, in parallel, EPIC-004 (largest Wave A epic), EPIC-002 and EPIC-007 delivery 1, then EPIC-007 delivery 2, then EPIC-006, then EPIC-005 report wiring and the matrix, then the acceptance smoke check, which also needs the pin from EPIC-016. The longest chain through code is 004 and 002 and 003 into 007 delivery 2 into 006 into 005 delivery 2. EPIC-016 is the longest chain overall because it depends on maintainer decisions, not on agents.
+
+## 7. Dependency pins
+
+Versions observed on the crates.io index on 2026-11-28 as the latest stable releases. Each senior verifies that the version is still the latest stable on the day of the work (never a pre-release) and uses it in an exact form in the manifest of the crate that needs it; the same version is used by every crate.
+
+| Crate | Observed stable version | Used by (first use) |
+| --- | --- | --- |
+| `serde` (derive feature) | 1.0.229 | 003, 004, 005, 007, 014 |
+| `serde_json` | 1.0.154 | 003, 005, 007, 014 |
+| `toml` | 1.2.3 | 004, 007, 014 |
+| `sha2` | 0.11.2 | 002, 003, 004 |
+| `chd` | 0.4.0 | 002 |
+| `ulid` | 3.0.0 | 007 |
+| `thiserror` | 2.0.21 | not used in this release train (hand-written errors, as the foundation does) |
+| `clap` | 4.6.10 | not used (hand-written parser kept, EPIC-005 D-1) |
+| `proptest` (dev) | 1.12.0 | 002, 003, 004, 007, 014 |
+| `tempfile` (dev) | 3.27.0 | 002, 004, 005, 007, 014 |
+
+## 8. Blockers and decisions needed
+
+Record format as in `.agents/rules/plans.md`: reason, options, recommendation. A blocked epic stays `BLOCKED` while the orchestrator moves to another.
+
+| Id | Blocker | Affects | Options | Recommendation |
+| --- | --- | --- | --- | --- |
+| B-1 | The fork of the engine does not exist as a pinned artifact: no fork location, snapshot archive hash or toolchain hashes are fixed, so `PinSet::builtin()` is empty and a real `engine prepare` cannot run | EPIC-004 (real use), EPIC-016, the v0.1.0 smoke check | Create the fork and record the pin (EPIC-016); or pin the upstream commit of spike S1 temporarily with the maintainers' own hashes | Maintainers create the fork first (ADR-0003); until then all engine behaviour is tested with the fake engine |
+| B-2 | GUI design gate: the maintainers must choose among three visual directions (console experience, modern gaming launcher, technical recompilation studio) | EPIC-008 and everything that depends on it (M1b, M2 screens) | Choose one, reject all, or combine | Review the three directions when produced; M1a does not wait |
+| B-3 | Interrupt handling (`FR-CLI-009`): a Ctrl-C handler needs `unsafe` (forbidden) or a crate outside the allow-list | EPIC-005 | Add a reviewed dependency; accept default process termination plus start-up recovery (SDD-050 section 4.4) | Accept start-up recovery for v0.1.0 and review a small dependency for v0.2.0; mark `FR-CLI-009` as partly open |
+| B-4 | Reading the reference emulator's savestates needs a zip and decompression dependency outside the allow-list | EPIC-014 (excluded from its scope), EPIC-015 | Approve a crate after review; own minimal reader; memory comparison through the live protocol only | Use the live protocol only until a need is shown |
+| B-5 | Download and archive handling for `prepare`: system `curl` and `tar` (planned) versus Rust crates (SDD-030 O-5) | EPIC-004 real downloads | Keep system tools; approve an HTTP and archive crate | Keep system tools for v0.1.0; their command lines are tested, execution is a local smoke check |
+| B-6 | Windows job objects and memory limits need isolated `unsafe` (ADR proposed in SDD-030 section 8, open question O-12) | EPIC-004 hardening | Write the ADR and allow one isolated module; keep the safe default | Safe default for v0.1.0; ADR before phase 2 |
+| B-7 | Independent R5900 decoder as an oracle for `classify_word` (not on the allow-list) | EPIC-003 verification depth | Dependency review of a development-only crate; keep table tests and properties | Keep tests and properties for now |
+| B-8 | Registry additions that the SDDs ask for: Proposed flags of SDD-050 (`--recursive`, `--state`, `--everything`, `--jobs`, `--rounds`, `--frames`, `--no-explore`, `--attest`, `--note`, `--include-image-hash`, `--bundle`), a code for "same serial, different image" and for "job interrupted", warning codes `RF-ELF-W01` to `W05` | EPIC-005, 006, 007 | Register in SDD-000 before the first use; or leave out | The orchestrator registers the ones the maintainers want after reading the Wave A hand-offs |
+| B-9 | The `chd` crate may not read a synthetic CHD or a CD-style CHD as SDD-010 expects (open question O-1) | EPIC-002 | Fixture produced locally with a trusted tool from synthetic data; own minimal reader as a separate epic | Decide after the EPIC-002 hand-off |
+| B-10 | Diagnostic bundle archive format (a directory is written until decided) | EPIC-007 `doctor` | Approve an archive crate or use a system tool | Directory until needed |
+
+## 9. First release: `release/v0.1.0`
+
+Contents: EPIC-001 to 007 integrated (EPIC-014 only if the commit count allows). Release gates, rerun by the orchestrator on the release branch:
+
+| Gate | Command | Expected |
+| --- | --- | --- |
+| Format | `cargo fmt --all --check` | Exit code 0 |
+| Lint | `cargo clippy --workspace --all-targets -- -D warnings` | Exit code 0 |
+| Tests | `cargo test --workspace` | Exit code 0, no ignored test added |
+| Layering | `cargo tree -p reforge-cli --depth 1` | `reforge-core` is the only workspace dependency |
+| No `unsafe` | search for `unsafe` in `crates/` | No match |
+| Dependencies | `cargo tree --workspace --depth 1` and `deny.toml` check when `cargo-deny` is configured | Only the allow-list at the pinned versions |
+| Fake-engine slice | the end-to-end test of `TASK-083` | Passes: identify, library add, analyze, engine prepare (local artifacts), build, run, report with the fake engine |
+| Documentation | `CHANGELOG.md` entry under `[Unreleased]` merged into `0.1.0`; documents named in the hand-offs updated | Done by the orchestrator |
+
+Acceptance smoke check (local only, by the maintainers, on their own legitimately owned images; results recorded as aggregates and levels, never as hashes or paths): after EPIC-016 provides the real pin, run `reforge engine prepare`, then identify, library add, analyze, build, run and report for the control title and record the level reached. This check, repeated until a title reaches level C6 through the CLI, is the exit criterion of phase 1; `v0.1.0` can be tagged when the code is complete and the gates pass, and the phase-1 exit is declared separately with its evidence.
+
+The release is cut with the release skill: preflight, changelog, annotated tag, CI, verification on the remote. Only the orchestrator pushes.
+
+## 10. Resolved inconsistencies between sources
+
+Found while writing the epics. "Wins" names the source the epics follow; the orchestrator updates the losing document after the Wave A hand-offs.
+
+| Id | Inconsistency | Resolution | Where applied |
+| --- | --- | --- | --- |
+| I-1 | Error codes: SDD-010, SDD-020, SDD-030 and SDD-040 define numbers and meanings that differ from the registry in SDD-000 section 8.1 | SDD-000 wins; mapping tables in each epic; cancellation has no code | 002, 003, 004, 007 |
+| I-2 | Three shapes of the `Engine` trait: the skeleton in the code, SDD-000 section 13.3, SDD-030 section 4 | SDD-030 wins (owning document); names shared with SDD-000 kept | 004 D-1 |
+| I-3 | Layering rule says disc, analysis and engine do not depend on each other, yet `reforge-engine` already depends on `reforge-disc` for `GameId`, and SDD-020 and SDD-030 would add more edges | The existing edge is kept for `GameId` only; no new edge; `reforge-analysis` takes no `GameId`; the private disc copy is created by core, not by the engine | 003 D-4, 004 D-4 |
+| I-4 | `analysis.json` shape differs between SDD-000 section 11.4 and SDD-020 section 5.6 | SDD-020 blocks inside the SDD-000 envelope fields; serialisation isolated in one module | 003 D-5, 007 `TASK-112` |
+| I-5 | `identity.json` fields differ between SDD-000 section 11.3 and SDD-010 section 5.6 (region spelling, `tool_version` versus `reforge_version`, extra fields) | SDD-000 wins; extras optional | 002 D-2, 007 D-4 |
+| I-6 | `build-manifest.json` keys differ between SDD-000 section 11.5 and SDD-030 section 9.4 | SDD-000 key names win; SDD-030 extras as optional keys | 004 D-3 |
+| I-7 | Report file names and shape differ between SDD-000 sections 4 and 11.6 and SDD-040 section 10 | SDD-000 wins; one pair per build | 006 D-1, D-2 |
+| I-8 | Event payload examples in SDD-050 use other field names than SDD-000 section 7.2 | SDD-000 is normative | 005 D-2 |
+| I-9 | Where the code-to-exit mapping lives: SDD-000 section 13.6 says core, SDD-050 section 7 says the CLI | Core owns the table; the CLI has a typed `ExitStatus` | 005 D-8, 007 D-2 |
+| I-10 | `library remove` confirmation: SDD-000 says it asks; `FR-CLI-006` says the CLI never prompts | The requirement wins: refuse without `--yes`, never prompt | 005 D-4 |
+| I-11 | `docs/prds/traceability.md` maps `FR-SET-001` and `FR-SET-002` (M1) to EPIC-009, but `config` ships in M1a | The settings store and resolver are implemented in EPIC-007; EPIC-009 keeps the effects, GUI and later keys; the orchestrator updates the traceability table | 007 D-9, 009 |
+| I-12 | SDD-050 specifies `clap`; the code has a tested hand-written parser | Keep the parser; `clap` stays allowed but unused | 005 D-1 |
+| I-13 | `config.toml`: SDD-000 says unversioned with unknown keys rejected; SDD-040 says versioned with unknown keys preserved. Ranges of `engine.jobs` and `run.scale` differ | SDD-000 wins | 007 D-6, D-7 |
+| I-14 | Usage errors: SDD-000 has `RF-CFG-004`; SDD-050 asks for an `RF-CLI` area; the foundation binary prints `RF-CLI-001` | `RF-CFG-004` for usage; `RF-CLI-001` survives only as an interim marker removed in EPIC-005 delivery 2 | 005 D-5 |
+| I-15 | `unsafe` is forbidden in all crates, while the brief asks for a job object and SDD-030 notes the tension | Safe default (system utilities); ADR proposed; blocker B-6 | 004 |
+| I-16 | The report requires a build (file named by `BuildId`), while SDD-040 allowed reports at C1 or C2 | A game without a build cannot be reported (`RF-LIB-004`); recorded in EPIC-006 | 006 D-1 |
+
+## 11. Traceability matrix for the first release
+
+Chain: Requirement, ADR, SDD, Epic, Task, Verification, Evidence. The full list of 213 requirements with ADR, SDD, epic and verification method is `docs/prds/traceability.md`; this table groups the requirements whose milestone is M1 and states, per group, the tasks and the commands that verify them. Rows with a GUI part list it as M1b. The evidence is always the reviewer's rerun of the verification command at the integrated commit, summarised in the hand-off; "local smoke" means a check by the maintainers on their own images, recorded as aggregates.
+
+| Requirement | ADR | SDD | Epic | Tasks | Verification | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| `FR-IMPORT-001` (CLI part) | none | 010, 040 | 002, 007, 005 | `TASK-016`, `TASK-112`, `TASK-080` | `cargo test -p reforge-cli --test wired_library` | Test output; GUI part is EPIC-008 (M1b) |
+| `FR-IMPORT-002` | none | 010 | 002 | `TASK-016`, `TASK-023` | `cargo test -p reforge-disc --features test-support identify` | Rename test and property test pass |
+| `FR-IMPORT-003` | ADR-0002 | 010, 030 | 002, 004 | `TASK-018`, `TASK-056` | `cargo test -p reforge-disc --features test-support --test read_only` and `cargo test -p reforge-engine --test disc_protection` | Source hash, size and modification time unchanged |
+| `FR-IMPORT-004` | none | 010, 050 | 002, 005 | `TASK-010`, `TASK-022`, `TASK-083` | `cargo test -p reforge-cli --test matrix` | Exit codes 10, 11, 12 reached by fixtures |
+| `FR-IMPORT-005` | none | 010 | 002 | `TASK-017` | `cargo test -p reforge-disc --features test-support hash` | Vector, memory-bound and progress tests pass |
+| `FR-IMPORT-006` | none | 010, 040 | 007 | `TASK-105` | `cargo test -p reforge-core library` | Duplicate add leaves one entry |
+| `FR-LIB-001` to `FR-LIB-005`, `NFR-LIB-001` | none | 000, 040, 050 | 007, 005 | `TASK-105` to `TASK-107`, `TASK-080` | `cargo test -p reforge-core library state` | Table tests of every state transition |
+| `FR-RECOMP-001` | ADR-0004 | 020 | 003, 005 | `TASK-039`, `TASK-040`, `TASK-112` | `cargo test -p reforge-analysis --features test-support --test golden` | Golden `analysis` blocks, privacy test |
+| `FR-RECOMP-002` | ADR-0002, 0003, 0005 | 010, 020 | 002, 003 | `TASK-014`, `TASK-032` | `cargo test -p reforge-disc --features test-support iso9660` and `cargo test -p reforge-analysis --features test-support parse_elf` | Tests pass |
+| `FR-RECOMP-003`, `FR-RECOMP-004` | ADR-0005 | 030 | 004 | `TASK-052`, `TASK-061`, `TASK-062` | `cargo test -p reforge-engine --test prepare --test verify` | Hash match and mismatch paths |
+| `FR-RECOMP-005` to `FR-RECOMP-008`, `FR-RECOMP-010`, `FR-RECOMP-011` | ADR-0002, 0003, 0005 | 030, 040 | 004, 007 | `TASK-053`, `TASK-058`, `TASK-059`, `TASK-113` | `cargo test -p reforge-engine --test build` and `cargo test -p reforge-core --test build_job` | Stage events, manifest golden, failure classification |
+| `FR-RECOMP-009` (CLI part) | ADR-0002, 0003, 0005 | 050, 040 | 005 | `TASK-081` | `cargo test -p reforge-cli --test wired_engine` | Six stage pairs streamed; GUI part is EPIC-008 |
+| `FR-RECOMP-012`, `FR-RECOMP-013` | ADR-0002 | 030, 010 | 004 | `TASK-056`, `TASK-057`, `TASK-054` | `cargo test -p reforge-engine --test disc_protection --test launcher --test process` | No original path in any command line; scrubbed environment |
+| `FR-RECOMP-014`, `FR-RECOMP-015` | ADR-0002, 0003, 0005 | 030, 050 | 004, 005 | `TASK-062`, `TASK-081` | `cargo test -p reforge-engine --test prepare` and `cargo test -p reforge-cli --test wired_engine` | Offline refusal exits 50 |
+| `FR-RECOMP-016`, `FR-RECOMP-017` | ADR-0003, 0005 | 030, 040 | 007 (M2), 016 | none in this release | Not in v0.1.0 | Blocked by B-1 and later milestones |
+| `FR-RUN-001`, `FR-RUN-002`, `FR-RUN-005`, `FR-RUN-007`, `FR-RUN-010` | ADR-0002, 0008 | 030, 040, 050 | 004, 007, 005 | `TASK-060`, `TASK-114`, `TASK-081` | `cargo test -p reforge-engine --test run` and `cargo test -p reforge-core --test run_job` | Run job events and exit mapping |
+| `FR-RUN-008`, `FR-RUN-009` | ADR-0004, 0008 | 030, 040 | 004, 006 | `TASK-054`, `TASK-098` | `cargo test -p reforge-engine --test process` and `cargo test -p reforge-core --test report_job` | No telemetry; run summaries in the report |
+| `FR-COMPAT-001` to `FR-COMPAT-006`, `FR-COMPAT-008`, `FR-COMPAT-009` | ADR-0004, 0008 | 000, 040, 050 | 006, 004, 005 | `TASK-090` to `TASK-099`, `TASK-082` | `cargo test -p reforge-core --test report_privacy --test report_job` | Goldens, privacy scan, level rejection tests |
+| `FR-SET-001`, `FR-SET-002` | none | 000, 040, 050 | 007, 005 (see I-11) | `TASK-110`, `TASK-077`, `TASK-081` | `cargo test -p reforge-core settings` and `cargo test -p reforge-cli handlers::config` | Precedence matrix, config round trip |
+| `FR-CLI-001` to `FR-CLI-006`, `FR-CLI-008`, `FR-CLI-010`, `FR-CLI-011` | ADR-0009, 0002, 0004 | 050, 000 | 005 | `TASK-070` to `TASK-079`, `TASK-083` | `cargo test -p reforge-cli` | Stream, event, exit-code and golden tests |
+| `FR-CLI-007` | ADR-0009 | 040, 050 | 001, 005 | `TASK-007`, `TASK-076` | `cargo tree -p reforge-cli --depth 1` | `reforge-core` is the only workspace dependency |
+| `FR-CLI-009` | ADR-0002 | 050, 030 | 005, 004 | `TASK-055`, `TASK-083` | cancel marker test only | Partly open: blocker B-3 |
+| `FR-CLI-013` | ADR-0009 | 050 | 005 | `TASK-070` | `cargo test -p reforge-cli commands` | Reference rendered from the table; freshness check not scheduled |
+| `NFR-SEC-001`, `NFR-SEC-002` | ADR-0006 | 010, 020 | 001, 002, 003 | `TASK-008`, `TASK-022`, `TASK-023`, `TASK-042`, `TASK-043` | `cargo test -p reforge-disc --features test-support --test limits --test properties` and `cargo test -p reforge-analysis --features test-support --test hostile --test properties` | Limit and property tests |
+| `NFR-SEC-003` | ADR-0006 | 010, 040 | 002 | `TASK-014`, `TASK-101` | `cargo test -p reforge-disc --features test-support iso9660::dir` and `cargo test -p reforge-core -- layout` | Names never become host paths; confinement tests |
+| `NFR-SEC-004`, `NFR-SEC-007` | ADR-0006, 0001 | none | 001 | `TASK-001`, `TASK-008` | search for `unsafe`; `cargo deny` once configured | No match |
+| `NFR-SEC-005`, `NFR-SEC-006` | ADR-0002, 0005, 0008 | 030 | 004 | `TASK-054`, `TASK-055`, `TASK-062` | `cargo test -p reforge-engine --test process --test cancel --test prepare` | Confinement and verification tests |
+| `NFR-PRIV-001` | ADR-0004 | 030, 040 | 004 | `TASK-054` | `cargo test -p reforge-engine --test process` | Update check disabled, no inherited variables |
+| `NFR-PRIV-002`, `NFR-PRIV-003` | ADR-0004 | 050, 040, 020 | 005, 006, 003 | `TASK-041`, `TASK-097`, `TASK-083` | `cargo test -p reforge-analysis --features test-support --test privacy`, `cargo test -p reforge-core --test report_privacy`, `cargo test -p reforge-cli --test golden` | Privacy scans pass |
+| `NFR-PERF-001` to `NFR-PERF-003` | ADR-0008 | 030 | 004, 014, 006 | none in this release | local smoke only | Measured on the maintainers' machine after B-1; aggregates only |
+| `FR-DIST-001` to `FR-DIST-004` | ADR-0005 | 030, 050 | 004 | `TASK-062`, `TASK-054`, `TASK-056` | `cargo test -p reforge-engine --test prepare --test process` | Nothing system-wide, verified archives, no elevation |
+| `FR-DIST-012` | ADR-0003, 0005 | 030 | 016 | none in this release | inspection | Blocked by B-1 |
+| `NFR-DIST-001`, `NFR-DIST-003` | ADR-0005, 0001 | 040, 030 | 001, 007, 004 | `TASK-008`, `TASK-101` | `cargo test -p reforge-core -- layout` | Everything inside the data directory |
+| `FR-VISION-001` to `FR-VISION-007`, `FR-VISION-010` | ADR-0001 to 0005, 0008, 0009 | 000, 030, 040, 050 | 001, 004, 005, 006 | see the rows above | the release gates of section 9 | Gates rerun by the orchestrator |
+| `FR-VISION-008` | ADR-0008 | none | 014 | `TASK-124` | `cargo test -p reforge-oracle --features test-support client` | Spare slot; read-only oracle client |
+| `FR-COMM-001` to `FR-COMM-007`, `FR-COMM-012` | ADR-0001, 0003, 0007 | none | 001, 016 | `TASK-008` | inspection of repository documents and workflows | Inspection record in the hand-off; fork items blocked by B-1 |
+
+Requirements whose milestone is M2 or later (library scanning, settings effects, saves, patches, mods, installer, accessibility, MCP, Guitar Hero extension) are covered by the summary-form epics and are not part of this release. `FR-COMPAT-007` (level C7) is validated by a rule in EPIC-006 but needs real evidence in a later milestone.

@@ -1,0 +1,18 @@
+[package]
+name = "reforge-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+reforge-core = { path = "../reforge-core" }
+
+[[bin]]
+name = "reforge"
+path = "src/main.rs"
+

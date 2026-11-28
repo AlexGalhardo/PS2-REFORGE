@@ -1,0 +1,685 @@
+# SDD-000: Shared definitions
+
+## Summary
+
+- This document is the single source of truth for names, identifiers, states, commands, events, error codes, configuration keys, environment variables, file formats, versioning rules and public crate interfaces of PS2-REFORGE.
+- Every other document (PRDs, ADRs, SDDs, plans, tests) shall use these definitions and shall not invent a local alternative. A document that needs a new name adds it here first.
+- No code exists yet. Everything described here is planned. "Shall" marks a requirement on the future implementation; interface sketches are pseudocode, not code.
+- PS2-REFORGE is a codename; the public name is undecided and shall not be assumed.
+- Decisions taken by the maintainers (see the ADRs) are binding; items marked "Proposed" still need maintainer approval.
+- Research behind the decisions is in [`../research/`](../research/index.md); the licence decision is in [`../adrs/0001-project-license.md`](../adrs/0001-project-license.md).
+
+## 1. Scope and conventions
+
+### 1.1 Document status
+
+| Item | Value |
+| --- | --- |
+| Status | Planned (specification before implementation) |
+| Applies to | All crates, the CLI, the GUI, the engine contract, stored files, documentation |
+| Change rule | A change to a name, code, schema or state here is a change to a contract and needs a CHANGELOG entry and, for schemas, a `schema_version` decision (section 10) |
+
+### 1.2 Naming conventions
+
+| Thing | Convention | Example |
+| --- | --- | --- |
+| Crate | `reforge-<role>`, kebab-case | `reforge-disc` |
+| Rust items | Standard Rust style (`snake_case`, `CamelCase`) | `DiscImage`, `identify` |
+| Binaries | `reforge` (CLI), `reforge-app` (GUI) | |
+| CLI commands and flags | kebab-case, lowercase | `--data-dir` |
+| JSON object keys | `snake_case` | `schema_version` |
+| Event names | lowercase, dot separated, `<area>.<verb>` | `build.stage` |
+| Configuration keys | lowercase, dot separated, `snake_case` segments | `network.allow_toolchain_download` |
+| Environment variables | `REFORGE_` prefix, upper case | `REFORGE_DATA_DIR` |
+| Error codes | `RF-<AREA>-NNN`, three digits, never reused | `RF-DISC-001` |
+| Enumerated string values | lowercase kebab-case, except serials, regions and compatibility levels | `analysis-pending`, `NTSC-U`, `C4` |
+| Timestamps | RFC 3339, UTC, `Z` suffix | `2026-11-28T14:03:07Z` |
+| Hashes | SHA-256, 64 lowercase hexadecimal characters | |
+| Sizes and durations | Integers in bytes and milliseconds; field names end in `_bytes`, `_ms` | `duration_ms` |
+| Paths inside JSON files | Relative to the data directory when they point inside it, with `/` as separator; absolute only for user-owned inputs (`image_path`) | `builds/SCUS-97481/bld-.../manifest` |
+
+### 1.3 Requirement language
+
+"Shall" is a requirement on the implementation. "Planned" describes intended design. "Proposed" is a decision awaiting maintainer approval. Nothing in this document is implemented, and no platform is claimed to be supported.
+
+## 2. Entities and identifiers
+
+### 2.1 Entity table
+
+| Entity | Identifier | Format and rules |
+| --- | --- | --- |
+| Game | `GameId` | Disc serial in canonical form `AAAA-NNNNN` (four upper-case letters, hyphen, five digits), for example `SLUS-21672`. Derived from the disc content (`SYSTEM.CNF` `BOOT2` entry), never from the file name. Regular expression `^[A-Z]{4}-[0-9]{5}$`. A disc whose serial does not match is rejected with `RF-DISC-006` |
+| Disc version | `disc_version` | String from the `VER` entry of `SYSTEM.CNF` (for example `1.00`), or `null` when absent. Kept separately from `GameId`; two revisions of one serial share a `GameId` and are told apart by `disc_version` and image hash |
+| Disc image | SHA-256 of the image file | Streaming hash over the file as stored. Format `iso` or `chd`. For CHD the hash is of the `.chd` file, not of the decompressed data |
+| Engine | `EngineRef` | `{ kind, commit, toolchain_manifest_sha256 }`. `kind` is `native-recomp` for the first engine. `commit` is the full 40-character commit of the project's fork. `toolchain_manifest_sha256` is the SHA-256 of the toolchain manifest that lists every pinned archive and its hash |
+| Build | `BuildId` | `bld-<yyyymmddThhmmssZ>-<8 hex>`; the timestamp is UTC at build start, the hex is the first 8 characters of the engine commit. Example `bld-20261128T140307Z-a1b2c3d4`. One directory per build under `builds/<GameId>/` |
+| Job | `JobId` | `job-<ULID>` (26-character Crockford base32, time-sortable). Kinds: `identify`, `analyze`, `engine-prepare`, `build`, `run`, `report` |
+| Requirement | `FR-<AREA>-NNN`, `NFR-<AREA>-NNN` | Areas: VISION, LIB, IMPORT, RECOMP, RUN, COMPAT, SET, SAVE, INPUT, MOD, CHEAT, PLUGIN, GH, CLI, MCP, DIST, UPD, A11Y, PERF, SEC, PRIV, COMM. Numbers are never reused |
+| Architecture decision record | `ADR-NNNN` | Four digits, file `docs/adrs/NNNN-<slug>.md` |
+| Software design document | `SDD-NNN` | Three digits, file `docs/sdds/NNN-<slug>.md`. This document is `SDD-000` |
+| Epic, task, bug | `EPIC-NNN`, `TASK-NNN`, `BUG-NNN` | Three digits, never reused |
+| Compatibility level | `C0` to `C9` | Section 5 |
+| Error code | `RF-<AREA>-NNN` | Section 8 |
+
+### 2.2 Serial and region rules
+
+The boot entry of `SYSTEM.CNF` has the form `cdrom0:\SLUS_216.72;1`. The canonical `GameId` is obtained by taking the file name, replacing `_` with `-`, and removing the dot: `SLUS_216.72` becomes `SLUS-21672`. The parser shall tolerate the `cdrom0:` prefix, a leading backslash or slash, the `;1` version suffix, and upper or lower case.
+
+Region is derived from the serial prefix; the table is data inside `reforge-disc` and can be extended without changing the schema.
+
+| Prefix | `region` value |
+| --- | --- |
+| `SLUS`, `SCUS` | `NTSC-U` |
+| `SLES`, `SCES` | `PAL` |
+| `SLPM`, `SLPS`, `SCPS`, `SCAJ` | `NTSC-J` |
+| `SLKA`, `SCKA` | `NTSC-K` |
+| any other | `unknown` |
+
+### 2.3 Engine reference
+
+Every compatibility record and every build manifest carries the full `EngineRef`. Two results obtained with different `EngineRef` values are never merged. The configured pin lives in `engine.commit` (section 9); the pinned value shipped with a release is part of that release.
+
+## 3. Game states and job states
+
+### 3.1 Game states
+
+The GUI and the CLI shall use exactly these names. The state of a game is stored in `library.json` and recomputed from the files on disk when the library is opened.
+
+| State | Meaning |
+| --- | --- |
+| `imported` | The game is in the library, identified (level C1). The disc image is readable. This is also the state after a successful analysis (level C2): the evidence is in `analysis.json` |
+| `analysis-pending` | An `analyze` job is queued and has not started |
+| `analyzing` | An `analyze` job is running |
+| `building` | A `build` job is running |
+| `build-failed` | The last build failed; the error code is recorded |
+| `built` | At least one build succeeded (level C3) and no compatibility report has classified the game yet |
+| `playable` | The latest report has level C6 or above for the current build |
+| `experimental` | The latest report has level C4 or C5 for the current build, or C6 or above with a recorded major defect |
+| `unsupported` | The latest report records that the game cannot be built or run on the current engine, or the build failed after a retry and the user or a maintainer classified it so |
+| `running` | A `run` job is running. Transient: when it ends the game returns to the state it had before |
+| `update-available` | A build exists, but the configured engine pin differs from the engine of that build. Overlay on `built`, `playable`, `experimental` or `unsupported`; the underlying state is kept in `base_state` |
+
+### 3.2 Game state transitions
+
+Any transition not listed is invalid and shall be rejected with `RF-LIB-006`.
+
+| From | Event | To |
+| --- | --- | --- |
+| (none) | `library add` succeeds (identify job succeeded) | `imported` |
+| `imported` | An `analyze` job is queued | `analysis-pending` |
+| `analysis-pending` | The job starts | `analyzing` |
+| `analysis-pending` | The job is cancelled | `imported` |
+| `analyzing` | The job succeeds | `imported` (with `analysis.json` written) |
+| `analyzing` | The job fails or is cancelled | `imported` (error kept in `last_error`) |
+| `imported`, `build-failed`, `built`, `playable`, `experimental`, `unsupported`, `update-available` | A `build` job starts | `building` |
+| `building` | The job succeeds | `built` |
+| `building` | The job fails or is cancelled | `build-failed` if no earlier successful build exists, otherwise the previous state |
+| `built` | A `report` job writes a report with level C6 or above | `playable` |
+| `built` | A `report` job writes a report with level C4 or C5 | `experimental` |
+| `built`, `experimental` | A `report` job records that the game cannot work on this engine | `unsupported` |
+| `playable` | A new report drops below C6 | `experimental` |
+| `built`, `playable`, `experimental` | A `run` job starts | `running` |
+| `running` | The job ends (any exit status) | The state before `running` (a following `report` may change it) |
+| `built`, `playable`, `experimental`, `unsupported` | The configured engine pin differs from the engine of the latest build | `update-available` (overlay) |
+| `update-available` | A build job starts | `building` |
+| any | `library remove` succeeds | (none) |
+
+Rules:
+
+1. A `build` is allowed from `imported` without a prior analysis; analysis is evidence for C2, not a build prerequisite.
+2. `run` requires a successful build; otherwise the command fails with exit code 22 and `RF-LIB-004`.
+3. At most one job per game is in `running` at a time (build, run, analyze or report). Identify jobs for different images may run in parallel.
+4. The `unsupported` and `experimental` classifications are always the result of a `report`, never inferred from a failed build alone, except `build-failed` after a retry.
+
+### 3.3 Job states
+
+| State | Meaning | Terminal |
+| --- | --- | --- |
+| `queued` | Accepted, waiting for a worker or for the per-game lock | no |
+| `running` | A worker is executing it | no |
+| `succeeded` | Finished with exit status 0 | yes |
+| `failed` | Finished with an error; an error code is recorded | yes |
+| `cancelled` | Stopped at the user's request (CLI interrupt, GUI cancel) | yes |
+
+| From | To | Trigger |
+| --- | --- | --- |
+| (none) | `queued` | Job created |
+| `queued` | `running` | Worker picks the job |
+| `queued` | `cancelled` | Cancel before start |
+| `running` | `succeeded` | Work finished without error |
+| `running` | `failed` | Error; `job.failed` emitted |
+| `running` | `cancelled` | Cancellation requested and the child process tree is terminated |
+
+A terminal job is never reopened; a retry creates a new `JobId`. In the CLI, each command is one job; the job is created, run and finished inside the process.
+
+## 4. Job kinds
+
+| Kind | Produced by | Writes | Events |
+| --- | --- | --- | --- |
+| `identify` | `identify`, `library add` | `games/<GameId>/identity.json` (only when adding) | `job.*` |
+| `analyze` | `analyze` | `analysis.json` | `job.*` |
+| `engine-prepare` | `engine prepare` | `engine/<commit>/` | `job.*`, `engine.download.progress`, `engine.verify.result` |
+| `build` | `build` | `builds/<GameId>/<BuildId>/` including `build-manifest.json` | `job.*`, `build.stage` |
+| `run` | `run` | Saves and logs | `job.*`, `run.started`, `run.exited` |
+| `report` | `report` | `reports/<BuildId>.json` and `.md` | `job.*` |
+
+## 5. Compatibility levels
+
+Every level record carries the `EngineRef`, the `BuildId` and the fraction of executed code that came from a run-time fallback (`fallback_fraction`, a number from 0 to 1, or `null` when not measured). A fallback to an emulator is not a successful static recompilation: a level reached only through an emulator fallback shall be recorded with `fallback_kind: "emulator"` and shall not be reported as C3 or above for recompilation purposes.
+
+| Level | Name | Required evidence | Evidence source |
+| --- | --- | --- | --- |
+| C0 | Not tested | None. Default for any game without a record | |
+| C1 | Disc identified | `identity.json` with a valid serial, region, boot executable name and image hash | `identify` |
+| C2 | Executable analysed | `analysis.json` for the same image hash: ELF headers parsed, segments and sections listed, instruction-class statistics, IOP module list | `analyze` |
+| C3 | Recompilation completed | A `build-manifest.json` with `outcome: "succeeded"`, all six stages `ok`, an executable present, `fallback_kind` not `emulator` | `build` |
+| C4 | Boots | A run of the built game that reaches the first non-black frame without an abort. Evidence: frame statistics (not images) and the exit status | `run`, `report` |
+| C5 | Menus work | A recorded run in which menu navigation by input produces changing frames and no abort. A person confirms, or a scripted input sequence with frame-statistic checks | `run`, `report` |
+| C6 | Gameplay started | A person or a scripted run confirms interactive gameplay (player control in a level or scene) | `report` |
+| C7 | Gameplay stable | Thirty minutes of gameplay without a crash, with frame time recorded (mean, 95th and 99th percentile) | `report` |
+| C8 | Campaign completed | The main storyline played to the end on a build with the same engine reference, with notes of problems | `report` |
+| C9 | Full compatibility | Per-game documented criteria met (the criteria live in the game's compatibility page) | `report` |
+
+Rules:
+
+- A level is claimed only with its evidence attached; "likely" or "not confirmed" results are recorded as the highest confirmed level plus a note.
+- Levels are cumulative per `EngineRef`: C6 implies the evidence for C1 to C5 exists for that engine reference.
+- Evidence is metadata only: counts, statistics, exit codes, durations and short strings. Images, audio, disassembly and game content are never part of a record.
+- Status mapping used by `report` for game states: C0 to C3 map to `built` or earlier; C4 and C5 to `experimental`; C6 and above to `playable` (section 3.2).
+
+## 6. Command-line interface
+
+Binary: `reforge`. Planned.
+
+### 6.1 Global flags
+
+| Flag | Meaning |
+| --- | --- |
+| `--json` | Machine-readable output. Results are one JSON document on stdout; events are JSON Lines on stdout (section 7). Logs stay on stderr |
+| `--data-dir <path>` | Data directory (section 11). Overrides `REFORGE_DATA_DIR` and the default |
+| `--offline` | Forbid all network access. Overrides `REFORGE_OFFLINE` and configuration. A command that needs the network fails with exit code 50 and `RF-NET-001` |
+| `--verbose` | More diagnostic output on stderr |
+| `--quiet` | Only errors on stderr; no progress rendering. Does not suppress `--json` output |
+| `--version`, `--help` | Standard; `--version` prints the application version and, with `--json`, the schema versions it reads and writes |
+
+`--verbose` and `--quiet` together are a usage error (`RF-CFG-004`, exit code 2). Without `--json`, output is for humans and is not a stable contract; with `--json` the shapes in this document are stable within a `schema_version`.
+
+### 6.2 Commands
+
+| Command | Purpose | Job kind | Result in `--json` mode |
+| --- | --- | --- | --- |
+| `reforge identify <image>` | Read the disc; print serial, region, version, boot executable and image hash. Writes nothing | `identify` | The `identity` object (section 11.3) |
+| `reforge analyze <image\|GameId>` | Produce `analysis.json` (level C2 evidence). For a path, the game shall already be in the library or the command fails with `RF-LIB-001`; analysis never adds a game implicitly | `analyze` | The `analysis` object |
+| `reforge library add <image>` | Identify and add a game; copy nothing, store the image path | `identify` | The library entry |
+| `reforge library list` | List games with state and compatibility level | none | Array of entries |
+| `reforge library show <GameId>` | Show one entry with the latest build and report | none | Entry plus summaries |
+| `reforge library remove <GameId>` | Remove the game from the library. Never touches the disc image. Asks for confirmation unless `--json` or `--quiet` is given together with an explicit `--yes` | none | `{ "removed": "<GameId>" }` |
+| `reforge engine status` | Show the pinned engine, whether it is present, and toolchain state | none | `{ engine_ref, prepared, toolchain_ok }` |
+| `reforge engine prepare` | Download and verify the pinned snapshot and toolchain, unpack inside `engine/<commit>/` | `engine-prepare` | `{ engine_ref, prepared }` |
+| `reforge engine verify` | Re-verify every file hash of the prepared engine and toolchain | `engine-prepare` | `{ engine_ref, ok, mismatches }` |
+| `reforge build <GameId>` | Recompile through the engine; emits stage events | `build` | The build manifest |
+| `reforge run <GameId> [--build <BuildId>]` | Start the built game; the latest successful build when `--build` is absent | `run` | `{ build_id, exit_status }` |
+| `reforge report <GameId>` | Write the compatibility report (`.json` and `.md`) from the recorded evidence | `report` | The `compat-report` object |
+| `reforge config get <key>` | Print one setting | none | `{ key, value, source }` |
+| `reforge config set <key> <value>` | Validate and store a setting; per-game with `--game <GameId>` | none | `{ key, value }` |
+| `reforge config list` | Print all settings with defaults and sources | none | Array |
+| `reforge doctor` | Diagnose the environment and write a local diagnostic bundle under `diagnostics/` | none | `{ checks, bundle_path }` |
+
+Additional flags are limited to those in the table (`--build`, `--game`, `--yes`). A new command or flag is added to this table before it is implemented.
+
+### 6.3 Exit codes
+
+| Code | Meaning | Typical error codes |
+| --- | --- | --- |
+| 0 | Success | |
+| 1 | Unspecified failure | `RF-LIB-*` not listed below |
+| 2 | Usage error (bad flag, missing argument, invalid configuration value) | `RF-CFG-001`, `RF-CFG-002`, `RF-CFG-004` |
+| 10 | Invalid or unreadable image (also a malformed boot executable) | `RF-DISC-001`, `RF-DISC-004`, `RF-DISC-005`, `RF-DISC-007`, `RF-ELF-*` |
+| 11 | Unsupported image format | `RF-DISC-002` |
+| 12 | Not a PS2 disc | `RF-DISC-003`, `RF-DISC-006` |
+| 20 | Engine not prepared | `RF-ENGINE-001`, `RF-ENGINE-008` |
+| 21 | Engine build failed | `RF-ENGINE-004`, `RF-ENGINE-005`, `RF-ENGINE-007` (during build) |
+| 22 | Engine run failed (also: run requested without a successful build) | `RF-ENGINE-006`, `RF-ENGINE-007` (during run), `RF-LIB-004` |
+| 30 | I/O error | `RF-IO-*`, `RF-ENGINE-009` |
+| 40 | Cancelled | none |
+| 50 | Network needed but disabled | `RF-NET-001` |
+
+When several errors apply, the first one that stopped the job decides the exit code. Exit codes never change meaning within a major version.
+
+## 7. Events
+
+Events are emitted as JSON Lines (one JSON object per line) on stdout when `--json` is set, and are the same objects the GUI receives from `reforge-core`. Planned.
+
+### 7.1 Envelope
+
+Every event has these fields.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `event` | string | Event name from the table in 7.2 |
+| `schema_version` | integer | Event schema version; 1 initially |
+| `ts` | string | RFC 3339 UTC timestamp with millisecond precision |
+| `job_id` | string or null | `JobId`; null only for events outside a job |
+| `game_id` | string or null | `GameId` when the job concerns one game |
+
+### 7.2 Event definitions
+
+| Event | Additional fields | Meaning |
+| --- | --- | --- |
+| `job.started` | `kind` (job kind), `args` (object, sanitised, no secrets) | A job moved to `running` |
+| `job.progress` | `percent` (number 0-100 or null when unknown), `message` (short string), `current` (integer or null), `total` (integer or null) | Generic progress |
+| `job.log` | `level` (`error`, `warn`, `info`, `debug`), `message` (string), `source` (`reforge`, `engine`) | A log line. Engine output is forwarded with `source: "engine"` |
+| `job.finished` | `state` (`succeeded` or `cancelled`), `duration_ms`, `result` (object or null; the same object printed as the command result) | Terminal event for a job that did not fail |
+| `job.failed` | `code` (`RF-<AREA>-NNN`), `message` (string), `exit_code` (integer), `duration_ms`, `detail` (object or null; no game content) | Terminal event for a failed job |
+| `engine.download.progress` | `artifact` (name of the pinned archive), `bytes_done`, `bytes_total` (integer or null), `index`, `count` | One archive of the toolchain or snapshot is downloading |
+| `engine.verify.result` | `artifact`, `ok` (boolean), `expected_sha256`, `actual_sha256`, `index`, `count` | One archive or file was verified |
+| `build.stage` | `stage` (integer 1 to 6), `name`, `status` (`started`, `ok`, `failed`), `duration_ms` (integer or null until `ok` or `failed`), `engine_line` (the raw `== [n/6]` line, short string) | Stage of the engine build |
+| `run.started` | `build_id`, `pid` (integer), `command_id` (opaque string identifying the launch configuration, not the command line) | The game process started |
+| `run.exited` | `build_id`, `exit_status` (integer or null if killed), `signal` (string or null), `duration_ms` | The game process ended |
+
+Build stages: 1 `disc`, 2 `executable`, 3 `translate`, 4 `explore`, 5 `vector-units`, 6 `build`. Exactly one `job.finished` or `job.failed` event ends every job; for `run`, `run.exited` precedes it.
+
+Rules:
+
+- `--json` output never mixes human text with events on stdout.
+- Events are delivered in order; a consumer shall tolerate unknown fields and unknown events.
+- Messages never contain disc contents, game assets or the user's absolute paths other than the `image_path` the user typed.
+
+## 8. Error codes
+
+Format `RF-<AREA>-NNN`. Areas: `DISC`, `ELF`, `ENGINE`, `LIB`, `CFG`, `IO`, `NET`. Codes are stable strings; the message text may change, the code and its meaning never. A retired code is never reused.
+
+### 8.1 Initial registry
+
+| Code | Meaning | Exit |
+| --- | --- | --- |
+| `RF-DISC-001` | Image cannot be opened or read | 10 |
+| `RF-DISC-002` | Image format not supported (neither ISO nor CHD, or an unsupported CHD codec) | 11 |
+| `RF-DISC-003` | Image has no ISO 9660 volume or no `SYSTEM.CNF`: not a PS2 disc | 12 |
+| `RF-DISC-004` | ISO 9660 structure malformed (bad descriptor, extent out of range, directory loop) | 10 |
+| `RF-DISC-005` | CHD decoding failed (corrupt hunk, parent file missing, checksum mismatch) | 10 |
+| `RF-DISC-006` | `SYSTEM.CNF` found but the boot entry does not yield a valid serial | 12 |
+| `RF-DISC-007` | Image exceeds the configured size or hunk limits (resource-exhaustion guard) | 10 |
+| `RF-DISC-008` | Image hash could not be computed (read error during streaming) | 10 |
+| `RF-ELF-001` | Boot executable is not a valid ELF | 10 |
+| `RF-ELF-002` | ELF class, endianness or machine is not MIPS R5900 little-endian | 10 |
+| `RF-ELF-003` | ELF header or program header table is truncated | 10 |
+| `RF-ELF-004` | A segment or section lies outside the file or overlaps illegally | 10 |
+| `RF-ELF-005` | IOP module list could not be read (module directory missing or malformed) | 10 |
+| `RF-ENGINE-001` | Engine is not prepared (snapshot or toolchain missing) | 20 |
+| `RF-ENGINE-002` | A downloaded archive failed its SHA-256 check | 20 |
+| `RF-ENGINE-003` | Unpacking a toolchain archive failed | 20 |
+| `RF-ENGINE-004` | The engine build exited with an error | 21 |
+| `RF-ENGINE-005` | Engine build output could not be parsed (unknown stage line or missing stage) | 21 |
+| `RF-ENGINE-006` | The built game exited abnormally or could not be started | 22 |
+| `RF-ENGINE-007` | A child process exceeded a time, memory or disk limit and was terminated | 21 or 22 |
+| `RF-ENGINE-008` | The pinned engine commit is missing from the snapshot or does not match `engine.commit` | 20 |
+| `RF-ENGINE-009` | The disc image could not be staged safely for the engine (copy failed; a hard link to the original is never allowed) | 30 |
+| `RF-LIB-001` | Game not found in the library | 1 |
+| `RF-LIB-002` | Game already in the library (same `GameId` and image hash) | 1 |
+| `RF-LIB-003` | A stored file has a `schema_version` newer than this application supports, or is corrupt | 1 |
+| `RF-LIB-004` | Build not found, or no successful build to run | 22 |
+| `RF-LIB-005` | Job not found | 1 |
+| `RF-LIB-006` | Invalid state transition or a conflicting job already runs for the game | 1 |
+| `RF-LIB-007` | Image hash differs from the one recorded for the game (image changed on disk) | 1 |
+| `RF-CFG-001` | Unknown configuration key | 2 |
+| `RF-CFG-002` | Invalid value for a configuration key | 2 |
+| `RF-CFG-003` | `config.toml` or `settings.toml` cannot be parsed | 1 |
+| `RF-CFG-004` | Invalid command-line usage (conflicting or missing flags or arguments) | 2 |
+| `RF-IO-001` | Generic I/O error | 30 |
+| `RF-IO-002` | Permission denied | 30 |
+| `RF-IO-003` | No space left on device | 30 |
+| `RF-IO-004` | A path escapes the data directory (path traversal or symlink out of the tree) | 30 |
+| `RF-IO-005` | Atomic write of a data file failed | 30 |
+| `RF-IO-006` | Data directory missing and cannot be created, or not writable | 30 |
+| `RF-NET-001` | The operation needs the network but it is disabled (`--offline`, `REFORGE_OFFLINE` or configuration) | 50 |
+| `RF-NET-002` | Network request failed (DNS, connection, timeout, HTTP error) | 1 |
+| `RF-NET-003` | Server certificate or TLS validation failed | 1 |
+
+### 8.2 Rules
+
+1. Every `RF-` code that can reach a user shall be documented in `docs/` once the troubleshooting guide exists; until then this registry is the reference.
+2. A new code takes the next free number in its area. A new area needs an entry here and in the brief's area list.
+3. The `detail` field of `job.failed` may carry structured data, but never game content.
+4. Cancellation is not an error and has no code; it is `job.finished` with state `cancelled` and exit code 40.
+
+## 9. Configuration
+
+File `config.toml` in the data directory (global) and `games/<GameId>/settings.toml` (per game). Unknown keys are rejected with `RF-CFG-001`. Precedence, highest first: command-line flag, environment variable, per-game setting, global setting, built-in default.
+
+### 9.1 Keys
+
+| Key | Type | Default | Scope | Meaning |
+| --- | --- | --- | --- | --- |
+| `paths.library_dirs` | array of strings | `[]` | global | Directories scanned for disc images when the user asks for a scan. Read-only use; the project never writes there |
+| `engine.kind` | string | `"native-recomp"` | global | Engine used for new builds. Only `native-recomp` exists at first |
+| `engine.commit` | string (40 hex) | the commit pinned by the release | global | Engine commit to prepare and use. Changing it makes games `update-available` |
+| `engine.jobs` | integer, 0 or more | `0` | global | Parallel jobs given to the engine build. `0` means automatic (number of cores) |
+| `network.allow_toolchain_download` | boolean | `true` | global | Allow `engine prepare` to download the pinned toolchain. Default true until an offline installer exists |
+| `network.allow_patch_lookup` | boolean | `false` | global and per game | Allow an online patch lookup, which sends the game serial and executable CRC to a third-party server. Off by default; an opt-in is also required per game |
+| `run.backend` | enum `dx12`, `vulkan`, `metal`, `auto` | `"auto"` | global and per game | Graphics backend for the built game. `auto` selects by platform. A value not available on the platform is an error (`RF-CFG-002`) |
+| `run.scale` | integer, 1 or more | `1` | global and per game | Internal resolution multiplier; `1` is native resolution |
+| `run.fullscreen` | boolean | `false` | global and per game | Start the game full screen |
+| `ui.language` | string (BCP 47 tag) | `"en"` | global | Interface language |
+| `ui.theme` | enum `system`, `light`, `dark` | `"system"` | global | Interface theme |
+
+Planned extensions (not keys yet): audio, input mapping, mods, cheats. Each is added here with type, default and meaning before it is implemented.
+
+### 9.2 Environment variables
+
+| Variable | Type | Meaning | Equivalent |
+| --- | --- | --- | --- |
+| `REFORGE_DATA_DIR` | path | Data directory | `--data-dir` |
+| `REFORGE_OFFLINE` | `1`, `true`, `0`, `false` | Forbid network access | `--offline` |
+| `REFORGE_LOG` | filter string (`error`, `warn`, `info`, `debug`, `trace`, or per-target directives) | Log verbosity and targets on stderr and in `logs/` | `--verbose` raises it to `debug` |
+
+The engine adapter sets, for child processes only, `PS2APP_NO_UPDATE_CHECK=1`. That variable belongs to the engine, is not a project setting, and is never read from the user's environment.
+
+Offline rule: `--offline` or `REFORGE_OFFLINE` wins over `network.allow_toolchain_download`. With offline set and no engine prepared, `engine prepare` fails with exit code 50.
+
+## 10. Versioning
+
+### 10.1 Application
+
+- SemVer `MAJOR.MINOR.PATCH` for the application and for all workspace crates (one workspace version; crates are not released independently at first).
+- Git tags `vX.Y.Z`, annotated. Pre-1.0 releases may change commands, flags and schemas in a MINOR version, always with a CHANGELOG entry.
+- From 1.0: removing or changing the meaning of a command, flag, exit code, event, error code or JSON field is a MAJOR change; adding any of them is MINOR; fixes are PATCH.
+- Commit messages follow Conventional Commits; the changelog follows Keep a Changelog.
+
+### 10.2 Stored file schemas
+
+| File | Current `schema_version` |
+| --- | --- |
+| `library.json` | 1 |
+| `identity.json` | 1 |
+| `analysis.json` | 1 |
+| `build-manifest.json` | 1 |
+| `compat-report.json` | 1 |
+| Event envelope | 1 |
+| `config.toml` / `settings.toml` | not versioned; unknown keys rejected, new keys have defaults |
+
+Rules:
+
+1. `schema_version` is an integer, starting at 1, incremented on any change that an older reader could misinterpret (removed or renamed field, changed type or meaning). Adding an optional field does not change it.
+2. A reader accepts its own version and older ones it knows how to migrate, and rejects a newer version with `RF-LIB-003` without modifying the file.
+3. Migrations are one-way and run on first open; before migrating, the previous file is kept as `<name>.bak.v<N>`.
+4. Writers always write the newest version. Files are written atomically: write to a temporary file in the same directory, flush, then rename.
+5. The engine contract (section 13.3) has its own version, `engine_contract_version`, an integer starting at 1; the engine pin and the contract version are recorded in each `build-manifest.json`.
+
+## 11. Data directory and file formats
+
+### 11.1 Location
+
+Default: `%LOCALAPPDATA%\ps2-reforge` (Windows), `$XDG_DATA_HOME/ps2-reforge` or `~/.local/share/ps2-reforge` (Linux), `~/Library/Application Support/ps2-reforge` (macOS). Overridden by `--data-dir` or `REFORGE_DATA_DIR`. The directory is created with user-only permissions where the platform supports them. Nothing is written outside it, except by the user's explicit request (for example exporting a report).
+
+### 11.2 Layout
+
+```text
+config.toml
+library.json                      library index (schema_version)
+games/<GameId>/identity.json      what `identify` found
+games/<GameId>/analysis.json      what `analyze` found (metadata only)
+games/<GameId>/settings.toml      per-game settings
+games/<GameId>/saves/             memory cards and quick saves
+games/<GameId>/patches/           user-supplied patch files
+games/<GameId>/mods/              user-supplied mods
+games/<GameId>/reports/           compatibility reports
+engine/<commit>/                  engine source snapshot and its pinned toolchain
+builds/<GameId>/<BuildId>/        generated code, executable, build-manifest.json (never shared)
+cache/  logs/  diagnostics/
+```
+
+Rules:
+
+- Generated code and executables are translations of the game's own code. They stay under `builds/`, are never uploaded and are excluded from diagnostic bundles.
+- `reports/` holds one pair `<BuildId>.json` and `<BuildId>.md` per report; the files contain metadata only and are safe to share.
+- Within a build directory, the engine works in `work/` (staged disc copy, intermediate files, engine log). `build-manifest.json` sits at the top of the directory.
+- The disc image is never copied into `games/`; `library.json` stores its path. For a build, the adapter stages a private copy (or a reflink) inside `work/`, never a hard link.
+- `diagnostics/` bundles contain: application and schema versions, platform, `config.toml` with paths redacted, the last log files, `identity.json` and `analysis.json` of selected games, build manifests without logs of game output. They contain no images, no executables, no generated code.
+- Every path taken from user input, from a disc or from a mod is resolved and checked to stay inside its allowed root (`RF-IO-004`).
+
+### 11.3 `identity.json`
+
+Written by `library add`; also the object printed by `identify --json`.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `schema_version` | integer | 1 |
+| `game_id` | string | Canonical serial, `GameId` |
+| `region` | string | `NTSC-U`, `PAL`, `NTSC-J`, `NTSC-K` or `unknown` |
+| `disc_version` | string or null | `VER` from `SYSTEM.CNF` |
+| `media` | string | `cd` or `dvd` (from the volume size) |
+| `boot_executable` | object | `{ name: string, size_bytes: integer }`; `name` is the file name from the boot entry, for example the serial-shaped name |
+| `video_mode` | string or null | `VMODE` from `SYSTEM.CNF` when present |
+| `image` | object | `{ format: "iso" or "chd", size_bytes: integer, sha256: string }` |
+| `identified_at` | string | RFC 3339 UTC |
+| `tool_version` | string | Application version that wrote the file |
+
+### 11.4 `analysis.json`
+
+Metadata only. Written by `analyze`; also the object printed by `analyze --json`.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `schema_version` | integer | 1 |
+| `game_id` | string | `GameId` |
+| `image_sha256` | string | Hash of the image analysed; the file is stale if it differs from `identity.json` |
+| `analyzed_at` | string | RFC 3339 UTC |
+| `tool_version` | string | Application version |
+| `elf` | object | `{ machine: string, endianness: "little", entry_point: integer, program_headers: [ { kind: string, vaddr: integer, file_size: integer, mem_size: integer, flags: string } ], sections: [ { name: string, vaddr: integer, size_bytes: integer, kind: string } ] }` |
+| `instruction_stats` | object | `{ total_words: integer, classes: { integer: integer, branch: integer, load_store: integer, fpu: integer, mmi: integer, cop2: integer, syscall: integer, other: integer }, indirect_jump_sites: integer, indirect_call_sites: integer, flush_cache_call_sites: integer }`; counts only |
+| `iop_modules` | array | `[ { name: string, size_bytes: integer, source: "disc" or "builtin" } ]`; module names only |
+| `warnings` | array of strings | Non-fatal findings, short strings |
+
+### 11.5 `build-manifest.json`
+
+Written by `build`, at the top of the build directory; also the object printed by `build --json`.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `schema_version` | integer | 1 |
+| `build_id` | string | `BuildId` |
+| `game_id` | string | `GameId` |
+| `image_sha256` | string | Hash of the disc image used |
+| `engine` | object | `EngineRef`: `{ kind, commit, toolchain_manifest_sha256 }` |
+| `engine_contract_version` | integer | Version of the adapter contract used |
+| `host` | object | `{ os: string, arch: string }` |
+| `options` | object | `{ native_only: boolean, jobs: integer }` |
+| `started_at`, `finished_at` | string | RFC 3339 UTC |
+| `duration_ms` | integer | Total wall time |
+| `stages` | array | Six objects `{ stage: 1..6, name: string, status: "ok" or "failed" or "skipped", duration_ms: integer }` |
+| `exploration` | object | `{ rounds: integer, new_entry_points: integer }` |
+| `vu_programs_translated` | integer | Vector-unit programs translated |
+| `fallback_kind` | string | `none`, `runtime-translation` or `emulator`; the last means the result is not a static recompilation |
+| `outcome` | string | `succeeded` or `failed` |
+| `error_code` | string or null | `RF-` code when failed |
+| `artifacts` | object | `{ executable: string (relative path), executable_size_bytes: integer }`; null fields when failed |
+| `log` | string | Relative path of the collected engine log |
+
+### 11.6 `compat-report.json`
+
+One file per report, `games/<GameId>/reports/<BuildId>.json`; the `.md` file is generated from it.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `schema_version` | integer | 1 |
+| `game_id` | string | `GameId` |
+| `generated_at` | string | RFC 3339 UTC |
+| `tool_version` | string | Application version |
+| `disc` | object | `{ region: string, disc_version: string or null, media: string }` (no image hash, to keep reports shareable) |
+| `build_id` | string | The build the report covers |
+| `engine` | object | `EngineRef` |
+| `level` | string | Highest confirmed level, `C0` to `C9` |
+| `levels` | array | One record per level reached: `{ level: string, confirmed_at: string, method: "automated" or "manual", evidence: object, notes: string or null }`; `evidence` holds only metadata such as frame counts, statistics, exit status, durations |
+| `fallback_fraction` | number or null | Fraction (0 to 1) of executed code that came from a run-time fallback; null when not measured |
+| `fallback_kind` | string | As in the build manifest |
+| `environment` | object | `{ os: string, arch: string, gpu_class: string, backend: string }` |
+| `frame_time` | object or null | `{ mean_ms: number, p95_ms: number, p99_ms: number, samples: integer }`; required from C7 |
+| `known_issues` | array | `[ { id: string, summary: string, subsystem: string, severity: string } ]` |
+| `next_steps` | array of strings | Short suggestions |
+
+### 11.7 `library.json`
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `schema_version` | integer | 1 |
+| `updated_at` | string | RFC 3339 UTC |
+| `games` | array | Entries below, sorted by `game_id` |
+
+Entry fields:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `game_id` | string | `GameId` |
+| `title` | string or null | User-editable display name; no title database ships with the project |
+| `image_path` | string | Absolute path of the disc image, as the user gave it |
+| `image_sha256` | string | Hash recorded at import |
+| `image_format` | string | `iso` or `chd` |
+| `added_at` | string | RFC 3339 UTC |
+| `state` | string | Game state (section 3.1) |
+| `base_state` | string or null | Underlying state when `state` is `update-available` or `running` |
+| `last_error` | string or null | Last `RF-` code, if any |
+| `latest_build_id` | string or null | Latest successful `BuildId` |
+| `compat_level` | string | Highest confirmed level, `C0` to `C9` |
+| `last_played_at` | string or null | RFC 3339 UTC |
+
+## 12. Process and trust rules referenced by the contracts
+
+- The user's disc image is opened read-only and never modified, renamed or moved.
+- Child processes run in a dedicated working directory under the data directory, under a job object (Windows) or process group (Linux, macOS) so that cancellation terminates the whole tree, with limits on run time, memory and disk.
+- The adapter never uses the engine's graphical application or its self-update, and drives the command-line scripts only.
+- No telemetry. Diagnostics are local bundles without game content.
+
+## 13. Public interfaces between crates
+
+All signatures below are planned pseudocode, not code. They fix names and responsibilities; exact types may be refined in the owning SDD without changing the names. Layering: `reforge-app` and `reforge-cli` depend only on `reforge-core`; `reforge-core` depends on `reforge-disc`, `reforge-analysis` and `reforge-engine`; nothing depends upward. All crates forbid `unsafe` at foundation. Public functions return a typed error that carries an `ErrorCode` (13.6).
+
+### 13.1 `reforge-disc` (planned)
+
+```rust
+// pseudocode, planned
+pub enum ImageFormat { Iso, Chd }
+pub enum Region { NtscU, Pal, NtscJ, NtscK, Unknown }
+pub enum Media { Cd, Dvd }
+
+pub struct GameId(String);              // validated AAAA-NNNNN
+impl GameId { pub fn parse(s: &str) -> Result<GameId, DiscError>; }
+
+pub struct DiscImage { /* opaque, read-only */ }
+impl DiscImage {
+    pub fn open(path: &Path, limits: &ReadLimits) -> Result<DiscImage, DiscError>;
+    pub fn format(&self) -> ImageFormat;
+    pub fn read_file(&self, path_in_volume: &str) -> Result<Vec<u8>, DiscError>; // bounded by limits
+    pub fn sha256(&self, progress: &mut dyn FnMut(u64, u64)) -> Result<Sha256Hex, DiscError>;
+}
+
+pub struct Identity {
+    pub game_id: GameId, pub region: Region, pub disc_version: Option<String>,
+    pub media: Media, pub boot_executable: BootExecutable,
+    pub video_mode: Option<String>, pub image: ImageInfo,
+}
+pub fn identify(image: &DiscImage, progress: &mut dyn FnMut(u64, u64)) -> Result<Identity, DiscError>;
+pub fn parse_system_cnf(bytes: &[u8]) -> Result<SystemCnf, DiscError>;
+pub fn canonical_serial(boot_entry: &str) -> Result<GameId, DiscError>;
+```
+
+### 13.2 `reforge-analysis` (planned)
+
+```rust
+// pseudocode, planned
+pub struct Analysis {
+    pub elf: ElfSummary, pub instruction_stats: InstructionStats,
+    pub iop_modules: Vec<IopModule>, pub warnings: Vec<String>,
+}
+pub fn analyze_boot_executable(
+    elf_bytes: &[u8],
+    iop_module_names: &dyn IopModuleSource, // supplied by reforge-disc through the core
+    limits: &AnalysisLimits,
+) -> Result<Analysis, ElfError>;
+```
+
+The crate reads bytes and returns counts and names. It never returns instruction text or code bytes.
+
+### 13.3 `reforge-engine` (planned)
+
+```rust
+// pseudocode, planned
+pub struct EngineRef { pub kind: EngineKind, pub commit: String, pub toolchain_manifest_sha256: Sha256Hex }
+pub enum EngineKind { NativeRecomp }
+
+pub trait Engine {
+    fn engine_ref(&self) -> &EngineRef;
+    fn contract_version(&self) -> u32;
+    fn status(&self, data: &DataDirLayout) -> Result<EngineStatus, EngineError>;
+    fn prepare(&self, req: PrepareRequest, sink: &mut dyn EventSink, cancel: &CancelToken) -> Result<EngineStatus, EngineError>;
+    fn verify(&self, sink: &mut dyn EventSink, cancel: &CancelToken) -> Result<VerifyReport, EngineError>;
+    fn build(&self, req: BuildRequest, sink: &mut dyn EventSink, cancel: &CancelToken) -> Result<BuildOutcome, EngineError>;
+    fn run(&self, req: RunRequest, sink: &mut dyn EventSink, cancel: &CancelToken) -> Result<RunOutcome, EngineError>;
+}
+
+pub struct BuildRequest { pub game_id: GameId, pub image_path: PathBuf, pub build_dir: PathBuf, pub jobs: u32, pub native_only: bool }
+pub struct RunRequest   { pub build_dir: PathBuf, pub image_path: PathBuf, pub memory_card_path: PathBuf, pub options: RunOptions }
+pub struct RunOptions   { pub backend: Backend, pub scale: u32, pub fullscreen: bool }
+
+pub struct NativeRecompEngine { /* the first adapter */ }
+```
+
+Contract (`engine_contract_version = 1`):
+
+- `prepare` places the pinned snapshot, downloads the pinned toolchain archives, verifies every SHA-256, unpacks inside `engine/<commit>/`. Nothing system-wide, no administrator rights. Emits `engine.download.progress` and `engine.verify.result`.
+- `build` runs the engine's port script with the native-only option inside `build_dir/work/`, parses `== [n/6]` stage lines into `build.stage` events, collects the log, and returns data for `build-manifest.json`.
+- `run` starts the built executable with the disc path, memory-card path and options, and reports the exit status.
+- `EventSink` receives the event structs of section 7; `CancelToken` is checked by the adapter, which terminates the child process tree on cancellation.
+- A different engine (including a future own Rust engine) implements the same trait and the same contract version, or a documented newer one.
+
+### 13.4 `reforge-core` (planned)
+
+```rust
+// pseudocode, planned
+pub struct Core { /* owns DataDirLayout, Library, JobRunner, Settings, Engine */ }
+impl Core {
+    pub fn open(opts: CoreOptions) -> Result<Core, CoreError>;       // data dir, offline flag
+    pub fn identify(&self, image: &Path) -> Result<JobHandle<Identity>, CoreError>;
+    pub fn library(&self) -> &LibraryStore;                          // add, list, show, remove
+    pub fn analyze(&self, target: GameRef) -> Result<JobHandle<Analysis>, CoreError>;
+    pub fn engine(&self) -> &EngineService;                          // status, prepare, verify
+    pub fn build(&self, id: &GameId) -> Result<JobHandle<BuildManifest>, CoreError>;
+    pub fn run(&self, id: &GameId, build: Option<BuildId>) -> Result<JobHandle<RunResult>, CoreError>;
+    pub fn report(&self, id: &GameId) -> Result<JobHandle<CompatReport>, CoreError>;
+    pub fn settings(&self) -> &SettingsStore;                        // get, set, list (global and per game)
+    pub fn doctor(&self) -> Result<DoctorReport, CoreError>;
+    pub fn subscribe(&self) -> EventStream;                          // all events of section 7
+}
+pub struct JobHandle<T> { pub fn id(&self) -> &JobId; pub fn cancel(&self); pub fn wait(self) -> Result<T, CoreError>; }
+pub enum GameRef { Id(GameId), Path(PathBuf) }
+pub struct LibraryEntry { /* fields of section 11.7 */ }
+```
+
+`reforge-core` owns the state machines (sections 3.2 and 3.3), the storage layout and the atomic writes, the per-game job lock and the compatibility level logic. Saves, patch, mod and cheat management are added here by later epics and are not part of the foundation interface. The CLI and the GUI call only these functions; neither contains business logic.
+
+### 13.5 `reforge-cli` and `reforge-app` (planned)
+
+- `reforge-cli` (binary `reforge`): parses arguments (section 6), calls `Core`, renders human output or JSON, maps `ErrorCode` to exit code (section 6.3). It exposes no public library API.
+- `reforge-app` (binary `reforge-app`): Slint GUI over `Core`; created only after the GUI design gate. It uses `Core::subscribe` for live state and issues the same operations as the CLI.
+
+### 13.6 Error type shared by all crates
+
+```rust
+// pseudocode, planned
+pub struct ErrorCode(&'static str);          // "RF-DISC-001"
+pub trait HasErrorCode { fn code(&self) -> ErrorCode; fn exit_code(&self) -> i32; }
+```
+
+Each crate defines its own error enum (`DiscError`, `ElfError`, `EngineError`, `CoreError`) implementing `HasErrorCode`. The mapping from code to exit code is the table in section 8.1; it lives in one place, `reforge-core`.
+
+### 13.7 Planned, not created
+
+| Crate | Role | Note |
+| --- | --- | --- |
+| `reforge-oracle` | PCSX2 PINE client and savestate reader for differential tests | Oracle runs as a separate process |
+| `reforge-mcp` | MCP server, a thin wrapper over the same `Core` API | After the CLI |
+| `reforge-ir`, `reforge-translate`, `reforge-runtime` | Own Rust engine | Behind the gate described in [`../architecture/overview.md`](../architecture/overview.md); may need isolated, justified `unsafe`, policy in an ADR |
+
+## 14. Planned documents that depend on this one
+
+PRDs under `docs/prds/`, the design documents `docs/sdds/010` to `050`, the compatibility pages under `docs/compatibility/`, the strategy under `docs/testing/`, and the ADRs 0002 to 0009 in `docs/adrs/` shall use the identifiers, states, codes and names defined here.

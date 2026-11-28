@@ -1,0 +1,17 @@
+# Local-only content: never versioned, published or sent to CI.
+# Disc images, BIOS dumps and anything extracted from them stay on the machine.
+/games/
+/bios/
+/development/
+/references/
+/worktrees/
+/spikes/local/
+
+# Rust build output
+/target/
+
+# Owner working notes (not published)
+/TODO.md
+
+# Local Claude Code settings
+/.claude/settings.local.json

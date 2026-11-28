@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+blocked=0
+while IFS= read -r -d '' file; do
+	case "$file" in
+		games/* | bios/* | development/* | references/*)
+			echo "pre-commit: blocked path: $file" >&2
+			blocked=1
+			;;
+		*.iso | *.ISO | *.chd | *.CHD)
+			echo "pre-commit: blocked disc image: $file" >&2
+			blocked=1
+			;;
+		*.bin | *.BIN)
+			echo "pre-commit: blocked .bin file (possible BIOS or disc data): $file" >&2
+			blocked=1
+			;;
+	esac
+done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+
+if [ "$blocked" -ne 0 ]; then
+	echo "pre-commit: remove these files from the index (git restore --staged <file>)." >&2
+	exit 1
+fi
+
+cargo fmt --all --check

@@ -1,0 +1,11 @@
+# Releases
+
+- SemVer. `CHANGELOG.md` uses Keep a Changelog with an `[Unreleased]` section and Added/Changed/Fixed/Removed groups.
+- A release is prepared on `release/vX.Y.Z` and enters `main` through one PR, after the QA campaign of the phase is complete or its open issues are recorded.
+- Release notes are generated from the changelog; never describe a feature that is not implemented and verified.
+- Preflight before tagging: all CI checks green, `cargo fmt`, `clippy`, tests, `cargo deny`/audit clean, versions consistent, `THIRD_PARTY_NOTICES.md` current, no local-only content in the tree.
+- Tags are annotated and created by the orchestrator only; verify the tag and CI on the remote afterwards.
+- Release artefacts carry SHA-256 checksums; SBOM and attestations where pertinent. Do not sign or notarise without real evidence and credentials; never place credentials in the repository or logs.
+- "Supported platform" in release notes means a real test on that platform is recorded.
+- Never ship game data, BIOS, generated game code or recompiled binaries.
+- Public name, LICENSE file and distribution channels need maintainer approval before the first public release.

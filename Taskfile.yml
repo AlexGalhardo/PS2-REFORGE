@@ -1,0 +1,29 @@
+version: "3"
+
+tasks:
+  fmt:
+    desc: Format the workspace
+    cmds:
+      - cargo fmt --all
+
+  fmt-check:
+    desc: Check formatting
+    cmds:
+      - cargo fmt --all --check
+
+  lint:
+    desc: Run clippy with warnings denied
+    cmds:
+      - cargo clippy --workspace --all-targets -- -D warnings
+
+  test:
+    desc: Run all tests
+    cmds:
+      - cargo test --workspace
+
+  check:
+    desc: Formatting, lint and tests
+    cmds:
+      - task: fmt-check
+      - task: lint
+      - task: test

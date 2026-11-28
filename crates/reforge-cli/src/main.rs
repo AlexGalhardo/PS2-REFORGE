@@ -1,0 +1,36 @@
+//! `reforge` command-line entry point.
+
+mod args;
+
+use std::process::ExitCode;
+
+use args::{Action, parse};
+
+const EXIT_FAILURE: u8 = 1;
+const EXIT_USAGE: u8 = 2;
+
+fn main() -> ExitCode {
+	let argv: Vec<String> = std::env::args().skip(1).collect();
+	match parse(&argv) {
+		Ok(Action::Version) => {
+			println!("reforge {}", env!("CARGO_PKG_VERSION"));
+			ExitCode::SUCCESS
+		}
+		Ok(Action::Help) => {
+			print!("{}", args::HELP);
+			ExitCode::SUCCESS
+		}
+		Ok(Action::Command(invocation)) => {
+			eprintln!(
+				"RF-CLI-001: command not implemented yet: {}",
+				invocation.command
+			);
+			ExitCode::from(EXIT_FAILURE)
+		}
+		Err(e) => {
+			eprintln!("error: {e}");
+			eprintln!("Try 'reforge --help' for usage.");
+			ExitCode::from(EXIT_USAGE)
+		}
+	}
+}

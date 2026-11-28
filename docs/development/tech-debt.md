@@ -1,0 +1,138 @@
+# Technical debt register
+
+## Summary
+
+- This register lists known shortcuts, gaps and deferred work that are already true, with an owner, an impact and a payment condition.
+- An entry is added when debt is created or discovered, never removed: a resolved entry is marked `resolved` with the commit.
+- Nothing here is a bug: defects go to the bug record (`BUG-NNN`). Debt is a conscious deferral with a known cost.
+- Severity uses the review scale of the [agent protocol](agent-protocol.md): MEDIUM and lower findings that are not fixed land here.
+- Status of the project: specification stage, workspace skeleton only; most entries are about tooling and unmeasured claims.
+
+## Format
+
+Each entry has these fields.
+
+| Field | Content |
+| --- | --- |
+| ID | `TD-NNN`, three digits, never reused |
+| Title | One line |
+| Area | Tooling, docs, architecture, engine, tests, performance, legal, security |
+| Severity | HIGH, MEDIUM or LOW |
+| Created | Date (RFC 3339) |
+| Description | What is missing or imperfect, and what is true today |
+| Impact | What it costs if left |
+| Payment condition | The event or date that makes it due |
+| Owner | Role (not a person's name) |
+| Status | `open`, `scheduled` (with epic) or `resolved` (with commit) |
+
+## Entries
+
+### TD-001: Lint and Markdown tooling not enforced locally
+
+- Area: tooling. Severity: MEDIUM. Created: 2026-11-28.
+- Description: format, lint and Markdown lint configuration are specified as requirements, but local enforcement (hooks, one command that runs them all) does not exist yet. Documents are checked by hand against the writing rules.
+- Impact: style and structure errors reach review; Markdown rules are applied inconsistently.
+- Payment condition: the repository foundation stage; before the first epic merges.
+- Owner: Senior E. Status: scheduled (EPIC-001).
+
+### TD-002: Engine fork attribution gaps
+
+- Area: legal, engine. Severity: MEDIUM. Created: 2026-11-28.
+- Description: the project's fork of the MIT engine has not been created yet. Its attribution (upstream licence text, notices for components the engine credits, history of fork changes) still has to be put in place and checked against the engine's own credits.
+- Impact: an incomplete notice would breach the upstream licence terms and weaken the fork's standing.
+- Payment condition: before the fork is first published or used for a build that others can run.
+- Owner: Senior B with the Release specialist. Status: scheduled (EPIC-016).
+
+### TD-003: `GameId` lives in `reforge-disc`
+
+- Area: architecture. Severity: LOW. Created: 2026-11-28.
+- Description: the `GameId` type is defined in `reforge-disc` (it validates the serial parsed from the disc) and is re-exported by `reforge-core`. The layering rule keeps this acceptable, but the type is a shared identifier used by other crates.
+- Impact: other crates must depend on the disc crate for an identifier, or rely on the re-export; moving the type later is a breaking change for any crate that imports it directly.
+- Payment condition: when a second crate needs `GameId` without needing disc reading, or at the first MINOR version after 1.0.
+- Owner: Senior A. Status: open.
+
+### TD-004: No GUI crate until the design gate
+
+- Area: architecture. Severity: LOW. Created: 2026-11-28.
+- Description: `reforge-app` is deliberately not created. The GUI design gate has not passed, so the requirements for GUI states, accessibility and the import and build flow are specified but not testable.
+- Impact: GUI requirements cannot be verified; the CLI carries the first phase alone.
+- Payment condition: approval of a design direction at the gate.
+- Owner: Senior D with the UI specialist. Status: scheduled (EPIC-008).
+
+### TD-005: Performance comparison with the reference emulator not measured
+
+- Area: performance. Severity: MEDIUM. Created: 2026-11-28.
+- Description: spike S1 measured build time and headless speed only. The [benchmark protocol](../testing/benchmark-protocol.md) has not been run: no comparison against the reference emulator, no frame-time percentiles, no run-time compilation pauses, no memory figures.
+- Impact: no performance claim can be published; the full-speed requirement is unverified.
+- Payment condition: before any statement about speed is made, and at the end of the first phase.
+- Owner: Performance specialist. Status: open.
+
+### TD-006: Compatibility levels beyond C4 for the control title unconfirmed
+
+- Area: tests. Severity: MEDIUM. Created: 2026-11-28.
+- Description: the control title is recorded at C4 with C6 likely but not confirmed, because a person with a controller has not checked picture, sound and control.
+- Impact: the exit criterion of the first phase (a title at C6 through the project's CLI) cannot be claimed.
+- Payment condition: when the CLI can build and run the title.
+- Owner: QA specialist. Status: open.
+
+### TD-007: Guitar Hero III start-up stall not diagnosed
+
+- Area: engine. Severity: HIGH. Created: 2026-11-28.
+- Description: the title builds but stalls during start-up after its audio-streaming IOP module loads. The cause is a hypothesis (an asynchronous request is never completed by the runtime).
+- Impact: the title cannot reach C4; the planned extension for it depends on this.
+- Payment condition: the compatibility expansion phase.
+- Owner: Senior C with the Runtime specialist. Status: scheduled (EPIC-015).
+
+### TD-008: Run-time compilation path unexercised
+
+- Area: engine, security. Severity: MEDIUM. Created: 2026-11-28.
+- Description: the fallback path for code first seen at run time was not exercised in spike S1. Its library cache, load rules and pauses are therefore unreviewed; the threat model lists proposed controls only.
+- Impact: unknown pauses and an unreviewed library-loading surface.
+- Payment condition: before the first build that may execute that path on a user's machine.
+- Owner: Security specialist and Compiler specialist. Status: open.
+
+### TD-009: Proposed resource limits unvalidated
+
+- Area: security. Severity: MEDIUM. Created: 2026-11-28.
+- Description: the memory, time and disk limits in the [threat model](../security/threat-model.md) are proposed numbers, not measured and not yet approved.
+- Impact: limits that are too tight break valid builds; too loose give no protection.
+- Payment condition: when the engine adapter's first implementation lands.
+- Owner: Senior B with the Security specialist. Status: open.
+
+### TD-010: Differential-test oracle not built
+
+- Area: tests. Severity: MEDIUM. Created: 2026-11-28.
+- Description: the oracle crate (`reforge-oracle`) is planned, not created. The reference emulator's interfaces give memory reads, savestates and graphics dumps only; no register view. Whether its main program has a real headless mode is unverified.
+- Impact: no automated comparison with a reference; compatibility levels rely on statistics and a person.
+- Payment condition: the oracle and differential harness epic.
+- Owner: Senior B. Status: scheduled (EPIC-014).
+
+### TD-011: Test tool maturity checks pending
+
+- Area: tests, tooling. Severity: LOW. Created: 2026-11-28.
+- Description: fuzzing, coverage, mutation, Miri, test-runner and benchmarking tools are named in the strategy but not adopted; each needs a maturity check and maintainer approval.
+- Impact: parser fuzzing and licence and advisory checks in CI wait on this.
+- Payment condition: the repository foundation stage for licence and advisory checks; the first parser epic for fuzzing.
+- Owner: Senior E. Status: scheduled (EPIC-001).
+
+### TD-012: Own-engine `unsafe` policy not written
+
+- Area: architecture. Severity: LOW. Created: 2026-11-28.
+- Description: all current crates forbid `unsafe`. A future own engine may need isolated, justified `unsafe`; the policy ADR is not written.
+- Impact: none now; it blocks the own-engine gate if left.
+- Payment condition: before the gate review of the own-engine phase.
+- Owner: Compiler specialist. Status: open.
+
+### TD-013: Public project name undecided
+
+- Area: docs, legal. Severity: LOW. Created: 2026-11-28.
+- Description: PS2-REFORGE is a codename. Crate names, binary names and data-directory names use it. Trademark questions are open.
+- Impact: renaming after a public release is expensive.
+- Payment condition: before the public platform phase.
+- Owner: Orchestrator with the maintainers. Status: open.
+
+## How to use this register
+
+1. Add an entry when you leave a known gap; a task that creates debt is not done until the entry exists.
+2. Review the register at every epic Done check and every release Ready check (see [definition of ready and done](definition-of-ready-done.md)).
+3. Mark an entry `resolved` with the commit; do not delete it.

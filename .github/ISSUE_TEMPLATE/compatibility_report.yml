@@ -1,0 +1,75 @@
+name: Compatibility report
+description: Report how a title behaves, using metadata only
+labels: ["compatibility"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Provide metadata only. Do not attach disc images, BIOS, saves, generated code, build output or disassembly.
+  - type: input
+    id: serial
+    attributes:
+      label: Disc serial
+      placeholder: SLUS-00000
+    validations:
+      required: true
+  - type: input
+    id: region
+    attributes:
+      label: Region
+      placeholder: NTSC-U, PAL, NTSC-J
+    validations:
+      required: true
+  - type: input
+    id: disc_version
+    attributes:
+      label: Disc version
+      description: The version from the disc's SYSTEM.CNF, as printed by the identify command.
+    validations:
+      required: true
+  - type: input
+    id: engine_commit
+    attributes:
+      label: Engine commit
+      description: The pinned engine commit used for the build.
+    validations:
+      required: true
+  - type: dropdown
+    id: level
+    attributes:
+      label: Compatibility level reached
+      options:
+        - C0 not tested
+        - C1 disc identified
+        - C2 executable analysed
+        - C3 recompilation completed
+        - C4 boots
+        - C5 menus work
+        - C6 gameplay started
+        - C7 gameplay stable
+        - C8 campaign completed
+        - C9 full compatibility
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Short log lines, the fraction of code executed through run-time fallback if known, and what you observed. Metadata only.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Operating system and GPU
+    validations:
+      required: true
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Confirmation
+      options:
+        - label: I own the game and made the image myself.
+          required: true
+        - label: I did not attach any disc image, BIOS, game asset, generated game code or disassembly.
+          required: true

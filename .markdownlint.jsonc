@@ -1,0 +1,10 @@
+{
+	"default": true,
+	// Long lines are normal in tables and evidence blocks.
+	"MD013": false,
+	"MD033": false,
+	// Agent and skill definition files start with front matter followed by prose, not a heading.
+	"MD041": false,
+	// Tables are written compactly; column alignment is not enforced.
+	"MD060": false
+}

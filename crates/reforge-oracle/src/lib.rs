@@ -10,6 +10,7 @@ mod error;
 #[cfg(feature = "test-support")]
 pub mod fake;
 pub mod harness;
+pub mod report;
 pub mod snapshot;
 pub mod source;
 pub mod transport;

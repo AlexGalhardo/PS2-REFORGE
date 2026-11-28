@@ -1,4 +1,26 @@
-//! Engine contract: the `Engine` trait and parsing of engine output.
+//! Engine contract of the recompilation platform.
+//!
+//! This crate owns everything specific to one recompilation engine so that callers never
+//! see its scripts, paths or output formats (SDD-030):
+//!
+//! - [`Engine`] is the contract: `reference`, `status`, `prepare`, `verify`, `build`, `run`.
+//!   Every operation takes a [`RunCtx`] with an event sink, a cancellation flag and an
+//!   offline switch, and returns exactly one outcome.
+//! - [`NativeRecompEngine`] drives the engine through its port script as a child process
+//!   with a scrubbed environment, no shell, capped output, wall-clock and log limits and
+//!   whole-tree termination on cancellation.
+//! - The user's disc image never reaches a child: only a [`PrivateDisc`] can carry a disc
+//!   path into a request.
+//! - [`EngineError`] carries the stable `RF-*` codes of SDD-000.
+//! - Builds write `build-manifest.json` (SDD-000 section 11.5, with the additions of the
+//!   epic decision D-3).
+//!
+//! Limits of the safe default: tree termination uses the system `taskkill` or `kill`, so a
+//! crash of the host process can leave children running (no Windows job object, no memory
+//! limits; roadmap blocker B-6). The `test-support` feature adds a fake engine root, a fake
+//! launcher and the conformance suite for tests.
+
+#![deny(missing_docs)]
 
 #[cfg(feature = "test-support")]
 pub mod conformance;

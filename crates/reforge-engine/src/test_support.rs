@@ -26,6 +26,14 @@ use crate::types::{
 /// Commit of the synthetic pin.
 pub const FAKE_COMMIT: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
 
+fn snapshot_archive() -> Vec<u8> {
+	fake_archive(&[("scripts/port.sh", "# placeholder")])
+}
+
+fn toolchain_archive() -> Vec<u8> {
+	fake_archive(&[("bin/bash", "bash")])
+}
+
 /// Event sink that stores every event.
 #[derive(Default)]
 pub struct CollectingSink {
@@ -68,6 +76,8 @@ pub struct FakeEngineRoot {
 	pub pin: EnginePin,
 	/// Private disc copy, sealed and adopted.
 	pub disc: PrivateDisc,
+	/// Directory holding the synthetic archives the pin describes (`fork.tar`, `toolchain.zip`).
+	pub artifacts: PathBuf,
 	/// The user's original image, which no child may ever receive.
 	pub original: PathBuf,
 	/// Game used by the requests.
@@ -118,6 +128,12 @@ impl FakeEngineRoot {
 		seal_read_only(&copy)?;
 		let disc = PrivateDisc::adopt(&cache_disc, &copy, &sha)?;
 
+		let artifacts = base.join("artifacts");
+		fs::create_dir_all(&artifacts).map_err(|e| io("artifacts", &e))?;
+		fs::write(artifacts.join("fork.tar"), snapshot_archive())
+			.map_err(|e| io("fork.tar", &e))?;
+		fs::write(artifacts.join("toolchain.zip"), toolchain_archive())
+			.map_err(|e| io("toolchain.zip", &e))?;
 		let pins = PinSet::from_toml(&format!(
 			r#"
 schema_version = 1
@@ -138,8 +154,8 @@ file = "toolchain.zip"
 sha256 = "{}"
 size_bytes = 0
 "#,
-			sha256_hex(b"snapshot"),
-			sha256_hex(b"toolchain")
+			sha256_hex(&snapshot_archive()),
+			sha256_hex(&toolchain_archive())
 		))?;
 		let pin = pins.lookup("native-recomp", FAKE_COMMIT)?.clone();
 		write_record(
@@ -149,7 +165,7 @@ size_bytes = 0
 				engine_ref: EngineRefRecord::of(&pin.engine_ref()?),
 				prepared_at: now_rfc3339(),
 				snapshot: SnapshotRecord {
-					sha256: sha256_hex(b"snapshot"),
+					sha256: sha256_hex(&snapshot_archive()),
 					tree: scan_tree(&engine_root)?,
 				},
 				toolchain: Vec::new(),
@@ -163,6 +179,7 @@ size_bytes = 0
 			dirs,
 			pin,
 			disc,
+			artifacts,
 			original,
 			game_id,
 			build_id,

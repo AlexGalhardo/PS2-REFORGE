@@ -6,7 +6,7 @@
   "engine": {
     "kind": "native-recomp",
     "commit": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
-    "toolchain_manifest_sha256": "c8a246a5788a12348e6807e43fb8c95291050187c3086294b8c0f426323b5a29"
+    "toolchain_manifest_sha256": "499d8e9e363589b022df7499486e44df0eb7705c68a2091dff9b4f481190d07b"
   },
   "engine_contract_version": 1,
   "host": { "os": "<os>", "arch": "<arch>" },

@@ -122,3 +122,37 @@ jobs:
           path: dist/
           retention-days: 7
           if-no-files-found: error
+
+  installer:
+    name: installer (built and tested on the runner, not a release asset)
+    needs: package
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-check-dist
+          path: dist
+      - name: Read the workspace version
+        shell: bash
+        run: |
+          version=$(python -I -c "import re, tomllib; v = tomllib.load(open('Cargo.toml', 'rb'))['workspace']['package']['version']; assert re.fullmatch(r'[0-9]+[.][0-9]+[.][0-9]+', v), 'bad version'; print(v)")
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Build the installer (pinned Inno Setup, hash verified before use)
+        shell: bash
+        run: python -I tools/release/build_installer.py build --zip "dist/ps2-reforge-$VERSION-windows-x64-portable.zip" --work "$RUNNER_TEMP/installer-work" --out installer-out
+      - name: Install, compare with the payload and uninstall on the runner
+        shell: bash
+        run: python -I tools/release/verify_installer.py --setup "installer-out/ps2-reforge-$VERSION-windows-x64-setup.exe" --payload "$RUNNER_TEMP/installer-work/payload/ps2-reforge-$VERSION" --work "$RUNNER_TEMP/installer-verify"
+      - name: Upload the verified installer (7 days, not a release asset)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-check-installer
+          path: installer-out/
+          retention-days: 7
+          if-no-files-found: error

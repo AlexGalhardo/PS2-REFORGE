@@ -1,0 +1,18 @@
+# The one Inno Setup download the release tooling may use (ADR-0011, accepted).
+# Never a floating URL: build_installer.py verifies size and SHA-256 before any
+# use. A change here needs a new review of the vendor licence and a new hash.
+
+[inno_setup]
+version = "7.1.1"
+file = "innosetup-7.1.1-x64.exe"
+url = "https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe"
+size = 14336568
+sha256 = "8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0"
+licence_sha256 = "2e5346868c2a18434489824e11d65c3031620f792fefc415d05f19cd441abf5c"
+observed = "2026-11-28"
+# Hosts the download may come from, including the GitHub release redirect.
+allowed_hosts = ["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"]
+
+[app]
+# Fixed forever: Windows identifies the installed program (and its uninstall entry) by it.
+app_id = "3AF4C536-AEEC-4132-9540-818975A2C133"

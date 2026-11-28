@@ -1,0 +1,24 @@
+PS2-REFORGE installer
+
+This installs PS2-REFORGE for your user account only. It does not need
+administrator rights and does not ask for them. Everything is installed under
+the folder shown on the next page and a Start menu entry is added. Uninstalling
+removes only the files this installer wrote.
+
+Your data (settings, library, saves and caches) lives in a separate folder,
+%LOCALAPPDATA%\ps2-reforge by default. This installer never creates, changes or
+removes it, and neither does the uninstaller. Delete that folder yourself if
+you want the data gone.
+
+Unsigned: this installer and the programs in it are not code-signed. Windows
+SmartScreen or security software may warn you. Compare the SHA-256 of the
+installer with the SHA256SUMS file of the release before running it.
+
+The first use of the recompilation engine downloads its toolchain and checks
+every file by SHA-256; that download is not part of this installer. Automatic
+updates are not available for an installed copy; install a newer release to
+update it.
+
+No game data is included. You supply your own legally obtained disc image.
+
+PS2-REFORGE is not affiliated with, endorsed by or sponsored by Sony Interactive Entertainment, any game publisher, or the owner of any console, game or emulator, and it uses no product name or mark as its own.

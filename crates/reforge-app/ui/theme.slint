@@ -1,0 +1,16 @@
+import "fonts/Inter-Regular.ttf";
+import "fonts/Inter-Medium.ttf";
+import "fonts/Inter-SemiBold.ttf";
+import "fonts/LiberationMono-Regular.ttf";
+
+export { Palette, ThemeMode } from "tokens/colors.slint";
+export { Metrics } from "tokens/metrics.slint";
+export { Type } from "tokens/typography.slint";
+export { Motion } from "tokens/motion.slint";
+
+// Every interactive component reports here when it takes focus, so tests and the focus
+// restore logic can ask who owns the focus (the testing backend cannot query it).
+export global Focus {
+	in-out property <string> current;
+	in-out property <int> changes;
+}

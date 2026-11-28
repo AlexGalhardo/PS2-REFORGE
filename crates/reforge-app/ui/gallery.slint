@@ -1,0 +1,77 @@
+import { Palette, Metrics, Type } from "theme.slint";
+import { Button, ButtonVariant } from "components/button.slint";
+import { Tag, TagTone } from "components/tag.slint";
+import { CBadge, BadgeSize } from "components/cbadge.slint";
+import { ProgressBar } from "components/progress-bar.slint";
+import { Toggle } from "components/toggle.slint";
+import { SearchField } from "components/search-field.slint";
+import { NavItem } from "components/nav-item.slint";
+import { Tab } from "components/tab.slint";
+
+// Every component in every state, for the component tests (never shown in the application).
+export component Gallery inherits Window {
+	background: Palette.bg-base;
+	preferred-width: Metrics.window-width;
+	preferred-height: Metrics.window-height;
+	in-out property <int> clicks;
+	VerticalLayout {
+		padding: Metrics.space-4;
+		spacing: Metrics.space-3;
+		HorizontalLayout {
+			spacing: Metrics.space-2;
+			Button { text: @tr("Gallery primary"); variant: ButtonVariant.primary; clicked => { root.clicks += 1; } }
+			Button { text: @tr("Gallery secondary"); variant: ButtonVariant.secondary; clicked => { root.clicks += 1; } }
+			Button { text: @tr("Gallery ghost"); variant: ButtonVariant.ghost; clicked => { root.clicks += 1; } }
+			Button { text: @tr("Gallery danger"); variant: ButtonVariant.danger; clicked => { root.clicks += 1; } }
+			Button { text: @tr("Gallery disabled"); enabled: false; clicked => { root.clicks += 100; } }
+		}
+		HorizontalLayout {
+			spacing: Metrics.space-2;
+			Tag { text: @tr("neutral"); tone: TagTone.neutral; }
+			Tag { text: @tr("info"); tone: TagTone.info; }
+			Tag { text: @tr("success"); tone: TagTone.success; }
+			Tag { text: @tr("warning"); tone: TagTone.warning; }
+			Tag { text: @tr("danger"); tone: TagTone.danger; }
+		}
+		HorizontalLayout {
+			spacing: Metrics.space-2;
+			CBadge { level: 0; }
+			CBadge { level: 1; }
+			CBadge { level: 2; }
+			CBadge { level: 3; }
+			CBadge { level: 4; }
+			CBadge { level: 5; }
+			CBadge { level: 6; }
+			CBadge { level: 7; }
+			CBadge { level: 8; }
+			CBadge { level: 9; }
+		}
+		HorizontalLayout {
+			spacing: Metrics.space-2;
+			CBadge { level: 3; size: BadgeSize.sm; }
+			CBadge { level: 9; size: BadgeSize.sm; }
+		}
+		ProgressBar { value: 0.4; }
+		ProgressBar { indeterminate: true; }
+		HorizontalLayout {
+			spacing: Metrics.space-4;
+			Toggle { text: @tr("Gallery toggle off"); }
+			Toggle { text: @tr("Gallery toggle on"); checked: true; }
+			Toggle { text: @tr("Gallery toggle disabled"); enabled: false; }
+		}
+		SearchField { placeholder: @tr("Gallery search"); shortcut: @tr("/"); }
+		SearchField { placeholder: @tr("Gallery search disabled"); enabled: false; }
+		HorizontalLayout {
+			spacing: Metrics.space-2;
+			NavItem { text: @tr("Gallery nav"); glyph: @tr("#"); count: @tr("3"); }
+			NavItem { text: @tr("Gallery nav selected"); selected: true; }
+			NavItem { text: @tr("Gallery nav disabled"); enabled: false; }
+		}
+		HorizontalLayout {
+			spacing: Metrics.space-2;
+			Tab { text: @tr("Gallery tab"); }
+			Tab { text: @tr("Gallery tab selected"); selected: true; }
+			Tab { text: @tr("Gallery tab disabled"); enabled: false; }
+		}
+	}
+}

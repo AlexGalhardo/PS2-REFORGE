@@ -1,4 +1,9 @@
+import { Palette, Metrics, Motion, Focus } from "theme.slint";
+export { Gallery } from "gallery.slint";
+export { Palette, ThemeMode, Metrics, Motion, Focus, Type } from "theme.slint";
+
 export component AppWindow inherits Window {
 	title: "PS2 REFORGE";
-	Text { text: @tr("PS2 REFORGE"); }
+	background: Palette.bg-base;
+	Text { text: @tr("PS2 REFORGE"); color: Palette.text-primary; }
 }

@@ -1,0 +1,82 @@
+import { Palette, Metrics, Type, Focus } from "../theme.slint";
+import { FocusRing } from "focus-ring.slint";
+
+export component SearchField inherits Rectangle {
+	in property <string> placeholder;
+	in property <string> shortcut;
+	in property <bool> enabled: true;
+	in-out property <string> text <=> input.text;
+	callback edited(string);
+	callback accepted(string);
+	public function grab-focus() {
+		input.focus();
+	}
+	out property <bool> has-focus: input.has-focus;
+	height: Metrics.size-control-height;
+	background: root.enabled ? Palette.surface-default : Palette.surface-sunken;
+	border-radius: Metrics.radius-md;
+	border-width: Metrics.border-width;
+	border-color: root.enabled ? Palette.border-strong : Palette.border-subtle;
+	accessible-role: AccessibleRole.text-input;
+	accessible-label: root.placeholder;
+	accessible-placeholder-text: root.placeholder;
+	accessible-value: input.text;
+	accessible-enabled: root.enabled;
+	HorizontalLayout {
+		padding-left: Metrics.space-3;
+		padding-right: Metrics.space-3;
+		spacing: Metrics.space-2;
+		Rectangle {
+			input := TextInput {
+				enabled: root.enabled;
+				width: parent.width;
+				y: (parent.height - self.height) / 2;
+				color: Palette.text-primary;
+				font-family: Type.body-family;
+				font-size: Type.body-size;
+				single-line: true;
+				accessible-role: AccessibleRole.none;
+				selection-background-color: Palette.surface-selected;
+				selection-foreground-color: Palette.text-primary;
+				edited => {
+					root.edited(self.text);
+				}
+				accepted => {
+					root.accepted(self.text);
+				}
+				changed has-focus => {
+					if (self.has-focus) {
+						Focus.current = root.placeholder;
+						Focus.changes += 1;
+					}
+				}
+				key-pressed(event) => {
+					if (event.text == Key.Escape && self.text != "") {
+						self.text = "";
+						root.edited("");
+						return accept;
+					}
+					return reject;
+				}
+			}
+			Text {
+				visible: input.text == "";
+				text: root.placeholder;
+				color: Palette.text-muted;
+				vertical-alignment: center;
+				font-family: Type.body-family;
+				font-size: Type.body-size;
+			}
+		}
+		Text {
+			text: root.shortcut;
+			color: Palette.text-muted;
+			vertical-alignment: center;
+			font-family: Type.mono-family;
+			font-size: Type.caption-size;
+		}
+	}
+	FocusRing {
+		active: input.has-focus && root.enabled;
+	}
+}

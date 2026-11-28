@@ -1,0 +1,88 @@
+import { Palette, Metrics, Type, Motion, Focus } from "../theme.slint";
+import { FocusRing } from "focus-ring.slint";
+
+export component NavItem inherits Rectangle {
+	in property <string> text;
+	in property <string> glyph;
+	in property <string> count;
+	in property <bool> selected;
+	in property <bool> enabled: true;
+	callback clicked();
+	public function grab-focus() {
+		fs.focus();
+	}
+	out property <bool> has-focus: fs.has-focus;
+	height: Metrics.size-control-height;
+	background: root.selected ? Palette.surface-selected : ta.pressed ? Palette.surface-pressed : ta.has-hover && root.enabled ? Palette.surface-hover : transparent;
+	border-radius: Metrics.radius-md;
+	accessible-role: AccessibleRole.tab;
+	accessible-label: root.text;
+	accessible-item-selectable: true;
+	accessible-item-selected: root.selected;
+	accessible-enabled: root.enabled;
+	accessible-action-default => {
+		if (root.enabled) {
+			root.clicked();
+		}
+	}
+	animate background { duration: Motion.duration-fast; }
+	HorizontalLayout {
+		padding-left: Metrics.space-3;
+		padding-right: Metrics.space-3;
+		spacing: Metrics.space-2;
+		Text {
+			accessible-role: AccessibleRole.none;
+			text: root.glyph;
+			width: Metrics.space-5;
+			color: root.enabled ? Palette.text-secondary : Palette.text-disabled;
+			vertical-alignment: center;
+			font-family: Type.body-family;
+			font-size: Type.body-size;
+		}
+		Text {
+			accessible-role: AccessibleRole.none;
+			text: root.text;
+			horizontal-stretch: 1;
+			color: !root.enabled ? Palette.text-disabled : root.selected ? Palette.text-primary : Palette.text-secondary;
+			vertical-alignment: center;
+			font-family: Type.body-family;
+			font-weight: root.selected ? Type.body-strong-weight : Type.body-weight;
+			font-size: Type.body-size;
+			overflow: elide;
+		}
+		Text {
+			accessible-role: AccessibleRole.none;
+			text: root.count;
+			color: Palette.text-muted;
+			vertical-alignment: center;
+			font-family: Type.caption-family;
+			font-size: Type.caption-size;
+		}
+	}
+	ta := TouchArea {
+		enabled: root.enabled;
+		clicked => {
+			fs.focus();
+			root.clicked();
+		}
+	}
+	fs := FocusScope {
+		enabled: root.enabled;
+		changed has-focus => {
+			if (self.has-focus) {
+				Focus.current = root.text;
+				Focus.changes += 1;
+			}
+		}
+		key-pressed(event) => {
+			if (root.enabled && (event.text == Key.Return || event.text == " ")) {
+				root.clicked();
+				return accept;
+			}
+			return reject;
+		}
+	}
+	FocusRing {
+		active: fs.has-focus && root.enabled;
+	}
+}

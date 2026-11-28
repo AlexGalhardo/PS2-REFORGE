@@ -49,8 +49,115 @@ fn create_artifacts(game: &str) -> std::io::Result<()> {
 	)
 }
 
+/// Behaviour switch of the fake set-up scripts: the snapshot of the test carries a file
+/// `fake-script-mode` (absent means success).
+fn script_mode() -> String {
+	std::fs::read_to_string("fake-script-mode")
+		.unwrap_or_default()
+		.trim()
+		.to_owned()
+}
+
+/// Stands in for `powershell.exe ... -File scripts\portable.ps1 -Dir <dir> ...`: records its
+/// arguments and writes the markers and probe files named by `fake-portable-plan.txt`
+/// (`name|marker text|probe path` per line).
+fn fake_portable(args: &[String]) -> ExitCode {
+	if std::fs::write("portable-args.txt", args.join("\n")).is_err() {
+		return ExitCode::from(9);
+	}
+	let mode = script_mode();
+	if mode == "fail-portable" {
+		eprintln!("portable script failed");
+		return ExitCode::from(1);
+	}
+	let Some(dir) = args
+		.iter()
+		.position(|a| a == "-Dir")
+		.and_then(|i| args.get(i + 1))
+	else {
+		return ExitCode::from(8);
+	};
+	let plan = std::fs::read_to_string("fake-portable-plan.txt").unwrap_or_default();
+	println!("@app download 10 100");
+	for line in plan.split(';') {
+		let mut parts = line.splitn(3, '|');
+		let (Some(name), Some(stamp), Some(probe)) = (parts.next(), parts.next(), parts.next())
+		else {
+			continue;
+		};
+		if mode == format!("skip-marker:{name}") {
+			continue;
+		}
+		let folder = std::path::Path::new(dir).join(name);
+		let probe_path = probe
+			.split('/')
+			.fold(folder.clone(), |p, part| p.join(part));
+		if let Some(parent) = probe_path.parent() {
+			let _ = std::fs::create_dir_all(parent);
+		}
+		if std::fs::write(&probe_path, "fake program").is_err()
+			|| std::fs::write(folder.join(".installed"), stamp).is_err()
+		{
+			return ExitCode::from(7);
+		}
+	}
+	println!("@app download 100 100");
+	ExitCode::SUCCESS
+}
+
+/// Stands in for `bash scripts/setup.sh --native-only`: records its arguments and the seeded
+/// downloads it can see, then creates the translator tools and library files.
+fn fake_setup(args: &[String]) -> ExitCode {
+	let seeded = std::fs::read_dir("downloads").map_or(0, Iterator::count);
+	if std::fs::write(
+		"setup-args.txt",
+		format!("{}\nseeded={seeded}", args.join("\n")),
+	)
+	.is_err()
+	{
+		return ExitCode::from(9);
+	}
+	let mode = script_mode();
+	if mode == "fail-setup" {
+		eprintln!("setup script failed");
+		return ExitCode::from(1);
+	}
+	if let Some(file) = mode.strip_prefix("replace-seed:") {
+		let _ = std::fs::write(std::path::Path::new("downloads").join(file), "replaced");
+	}
+	let suffix = std::env::consts::EXE_SUFFIX;
+	let mut files = vec![
+		format!("build/tools/eerecomp{suffix}"),
+		format!("build/tools/vurecomp{suffix}"),
+	];
+	if mode != "skip-libraries" {
+		files.extend([
+			"third_party/wgpu-native/lib/libwgpu_native.a".to_owned(),
+			"third_party/sdl2/lib/libSDL2.dll.a".to_owned(),
+			"third_party/dxc/dxcompiler.dll".to_owned(),
+		]);
+	}
+	for file in files {
+		let path = std::path::Path::new(&file);
+		if let Some(parent) = path.parent() {
+			let _ = std::fs::create_dir_all(parent);
+		}
+		if std::fs::write(path, "fake output").is_err() {
+			return ExitCode::from(7);
+		}
+	}
+	println!("== ready");
+	ExitCode::SUCCESS
+}
+
 #[expect(clippy::too_many_lines, reason = "one match arm per fake mode")]
 fn main() -> ExitCode {
+	let all: Vec<String> = std::env::args().skip(1).collect();
+	match all.first().map(String::as_str) {
+		Some("-NoProfile") => return fake_portable(&all),
+		Some("scripts/setup.sh") => return fake_setup(&all),
+		_ => {}
+	}
 	let mut args = std::env::args().skip(1);
 	let mode = args.next().unwrap_or_default();
 	match mode.as_str() {

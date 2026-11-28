@@ -1,31 +1,23 @@
 //! Script-driven `prepare`: nine archives are verified, then seeded for the engine's scripts.
 #![expect(clippy::unwrap_used, reason = "test helpers outside #[test] functions")]
 
-use std::fmt::Write as _;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use reforge_engine::test_support::{CollectingSink, DirExtractor, fake_archive, sha256_hex};
+use reforge_engine::test_support::DirExtractor;
 use reforge_engine::{
-	ArtifactSource, CurlSource, EngineDirs, EngineError, EngineEvent, EngineState, Extractor,
-	FileSource, NativeRecompEngine, PinSet, PinnedArchive, PortScriptLauncher, PrepareRequest,
-	RunCtx, SetupScripts,
+	ArtifactSource, CurlSource, EngineError, EngineEvent, EngineState, FileSource,
+	NativeRecompEngine, PinSet, PinnedArchive, PortScriptLauncher, SetupScripts,
 };
 
-const COMMIT: &str = "955a125621343c5dfbb08d3e9724fea4d6bfb299";
-const NAMES: [&str; 9] = [
-	"llvm-mingw",
-	"cmake",
-	"ninja",
-	"python",
-	"mingit",
-	"busybox",
-	"wgpu-native",
-	"sdl2",
-	"dxc",
-];
+#[path = "support/script_world.rs"]
+#[allow(dead_code, reason = "shared by the script-driven prepare tests")]
+mod script_world;
+use script_world::{
+	COMMIT, CountingExtractor, NAMES, World, archive_bytes, file_of, prepare, world,
+};
 
 struct NetworkLike(FileSource, Arc<AtomicUsize>);
 
@@ -45,135 +37,26 @@ impl ArtifactSource for NetworkLike {
 	}
 }
 
-struct CountingExtractor(DirExtractor, Arc<AtomicUsize>);
-
-impl Extractor for CountingExtractor {
-	fn list(&self, archive: &Path, cancel: &AtomicBool) -> Result<Vec<String>, EngineError> {
-		self.0.list(archive, cancel)
-	}
-	fn extract(&self, archive: &Path, dest: &Path, cancel: &AtomicBool) -> Result<(), EngineError> {
-		self.1.fetch_add(1, Ordering::SeqCst);
-		self.0.extract(archive, dest, cancel)
-	}
-}
-
-fn archive_bytes(name: &str) -> Vec<u8> {
-	format!("synthetic archive of {name}\n")
-		.repeat(8)
-		.into_bytes()
-}
-
-fn file_of(name: &str) -> String {
-	format!("{name}.zip")
-}
-
-struct World {
-	_dir: tempfile::TempDir,
-	dirs: EngineDirs,
-	artifacts: PathBuf,
-	pins: PinSet,
-	fetches: Arc<AtomicUsize>,
-	extracts: Arc<AtomicUsize>,
-}
-
-fn world() -> World {
-	let dir = tempfile::tempdir().unwrap();
-	let data = dir.path().join("data dir \u{e9}");
-	let artifacts = dir.path().join("artifacts");
-	fs::create_dir_all(&artifacts).unwrap();
-	let snapshot = fake_archive(&[
-		("ps2-reforge-engine-955a125/scripts/port.sh", "# script"),
-		("ps2-reforge-engine-955a125/README.md", "hello"),
-	]);
-	fs::write(artifacts.join("snapshot.tar"), &snapshot).unwrap();
-	let mut text = format!(
-		r#"
-schema_version = 1
-
-[[pins]]
-kind = "native-recomp"
-commit = "{COMMIT}"
-
-[pins.snapshot]
-name = "ps2-reforge-engine"
-file = "snapshot.tar"
-sha256 = "{}"
-size_bytes = {}
-"#,
-		sha256_hex(&snapshot),
-		snapshot.len()
-	);
-	for (i, name) in NAMES.iter().enumerate() {
-		let bytes = archive_bytes(name);
-		fs::write(artifacts.join(file_of(name)), &bytes).unwrap();
-		let stage = if i < 6 { "portable" } else { "setup" };
-		write!(
-			text,
-			"\n[[pins.toolchain.windows]]\nname = \"{name}\"\nfile = \"{}\"\nsha256 = \"{}\"\nsize_bytes = {}\nstage = \"{stage}\"\n",
-			file_of(name),
-			sha256_hex(&bytes),
-			bytes.len()
-		)
-		.unwrap();
-	}
-	let dirs = EngineDirs {
-		engine_root: data.join("engine").join("955a12562134"),
-		builds_root: data.join("builds").join("SCUS-97481"),
-		cache_root: data.join("cache"),
-		logs_root: data.join("logs"),
-	};
-	World {
-		_dir: dir,
-		dirs,
-		artifacts,
-		pins: PinSet::from_toml(&text).unwrap(),
-		fetches: Arc::new(AtomicUsize::new(0)),
-		extracts: Arc::new(AtomicUsize::new(0)),
-	}
-}
-
-fn engine(w: &World, network: bool) -> NativeRecompEngine {
+fn network_engine(w: &World, fetches: &Arc<AtomicUsize>) -> NativeRecompEngine {
 	let pin = w.pins.lookup("native-recomp", COMMIT).unwrap().clone();
-	let files = FileSource::new(w.artifacts.clone());
-	let source: Box<dyn ArtifactSource> = if network {
-		Box::new(NetworkLike(files, w.fetches.clone()))
-	} else {
-		Box::new(files)
-	};
-	let program = PathBuf::from(env!("CARGO_BIN_EXE_reforge-fake-engine"));
+	let program = script_world::fake_program();
 	NativeRecompEngine::with_parts(
 		pin,
 		Box::new(PortScriptLauncher::in_toolchain()),
-		source,
+		Box::new(NetworkLike(
+			FileSource::new(w.artifacts.clone()),
+			fetches.clone(),
+		)),
 		Box::new(CountingExtractor(DirExtractor, w.extracts.clone())),
 	)
 	.unwrap()
 	.with_scripts(SetupScripts::new(program.clone(), Some(program)))
 }
 
-fn prepare(
-	e: &NativeRecompEngine,
-	w: &World,
-	offline: bool,
-) -> (
-	Result<reforge_engine::EngineStatus, EngineError>,
-	Vec<EngineEvent>,
-) {
-	let sink = CollectingSink::new();
-	let cancel = AtomicBool::new(false);
-	let mut ctx = RunCtx {
-		sink: &sink,
-		cancel: &cancel,
-		offline,
-	};
-	let result = e.prepare(&PrepareRequest { offline }, &w.dirs, &mut ctx);
-	(result, sink.events())
-}
-
 #[test]
 fn nine_verified_archives_are_seeded_for_the_scripts() {
-	let w = world();
-	let e = engine(&w, false);
+	let w = world("");
+	let e = script_world::engine(&w);
 	let (result, events) = prepare(&e, &w, false);
 	assert_eq!(result.unwrap().state, EngineState::Prepared);
 	let seed = w.dirs.engine_root.join("downloads");
@@ -194,12 +77,12 @@ fn nine_verified_archives_are_seeded_for_the_scripts() {
 #[test]
 fn a_corrupted_archive_is_refused_before_anything_is_unpacked_for_each_of_the_nine() {
 	for name in NAMES {
-		let w = world();
+		let w = world("");
 		let path = w.artifacts.join(file_of(name));
 		let mut bytes = fs::read(&path).unwrap();
 		bytes[0] ^= 0xff;
 		fs::write(&path, &bytes).unwrap();
-		let e = engine(&w, false);
+		let e = script_world::engine(&w);
 		let (result, events) = prepare(&e, &w, false);
 		let err = result.unwrap_err();
 		assert_eq!(err.code(), Some("RF-ENGINE-002"), "{name}");
@@ -219,11 +102,11 @@ fn a_corrupted_archive_is_refused_before_anything_is_unpacked_for_each_of_the_ni
 
 #[test]
 fn a_truncated_archive_is_refused_by_size() {
-	let w = world();
+	let w = world("");
 	let path = w.artifacts.join(file_of("dxc"));
 	let bytes = fs::read(&path).unwrap();
 	fs::write(&path, &bytes[..bytes.len() - 1]).unwrap();
-	let e = engine(&w, false);
+	let e = script_world::engine(&w);
 	let (result, _) = prepare(&e, &w, false);
 	assert_eq!(result.unwrap_err().code(), Some("RF-ENGINE-002"));
 	assert!(!w.dirs.engine_root.exists());
@@ -231,11 +114,12 @@ fn a_truncated_archive_is_refused_by_size() {
 
 #[test]
 fn offline_with_an_empty_cache_fails_with_rf_net_001() {
-	let w = world();
-	let e = engine(&w, true);
+	let w = world("");
+	let fetches = Arc::new(AtomicUsize::new(0));
+	let e = network_engine(&w, &fetches);
 	let (result, events) = prepare(&e, &w, true);
 	assert_eq!(result.unwrap_err().code(), Some("RF-NET-001"));
-	assert_eq!(w.fetches.load(Ordering::SeqCst), 0);
+	assert_eq!(fetches.load(Ordering::SeqCst), 0);
 	assert_eq!(events.len(), 0);
 	assert!(!w.dirs.engine_root.exists());
 }

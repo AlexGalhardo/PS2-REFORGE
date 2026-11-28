@@ -3,6 +3,7 @@
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 
 use crate::contract::RunCtx;
 use crate::error::EngineError;
@@ -17,7 +18,8 @@ use crate::prepared::{
 	EngineRefRecord, PreparedRecord, SEED_DIR, SnapshotRecord, ToolchainRecord, scan_tree,
 	verify_tree, write_record,
 };
-use crate::types::{EngineDirs, EngineState, EngineStatus, PrepareRequest};
+use crate::process::{LogOverflow, ProcessSpec, SuperviseError, Supervision, supervise};
+use crate::types::{EngineDirs, EngineState, EngineStatus, PrepareRequest, ProcessLimits};
 
 fn check_cancel(ctx: &RunCtx<'_>) -> Result<(), EngineError> {
 	if ctx.cancel.load(Ordering::SeqCst) {
@@ -399,7 +401,7 @@ impl NativeRecompEngine {
 	/// Script-driven preparation, after every archive was obtained and verified.
 	fn prepare_with_scripts(
 		&self,
-		_scripts: &SetupScripts,
+		scripts: &SetupScripts,
 		local: &[PathBuf],
 		toolchain: &[PinnedArchive],
 		partial: &Path,
@@ -415,6 +417,8 @@ impl NativeRecompEngine {
 				return Err(e);
 			}
 		};
+		// The scripts run in the final location: toolchain folders hold absolute paths.
+		// Without a record the directory reports `Partial`, and the next prepare replaces it.
 		remove_if_present(&dirs.engine_root)?;
 		fs::rename(partial, &dirs.engine_root)
 			.map_err(|e| EngineError::io("publishing the engine directory", &e))?;
@@ -422,6 +426,10 @@ impl NativeRecompEngine {
 			.iter()
 			.map(script_record)
 			.collect::<Result<Vec<_>, _>>()?;
+		check_cancel(ctx)?;
+		let spec = scripts.portable_spec(&dirs.engine_root, &script_scratch(dirs, "portable"));
+		run_script(&spec, "engine-portable.log", dirs, ctx, EngineError::Unpack)?;
+		check_portable_install(&dirs.engine_root, toolchain)?;
 		let record = PreparedRecord {
 			schema_version: 1,
 			engine_ref: EngineRefRecord::of(&self.engine_ref),
@@ -436,4 +444,100 @@ impl NativeRecompEngine {
 		write_record(&dirs.engine_root, &record)?;
 		self.status(dirs)
 	}
+}
+
+fn script_scratch(dirs: &EngineDirs, name: &str) -> PathBuf {
+	dirs.cache_root
+		.join("scratch")
+		.join(format!("prepare-{name}"))
+}
+
+/// Parses `@app download <done> <total>`, the progress line of `portable.ps1 -ForApp`.
+fn parse_progress(line: &str) -> Option<(u64, u64)> {
+	let mut parts = line.strip_prefix("@app download ")?.split_whitespace();
+	let done = parts.next()?.parse().ok()?;
+	let total = parts.next()?.parse().ok()?;
+	Some((done, total))
+}
+
+/// Runs one engine script as a supervised child. The merged output goes to `log_name` in the
+/// logs folder and is kept; `fail` maps a non-zero exit to the error of the step.
+fn run_script(
+	spec: &ProcessSpec,
+	log_name: &str,
+	dirs: &EngineDirs,
+	ctx: &mut RunCtx<'_>,
+	fail: fn(String) -> EngineError,
+) -> Result<(), EngineError> {
+	fs::create_dir_all(&dirs.logs_root)
+		.map_err(|e| EngineError::io("creating the logs folder", &e))?;
+	let log_path = dirs.logs_root.join(log_name);
+	let sup = Supervision {
+		limits: ProcessLimits {
+			wall_clock: Duration::from_hours(2),
+			..ProcessLimits::default()
+		},
+		log_path: Some(&log_path),
+		cancel: ctx.cancel,
+		overflow: LogOverflow::Truncate,
+		pid_record: None,
+	};
+	let sink = ctx.sink;
+	let result = supervise(spec, &sup, &mut |_| {}, &mut |_stream, line| {
+		if let Some((bytes_done, bytes_total)) = parse_progress(line) {
+			sink.emit(EngineEvent::DownloadProgress {
+				item: "toolchain".into(),
+				bytes_done,
+				bytes_total,
+			});
+		}
+	});
+	let _ = fs::remove_dir_all(&spec.scratch);
+	match result {
+		Ok(out) if out.exit_code == Some(0) => Ok(()),
+		Ok(out) => Err(fail(match out.exit_code {
+			Some(c) => format!("{log_name}: the script exited with code {c}; see the log"),
+			None => format!("{log_name}: the script was terminated by a signal; see the log"),
+		})),
+		Err(SuperviseError::Cancelled) => Err(EngineError::Cancelled),
+		Err(e @ (SuperviseError::WallClock(_) | SuperviseError::LogBudget(_))) => {
+			Err(EngineError::LimitExceeded(e.to_string()))
+		}
+		Err(e) => Err(fail(format!("{log_name}: {e}"))),
+	}
+}
+
+/// Checks the six markers and probe files `portable.ps1` leaves for the pinned archives.
+fn check_portable_install(
+	engine_root: &Path,
+	toolchain: &[PinnedArchive],
+) -> Result<(), EngineError> {
+	let base = crate::launcher::portable_dir(engine_root);
+	for archive in toolchain
+		.iter()
+		.filter(|a| a.stage == ArchiveStage::Portable)
+	{
+		let (_, probe) = PORTABLE_PROBES
+			.iter()
+			.find(|(name, _)| *name == archive.name)
+			.ok_or_else(|| {
+				EngineError::Unpack(format!("no install check is known for {}", archive.name))
+			})?;
+		let folder = base.join(&archive.name);
+		let stamp = fs::read_to_string(folder.join(".installed")).unwrap_or_default();
+		if !stamp.trim().starts_with(&archive.sha256) {
+			return Err(EngineError::Unpack(format!(
+				"{} was not installed: its marker is missing or names another archive",
+				archive.name
+			)));
+		}
+		let probe_path = probe.split('/').fold(folder, |p, part| p.join(part));
+		if !probe_path.is_file() {
+			return Err(EngineError::Unpack(format!(
+				"{} was not installed: its program is missing",
+				archive.name
+			)));
+		}
+	}
+	Ok(())
 }

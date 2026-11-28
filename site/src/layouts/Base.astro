@@ -9,7 +9,6 @@ import { getNavGroups } from "@/lib/navigation";
 import { ui } from "@/lib/ui-text";
 import { site, withBase } from "@/lib/site";
 import { withTrailingSlash } from "@/lib/trailing-slash";
-import Footer from "@/components/Footer.astro";
 
 interface Props {
 	title: string;
@@ -64,6 +63,5 @@ const canonicalUrl = new URL(withBase(withTrailingSlash(canonical ?? "/")), site
 		</a>
 		<Header client:load groups={groups} />
 		<slot />
-		<Footer />
 	</body>
 </html>

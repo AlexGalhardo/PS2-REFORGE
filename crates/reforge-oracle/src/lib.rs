@@ -4,6 +4,8 @@
 //! Reports hold addresses, lengths and counts only, never memory contents.
 
 mod error;
+#[cfg(feature = "test-support")]
+pub mod fake;
 pub mod transport;
 pub mod wire;
 

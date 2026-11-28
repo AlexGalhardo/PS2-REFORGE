@@ -459,6 +459,6 @@ Open questions for the owner:
 | Q-9 | CLOSED 2026-11-28 by the owner: F6 cycles regions on every screen; Run on the detail view is Ctrl+Enter (D-18) | none |
 | Q-10 | Add `renderer-software` as a fallback for machines without OpenGL, at the cost of a larger binary? | `TASK-210` |
 | Q-11 | `.agents/rules/dependencies.md` and ADR-0001 rule 3 forbid linked copyleft code while rule 2 makes the app GPL through Slint. Confirm that the exception is limited to Slint's crates (D-2), and that the application is `GPL-3.0-only` because Slint's grant is `-only` (D-3) | `TASK-210`, `TASK-211` |
-| Q-12 | Accept ADR-0010 (the `deny` lint for `reforge-app` only, backed by the spike of section 6.2)? | `TASK-210` (section 6.3 item 3) |
+| Q-12 | Accept ADR-0010 (the `deny` lint for `reforge-app` only, backed by the spike of section 6.2)? | `TASK-210` (section 6.3 item 3) Answered 2026-11-28: accepted (D-042). |
 
 Review severities: BLOCKER, CRITICAL, HIGH, MEDIUM, LOW, NIT, PRE-EXISTING. Approval applies to one commit.

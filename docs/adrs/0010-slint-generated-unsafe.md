@@ -9,7 +9,7 @@
 
 ## Status
 
-**Proposed** on 2026-11-28, written with the EPIC-008 plan review. It needs maintainer approval before `TASK-210` starts. The owner already approved the route of an isolated-`unsafe` ADR (decision D-038).
+**Accepted** on 2026-11-28 by the maintainers (written with the EPIC-008 plan review; decision D-042). `TASK-210` may start.
 
 **Deciders:** the maintainers.
 

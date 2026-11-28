@@ -253,6 +253,30 @@ fn a_failing_exit_is_an_engine_error_and_is_still_recorded() {
 }
 
 #[test]
+fn a_disabled_toolchain_download_setting_is_honoured_by_run() {
+	let env = env(true);
+	env.engine.needs_network.store(true, Ordering::SeqCst);
+	env.core
+		.settings()
+		.set("network.allow_toolchain_download", "false", None)
+		.expect("set");
+	let err = run_once(&env)
+		.0
+		.expect_err("refused while downloads are disabled");
+	assert_eq!(err.code(), Some("RF-NET-001"));
+	assert_eq!(env.engine.fetches.load(Ordering::SeqCst), 0);
+
+	env.core
+		.settings()
+		.set("network.allow_toolchain_download", "true", None)
+		.expect("set");
+	run_once(&env)
+		.0
+		.expect("allowed once downloads are enabled");
+	assert_eq!(env.engine.fetches.load(Ordering::SeqCst), 1);
+}
+
+#[test]
 fn cancelling_a_run_ends_it_cancelled_without_a_record() {
 	let env = env(true);
 	env.engine.set_run(RunScript::WaitForCancel);

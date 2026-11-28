@@ -286,6 +286,47 @@ fn a_disabled_toolchain_download_setting_refuses_prepare_with_rf_net_001() {
 	assert_eq!(env.engine.fetches.load(Ordering::SeqCst), 1);
 }
 
+/// What the three call sites of `toolchain_download_blocked` must do with the setting:
+/// refuse with `RF-NET-001` and fetch nothing while it is false, fetch once when it is true.
+fn assert_download_setting_honoured(
+	env: &Env,
+	op: impl Fn(&Env) -> Result<Value, reforge_core::CoreError>,
+) {
+	env.engine.needs_network.store(true, Ordering::SeqCst);
+	env.core
+		.settings()
+		.set("network.allow_toolchain_download", "false", None)
+		.expect("set");
+	let err = op(env).expect_err("refused while downloads are disabled");
+	assert_eq!(err.code(), Some("RF-NET-001"));
+	assert_eq!(env.engine.fetches.load(Ordering::SeqCst), 0);
+
+	env.core
+		.settings()
+		.set("network.allow_toolchain_download", "true", None)
+		.expect("set");
+	op(env).expect("allowed once downloads are enabled");
+	assert_eq!(env.engine.fetches.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn a_disabled_toolchain_download_setting_is_honoured_by_build() {
+	let env = env(true, None);
+	assert_download_setting_honoured(&env, |e| run_build(e).0);
+}
+
+#[test]
+fn a_disabled_toolchain_download_setting_is_honoured_by_verify() {
+	let env = env(true, None);
+	assert_download_setting_honoured(&env, |e| {
+		e.core
+			.engine_verify()
+			.expect("submit")
+			.wait_bounded()
+			.map(|r| r.0)
+	});
+}
+
 #[test]
 fn verify_is_a_job_with_a_result_and_verify_events() {
 	let env = env(true, None);

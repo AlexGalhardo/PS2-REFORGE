@@ -83,6 +83,18 @@ impl FakeEngine {
 		}
 	}
 
+	/// With `needs_network`, a verify, build or run fetches on demand: it refuses when the
+	/// context is offline and counts a fetch otherwise.
+	fn network_gate(&self, ctx: &RunCtx<'_>) -> Result<(), EngineError> {
+		if self.needs_network.load(Ordering::SeqCst) {
+			if ctx.offline {
+				return Err(EngineError::Offline("fork".into()));
+			}
+			self.fetches.fetch_add(1, Ordering::SeqCst);
+		}
+		Ok(())
+	}
+
 	pub fn set_prepared(&self, prepared: bool) {
 		self.prepared.store(prepared, Ordering::SeqCst);
 	}
@@ -231,6 +243,7 @@ impl Engine for FakeEngine {
 		_dirs: &EngineDirs,
 		ctx: &mut RunCtx<'_>,
 	) -> Result<VerifyReport, EngineError> {
+		self.network_gate(ctx)?;
 		let bad = self.verify_fails.load(Ordering::SeqCst);
 		ctx.sink.emit(EngineEvent::VerifyResult {
 			item: "fork".into(),
@@ -251,6 +264,7 @@ impl Engine for FakeEngine {
 		ctx: &mut RunCtx<'_>,
 	) -> Result<BuildOutcome, EngineError> {
 		self.builds_started.fetch_add(1, Ordering::SeqCst);
+		self.network_gate(ctx)?;
 		self.requests
 			.lock()
 			.expect("lock")
@@ -303,6 +317,7 @@ impl Engine for FakeEngine {
 		ctx: &mut RunCtx<'_>,
 	) -> Result<RunOutcome, EngineError> {
 		self.runs_started.fetch_add(1, Ordering::SeqCst);
+		self.network_gate(ctx)?;
 		self.requests
 			.lock()
 			.expect("lock")

@@ -4,8 +4,12 @@
 //! up first.
 
 mod card;
+#[cfg(feature = "test-support")]
+mod faults;
 mod manifest;
 mod names;
+pub(crate) mod ops;
+mod paths;
 mod scan;
 
 use reforge_disc::GameId;
@@ -17,6 +21,10 @@ use manifest::{BackupManifest, compare_dir};
 use scan::{ScannedFile, modified_of, scan_saves};
 
 pub use card::CardPolicy;
+#[cfg(feature = "test-support")]
+pub(crate) use faults::HookedOps;
+#[cfg(feature = "test-support")]
+pub use faults::SavesFaults;
 pub use manifest::BackupFile;
 pub use names::BackupId;
 
@@ -109,6 +117,21 @@ pub struct SavesListing {
 	pub truncated: bool,
 }
 
+/// The result of [`SavesApi::backup`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BackupSummary {
+	/// The new backup.
+	pub backup_id: BackupId,
+	/// Why it was made.
+	pub reason: BackupReason,
+	/// When it was made, RFC 3339 UTC.
+	pub created_at: String,
+	/// The files it holds, with size and SHA-256.
+	pub files: Vec<BackupFile>,
+	/// Older backups removed by the retention step that followed.
+	pub pruned: Vec<BackupId>,
+}
+
 /// The saves operations of one [`Core`], obtained with [`Core::saves`].
 pub struct SavesApi<'a> {
 	svc: &'a Services,
@@ -172,6 +195,30 @@ fn backup_entry(game: &GameId, id: BackupId, dir: &std::path::Path) -> SaveEntry
 }
 
 impl SavesApi<'_> {
+	/// Backs up every save file now, then applies the retention limit.
+	///
+	/// Takes the game lock with a zero timeout, so it is refused while any job holds it. The
+	/// retention step runs only after the backup is committed and never fails the call.
+	///
+	/// # Errors
+	/// `RF-LIB-001` for an unknown game; `RF-LIB-006` (detail `job active`) while the game is
+	/// in use; `RF-SAVE-001` when there is no file to back up; `RF-IO-007` when a cap is
+	/// exceeded, two names differ only by case or `backups` is not a directory; `RF-IO-*`
+	/// when a copy fails.
+	pub fn backup(&self, game: &GameId) -> Result<BackupSummary, CoreError> {
+		let lock = ops::lock_game(self.svc, game)?;
+		let mut summary =
+			ops::backup_locked(self.svc, game, &lock, BackupReason::Manual, None, None)?;
+		summary.pruned = ops::prune(
+			self.svc,
+			game,
+			&lock,
+			std::slice::from_ref(&summary.backup_id),
+		)
+		.removed;
+		Ok(summary)
+	}
+
 	/// Lists the card, the other save files and the backups of `game` with size and
 	/// modification time. Read-only metadata: it takes no lock and opens no save file, so it
 	/// also works while the game runs; a backup that is being written may show as damaged

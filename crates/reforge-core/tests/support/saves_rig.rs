@@ -7,9 +7,13 @@
 
 use std::fmt::Write;
 use std::fs;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use reforge_core::{Core, CoreDeps, GameId};
+use reforge_core::{Core, CoreDeps, GameId, SavesFaults};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
@@ -128,4 +132,135 @@ pub fn pattern(len: usize, seed: u8) -> Vec<u8> {
 	let n = sentinel.len().min(bytes.len());
 	bytes[..n].copy_from_slice(&sentinel[..n]);
 	bytes
+}
+
+type Hook = Box<dyn Fn(&Path) + Send + Sync>;
+
+/// Faults for the saves operations; every field is changed through a shared reference.
+#[derive(Default)]
+pub struct TestFaults {
+	/// A fixed clock (RFC 3339 UTC).
+	pub clock: Mutex<Option<String>>,
+	/// When set, the clock runs one second per call from 2026-11-28T12:00:00Z.
+	pub ticking: AtomicBool,
+	ticks: AtomicUsize,
+	/// The nth open of a source fails (1-based; 0 never).
+	pub fail_open_at: AtomicUsize,
+	opens: AtomicUsize,
+	/// The nth wrapped reader fails on its first read (1-based; 0 never).
+	pub fail_read_at: AtomicUsize,
+	readers: AtomicUsize,
+	/// The nth commit fails (1-based; 0 never).
+	pub fail_commit_at: AtomicUsize,
+	commits: AtomicUsize,
+	/// A path created just before the next commit, as a racing process would.
+	pub race_before_commit: Mutex<Option<PathBuf>>,
+	/// Temporary files report a full disk after this many bytes.
+	pub disk_full_after: Mutex<Option<usize>>,
+	/// Age after which a manifest-less backup directory is stale.
+	pub stale_age: Mutex<Option<Duration>>,
+	/// Called with each directory the core creates.
+	pub on_dir_created: Mutex<Option<Hook>>,
+}
+
+struct FailingReader;
+
+impl Read for FailingReader {
+	fn read(&mut self, _buf: &mut [u8]) -> io::Result<usize> {
+		Err(io::Error::other("injected read failure"))
+	}
+}
+
+impl SavesFaults for TestFaults {
+	fn clock(&self) -> Option<String> {
+		if let Some(t) = self.clock.lock().expect("lock").clone() {
+			return Some(t);
+		}
+		if self.ticking.load(Ordering::SeqCst) {
+			let n = self.ticks.fetch_add(1, Ordering::SeqCst);
+			return Some(format!("2026-11-28T12:{:02}:{:02}Z", n / 60, n % 60));
+		}
+		None
+	}
+
+	fn before_open(&self, _name: &str) -> io::Result<()> {
+		let n = self.opens.fetch_add(1, Ordering::SeqCst) + 1;
+		if n == self.fail_open_at.load(Ordering::SeqCst) {
+			return Err(io::Error::other("injected open failure"));
+		}
+		Ok(())
+	}
+
+	fn wrap_reader(&self, _name: &str, reader: Box<dyn Read>) -> Box<dyn Read> {
+		let n = self.readers.fetch_add(1, Ordering::SeqCst) + 1;
+		if n == self.fail_read_at.load(Ordering::SeqCst) {
+			return Box::new(FailingReader);
+		}
+		reader
+	}
+
+	fn after_dir_created(&self, dir: &Path) {
+		if let Some(hook) = self.on_dir_created.lock().expect("lock").as_ref() {
+			hook(dir);
+		}
+	}
+
+	fn before_commit(&self, _target: &Path) -> io::Result<()> {
+		if let Some(path) = self.race_before_commit.lock().expect("lock").take() {
+			fs::write(path, b"the racing file").expect("race file");
+		}
+		let n = self.commits.fetch_add(1, Ordering::SeqCst) + 1;
+		if n == self.fail_commit_at.load(Ordering::SeqCst) {
+			return Err(io::Error::other("injected commit failure"));
+		}
+		Ok(())
+	}
+
+	fn stale_age(&self) -> Option<Duration> {
+		*self.stale_age.lock().expect("lock")
+	}
+
+	fn disk_full_after(&self) -> Option<usize> {
+		*self.disk_full_after.lock().expect("lock")
+	}
+}
+
+impl TestFaults {
+	/// Resets the counters, so a test can count from the next operation.
+	pub fn reset_counters(&self) {
+		for c in [&self.opens, &self.readers, &self.commits] {
+			c.store(0, Ordering::SeqCst);
+		}
+	}
+}
+
+impl Rig {
+	/// A rig whose core has the given faults installed.
+	pub fn with_faults() -> (Self, Arc<TestFaults>) {
+		let faults = Arc::new(TestFaults::default());
+		let rig = Self::with_deps(|deps| deps.with_saves_faults(faults.clone()));
+		(rig, faults)
+	}
+
+	/// Every path under `saves/`, relative, sorted: names, for a snapshot comparison.
+	pub fn tree(&self) -> Vec<String> {
+		fn walk(dir: &Path, base: &Path, out: &mut Vec<String>) {
+			for entry in fs::read_dir(dir).expect("read dir") {
+				let path = entry.expect("entry").path();
+				let rel = path
+					.strip_prefix(base)
+					.expect("inside")
+					.to_string_lossy()
+					.replace('\u{5c}', "/");
+				out.push(rel);
+				if path.is_dir() {
+					walk(&path, base, out);
+				}
+			}
+		}
+		let mut out = Vec::new();
+		walk(&self.saves(), &self.saves(), &mut out);
+		out.sort();
+		out
+	}
 }

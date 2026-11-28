@@ -59,6 +59,9 @@ pub(crate) struct Services {
 	pub(crate) card_policy: crate::saves::CardPolicy,
 	#[cfg(feature = "test-support")]
 	pub(crate) chd_hook: Option<crate::build::ChdHook>,
+	/// Test seam of the saves operations.
+	#[cfg(feature = "test-support")]
+	pub(crate) saves_faults: Option<crate::saves::HookedOps>,
 }
 
 /// What a caller may replace when it opens a [`Core`]; the default is the real behaviour.
@@ -75,6 +78,9 @@ pub struct CoreDeps {
 	/// Test seam: called while a CHD is staged, see [`crate::ChdStage`].
 	#[cfg(feature = "test-support")]
 	pub chd_hook: Option<crate::ChdHook>,
+	/// Test seam: faults injected into the saves operations, see [`crate::SavesFaults`].
+	#[cfg(feature = "test-support")]
+	pub saves_faults: Option<std::sync::Arc<dyn crate::SavesFaults>>,
 }
 
 impl CoreDeps {
@@ -97,6 +103,14 @@ impl CoreDeps {
 	#[must_use]
 	pub fn with_chd_hook(mut self, hook: crate::ChdHook) -> Self {
 		self.chd_hook = Some(hook);
+		self
+	}
+
+	/// Injects `faults` into the saves operations.
+	#[cfg(feature = "test-support")]
+	#[must_use]
+	pub fn with_saves_faults(mut self, faults: std::sync::Arc<dyn crate::SavesFaults>) -> Self {
+		self.saves_faults = Some(faults);
 		self
 	}
 
@@ -281,6 +295,8 @@ impl Core {
 				card_policy: deps.card_policy.unwrap_or_default(),
 				#[cfg(feature = "test-support")]
 				chd_hook: deps.chd_hook,
+				#[cfg(feature = "test-support")]
+				saves_faults: deps.saves_faults.map(crate::saves::HookedOps),
 			}),
 			bus,
 			scheduler,

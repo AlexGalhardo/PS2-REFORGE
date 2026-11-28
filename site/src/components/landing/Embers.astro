@@ -1,82 +1,57 @@
 ---
-// A few embers that rise beside the text. Decorative only.
-// CSS instead of a canvas: no script runs for each frame. Measured at 1440 px, these took about 1% of the main
-// thread's time, and a simple canvas prototype with as many embers took about 12%.
-// The embers stay in two clipped lanes next to the content. They never pass behind text, so its contrast is the same.
-// They show only when the script runs, motion is allowed and the visitor has not turned them off. The script pauses
-// them when the tab is hidden or the section is off screen. The positions are fixed, so every build is the same.
-interface Props {
-	/** The width of the centred text that the embers stay clear of, for example `1180px`. */
-	clear: string;
-	/** Embers in each of the two lanes. A phone shows fewer (landing.css). */
-	perLane: number;
-}
-
-const { clear, perLane } = Astro.props;
-
-/** A number from 0 to 1 that depends only on its seed. */
-const spread = (seed: number): number => {
-	const n = Math.sin(seed * 12.9898) * 43758.5453;
-	return n - Math.floor(n);
-};
-
-const lanes = ["left", "right"].map((side, lane) => ({
-	side,
-	embers: Array.from({ length: perLane }, (_, i) => {
-		const seed = lane * 50 + i * 5 + 1;
-		const seconds = 15 + spread(seed) * 12;
-		return [
-			`--x:${(6 + spread(seed + 1) * 84).toFixed(1)}%`,
-			`--size:${(2 + spread(seed + 2) * 2).toFixed(1)}px`,
-			`--sway:${(spread(seed + 3) * 16 - 8).toFixed(1)}px`,
-			`--time:${seconds.toFixed(1)}s`,
-			`--wait:${(-seconds * ((i + spread(seed + 4)) / perLane)).toFixed(1)}s`,
-		].join(";");
-	}),
-}));
+// Embers that rise behind the whole landing, footer included. Decorative only.
+// One fixed canvas as large as the window, drawn by a worker at 30 frames a second. In a prototype at 1440 px it took
+// less than 1 ms of the main thread each second. As many embers in CSS took 67 ms, and the same canvas without a
+// worker took 57 ms. A browser without OffscreenCanvas shows no embers.
+// Layers: the section backgrounds, then the canvas, then the content (landing.css). Text on a section background has a
+// soft backing, so it stays readable when an ember passes behind it.
+// The embers show only when the script runs, motion is allowed and the visitor has not turned them off. They pause
+// when the tab is hidden. The button comes after the footer (EmbersControl.astro).
 ---
 
-<div class="lp-embers" data-embers aria-hidden="true" style={`--clear:${clear}`}>
-	{
-		lanes.map((l) => (
-			<div class={`lp-lane lp-lane-${l.side}`}>
-				{l.embers.map((style) => (
-					<i style={style} />
-				))}
-			</div>
-		))
-	}
-</div>
+<canvas class="lp-embers" data-embers="off" aria-hidden="true"></canvas>
 
 <script>
-	const fields = [...document.querySelectorAll<HTMLElement>("[data-embers]")];
-	const toggle = document.querySelector<HTMLButtonElement>("[data-embers-toggle]");
-	const onScreen = new Set<Element>();
-	let on = true;
-	try {
-		on = localStorage.getItem("embers") !== "off";
-	} catch {
-		// Storage can be blocked; the choice then lasts until the page closes.
-	}
+	import type { EmberMessage } from "./embers.worker";
 
-	const update = (): void => {
-		for (const field of fields) {
-			field.dataset.embers = !on ? "off" : document.hidden || !onScreen.has(field) ? "paused" : "running";
-		}
-		if (toggle) toggle.textContent = on ? "Turn off embers" : "Turn on embers";
-	};
+	const canvas = document.querySelector<HTMLCanvasElement>("canvas[data-embers]");
+	const control = document.querySelector<HTMLElement>("[data-embers-control]");
+	const toggle = control?.querySelector("button");
+	const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 
-	const observer = new IntersectionObserver((entries) => {
-		for (const entry of entries) {
-			if (entry.isIntersecting) onScreen.add(entry.target);
-			else onScreen.delete(entry.target);
+	if (canvas && control && toggle && "transferControlToOffscreen" in canvas) {
+		let worker: Worker | undefined;
+		let on = true;
+		try {
+			on = localStorage.getItem("embers") !== "off";
+		} catch {
+			// Storage can be blocked; the choice then lasts until the page closes.
 		}
-		update();
-	});
-	for (const field of fields) observer.observe(field);
-	document.addEventListener("visibilitychange", update);
-	if (toggle) {
-		toggle.dataset.ready = "";
+
+		const update = (): void => {
+			const shown = on && !reduced.matches;
+			const running = shown && !document.hidden;
+			canvas.dataset.embers = !shown ? "off" : running ? "running" : "paused";
+			toggle.textContent = on ? "Turn off embers" : "Turn on embers";
+			if (!worker && !running) return;
+
+			const message: EmberMessage = {
+				// Embers that are off need no memory for their picture, so the canvas shrinks to one pixel.
+				width: shown ? canvas.clientWidth : 1,
+				height: shown ? canvas.clientHeight : 1,
+				theme: document.documentElement.classList.contains("dark") ? "dark" : "light",
+				running,
+			};
+			if (worker) {
+				worker.postMessage(message);
+				return;
+			}
+			worker = new Worker(new URL("./embers.worker.ts", import.meta.url), { type: "module" });
+			const offscreen = canvas.transferControlToOffscreen();
+			worker.postMessage({ ...message, canvas: offscreen }, [offscreen]);
+		};
+
+		control.dataset.ready = "";
 		toggle.addEventListener("click", () => {
 			on = !on;
 			try {
@@ -86,6 +61,10 @@ const lanes = ["left", "right"].map((side, lane) => ({
 			}
 			update();
 		});
+		reduced.addEventListener("change", update);
+		document.addEventListener("visibilitychange", update);
+		new MutationObserver(update).observe(document.documentElement, { attributeFilter: ["class"] });
+		new ResizeObserver(update).observe(canvas);
+		update();
 	}
-	update();
 </script>

@@ -20,7 +20,7 @@
 
 ---
 
-PS2-REFORGE is a desktop platform, written in Rust, that turns a PlayStation 2 disc image you legitimately own into a native program on your own machine, and manages those programs: a library, settings, saves, patches, mods and compatibility reports. The recompilation itself runs in an external engine process behind a contract owned by this project. PS2-REFORGE is a codename; the public name is undecided.
+PS2-REFORGE is a desktop platform, written in Rust, that turns a PlayStation 2 disc image you legitimately own into a native program on your own machine, and manages those programs: a library, settings, saves, patches, mods and compatibility reports. The recompilation itself runs in an external engine process behind a contract owned by this project.
 
 <!-- markdownlint-disable MD028 -->
 > [!WARNING]
@@ -30,67 +30,28 @@ PS2-REFORGE is a desktop platform, written in Rust, that turns a PlayStation 2 d
 > **No game data is included.** You need your own disc and must make the image yourself. The project does not distribute, and will never distribute, disc images, BIOS, firmware, keys, game assets or recompiled game binaries. PS2-REFORGE is not affiliated with, endorsed by or sponsored by Sony Interactive Entertainment or any game publisher.
 <!-- markdownlint-enable MD028 -->
 
-## What works today
+## Install
 
-- Library, identification and analysis through the `reforge` command line: `identify`, `analyze`, `library`, `engine`, `build`, `run`, `report`, `config` and `doctor`.
-- Per-game settings and compatibility reports with levels C0 to C9, each with its evidence.
-- No telemetry. Everything works from local files; the network is used only when you start or enable it.
+PS2-REFORGE is experimental: there is no installer yet and nothing is playable. You can build the `reforge` command line from source today; the desktop launcher is in progress. See the [installation guide](https://alexgalhardo.github.io/PS2-REFORGE/docs/install/) and the [command line reference](https://alexgalhardo.github.io/PS2-REFORGE/docs/cli/).
 
-Planned and not built yet: the Slint GUI, saves management, cheats and patches, mods, the in-game F1 menu, an installer. See the [roadmap](docs/plans/00-roadmap.md).
+New here? Start with the [introduction](https://alexgalhardo.github.io/PS2-REFORGE/docs/introduction/) and the [getting started guide](https://alexgalhardo.github.io/PS2-REFORGE/docs/getting-started/).
 
-## Build and test
+## Stability
 
-You need [rustup](https://rustup.rs/); the pinned toolchain in `rust-toolchain.toml` is installed on first use.
-
-```bash
-cargo build --workspace
-cargo test --workspace
-cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-```
-
-If you use [Task](https://taskfile.dev/), `task check` runs formatting, lint and tests.
-
-## Command line
-
-```bash
-cargo run -p reforge-cli -- identify path/to/game.iso
-cargo run -p reforge-cli -- doctor
-```
-
-The binary is called `reforge`. Every command prints plain text, or a JSON document with `--json`. The commands and exit codes are described in [SDD-050](docs/sdds/050-cli.md) and on the [website](https://alexgalhardo.github.io/PS2-REFORGE/docs/cli/).
-
-## Repository layout
-
-| Path | Content |
-| --- | --- |
-| `crates/` | The Rust workspace: `reforge-disc`, `reforge-analysis`, `reforge-engine`, `reforge-core`, `reforge-cli` (`reforge-app` comes after the GUI design gate) |
-| `docs/` | Architecture, PRDs, ADRs, SDDs, plans, research, testing and security documents |
-| `site/` | The static website (Astro), published to GitHub Pages |
-| `.agents/` | Short binding rules and reusable procedures for contributors |
-
-## Documentation map
-
-| Path | Content |
-| --- | --- |
-| [`docs/README.md`](docs/README.md) | Index of the documentation |
-| [`docs/research/`](docs/research/index.md) | Research notes, including the spike |
-| [`docs/adrs/`](docs/adrs/) | Architecture decision records |
-| [`docs/sdds/`](docs/sdds/) | Software design documents |
-| [`docs/architecture/`](docs/architecture/) | Architecture overview |
-| [`docs/compatibility/`](docs/compatibility/matrix.md) | Compatibility matrix and per-title pages |
-| [`docs/glossary.md`](docs/glossary.md) | Terms and compatibility levels |
-| [`docs/references.md`](docs/references.md) | Reference projects and their licences |
+Versions follow SemVer. PS2-REFORGE is in `0.x`: a minor release may break the command line, the data directory layout or the settings files. See the [changelog](CHANGELOG.md).
 
 ## Contributing
 
-Read [`CONTRIBUTING.md`](CONTRIBUTING.md), [`REVIEW.md`](REVIEW.md) and [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md). Report vulnerabilities as described in [`SECURITY.md`](SECURITY.md).
+To build from source you need [rustup](https://rustup.rs/); the pinned toolchain in `rust-toolchain.toml` is installed on first use. The task runner is [Task](https://taskfile.dev/): `task check` runs formatting, lint and tests. Read the [contribution guide](CONTRIBUTING.md) to get started, [`REVIEW.md`](REVIEW.md) for how changes are reviewed and [`AGENTS.md`](AGENTS.md) for how the team of agents works. The planning documents (requirements, decisions, specifications and epics) are in [docs/](docs/README.md).
 
-## Legal notice
+## Code of conduct
 
-- Bring your own disc. You must own the game and make the image yourself.
-- Product names are trademarks of their owners. This is not legal advice; laws about circumvention and copying vary by country.
+To keep the community welcoming to everyone, please review and follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-## Licence
+## Security vulnerabilities
 
-The crates are licensed under `MIT OR Apache-2.0`; the desktop application, when it exists, is distributed under GPL-3.0. See [`LICENSE.md`](LICENSE.md), [`LICENSE-MIT`](LICENSE-MIT), [`LICENSE-APACHE`](LICENSE-APACHE) and [ADR-0001](docs/adrs/0001-project-license.md).
+If you discover a security vulnerability, please follow the [security policy](SECURITY.md) instead of opening a public issue.
+
+## License
+
+The crates are open-source software licensed under `MIT OR Apache-2.0`; the desktop launcher is distributed under GPL-3.0 because it links Slint. See [`LICENSE.md`](LICENSE.md) and [ADR-0001](docs/adrs/0001-project-license.md). Product names are trademarks of their owners.

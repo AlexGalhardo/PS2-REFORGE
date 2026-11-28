@@ -292,6 +292,130 @@ pub fn library_list_text(data: &Value) -> String {
 	table(&["GAME ID", "TITLE", "STATE", "LEVEL", "REGION"], &rows)
 }
 
+/// `1234567` as `1,234,567`.
+fn grouped(n: u64) -> String {
+	let digits = n.to_string();
+	let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+	for (i, c) in digits.chars().enumerate() {
+		if i > 0 && (digits.len() - i).is_multiple_of(3) {
+			out.push(',');
+		}
+		out.push(c);
+	}
+	out
+}
+
+fn count_of(value: &Value) -> u64 {
+	value.as_u64().unwrap_or(0)
+}
+
+fn list_len(value: &Value) -> usize {
+	value.as_array().map_or(0, Vec::len)
+}
+
+/// The result of `analyze` for people (SDD-050 section 6.2): the summary rows of the record.
+/// Warnings and limits that were hit get a row only when there are some.
+#[must_use]
+pub fn analyze_text(result: &Value) -> String {
+	let game = text_of(&result["game_id"]);
+	let elf = &result["elf"];
+	let executable = format!(
+		"ELF{} {}-endian {}, entry {}",
+		elf["class"]
+			.as_u64()
+			.map_or_else(|| "-".to_owned(), |c| c.to_string()),
+		text_of(&elf["endian"]),
+		text_of(&elf["machine"]).to_uppercase(),
+		text_of(&elf["entry"])
+	);
+	let segments = result["segments"].as_array().map_or(&[][..], Vec::as_slice);
+	let executable_segments = segments
+		.iter()
+		.filter(|s| s["flags"].as_str().is_some_and(|f| f.contains('x')))
+		.count();
+	let stats = &result["instruction_stats"];
+	let unknown = stats["unknown_share"].as_f64().unwrap_or(0.0) * 100.0;
+	let stubs = &result["syscall_stubs"];
+	let modules = result["iop_modules"]
+		.as_array()
+		.map_or(&[][..], Vec::as_slice);
+	let embedded = modules
+		.iter()
+		.filter(|m| m["source"].as_str() == Some("embedded"))
+		.count();
+	let disc_files = modules
+		.iter()
+		.filter(|m| m["source"].as_str() == Some("disc-file"))
+		.count();
+	let vu = list_len(&result["vu_candidates"]);
+	let evidence = &result["evidence"];
+	let satisfied = if evidence["satisfied"] == true {
+		"satisfied"
+	} else {
+		"not satisfied"
+	};
+	let mut pairs = vec![
+		("Game ID", game.clone()),
+		("Executable", executable),
+		(
+			"Segments",
+			format!(
+				"{} loadable ({executable_segments} executable)",
+				segments.len()
+			),
+		),
+		(
+			"Code words",
+			format!(
+				"{} swept; {unknown:.1}% not classified as instructions",
+				grouped(count_of(&stats["words_swept"]))
+			),
+		),
+		(
+			"Call stubs",
+			format!(
+				"{} kernel-call stubs; {} other syscall words",
+				grouped(count_of(&stubs["count"])),
+				grouped(count_of(&stubs["unmatched_syscall_words"]))
+			),
+		),
+		(
+			"IOP modules",
+			format!(
+				"{} ({embedded} embedded, {disc_files} as disc files)",
+				modules.len()
+			),
+		),
+		(
+			"VU regions",
+			if vu == 0 {
+				"0 candidates".to_owned()
+			} else {
+				format!("{vu} candidates (heuristic)")
+			},
+		),
+		(
+			"Evidence",
+			format!("{} {satisfied}", text_of(&evidence["level"])),
+		),
+	];
+	let warnings = list_len(&result["warnings"]);
+	if warnings > 0 {
+		pairs.push(("Warnings", format!("{warnings} (see analysis.json)")));
+	}
+	let limits: Vec<String> = result["limits_hit"]
+		.as_array()
+		.map_or(&[][..], Vec::as_slice)
+		.iter()
+		.map(text_of)
+		.collect();
+	if !limits.is_empty() {
+		pairs.push(("Limits hit", limits.join(", ")));
+	}
+	pairs.push(("Written", format!("games/{game}/analysis.json")));
+	key_value_block(&pairs)
+}
+
 fn scalar_text(value: &Value) -> String {
 	match value {
 		Value::String(s) => s.clone(),
@@ -415,6 +539,37 @@ mod tests {
 
 	use super::*;
 	use serde_json::json;
+	#[test]
+	fn analyze_text_summarises_the_record_and_groups_thousands() {
+		let result = json!({
+			"game_id": "SCUS-97481",
+			"elf": { "class": 32, "endian": "little", "machine": "mips", "entry": "0x00100008" },
+			"segments": [{ "flags": "r-x" }, { "flags": "rw-" }],
+			"instruction_stats": { "words_swept": 950_272, "unknown_share": 0.0126 },
+			"syscall_stubs": { "count": 120, "unmatched_syscall_words": 20 },
+			"iop_modules": [{ "source": "embedded" }, { "source": "disc-file" }, { "source": "disc-file" }],
+			"vu_candidates": [{}, {}, {}],
+			"warnings": [{}],
+			"limits_hit": ["max_vu_candidates"],
+			"evidence": { "level": "C2", "satisfied": false },
+		});
+		let text = analyze_text(&result);
+		for row in [
+			"Executable   ELF32 little-endian MIPS, entry 0x00100008\n",
+			"Segments     2 loadable (1 executable)\n",
+			"Code words   950,272 swept; 1.3% not classified as instructions\n",
+			"Call stubs   120 kernel-call stubs; 20 other syscall words\n",
+			"IOP modules  3 (1 embedded, 2 as disc files)\n",
+			"VU regions   3 candidates (heuristic)\n",
+			"Evidence     C2 not satisfied\n",
+			"Warnings     1 (see analysis.json)\n",
+			"Limits hit   max_vu_candidates\n",
+			"Written      games/SCUS-97481/analysis.json\n",
+		] {
+			assert!(text.contains(row), "{row:?} missing in {text}");
+		}
+	}
+
 	#[test]
 	fn library_list_shows_the_game_id_for_a_missing_title_and_sanitises() {
 		let data = json!({ "games": [

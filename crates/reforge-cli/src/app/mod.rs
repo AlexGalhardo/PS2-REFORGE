@@ -120,6 +120,8 @@ enum ResultText {
 	Identify(String),
 	/// The row and totals of `library add` (SDD-050 section 6.3).
 	LibraryAdd,
+	/// The summary block of `analyze` (SDD-050 section 6.2).
+	Analyze,
 	/// The rows and totals of `library scan`.
 	Scan,
 }
@@ -130,6 +132,7 @@ impl ResultText {
 			Self::Value => human::value_text(result),
 			Self::Identify(image) => human::identify_text(image, result),
 			Self::LibraryAdd => human::library_add_text(result),
+			Self::Analyze => human::analyze_text(result),
 			Self::Scan => human::scan_text(result),
 		}
 	}
@@ -167,7 +170,7 @@ fn execute(
 		}
 		"analyze" => backend
 			.analyze(arg(0)?, sink)
-			.map(|()| Done::Job(ResultText::Value)),
+			.map(|()| Done::Job(ResultText::Analyze)),
 		"library add" => backend
 			.library_add(arg(0)?, sink)
 			.map(|()| Done::Job(ResultText::LibraryAdd)),

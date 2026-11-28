@@ -166,3 +166,23 @@ fn analyze_of_an_unknown_game_id_fails_with_the_library_code() {
 	assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
 	assert_eq!(lines(&out)[0]["error"]["code"], "RF-LIB-001");
 }
+
+#[test]
+fn analyze_of_an_image_path_admits_it_to_the_library() {
+	let rig = Rig::new();
+	let image = rig.image("game.iso", &iso::game_iso());
+	let before = fs::read(&image).expect("read");
+
+	// The synthetic boot file is not an ELF, so the analysis job itself fails (RF-ELF-001, exit
+	// 10); the point here is that the path was admitted first and the job ran on its game.
+	let out = rig.reforge(&["--json", "analyze", path_str(&image)]);
+	assert_eq!(out.status.code(), Some(10), "{}", stderr(&out));
+	let events = lines(&out);
+	assert_eq!(events[0]["event"], "job.started");
+	assert_eq!(events[0]["game_id"], GAME);
+	assert_eq!(events.last().expect("events")["code"], "RF-ELF-001");
+
+	let listing = rig.reforge(&["--json", "library", "list"]);
+	assert_eq!(lines(&listing)[0]["data"]["games"][0]["game_id"], GAME);
+	assert_eq!(fs::read(&image).expect("read"), before);
+}

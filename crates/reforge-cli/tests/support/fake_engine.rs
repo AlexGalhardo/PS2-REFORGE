@@ -55,6 +55,7 @@ pub struct FakeEngine {
 	pub builds_started: AtomicUsize,
 	pub runs_started: AtomicUsize,
 	pub in_operation: AtomicBool,
+	pub verify_fails: AtomicBool,
 	gate: AtomicBool,
 }
 
@@ -70,6 +71,7 @@ impl FakeEngine {
 			builds_started: AtomicUsize::new(0),
 			runs_started: AtomicUsize::new(0),
 			in_operation: AtomicBool::new(false),
+			verify_fails: AtomicBool::new(false),
 			gate: AtomicBool::new(false),
 		}
 	}
@@ -221,15 +223,16 @@ impl Engine for FakeEngine {
 		_dirs: &EngineDirs,
 		ctx: &mut RunCtx<'_>,
 	) -> Result<VerifyReport, EngineError> {
+		let bad = self.verify_fails.load(Ordering::SeqCst);
 		ctx.sink.emit(EngineEvent::VerifyResult {
 			item: "fork".into(),
-			ok: true,
+			ok: !bad,
 			expected: Some("a".repeat(64)),
-			found: Some("a".repeat(64)),
+			found: Some(if bad { "c" } else { "a" }.repeat(64)),
 		});
 		Ok(VerifyReport {
-			ok: true,
-			mismatches: Vec::new(),
+			ok: !bad,
+			mismatches: if bad { vec!["fork".into()] } else { Vec::new() },
 		})
 	}
 

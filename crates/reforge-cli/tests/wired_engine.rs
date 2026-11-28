@@ -281,3 +281,17 @@ fn the_real_binary_without_a_pinned_engine_reports_the_core_error() {
 		assert_eq!(doc["error"]["code"], "RF-ENGINE-008");
 	}
 }
+
+#[test]
+fn a_failed_verify_exits_with_the_hash_mismatch_code() {
+	let rig = Rig::new(true, false);
+	rig.engine
+		.verify_fails
+		.store(true, std::sync::atomic::Ordering::SeqCst);
+	let out = rig.cli(&["--json", "engine", "verify"]);
+	assert_eq!(out.code, 20, "{}", out.stderr);
+	assert_eq!(out.named("engine.verify.result")[0]["ok"], false);
+	let human = rig.cli(&["engine", "verify"]);
+	assert_eq!(human.code, 20);
+	assert!(human.stderr.contains("RF-ENGINE-002"), "{}", human.stderr);
+}

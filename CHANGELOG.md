@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-28
+
 ### Added
 
 - `reforge-analysis` executable analysis (EPIC-003): bounded ELF32 parsing of the boot program with segment, overlap and size checks, R5900 instruction classification and statistics, syscall stub detection, IOP module inventory with SHA-256 fingerprints, VU microcode candidates, `analyze_boot_executable` with limits, cancellation and warnings, the SDD-020 `analysis.json` blocks with a privacy test that keeps code bytes out, and linear-time defences against hostile inputs (bounded name scans, executable segments sharing file bytes rejected, distinct call targets in bounded memory). Adds `sha2`, `serde` and `serde_json` to the crate (exact pins).
@@ -14,10 +16,76 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `reforge-core` compatibility report (EPIC-006): levels C1 to C9 as evidence-backed records (C1 to C3 measured from identity, analysis and build; C4 to C9 only from attested evidence validated against the level table), cumulative evaluation that names the first failing level, `Core::report` and `Core::attest`, `compat-report.json` with a deterministic Markdown rendering built from an allow-list (no host paths, hashes or names of the user or machine), and the game-state transitions a report causes. An emulator fallback never counts as a static recompilation.
 - `reforge report` wired to the core and the interim not-wired backend removed (EPIC-005 delivery 2): every command now reaches the core. The command line is covered by an exit-code matrix cross-checked against the SDD-000 registry, an end-to-end slice on the fake engine, golden outputs in both modes and a privacy scan of every output.
 - SDD-000 section 8.3 registers the analysis warning codes `RF-ELF-W01` to `RF-ELF-W06`.
+- **analysis:** Add error codes, limits and bounds-checked reader ([4ee9290](https://github.com/AlexGalhardo/ps2-reforge/commit/4ee929032beb93dcfebc474f93039ee0e74b0165))
+- **analysis:** Parse ELF segments and sections with bounds checks ([ece567a](https://github.com/AlexGalhardo/ps2-reforge/commit/ece567a26ff8049d4ef0906e2e1aff7adfeb5fd9))
+- **analysis:** Classify R5900 instruction words into coarse classes ([ff5083e](https://github.com/AlexGalhardo/ps2-reforge/commit/ff5083e087d3d0da54839d6728e9168886a2a062))
+- **analysis:** Sweep executable ranges into instruction statistics ([4b8a30b](https://github.com/AlexGalhardo/ps2-reforge/commit/4b8a30bd064250ec0724bdf2331ffe34d48355f3))
+- **analysis:** Detect kernel-call stubs during the sweep ([54d935b](https://github.com/AlexGalhardo/ps2-reforge/commit/54d935b3372c92e32e0e3e5aea9a34e421169b7c))
+- **analysis:** Inspect IOP modules and add IopModuleBuilder ([010c97d](https://github.com/AlexGalhardo/ps2-reforge/commit/010c97db6f249ffd2f2f4fc2a047e318c55d6980))
+- **analysis:** Scan embedded IOP modules and fingerprint them with SHA-256 ([19fd473](https://github.com/AlexGalhardo/ps2-reforge/commit/19fd4734ba10907c8d7f1b5d9fd99d7b657dde4b))
+- **analysis:** Report candidate vector-unit microcode regions ([a2b83b7](https://github.com/AlexGalhardo/ps2-reforge/commit/a2b83b771cf0ab57e92fd9b25a46f4af50c6af75))
+- **analysis:** Assemble analyze_boot_executable with C2 evidence ([7aa8a3f](https://github.com/AlexGalhardo/ps2-reforge/commit/7aa8a3f563e5dc6198be46eb381c7fbcbc032749))
+- **analysis:** Serialise the analysis to the SDD-020 JSON blocks ([d309a94](https://github.com/AlexGalhardo/ps2-reforge/commit/d309a940aaa4df16185ceb0666368f19338f117d))
+- **core:** Identify, admit and analyze library games ([7cfaef0](https://github.com/AlexGalhardo/ps2-reforge/commit/7cfaef057ae800ac03a4f1a60944d6e60932d996))
+- **core:** Add the engine service and the build job ([e38f4ea](https://github.com/AlexGalhardo/ps2-reforge/commit/e38f4eaf86604f39c1ddefb3bdf25e2a9060597d))
+- **core:** Add the run job and recovery of orphaned jobs ([abc8127](https://github.com/AlexGalhardo/ps2-reforge/commit/abc8127d4b1b48e2dd63c29f4fd8d66e8e38b8f0))
+- **cli:** Wire identify, analyze, library, config and doctor to the core ([6d48f60](https://github.com/AlexGalhardo/ps2-reforge/commit/6d48f6071618da2ebca0eb60727909bfc53a7d3c))
+- **cli:** Wire engine, build, run to the core with event streaming ([fd43cd4](https://github.com/AlexGalhardo/ps2-reforge/commit/fd43cd4be0e2697ccf410f686d6752cb6b7637d1))
+- **core:** Add compatibility report types ([b308af5](https://github.com/AlexGalhardo/ps2-reforge/commit/b308af5cf465adb9e5d77955c3fed4d95a858ea3))
+- **core:** Add the compatibility evidence store ([54d48ae](https://github.com/AlexGalhardo/ps2-reforge/commit/54d48ae93cb35a3d64218f641e69d28091853d49))
+- **core:** Evaluate the measured levels C1 to C3 ([4a1c7fc](https://github.com/AlexGalhardo/ps2-reforge/commit/4a1c7fc5f7ea1455f911579c951f54960690fd70))
+- **core:** Validate attested levels C4 to C9 ([5a3bd2b](https://github.com/AlexGalhardo/ps2-reforge/commit/5a3bd2b01cca894015e5c5d7f5796872c800ba2b))
+- **core:** Add the cumulative level evaluation ([a360aa3](https://github.com/AlexGalhardo/ps2-reforge/commit/a360aa348a4cb101966448724a148ffe79c37f1f))
+- **core:** Map report levels to game-state events ([5671c87](https://github.com/AlexGalhardo/ps2-reforge/commit/5671c87385c2e89e7c99f21b8d1d6bd166924fd1))
+- **core:** Render the compatibility report as Markdown ([2bb2650](https://github.com/AlexGalhardo/ps2-reforge/commit/2bb2650b03eed38e8adff7a4b283110a7662088c))
+- **core:** Build reports from an allow-list and test privacy ([7910d7d](https://github.com/AlexGalhardo/ps2-reforge/commit/7910d7d290f2ee3125d51070b9037e6350d15da5))
+- **core:** Add Core::report and Core::attest ([d5f71ea](https://github.com/AlexGalhardo/ps2-reforge/commit/d5f71eaba2be1f67aa497445a9fa113354a0a49c))
+- **cli:** Wire report and remove the interim not-wired backend ([c0505be](https://github.com/AlexGalhardo/ps2-reforge/commit/c0505be86b092848597ce85e43f541c5a7bc01f6))
 
 ### Changed
 
 - `engine verify` with a hash mismatch now fails the job with `RF-ENGINE-002` and exit 20 instead of finishing as succeeded with `ok: false`.
+- **analysis:** Add test-support ElfBuilder and instruction encoders ([e1014d7](https://github.com/AlexGalhardo/ps2-reforge/commit/e1014d7b34addb2a4b27503f5c177d429ef73dea))
+- **analysis:** Add schema privacy test for the serialised output ([a6230a5](https://github.com/AlexGalhardo/ps2-reforge/commit/a6230a5a0a5468fc9efdc2ab6d363a7cd0756ec9))
+- **analysis:** Add hostile-input matrix and limit boundary tests ([f9713d6](https://github.com/AlexGalhardo/ps2-reforge/commit/f9713d6abd619f3f916f0e3980f463887f730d24))
+- **analysis:** Add property tests for totality, bounds and additivity ([a758140](https://github.com/AlexGalhardo/ps2-reforge/commit/a7581403d58f40c9fc7c5b9db334e110f0c50146))
+- **analysis:** Freeze the public contract with docs and a contract test ([8d90aff](https://github.com/AlexGalhardo/ps2-reforge/commit/8d90aff49928480f61219b0992cad2b42e3fa2b6))
+- **analysis:** Run integration tests under the workspace test command ([25b8093](https://github.com/AlexGalhardo/ps2-reforge/commit/25b8093bab20b69a41917d589fb908e6070274ca))
+- **analysis:** Count distinct call targets in bounded memory ([882d185](https://github.com/AlexGalhardo/ps2-reforge/commit/882d185b110508ccf36675eae0f490e2850c8a28))
+- **plans:** Integrate EPIC-003 ([e12fa76](https://github.com/AlexGalhardo/ps2-reforge/commit/e12fa763bb799d00a61fd4aeddb4dba6d791e0a4))
+- **core:** Check build manifests in the engine's own shape ([d8b8ab0](https://github.com/AlexGalhardo/ps2-reforge/commit/d8b8ab08e64180fe3a4f9397f2ca2717d9802d4e))
+- **core:** Assert settle runs once on announce and spawn failure ([0941c2b](https://github.com/AlexGalhardo/ps2-reforge/commit/0941c2bf3e7462e7958cf9eae3516ff776025e79))
+- **plans:** Integrate EPIC-007 delivery 2 ([b7a090f](https://github.com/AlexGalhardo/ps2-reforge/commit/b7a090f0722874fdb9aa0649ebdd9e9dc83df1c0))
+- **cli:** Name the offline precedence test after what it checks ([0d4951f](https://github.com/AlexGalhardo/ps2-reforge/commit/0d4951f3dd557c409ef0ded1392ba90f995c45cf))
+- **cli:** Cover analyze admission and a failed engine verify ([194155c](https://github.com/AlexGalhardo/ps2-reforge/commit/194155cc4f2a6a722226ee99bee1d36409814e4d))
+- **cli:** Drop the crate-wide lint expectation ([87525fb](https://github.com/AlexGalhardo/ps2-reforge/commit/87525fb73e5dff51b5fc126699b19b5127ceafa1))
+- **plans:** Integrate EPIC-005 delivery 2 first part ([924c29a](https://github.com/AlexGalhardo/ps2-reforge/commit/924c29a4c0375e9986c69469a273c39caa2893bf))
+- **bugs:** Record BUG-002 core test suite hang under load ([5341822](https://github.com/AlexGalhardo/ps2-reforge/commit/5341822fb5d4c6fc16d769e34cef3a21820507c3))
+- **core:** Freeze the report contract and document it ([3c81599](https://github.com/AlexGalhardo/ps2-reforge/commit/3c815999327e78668da254cbe27df2600a9a0497))
+- **core:** Wait for the terminal report event instead of a fixed gap ([585dbe4](https://github.com/AlexGalhardo/ps2-reforge/commit/585dbe473dd2a79f544a695bfaa893bbe959225c))
+- **core:** Never pass a golden test while blessing ([e946358](https://github.com/AlexGalhardo/ps2-reforge/commit/e946358627a0d79655937a15fdb1450db2320c86))
+- **core:** Pin the report outcome for an experimental game reaching C6 ([ab4f290](https://github.com/AlexGalhardo/ps2-reforge/commit/ab4f290ed2a98770f1a16581fe11f2fb2e7394f0))
+- **core:** Note the report write order and crash recovery ([c5fdf75](https://github.com/AlexGalhardo/ps2-reforge/commit/c5fdf75f22d686348a41c01ecb91ff462e35c7ed))
+- **plans:** Integrate EPIC-006 ([feaf411](https://github.com/AlexGalhardo/ps2-reforge/commit/feaf411d3b9c2a2bbd591573bc3ecdfbaea5d512))
+- **bugs:** Mark BUG-002 fixed ([60c8445](https://github.com/AlexGalhardo/ps2-reforge/commit/60c844555d0960cceca659f9237781a0b1d5a237))
+- **cli:** Add the exit-code matrix, the fake-engine slice, goldens and the privacy scan ([eea6ea5](https://github.com/AlexGalhardo/ps2-reforge/commit/eea6ea54eb45cfd75258bf9a4b7f8d02625f8b6e))
+- **cli:** Drop the verify mismatch special case ([44fc9f0](https://github.com/AlexGalhardo/ps2-reforge/commit/44fc9f0d950a367782e2b318639cd528f0158b20))
+- **cli:** Pin exact codes for exits 30 and 40, scan failures, cross-check SDD ([629fee5](https://github.com/AlexGalhardo/ps2-reforge/commit/629fee55d2471c9d9c879bd742e762218a3eefcf))
+- **plans:** Integrate EPIC-005 ([90f4c4a](https://github.com/AlexGalhardo/ps2-reforge/commit/90f4c4a559f44344a8f8c357b4b76ba493a9fdfd))
+- **bugs:** Record BUG-003 to BUG-007 from the release security review ([34216e9](https://github.com/AlexGalhardo/ps2-reforge/commit/34216e9a7bf5b513d42f74a1e12bc5db33010fd7))
+- **bugs:** Record BUG-008 to BUG-013 and reconcile SDDs after the QA campaign ([5e65967](https://github.com/AlexGalhardo/ps2-reforge/commit/5e65967d60c8199bda54687d748adde555ebedba))
+- **bugs:** Mark BUG-003, BUG-004, BUG-007 fixed and the CHD bound of TD-021 resolved ([5878342](https://github.com/AlexGalhardo/ps2-reforge/commit/587834204b739da6a08914c1d23a319efe1018bf))
+- **bugs:** Record the BUG-005 fix and regression tests ([dafc2e4](https://github.com/AlexGalhardo/ps2-reforge/commit/dafc2e409b254ad4ec2c67fa7b20b6c3870071ae))
+- **bugs:** Mark BUG-013 fixed ([6b2288b](https://github.com/AlexGalhardo/ps2-reforge/commit/6b2288bbd61f57c11209aea93a605a4eca8fdfcb))
+- **plans:** Integrate the R2 fixes for BUG-003, BUG-004, BUG-005, BUG-007 and BUG-013 ([dd120f3](https://github.com/AlexGalhardo/ps2-reforge/commit/dd120f3a8576d8b8102b26da7a42558be2e2660a))
+- **bugs:** Mark BUG-006, BUG-008 and BUG-009 fixed ([81a0c2b](https://github.com/AlexGalhardo/ps2-reforge/commit/81a0c2b963ec0e3bcd29fc5297f4bfac28ea6389))
+- **bugs:** Record the BUG-009 review follow-up ([2a1c9dc](https://github.com/AlexGalhardo/ps2-reforge/commit/2a1c9dcfc169174b798eb98766de168b473dde96))
+- **plans:** Integrate the R2 CLI fixes for BUG-006, BUG-008 and BUG-009 ([533d748](https://github.com/AlexGalhardo/ps2-reforge/commit/533d748fc0f88cf8f9753342bd7f45d479956f21))
+- **core:** Prove build, run and verify honour network.allow_toolchain_download ([f554456](https://github.com/AlexGalhardo/ps2-reforge/commit/f554456c48877fac14b8a72ef347b0df495dd5da))
+- **bugs:** Record the fixes for BUG-010, BUG-011 and BUG-012 ([8b8669e](https://github.com/AlexGalhardo/ps2-reforge/commit/8b8669e9323664b26e24f9d23ef78523f1de9127))
+- **bugs:** Record the review follow-up for BUG-010 and BUG-011 ([f9efde9](https://github.com/AlexGalhardo/ps2-reforge/commit/f9efde9b09639dbcf153fbdc76e26d8f89a9c925))
+- **bugs:** Record the CLI wiring for BUG-010 and BUG-012 ([8ef2770](https://github.com/AlexGalhardo/ps2-reforge/commit/8ef2770a9a814d746da2895ed8ca3a6bb8f9c3f6))
+- **plans:** Integrate the R2 fixes for BUG-010, BUG-011 and BUG-012 ([f09436f](https://github.com/AlexGalhardo/ps2-reforge/commit/f09436f2eea0e55ce512026ded1384d91d741314))
 
 ### Fixed
 
@@ -34,6 +102,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - BUG-012: an empty `REFORGE_OFFLINE` counts as unset, and offline mode from the variable is reported with source `env`.
 - The CHD private copy is bounded to the size seen when the image was opened and refuses a file that grows, shrinks or is not a regular file (`RF-LIB-007`).
 - BUG-002: a `reforge-core` stress test could turn a failure into an endless hang under heavy load; every wait in the core tests now has a deadline that fails with context, and the test-only shortened presence-lock wait is gone.
+- **analysis:** Reject overlapping loadable segments ([e563a27](https://github.com/AlexGalhardo/ps2-reforge/commit/e563a272268b4b3f5135e805a2369648889828cb))
+- **analysis:** Name the exceeded limit for skipped IOP modules ([0b573ca](https://github.com/AlexGalhardo/ps2-reforge/commit/0b573cae84c575854da422d8b87dabfbf0ec8981))
+- **analysis:** Require an executable ELF type for boot evidence ([09ba5cd](https://github.com/AlexGalhardo/ps2-reforge/commit/09ba5cd7a1f54e433fd9d9d1f9aea842bd412f11))
+- **analysis:** Require an aligned entry point ([6cc8b63](https://github.com/AlexGalhardo/ps2-reforge/commit/6cc8b6349c74829e2e96db79e987f13f886ad44a))
+- **analysis:** Bound section and module name scans ([c6156ca](https://github.com/AlexGalhardo/ps2-reforge/commit/c6156ca8d697e4370e34eabf06654d89d1afeadf))
+- **analysis:** Reject executable segments that share file bytes ([6b283db](https://github.com/AlexGalhardo/ps2-reforge/commit/6b283db503c2703bec2ffa4309947947c559e521))
+- **engine:** Reject drive prefixes in the built executable path on Unix ([5aebb8d](https://github.com/AlexGalhardo/ps2-reforge/commit/5aebb8d0f37ccd325a1a8c7b14a4c654b3c6ca4a))
+- **core:** Return cancelled analyses to imported ([7cfd15c](https://github.com/AlexGalhardo/ps2-reforge/commit/7cfd15c2adead2cc8be79325bfe1ca4129199b2b))
+- **core:** Return interrupted analyses to imported ([b3e1303](https://github.com/AlexGalhardo/ps2-reforge/commit/b3e1303f1d64cc1ebc8186f07f5f9345bfcdfcb8))
+- **core:** Serialise job presence with orphan recovery ([18089b1](https://github.com/AlexGalhardo/ps2-reforge/commit/18089b1a30de3162770bb3bddee6a8d9ee52b388))
+- **core:** Verify the private disc copy against the recorded hash ([7a7290c](https://github.com/AlexGalhardo/ps2-reforge/commit/7a7290c6cfb4180da1709ff1549928d07b0c3b94))
+- **core:** Harden sealed-copy removal, manifest path, log reads and run records ([4349eff](https://github.com/AlexGalhardo/ps2-reforge/commit/4349eff0632ea08477caaaae7c0e61f72a19e91a))
+- **core:** Verify CHD bytes through a private copy before export ([9ba27ad](https://github.com/AlexGalhardo/ps2-reforge/commit/9ba27add10e43b3f3af47ab67707db837ae55c58))
+- **core:** Undo only what announce created ([d4e92cc](https://github.com/AlexGalhardo/ps2-reforge/commit/d4e92ccb089ed06ad0f82583c1bee3da1afad800))
+- **cli:** Validate usage before opening the data directory ([68f20a5](https://github.com/AlexGalhardo/ps2-reforge/commit/68f20a5e18f0b6c773acd7ccba47dc50a557a8bc))
+- **core:** Stop the recovery stress test from spinning forever after a failed assertion ([0da2445](https://github.com/AlexGalhardo/ps2-reforge/commit/0da2445a28ccab8ff9f95825c99ca6b79dbb4a09))
+- **core:** Bound every wait in the core tests ([5975a4f](https://github.com/AlexGalhardo/ps2-reforge/commit/5975a4f3a9fb78438834bd29c86bab4a13074cfd))
+- **core:** Fail engine verification on a hash mismatch ([eb9825b](https://github.com/AlexGalhardo/ps2-reforge/commit/eb9825b267cdd4e91a983a475ac11eef3a7622e7))
+- **core:** Honour network.allow_toolchain_download when the engine prepares ([a8800ca](https://github.com/AlexGalhardo/ps2-reforge/commit/a8800cabfdd8b47007c3d0c607edad604cb8c14d))
+- **core:** Refuse links in place of the fixed data directories ([fa57281](https://github.com/AlexGalhardo/ps2-reforge/commit/fa57281aeb131dbc5ef3abba83a9f76294505d42))
+- **core:** Build the lock_holder helper only with test-support ([bcd03d3](https://github.com/AlexGalhardo/ps2-reforge/commit/bcd03d3816c77b279614ffb09a6213c25c24fc96))
+- **core:** Bound the CHD staging copy to the size seen at open ([1bca134](https://github.com/AlexGalhardo/ps2-reforge/commit/1bca1340e9a4faddae14101e4c7c830df03c9470))
+- **engine:** Keep host paths out of engine error details ([f098b8f](https://github.com/AlexGalhardo/ps2-reforge/commit/f098b8fa7b139b3ed76782fab392bffd18720b7f))
+- **disc:** Validate SYSTEM.CNF VER and VMODE values ([8809031](https://github.com/AlexGalhardo/ps2-reforge/commit/8809031ee8729654de35dc93b1bbd76f0403d194))
+- **cli:** Reject non-Unicode arguments with RF-CFG-004 instead of panicking ([ebb8728](https://github.com/AlexGalhardo/ps2-reforge/commit/ebb8728827895c3c17e029e42131c6097930effc))
+- **cli:** Reject an empty --data-dir value before anything is created ([a7236f3](https://github.com/AlexGalhardo/ps2-reforge/commit/a7236f3b470484895a6c55aca8d3cd59ed03cb52))
+- **cli:** Let an existing file win over a GameId reading and say so ([6c971da](https://github.com/AlexGalhardo/ps2-reforge/commit/6c971da5215c7c4c4eef3c07a1deb437a57d1b4c))
+- **cli:** Keep the interpretation note when a same-named file is not an image ([ade7093](https://github.com/AlexGalhardo/ps2-reforge/commit/ade709326e08b232df9f2c6f87510d12e9afab6a))
+- **settings:** Treat an empty REFORGE_OFFLINE as unset ([7224699](https://github.com/AlexGalhardo/ps2-reforge/commit/7224699afe5cef4acc93bed17ff512d9dd405dcf))
+- **analyze:** Refuse to replace a newer analysis.json ([b507cdf](https://github.com/AlexGalhardo/ps2-reforge/commit/b507cdf9bc61a150c796df70940929d4dc1815c3))
+- **doctor:** Check per-game settings, analysis.json version and read-only directories ([548af5a](https://github.com/AlexGalhardo/ps2-reforge/commit/548af5a5014f0047a555cc4d2c5f7bcd40c3c81b))
+- **core:** Propagate layout errors in open_for_doctor and prove the diagnostic Core writes nothing ([bdd029c](https://github.com/AlexGalhardo/ps2-reforge/commit/bdd029cde195acc4f901676854c0040f08c6ece7))
+- **core:** Hold the game lock across the analysis version check and write ([296cefd](https://github.com/AlexGalhardo/ps2-reforge/commit/296cefd921154b338a808a46e605a9939cf1057d))
+- **cli:** Open the core with open_for_doctor for the doctor command ([02f7dc8](https://github.com/AlexGalhardo/ps2-reforge/commit/02f7dc83319dde63d3a71556dbddce2d5a606221))
+- **cli:** Pass only --offline to the core so REFORGE_OFFLINE reports source env ([30a550b](https://github.com/AlexGalhardo/ps2-reforge/commit/30a550bbf38e11d476e370ab8ca4382eefda4b56))
+- **core:** Report an unwritable data directory as RF-IO-006 again ([2af89e2](https://github.com/AlexGalhardo/ps2-reforge/commit/2af89e214757bddaa5a2edfac279200667e5e1e1))
 
 ## [0.1.0] - 2026-11-28
 
@@ -149,5 +253,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **engine:** Refuse a helper tool with no trusted location ([30dac87](https://github.com/AlexGalhardo/ps2-reforge/commit/30dac8714aac47f46be38b07d55efd7dbf593b41))
 - **engine:** Keep the error when the kill utility cannot be located ([38564c4](https://github.com/AlexGalhardo/ps2-reforge/commit/38564c4e44e7ffde19833b2d53eeb02c03707c9a))
 
-[Unreleased]: https://github.com/AlexGalhardo/ps2-reforge/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/AlexGalhardo/ps2-reforge/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/AlexGalhardo/ps2-reforge/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/AlexGalhardo/ps2-reforge/releases/tag/v0.1.0

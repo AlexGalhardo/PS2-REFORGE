@@ -10,7 +10,7 @@
 
 ## Status
 
-**Proposed.** The owner closed questions Q-1 to Q-8 of the EPIC-017 plan on 2026-11-28 as recommended; this record writes them down. The orchestrator accepts the ADR before `TASK-324` starts.
+**Accepted** on 2026-11-28 by the orchestrator. The owner closed questions Q-1 to Q-8 of the EPIC-017 plan on 2026-11-28 as recommended (Q-5 and Q-6 later superseded by EPIC-023) and accepted Inno Setup 7.1.1 and the third-party licence texts in the archive; this record writes them down.
 
 **Deciders:** the maintainers.
 

@@ -67,8 +67,18 @@ fn strings(args: &[OsString]) -> Vec<String> {
 		.collect()
 }
 
+/// Absolute `bash` location in the trusted places of the engine (never a bare name). The
+/// launcher only records it; these tests never run it.
+fn trusted_bash() -> PathBuf {
+	if cfg!(windows) {
+		PathBuf::from(r"C:\Program Files\Gitinash.exe")
+	} else {
+		PathBuf::from("/usr/bin/bash")
+	}
+}
+
 fn launcher() -> PortScriptLauncher {
-	PortScriptLauncher::new("bash".into())
+	PortScriptLauncher::new(trusted_bash())
 }
 
 fn under(root: &Path, args: &[OsString]) {
@@ -95,7 +105,7 @@ fn default_build_arguments() {
 			&w.data.join("cache").join("scratch"),
 		)
 		.unwrap();
-	assert_eq!(spec.program, PathBuf::from("bash"));
+	assert_eq!(spec.program, trusted_bash());
 	assert_eq!(
 		strings(&spec.args),
 		[

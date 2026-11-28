@@ -133,6 +133,16 @@ fn world() -> World {
 	world_with(&s, &good_tools(), &s)
 }
 
+/// Absolute `bash` location in the trusted places of the engine (never a bare name). The
+/// launcher only records it; these tests never run it.
+fn trusted_bash() -> PathBuf {
+	if cfg!(windows) {
+		PathBuf::from(r"C:\Program Files\Gitinash.exe")
+	} else {
+		PathBuf::from("/usr/bin/bash")
+	}
+}
+
 fn engine(w: &World, network: bool) -> NativeRecompEngine {
 	let pin = w.pins.lookup("native-recomp", COMMIT).unwrap().clone();
 	let files = FileSource::new(w.artifacts.clone());
@@ -143,7 +153,7 @@ fn engine(w: &World, network: bool) -> NativeRecompEngine {
 	};
 	NativeRecompEngine::with_parts(
 		pin,
-		Box::new(PortScriptLauncher::new("bash".into())),
+		Box::new(PortScriptLauncher::new(trusted_bash())),
 		source,
 		Box::new(CountingExtractor(DirExtractor, w.extracts.clone())),
 	)

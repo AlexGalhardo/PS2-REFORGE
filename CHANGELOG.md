@@ -15,7 +15,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The human output of `identify`, `analyze`, `library list` and `library add` follows the layouts of SDD-050 sections 6.1 to 6.3 (rows, a summary block and a table) instead of aligned JSON values; JSON output is unchanged.
 - The human output of `library show` and `library remove` follows SDD-050 section 6.3 (rows and one summary line); JSON output is unchanged.
 - `reforge --json --help` prints one JSON document; an empty image argument or a directory given as an image is `RF-DISC-001` (exit 10) with a clear message instead of an I/O error (exit 30).
-- Library updates made inside jobs honour the configured lock timeout instead of always waiting 10 seconds.
+- Library updates made inside jobs honour the configured lock timeout instead of always waiting 10 seconds; so does the index recovery when a data directory is opened.
+- A library index rebuilt from the per-game files keeps level C2 for a game whose analysis matches the recorded image and has satisfied evidence.
 - Executable analysis also accepts `daddi` and `daddiu` from `$zero` as a syscall number load, and reports an unterminated section-name table once, at the table's index.
 - `reforge_core::CoreError` is `#[non_exhaustive]`; code outside the crate must match it with a wildcard arm.
 - Settings of a game that is not in the library are refused with `RF-LIB-001` instead of showing global values; `RF-CFG-003` names the settings file relative to the data directory; `config set` accepts a negative number as its value.

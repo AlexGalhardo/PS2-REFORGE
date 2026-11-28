@@ -1,0 +1,59 @@
+{
+	"motion": {
+		"duration": {
+			"instant": {
+				"$type": "duration",
+				"$value": {
+					"value": 0,
+					"unit": "ms"
+				}
+			},
+			"fast": {
+				"$type": "duration",
+				"$value": {
+					"value": 100,
+					"unit": "ms"
+				}
+			},
+			"base": {
+				"$type": "duration",
+				"$value": {
+					"value": 160,
+					"unit": "ms"
+				}
+			},
+			"slow": {
+				"$type": "duration",
+				"$value": {
+					"value": 240,
+					"unit": "ms"
+				}
+			}
+		},
+		"easing": {
+			"standard": {
+				"$type": "cubicBezier",
+				"$value": [
+					0.2,
+					0.0,
+					0.0,
+					1.0
+				]
+			},
+			"exit": {
+				"$type": "cubicBezier",
+				"$value": [
+					0.4,
+					0.0,
+					1.0,
+					1.0
+				]
+			}
+		},
+		"focus-scale": {
+			"$type": "number",
+			"$value": 1.0
+		},
+		"$description": "Reduced motion (OS setting or ui.reduce_motion): every duration resolves to 0 and focus-scale to 1."
+	}
+}

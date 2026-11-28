@@ -1,0 +1,26 @@
+{
+	"shadow": {
+		"glow": {
+			"$type": "shadow",
+			"$value": {
+				"color": "#FFB00033",
+				"offsetX": {
+					"value": 0,
+					"unit": "px"
+				},
+				"offsetY": {
+					"value": 0,
+					"unit": "px"
+				},
+				"blur": {
+					"value": 12,
+					"unit": "px"
+				},
+				"spread": {
+					"value": 0,
+					"unit": "px"
+				}
+			}
+		}
+	}
+}

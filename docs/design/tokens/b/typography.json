@@ -1,0 +1,162 @@
+{
+	"typography": {
+		"display": {
+			"$type": "typography",
+			"$value": {
+				"fontFamily": "Inter",
+				"fontWeight": 600,
+				"fontSize": {
+					"value": 32,
+					"unit": "px"
+				},
+				"lineHeight": 1.25,
+				"letterSpacing": {
+					"value": -0.5,
+					"unit": "px"
+				}
+			}
+		},
+		"h1": {
+			"$type": "typography",
+			"$value": {
+				"fontFamily": "Inter",
+				"fontWeight": 600,
+				"fontSize": {
+					"value": 24,
+					"unit": "px"
+				},
+				"lineHeight": 1.3333,
+				"letterSpacing": {
+					"value": -0.2,
+					"unit": "px"
+				}
+			}
+		},
+		"h2": {
+			"$type": "typography",
+			"$value": {
+				"fontFamily": "Inter",
+				"fontWeight": 600,
+				"fontSize": {
+					"value": 20,
+					"unit": "px"
+				},
+				"lineHeight": 1.4,
+				"letterSpacing": {
+					"value": 0,
+					"unit": "px"
+				}
+			}
+		},
+		"h3": {
+			"$type": "typography",
+			"$value": {
+				"fontFamily": "Inter",
+				"fontWeight": 600,
+				"fontSize": {
+					"value": 16,
+					"unit": "px"
+				},
+				"lineHeight": 1.5,
+				"letterSpacing": {
+					"value": 0,
+					"unit": "px"
+				}
+			}
+		},
+		"body": {
+			"$type": "typography",
+			"$value": {
+				"fontFamily": "Inter",
+				"fontWeight": 400,
+				"fontSize": {
+					"value": 14,
+					"unit": "px"
+				},
+				"lineHeight": 1.4286,
+				"letterSpacing": {
+					"value": 0,
+					"unit": "px"
+				}
+			}
+		},
+		"body-strong": {
+			"$type": "typography",
+			"$value": {
+				"fontFamily": "Inter",
+				"fontWeight": 600,
+				"fontSize": {
+					"value": 14,
+					"unit": "px"
+				},
+				"lineHeight": 1.4286,
+				"letterSpacing": {
+					"value": 0,
+					"unit": "px"
+				}
+			}
+		},
+		"label": {
+			"$type": "typography",
+			"$value": {
+				"fontFamily": "Inter",
+				"fontWeight": 500,
+				"fontSize": {
+					"value": 13,
+					"unit": "px"
+				},
+				"lineHeight": 1.2308,
+				"letterSpacing": {
+					"value": 0.1,
+					"unit": "px"
+				}
+			}
+		},
+		"caption": {
+			"$type": "typography",
+			"$value": {
+				"fontFamily": "Inter",
+				"fontWeight": 400,
+				"fontSize": {
+					"value": 12,
+					"unit": "px"
+				},
+				"lineHeight": 1.3333,
+				"letterSpacing": {
+					"value": 0.1,
+					"unit": "px"
+				}
+			}
+		},
+		"mono": {
+			"$type": "typography",
+			"$value": {
+				"fontFamily": "Liberation Mono",
+				"fontWeight": 400,
+				"fontSize": {
+					"value": 13,
+					"unit": "px"
+				},
+				"lineHeight": 1.3846,
+				"letterSpacing": {
+					"value": 0,
+					"unit": "px"
+				}
+			}
+		}
+	},
+	"font": {
+		"display": {
+			"$type": "fontFamily",
+			"$value": "Inter"
+		},
+		"body": {
+			"$type": "fontFamily",
+			"$value": "Inter"
+		},
+		"mono": {
+			"$type": "fontFamily",
+			"$value": "Liberation Mono"
+		}
+	}
+}

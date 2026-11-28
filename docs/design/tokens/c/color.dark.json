@@ -1,0 +1,263 @@
+{
+	"$description": "Design system C, Phosphor (retro CRT, restrained): colour, mode dark",
+	"color": {
+		"bg": {
+			"base": {
+				"$type": "color",
+				"$value": "#0D0F0B"
+			},
+			"raised": {
+				"$type": "color",
+				"$value": "#12150F"
+			}
+		},
+		"surface": {
+			"default": {
+				"$type": "color",
+				"$value": "#171B13"
+			},
+			"hover": {
+				"$type": "color",
+				"$value": "#20261A"
+			},
+			"pressed": {
+				"$type": "color",
+				"$value": "#2A3122"
+			}
+		},
+		"border": {
+			"subtle": {
+				"$type": "color",
+				"$value": "#2F3627"
+			},
+			"strong": {
+				"$type": "color",
+				"$value": "#6B735C"
+			}
+		},
+		"text": {
+			"primary": {
+				"$type": "color",
+				"$value": "#ECE8D6"
+			},
+			"secondary": {
+				"$type": "color",
+				"$value": "#BDB8A0"
+			},
+			"muted": {
+				"$type": "color",
+				"$value": "#9A9580"
+			},
+			"disabled": {
+				"$type": "color",
+				"$value": "#5E5B4C"
+			},
+			"on-accent": {
+				"$type": "color",
+				"$value": "#0D0F0B"
+			}
+		},
+		"accent": {
+			"default": {
+				"$type": "color",
+				"$value": "#FFB000"
+			},
+			"hover": {
+				"$type": "color",
+				"$value": "#FFC233"
+			},
+			"pressed": {
+				"$type": "color",
+				"$value": "#E09A00"
+			},
+			"secondary": {
+				"$type": "color",
+				"$value": "#7CE38B"
+			}
+		},
+		"focus": {
+			"ring": {
+				"$type": "color",
+				"$value": "#FFB000"
+			}
+		},
+		"status": {
+			"success": {
+				"$type": "color",
+				"$value": "#7CE38B"
+			},
+			"warning": {
+				"$type": "color",
+				"$value": "#FFB000"
+			},
+			"danger": {
+				"$type": "color",
+				"$value": "#FF7A5C"
+			},
+			"info": {
+				"$type": "color",
+				"$value": "#8FD3E0"
+			}
+		},
+		"scanline": {
+			"$type": "color",
+			"$value": "#0000001F"
+		},
+		"scrim": {
+			"$type": "color",
+			"$value": "#0D0F0BD9"
+		},
+		"compat": {
+			"C0": {
+				"$description": "C0 Unknown (glyph ?)",
+				"bg": {
+					"$type": "color",
+					"$value": "#171B13"
+				},
+				"fg": {
+					"$type": "color",
+					"$value": "#9A9580"
+				},
+				"border": {
+					"$type": "color",
+					"$value": "#9A9580"
+				}
+			},
+			"C1": {
+				"$description": "C1 Disc identified (glyph ◇)",
+				"bg": {
+					"$type": "color",
+					"$value": "#171B13"
+				},
+				"fg": {
+					"$type": "color",
+					"$value": "#BDB8A0"
+				},
+				"border": {
+					"$type": "color",
+					"$value": "#BDB8A0"
+				}
+			},
+			"C2": {
+				"$description": "C2 Executable analysed (glyph ◇)",
+				"bg": {
+					"$type": "color",
+					"$value": "#171B13"
+				},
+				"fg": {
+					"$type": "color",
+					"$value": "#D2CB9F"
+				},
+				"border": {
+					"$type": "color",
+					"$value": "#D2CB9F"
+				}
+			},
+			"C3": {
+				"$description": "C3 Recompiled (glyph ◆)",
+				"bg": {
+					"$type": "color",
+					"$value": "#171B13"
+				},
+				"fg": {
+					"$type": "color",
+					"$value": "#8FD3E0"
+				},
+				"border": {
+					"$type": "color",
+					"$value": "#8FD3E0"
+				}
+			},
+			"C4": {
+				"$description": "C4 Boots (glyph ▲)",
+				"bg": {
+					"$type": "color",
+					"$value": "#171B13"
+				},
+				"fg": {
+					"$type": "color",
+					"$value": "#FF9466"
+				},
+				"border": {
+					"$type": "color",
+					"$value": "#FF9466"
+				}
+			},
+			"C5": {
+				"$description": "C5 Menus work (glyph ▲)",
+				"bg": {
+					"$type": "color",
+					"$value": "#171B13"
+				},
+				"fg": {
+					"$type": "color",
+					"$value": "#FFB000"
+				},
+				"border": {
+					"$type": "color",
+					"$value": "#FFB000"
+				}
+			},
+			"C6": {
+				"$description": "C6 Gameplay started (glyph ●)",
+				"bg": {
+					"$type": "color",
+					"$value": "#171B13"
+				},
+				"fg": {
+					"$type": "color",
+					"$value": "#D4E157"
+				},
+				"border": {
+					"$type": "color",
+					"$value": "#D4E157"
+				}
+			},
+			"C7": {
+				"$description": "C7 Gameplay stable (glyph ●)",
+				"bg": {
+					"$type": "color",
+					"$value": "#171B13"
+				},
+				"fg": {
+					"$type": "color",
+					"$value": "#7CE38B"
+				},
+				"border": {
+					"$type": "color",
+					"$value": "#7CE38B"
+				}
+			},
+			"C8": {
+				"$description": "C8 Campaign completed (glyph ★)",
+				"bg": {
+					"$type": "color",
+					"$value": "#171B13"
+				},
+				"fg": {
+					"$type": "color",
+					"$value": "#4FD8A8"
+				},
+				"border": {
+					"$type": "color",
+					"$value": "#4FD8A8"
+				}
+			},
+			"C9": {
+				"$description": "C9 Full compatibility (glyph ★)",
+				"bg": {
+					"$type": "color",
+					"$value": "#171B13"
+				},
+				"fg": {
+					"$type": "color",
+					"$value": "#FFE08A"
+				},
+				"border": {
+					"$type": "color",
+					"$value": "#FFE08A"
+				}
+			}
+		}
+	}
+}

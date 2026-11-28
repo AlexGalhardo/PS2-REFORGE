@@ -1,0 +1,70 @@
+{
+	"shadow": {
+		"1": {
+			"$type": "shadow",
+			"$value": {
+				"color": "#14171F14",
+				"offsetX": {
+					"value": 0,
+					"unit": "px"
+				},
+				"offsetY": {
+					"value": 1,
+					"unit": "px"
+				},
+				"blur": {
+					"value": 2,
+					"unit": "px"
+				},
+				"spread": {
+					"value": 0,
+					"unit": "px"
+				}
+			}
+		},
+		"2": {
+			"$type": "shadow",
+			"$value": {
+				"color": "#14171F1F",
+				"offsetX": {
+					"value": 0,
+					"unit": "px"
+				},
+				"offsetY": {
+					"value": 4,
+					"unit": "px"
+				},
+				"blur": {
+					"value": 12,
+					"unit": "px"
+				},
+				"spread": {
+					"value": 0,
+					"unit": "px"
+				}
+			}
+		},
+		"3": {
+			"$type": "shadow",
+			"$value": {
+				"color": "#14171F33",
+				"offsetX": {
+					"value": 0,
+					"unit": "px"
+				},
+				"offsetY": {
+					"value": 16,
+					"unit": "px"
+				},
+				"blur": {
+					"value": 40,
+					"unit": "px"
+				},
+				"spread": {
+					"value": 0,
+					"unit": "px"
+				}
+			}
+		}
+	}
+}

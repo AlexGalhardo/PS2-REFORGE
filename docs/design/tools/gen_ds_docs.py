@@ -1,0 +1,158 @@
+"""Write docs/design/design-system-<a|b|c>.md from tokens.py plus the per-system narrative below,
+so the token tables and contrast ratios in the documents never drift from the token files.
+
+Usage: python -I gen_ds_docs.py
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from tokens import DS, LEVEL_GLYPH, LEVEL_NAMES, SPACE, compat_pairs, contrast, contrast_report  # noqa: E402
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+
+NARRATIVE = {
+    "a": {
+        "intro": "A dark, high-energy console dashboard for a television, a handheld or a desk: large type, pill controls, a violet accent with a cyan secondary, and a white focus ring with a soft glow. It is designed for gamepad first and stays fully usable with keyboard and mouse.",
+        "voice": "Big and calm. One focused thing per screen, everything else recedes. Motion is quick and springy, and it disappears under reduced motion.",
+        "focus": "4 px white ring (`focus/ring`) outside a 4 px gap in `bg/base`, plus a violet glow (`shadow/focus-glow`). Focused tiles also scale by `motion/focus-scale` (1.06), except under reduced motion. The high-contrast mode uses a yellow ring.",
+        "states": [
+            ("Default", "Fill per variant; text at full contrast."),
+            ("Hover", "Primary: `accent/hover` and `shadow/1`; others: `surface/hover`."),
+            ("Focus", "Focus ring and glow; the tile scales 1.06 (off under reduced motion)."),
+            ("Pressed", "`accent/pressed` or `surface/pressed`; the glow is removed."),
+            ("Disabled", "`surface/default` fill, `text/disabled` label, `border/subtle` outline; not focusable."),
+        ],
+    },
+    "b": {
+        "intro": "A clean desktop library in the manner of a modern productivity app: neutral greys, one blue accent, Inter throughout, 8 px radii and light shadows. It ships light, dark and high-contrast modes from the same variable collection, and it is navigable by keyboard and gamepad with the same focus model.",
+        "voice": "Quiet and dense. The covers (the user's own images or placeholders) provide the colour; the chrome stays out of the way. Motion is short and ease-out only.",
+        "focus": "2 px ring in `focus/ring` with a 2 px gap in `focus/offset`, drawn outside the control (two spread shadows), so it works on any fill. High contrast uses a yellow ring on black.",
+        "states": [
+            ("Default", "Fill per variant; secondary controls carry a 1 px `border/strong` outline (3:1)."),
+            ("Hover", "`accent/hover` or `surface/hover`."),
+            ("Focus", "Ring and offset; the fill does not change, so focus and hover can both show."),
+            ("Pressed", "`accent/pressed` or `surface/pressed`."),
+            ("Disabled", "`text/disabled` on `surface/default`; outline `border/subtle`; not focusable."),
+        ],
+    },
+    "c": {
+        "intro": "A technical recompilation studio with a restrained CRT voice: warm black, phosphor amber accent, phosphor green for success, Liberation Mono for labels and data and Source Sans 3 for prose. Square corners, 1 px rules and no gradients outside the cover placeholders. An optional scanline overlay (`scanline`, 12 percent black every 2 px) is off by default and always off in high contrast and under reduced motion.",
+        "voice": "Precise, keyboard first, information dense. Focus is an inverse block (amber fill, black text) like a terminal cursor, which reads at a glance from across a room. Motion is instant or two-step.",
+        "focus": "Focused rows, tiles and toggles become an inverse block (`accent/default` fill, `text/on-accent` text) with a 2 px amber ring outside a 2 px gap. Buttons keep their fill and gain the ring. High contrast uses yellow.",
+        "states": [
+            ("Default", "Outlined with `border/strong`, or amber fill for the primary action."),
+            ("Hover", "`surface/hover` fill, or `accent/hover` for the primary action."),
+            ("Focus", "Inverse block or ring (see above), and a `▶` caret in lists."),
+            ("Pressed", "`surface/pressed` or `accent/pressed`."),
+            ("Disabled", "`text/disabled` with a `border/subtle` outline; not focusable."),
+        ],
+    },
+}
+
+COMPONENTS = [
+    ("Button", "Variant (Primary, Secondary, Ghost, Danger) × State (Default, Hover, Focus, Pressed, Disabled)", "`Label` (text), optional `Glyph`"),
+    ("Focus ring", "Effect style `Focus/ring`, applied by every focusable component", "n/a"),
+    ("GameTile", "State (Default, Hover, Focus, Pressed, Disabled)", "`Cover` (fills or user image), `Monogram`, `Title`, `Serial`, nested `Badge` (CBadge sm)"),
+    ("ListRow", "State (Default, Hover, Focus, Pressed, Disabled, Selected)", "`Title`, `Serial`, `Region`, `State`, `LastPlayed`, nested `Badge` (CBadge md)"),
+    ("Tab", "State (Default, Hover, Focus, Selected, Disabled)", "`Label`"),
+    ("ProgressBar", "Kind (Determinate, Indeterminate)", "`Fill` width = percent"),
+    ("CBadge", "Level (C0–C9) × Size (md, sm)", "`Glyph`, `Code`, `Name` (md), `Meter` (system C, md)"),
+    ("Tag", "Tone (Neutral, Info, Success, Warning, Danger)", "`Label` = shared game state name"),
+    ("Toast", "Kind (Info, Success, Warning, Danger)", "`Glyph`, `Title`, `Message`, `Dismiss`"),
+    ("Dialog", "single component; buttons are nested Button instances", "`Title`, `Body`, `Actions`"),
+    ("NavItem", "State (Default, Hover, Focus, Selected, Disabled)", "`Glyph`, `Label`, `Count`"),
+    ("SearchField", "State (Default, Hover, Focus, Filled, Disabled)", "`Placeholder`, `Shortcut`"),
+    ("Toggle", "State (Off, On, Focus, Disabled)", "n/a (system C shows `[ON ]` / `[OFF]` text)"),
+    ("ButtonPrompt", "Device (Gamepad, Keyboard)", "`Glyph`, `Label`"),
+]
+
+
+def table(headers, rows):
+    out = ["| " + " | ".join(headers) + " |", "| " + " | ".join("---" for _ in headers) + " |"]
+    out += ["| " + " | ".join(str(c) for c in r) + " |" for r in rows]
+    return "\n".join(out)
+
+
+def doc(key):
+    d = DS[key]
+    n = NARRATIVE[key]
+    modes = d["modes"]
+    L = [f"# {d['title']}", ""]
+    L += ["Status: proposal for the GUI design gate. Nothing here is implemented. Token values are generated from `tools/tokens.py`, which also writes the W3C DTCG files under `tokens/" + key + "/`.", ""]
+    L += ["## Summary", ""]
+    L += [f"- {n['intro']}", f"- Voice: {n['voice']}", f"- Colour modes: {', '.join(modes)} (`ui.theme`).",
+          f"- Fonts: display {d['fonts']['display']}, body {d['fonts']['body']}, mono {d['fonts']['mono']} (all SIL OFL, bundled with FigCraft; Slint embeds them with `import` of font files).",
+          "- Every text pair below meets WCAG 2.x AA (4.5:1); focus rings and control outlines meet 3:1. Disabled labels are below 4.5:1 on purpose (WCAG 1.4.3 exempts inactive controls) and are never the only cue.",
+          f"- FigCraft: `development/launcher-ui/ds-{key}/ds-{key}.figcraft` (variables, styles, components) with its PNG exports in the same folder (local only, git-ignored).", ""]
+    L += ["## Colour", ""]
+    rows = [[f"`{tok}`"] + [vals[m] for m in modes] for tok, vals in d["color"].items()]
+    L += [table(["Token"] + modes, rows), ""]
+    L += ["### Compatibility levels", "",
+          "Each badge always shows the glyph, the level code and (size md) the level name; colour is the third cue (NFR-A11Y-002). The glyph marks the state group: `?` unknown, `◇` identified or analysed, `◆` recompiled, `▲` experimental range, `●` playable range, `★` campaign and full.", ""]
+    rows = []
+    for lvl in LEVEL_NAMES:
+        cells = [lvl, LEVEL_NAMES[lvl], f"`{LEVEL_GLYPH[lvl]}`"]
+        for m in modes:
+            fg, bg = {lv: (f, b) for lv, f, b in compat_pairs(key, m)}[lvl]
+            cells.append(f"{fg} on {bg} ({contrast(fg, bg):.2f}:1)")
+        rows.append(cells)
+    L += [table(["Level", "Name", "Glyph"] + [f"{m}: fg on bg" for m in modes], rows), ""]
+    style = {"a": "Solid chip, dark text.", "b": "Tinted chip, dark text in light mode and light text in dark mode.",
+             "c": "Outlined chip: coloured text and 1 px border on `surface/default`; md adds a nine-cell meter (`▮` reached, `▯` not) so the level also reads as length."}[key]
+    L += [f"Badge style: {style}", ""]
+    L += ["## Typography", ""]
+    rows = [[f"`{k}`", d["fonts"][f], w, f"{s}/{lh}", ls] for k, (f, w, s, lh, ls) in d["type"].items()]
+    L += [table(["Style", "Family", "Weight", "Size/line (px)", "Tracking (px)"], rows), ""]
+    L += ["Text scales with `ui.text_scale` (planned) up to 200 percent; layouts reflow columns instead of shrinking type (NFR-A11Y-003).", ""]
+    L += ["## Spacing, radius, size", ""]
+    L += [table(["Spacing token", "px"], [[f"`space/{k}`", v] for k, v in SPACE.items()]), ""]
+    L += [table(["Radius token", "px"], [[f"`radius/{k}`", v] for k, v in d["radius"].items()]), ""]
+    L += [table(["Size token", "px"], [[f"`size/{k}`", v] for k, v in d["size"].items()]), ""]
+    L += ["## Elevation", ""]
+    L += [table(["Token", "x", "y", "blur", "spread", "colour"],
+                [[f"`shadow/{k}`", s["x"], s["y"], s["blur"], s["spread"], s["color"]] for k, s in d["shadow"].items()]), ""]
+    L += ["## Motion", ""]
+    m = d["motion"]
+    rows = [[f"`duration/{k}`", f"{v} ms"] for k, v in m["duration"].items()]
+    rows += [[f"`easing/{k}`", f"`{v}`"] for k, v in m["easing"].items()]
+    rows += [["`focus-scale`", m["focus-scale"]]]
+    L += [table(["Token", "Value"], rows), ""]
+    L += ["Reduced motion (OS setting, or the planned `ui.reduce_motion`): the FigCraft `motion` collection has a `reduced` mode where every duration is 0 and `focus-scale` is 1. Indeterminate progress stops moving and shows a static segment plus the text \"working\".", ""]
+    L += ["## Focus", "", n["focus"], ""]
+    L += ["## Component states", ""]
+    L += [table(["State", "Treatment"], n["states"]), ""]
+    L += ["## Components", "",
+          "Names are the Slint component names to use. Each is a FigCraft component set whose variant properties map to Slint `in` properties (for example `Button { variant: primary; state: focus; }` becomes `variant` and the focus state comes from `has-focus`).", ""]
+    L += [table(["Component", "Variants", "Overridable parts"], COMPONENTS), ""]
+    L += ["## Contrast", "", "Computed by `tools/tokens.py` with the WCAG 2.x relative-luminance formula. Alpha tokens (`scrim`, `scanline`) are not text and are excluded.", ""]
+    rows = contrast_report(key)
+    byp = {}
+    for mode, fg, bg, kind, r, need in rows:
+        if fg.startswith("compat/"):
+            continue
+        byp.setdefault((fg, bg, kind, need), {})[mode] = r
+    trows = [[f"`{fg}` on `{bg}`", kind] + [f"{mm[x]:.2f}" for x in modes] + [need if need else "exempt"]
+             for (fg, bg, kind, need), mm in byp.items()]
+    mins = {mo: min(r for mode, fg, bg, kind, r, need in rows if mode == mo and fg.startswith("compat/")) for mo in modes}
+    trows.append(["C0–C9 badge text, lowest of the ten", "text"] + [f"{mins[x]:.2f}" for x in modes] + [4.5])
+    L += [table(["Pair", "Use"] + modes + ["Minimum"], trows), ""]
+    fails = [r for r in rows if r[4] < r[5]]
+    L += [f"Result: {len(rows) - len(fails)} of {len(rows)} checked pairs pass; failures: {len(fails)}.", ""]
+    L += ["## Not verified", "",
+          "- Rendering in Slint (font hinting, shadow-based focus rings, gradient covers): FigCraft renders only.",
+          "- Contrast of text over user-supplied cover images: the title is always printed below or beside the cover, never on it.",
+          "- Colour-vision simulation of the compatibility palette; the glyph and text cues are the safeguard.", ""]
+    return "\n".join(L)
+
+
+def main():
+    for key in DS:
+        with open(os.path.join(ROOT, f"design-system-{key}.md"), "w", encoding="utf-8", newline="\n") as f:
+            f.write(doc(key))
+        print("wrote", key)
+
+
+if __name__ == "__main__":
+    main()

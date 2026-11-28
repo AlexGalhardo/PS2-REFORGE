@@ -1,0 +1,162 @@
+{
+	"typography": {
+		"display": {
+			"$type": "typography",
+			"$value": {
+				"fontFamily": "Liberation Mono",
+				"fontWeight": 700,
+				"fontSize": {
+					"value": 36,
+					"unit": "px"
+				},
+				"lineHeight": 1.2222,
+				"letterSpacing": {
+					"value": 0,
+					"unit": "px"
+				}
+			}
+		},
+		"h1": {
+			"$type": "typography",
+			"$value": {
+				"fontFamily": "Liberation Mono",
+				"fontWeight": 700,
+				"fontSize": {
+					"value": 28,
+					"unit": "px"
+				},
+				"lineHeight": 1.2857,
+				"letterSpacing": {
+					"value": 0,
+					"unit": "px"
+				}
+			}
+		},
+		"h2": {
+			"$type": "typography",
+			"$value": {
+				"fontFamily": "Liberation Mono",
+				"fontWeight": 700,
+				"fontSize": {
+					"value": 20,
+					"unit": "px"
+				},
+				"lineHeight": 1.4,
+				"letterSpacing": {
+					"value": 0,
+					"unit": "px"
+				}
+			}
+		},
+		"h3": {
+			"$type": "typography",
+			"$value": {
+				"fontFamily": "Liberation Mono",
+				"fontWeight": 700,
+				"fontSize": {
+					"value": 16,
+					"unit": "px"
+				},
+				"lineHeight": 1.5,
+				"letterSpacing": {
+					"value": 0.5,
+					"unit": "px"
+				}
+			}
+		},
+		"body": {
+			"$type": "typography",
+			"$value": {
+				"fontFamily": "Source Sans 3",
+				"fontWeight": 400,
+				"fontSize": {
+					"value": 16,
+					"unit": "px"
+				},
+				"lineHeight": 1.5,
+				"letterSpacing": {
+					"value": 0,
+					"unit": "px"
+				}
+			}
+		},
+		"body-strong": {
+			"$type": "typography",
+			"$value": {
+				"fontFamily": "Source Sans 3",
+				"fontWeight": 600,
+				"fontSize": {
+					"value": 16,
+					"unit": "px"
+				},
+				"lineHeight": 1.5,
+				"letterSpacing": {
+					"value": 0,
+					"unit": "px"
+				}
+			}
+		},
+		"label": {
+			"$type": "typography",
+			"$value": {
+				"fontFamily": "Liberation Mono",
+				"fontWeight": 400,
+				"fontSize": {
+					"value": 14,
+					"unit": "px"
+				},
+				"lineHeight": 1.4286,
+				"letterSpacing": {
+					"value": 0.5,
+					"unit": "px"
+				}
+			}
+		},
+		"caption": {
+			"$type": "typography",
+			"$value": {
+				"fontFamily": "Source Sans 3",
+				"fontWeight": 400,
+				"fontSize": {
+					"value": 14,
+					"unit": "px"
+				},
+				"lineHeight": 1.4286,
+				"letterSpacing": {
+					"value": 0,
+					"unit": "px"
+				}
+			}
+		},
+		"mono": {
+			"$type": "typography",
+			"$value": {
+				"fontFamily": "Liberation Mono",
+				"fontWeight": 400,
+				"fontSize": {
+					"value": 14,
+					"unit": "px"
+				},
+				"lineHeight": 1.4286,
+				"letterSpacing": {
+					"value": 0,
+					"unit": "px"
+				}
+			}
+		}
+	},
+	"font": {
+		"display": {
+			"$type": "fontFamily",
+			"$value": "Liberation Mono"
+		},
+		"body": {
+			"$type": "fontFamily",
+			"$value": "Source Sans 3"
+		},
+		"mono": {
+			"$type": "fontFamily",
+			"$value": "Liberation Mono"
+		}
+	}
+}

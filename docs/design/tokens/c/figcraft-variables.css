@@ -1,0 +1,135 @@
+/* color · dark */
+:root {
+  --bg-base: #0D0F0B;
+  --bg-raised: #12150F;
+  --surface-default: #171B13;
+  --surface-hover: #20261A;
+  --surface-pressed: #2A3122;
+  --border-subtle: #2F3627;
+  --border-strong: #6B735C;
+  --text-primary: #ECE8D6;
+  --text-secondary: #BDB8A0;
+  --text-muted: #9A9580;
+  --text-disabled: #5E5B4C;
+  --text-on-accent: #0D0F0B;
+  --accent-default: #FFB000;
+  --accent-hover: #FFC233;
+  --accent-pressed: #E09A00;
+  --accent-secondary: #7CE38B;
+  --focus-ring: #FFB000;
+  --status-success: #7CE38B;
+  --status-warning: #FFB000;
+  --status-danger: #FF7A5C;
+  --status-info: #8FD3E0;
+  --scanline: rgba(0, 0, 0, 0.12);
+  --scrim: rgba(13, 15, 11, 0.85);
+  --compat-c0-bg: #171B13;
+  --compat-c0-fg: #9A9580;
+  --compat-c1-bg: #171B13;
+  --compat-c1-fg: #BDB8A0;
+  --compat-c2-bg: #171B13;
+  --compat-c2-fg: #D2CB9F;
+  --compat-c3-bg: #171B13;
+  --compat-c3-fg: #8FD3E0;
+  --compat-c4-bg: #171B13;
+  --compat-c4-fg: #FF9466;
+  --compat-c5-bg: #171B13;
+  --compat-c5-fg: #FFB000;
+  --compat-c6-bg: #171B13;
+  --compat-c6-fg: #D4E157;
+  --compat-c7-bg: #171B13;
+  --compat-c7-fg: #7CE38B;
+  --compat-c8-bg: #171B13;
+  --compat-c8-fg: #4FD8A8;
+  --compat-c9-bg: #171B13;
+  --compat-c9-fg: #FFE08A;
+}
+/* color · high-contrast */
+[data-color="high-contrast"] {
+  --bg-base: #000000;
+  --bg-raised: #000000;
+  --surface-default: #0D0D0D;
+  --surface-hover: #1F1F1F;
+  --surface-pressed: #333333;
+  --border-subtle: #8C8C8C;
+  --border-strong: #FFFFFF;
+  --text-primary: #FFFFFF;
+  --text-secondary: #E6E6E6;
+  --text-muted: #CCCCCC;
+  --text-disabled: #8C8C8C;
+  --text-on-accent: #000000;
+  --accent-default: #FFFF00;
+  --accent-hover: #FFFF66;
+  --accent-pressed: #CCCC00;
+  --accent-secondary: #00FF7F;
+  --focus-ring: #FFFF00;
+  --status-success: #00FF7F;
+  --status-warning: #FFD700;
+  --status-danger: #FF6B6B;
+  --status-info: #00E5FF;
+  --scanline: rgba(0, 0, 0, 0.00);
+  --scrim: rgba(0, 0, 0, 0.90);
+  --compat-c0-bg: #0D0D0D;
+  --compat-c0-fg: #FFFFFF;
+  --compat-c1-bg: #0D0D0D;
+  --compat-c1-fg: #FFFFFF;
+  --compat-c2-bg: #0D0D0D;
+  --compat-c2-fg: #FFFFFF;
+  --compat-c3-bg: #0D0D0D;
+  --compat-c3-fg: #FFFFFF;
+  --compat-c4-bg: #0D0D0D;
+  --compat-c4-fg: #FFFFFF;
+  --compat-c5-bg: #0D0D0D;
+  --compat-c5-fg: #FFFFFF;
+  --compat-c6-bg: #0D0D0D;
+  --compat-c6-fg: #FFFFFF;
+  --compat-c7-bg: #0D0D0D;
+  --compat-c7-fg: #FFFFFF;
+  --compat-c8-bg: #0D0D0D;
+  --compat-c8-fg: #FFFFFF;
+  --compat-c9-bg: #0D0D0D;
+  --compat-c9-fg: #FFFFFF;
+}
+/* dimension · default */
+:root {
+  --space-0: 0px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --space-24: 96px;
+  --radius-none: 0px;
+  --radius-sm: 2px;
+  --radius-md: 2px;
+  --radius-lg: 4px;
+  --radius-pill: 2px;
+  --size-control-height: 40px;
+  --size-touch-min: 36px;
+  --size-focus-ring-width: 2px;
+  --size-focus-ring-offset: 2px;
+  --size-row-height: 40px;
+  --size-statusline-height: 32px;
+  --size-list-width: 760px;
+}
+/* motion · default */
+:root {
+  --duration-instant: 0px;
+  --duration-fast: 80px;
+  --duration-base: 120px;
+  --duration-slow: 200px;
+  --focus-scale: 1px;
+}
+/* motion · reduced */
+[data-motion="reduced"] {
+  --duration-instant: 0px;
+  --duration-fast: 0px;
+  --duration-base: 0px;
+  --duration-slow: 0px;
+  --focus-scale: 1px;
+}

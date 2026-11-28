@@ -1,0 +1,227 @@
+{
+	"$description": "Design system B, Shelf (clean desktop library): colour, mode dark",
+	"color": {
+		"bg": {
+			"base": {
+				"$type": "color",
+				"$value": "#111318"
+			},
+			"raised": {
+				"$type": "color",
+				"$value": "#171A20"
+			}
+		},
+		"surface": {
+			"default": {
+				"$type": "color",
+				"$value": "#1C1F27"
+			},
+			"sunken": {
+				"$type": "color",
+				"$value": "#14161B"
+			},
+			"hover": {
+				"$type": "color",
+				"$value": "#252933"
+			},
+			"pressed": {
+				"$type": "color",
+				"$value": "#2E3340"
+			},
+			"selected": {
+				"$type": "color",
+				"$value": "#1F2B45"
+			}
+		},
+		"border": {
+			"subtle": {
+				"$type": "color",
+				"$value": "#2A2F3A"
+			},
+			"strong": {
+				"$type": "color",
+				"$value": "#6E7788"
+			}
+		},
+		"text": {
+			"primary": {
+				"$type": "color",
+				"$value": "#ECEEF2"
+			},
+			"secondary": {
+				"$type": "color",
+				"$value": "#B4BAC6"
+			},
+			"muted": {
+				"$type": "color",
+				"$value": "#959CAA"
+			},
+			"disabled": {
+				"$type": "color",
+				"$value": "#5A606C"
+			},
+			"on-accent": {
+				"$type": "color",
+				"$value": "#0B0E14"
+			}
+		},
+		"accent": {
+			"default": {
+				"$type": "color",
+				"$value": "#7FA6F8"
+			},
+			"hover": {
+				"$type": "color",
+				"$value": "#9BBBFA"
+			},
+			"pressed": {
+				"$type": "color",
+				"$value": "#6690EE"
+			}
+		},
+		"focus": {
+			"ring": {
+				"$type": "color",
+				"$value": "#9BBBFA"
+			},
+			"offset": {
+				"$type": "color",
+				"$value": "#111318"
+			}
+		},
+		"status": {
+			"success": {
+				"$type": "color",
+				"$value": "#5CD08F"
+			},
+			"warning": {
+				"$type": "color",
+				"$value": "#F2BD4C"
+			},
+			"danger": {
+				"$type": "color",
+				"$value": "#FF8590"
+			},
+			"info": {
+				"$type": "color",
+				"$value": "#6FB6F2"
+			}
+		},
+		"scrim": {
+			"$type": "color",
+			"$value": "#000000A6"
+		},
+		"compat": {
+			"C0": {
+				"$description": "C0 Unknown (glyph ?)",
+				"bg": {
+					"$type": "color",
+					"$value": "#262A33"
+				},
+				"fg": {
+					"$type": "color",
+					"$value": "#B4BAC6"
+				}
+			},
+			"C1": {
+				"$description": "C1 Disc identified (glyph ◇)",
+				"bg": {
+					"$type": "color",
+					"$value": "#232A38"
+				},
+				"fg": {
+					"$type": "color",
+					"$value": "#B5C3DE"
+				}
+			},
+			"C2": {
+				"$description": "C2 Executable analysed (glyph ◇)",
+				"bg": {
+					"$type": "color",
+					"$value": "#222A47"
+				},
+				"fg": {
+					"$type": "color",
+					"$value": "#AFC0FF"
+				}
+			},
+			"C3": {
+				"$description": "C3 Recompiled (glyph ◆)",
+				"bg": {
+					"$type": "color",
+					"$value": "#15343B"
+				},
+				"fg": {
+					"$type": "color",
+					"$value": "#7FD8E8"
+				}
+			},
+			"C4": {
+				"$description": "C4 Boots (glyph ▲)",
+				"bg": {
+					"$type": "color",
+					"$value": "#3D2419"
+				},
+				"fg": {
+					"$type": "color",
+					"$value": "#FFAE8A"
+				}
+			},
+			"C5": {
+				"$description": "C5 Menus work (glyph ▲)",
+				"bg": {
+					"$type": "color",
+					"$value": "#3A2E14"
+				},
+				"fg": {
+					"$type": "color",
+					"$value": "#F7C661"
+				}
+			},
+			"C6": {
+				"$description": "C6 Gameplay started (glyph ●)",
+				"bg": {
+					"$type": "color",
+					"$value": "#2C3517"
+				},
+				"fg": {
+					"$type": "color",
+					"$value": "#C8E57A"
+				}
+			},
+			"C7": {
+				"$description": "C7 Gameplay stable (glyph ●)",
+				"bg": {
+					"$type": "color",
+					"$value": "#163423"
+				},
+				"fg": {
+					"$type": "color",
+					"$value": "#7EDC9E"
+				}
+			},
+			"C8": {
+				"$description": "C8 Campaign completed (glyph ★)",
+				"bg": {
+					"$type": "color",
+					"$value": "#123329"
+				},
+				"fg": {
+					"$type": "color",
+					"$value": "#6ED9B8"
+				}
+			},
+			"C9": {
+				"$description": "C9 Full compatibility (glyph ★)",
+				"bg": {
+					"$type": "color",
+					"$value": "#3A3214"
+				},
+				"fg": {
+					"$type": "color",
+					"$value": "#F5D766"
+				}
+			}
+		}
+	}
+}

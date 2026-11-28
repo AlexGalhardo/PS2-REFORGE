@@ -440,6 +440,22 @@ mod iop_module_tests {
 	}
 
 	#[test]
+	fn unterminated_name_of_cap_plus_one_bytes_is_cut_by_the_sanitiser_alone() {
+		// The name scan sees `max_name_len + 1` bytes with no NUL and reaches the
+		// end of the section, so it reports no length; only `sanitise_name`'s cap
+		// keeps the name at `max_name_len`.
+		let mut b = IopModuleBuilder::new("nnnnn", 0).build();
+		let first = b.windows(5).position(|w| w == b"nnnnn").unwrap();
+		assert_eq!(b[first + 5], 0);
+		b[first + 5] = b'n';
+		let tight = AnalysisLimits {
+			max_name_len: 5,
+			..limits()
+		};
+		assert_eq!(inspect_iop_module(&b, &tight).unwrap().name, "nnnnn");
+	}
+
+	#[test]
 	fn corrupt_section_table_is_rejected_by_the_elf_layer() {
 		let mut b = module();
 		patch_u32(&mut b, 32, u32::MAX - 4);

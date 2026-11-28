@@ -56,7 +56,7 @@ Owner roles follow the senior profiles of the agent workflow. Sizes: S up to one
 | ID | Name | Phase | Milestone | Priority | Size | Owner role | Depends on | Crates touched | Status | Target release |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [EPIC-001](001-workspace-foundation.md) | Workspace foundation | 0 | M1a | P0 | M | Rust systems | none | all five crates (scaffold) | DONE | v0.1.0 |
-| [EPIC-002](002-disc-identification.md) | Disc identification | 1 | M1a | P0 | L | Rust systems | 001 | `reforge-disc` | TODO | v0.1.0 |
+| [EPIC-002](002-disc-identification.md) | Disc identification | 1 | M1a | P0 | L | Rust systems | 001 | `reforge-disc` | DONE (2026-11-28, `006dffa` to `620460b`) | v0.1.0 |
 | [EPIC-003](003-executable-analysis.md) | Executable analysis | 1 | M1a | P1 | L | Rust systems | 001 | `reforge-analysis` | TODO | v0.1.0 |
 | [EPIC-004](004-engine-adapter.md) | Engine adapter and toolchain | 1 | M1a | P0 | L | Rust systems | 001 | `reforge-engine` | TODO | v0.1.0 |
 | [EPIC-005](005-cli.md) | Command-line interface | 1 | M1a | P0 | M | Rust systems | 001; delivery 2: 007 delivery 2, 006 | `reforge-cli` | IN PROGRESS (delivery 1 integrated 2026-11-28, `848d778` to `01ec224`) | v0.1.0 |

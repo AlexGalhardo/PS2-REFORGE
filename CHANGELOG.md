@@ -20,3 +20,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Governance and CI: `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `REVIEW.md`, `CODE_OF_CONDUCT.md`, licence files, issue and pull-request templates, Dependabot configuration, Git hooks, and workflows for formatting, linting, tests on Linux and Windows, Markdown lint, dependency checks and pull-request titles, with actions pinned by commit.
 - `.gitignore` excluding local-only content (disc images, BIOS dumps, private notes, reference clones, build output).
 - `reforge-cli` infrastructure (EPIC-005 delivery 1): help and parsing derived from a command table covering every command and flag of the shared definitions, data directory, offline mode and `REFORGE_LOG` resolution, JSON document and JSON Lines event writers, human renderer, typed exit status, a `Backend` seam with `config` and `doctor` handlers proven against a fake backend. Commands are not wired to the core yet and still report `RF-CLI-001`; usage errors now report `RF-CFG-004`. Adds `serde` and `serde_json` (exact pins).
+- `reforge-disc` disc identification (EPIC-002): read-only opening of ISO and CHD images (DVD-style and single-track CD-style, uncompressed codec verified), bounded ISO 9660 directory walking, capped `SYSTEM.CNF` parsing into `Identity` (`GameId`, region, disc version, media), streaming SHA-256 with progress and cancellation, bounded ISO export for the engine's private copy, configurable `DiscLimits`, stable `RF-DISC-001` to `RF-DISC-008` codes, CHD header and map validation before the `chd` crate allocates, and a `test-support` feature with synthetic `IsoBuilder` and `ChdWriter` fixtures. Adds `chd` and `sha2` (exact pins).
+- `THIRD_PARTY_NOTICES.md` lists the compiled-in third-party crates and their licences.
+
+### Changed
+
+- SDD-010 section 7 now lists the SDD-000 disc error codes the implementation raises.

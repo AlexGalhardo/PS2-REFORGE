@@ -245,23 +245,20 @@ For ISO inputs: copy bytes sequentially into `out`, hashing the written bytes; a
 
 ## 7. Error handling
 
-Stable codes are registered in SDD-000; this crate uses the following (names are planned).
+Stable codes and their exit codes are registered in SDD-000 section 8.1, which wins over the numbering this document used before implementation (EPIC-002 decision D-1). The crate raises them as follows; cancellation has no code.
 
-| Code | Meaning | CLI exit |
-| --- | --- | --- |
-| RF-DISC-001 | File missing, unreadable, or I/O error while reading the image | 10 |
-| RF-DISC-002 | No ISO9660 structure found | 10 |
-| RF-DISC-003 | Structure present but inconsistent (both-endian mismatch, block size not 2048, record overflow, cycle) | 10 |
-| RF-DISC-004 | A limit was exceeded (depth, entry count, directory or image size, hunk size) | 10 |
-| RF-DISC-005 | Image truncated: a required extent lies beyond the end of the file | 10 |
-| RF-DISC-006 | Image changed while it was being read | 10 |
-| RF-DISC-010 | Unsupported format (raw sector dump, archive, CHD with parent or unsupported version or codec) | 11 |
-| RF-DISC-011 | CHD decode failure (corrupt hunk, checksum mismatch) | 10 |
-| RF-DISC-021 | PlayStation (1) disc: `BOOT` without `BOOT2` | 12 |
-| RF-DISC-022 | `SYSTEM.CNF` missing, unparsable, or names an invalid boot program | 12 |
-| RF-DISC-023 | Boot program named in `SYSTEM.CNF` not found in the root directory | 12 |
-| RF-DISC-024 | Serial not derivable from the boot name (identify succeeds with `game_id: null`; operations that need a `GameId` fail) | 12 |
-| RF-DISC-030 | Cancelled by the caller | 40 |
+| Code | Raised when |
+| --- | --- |
+| RF-DISC-001 | The file cannot be opened or read; image changed while being read; any I/O error that is not a hash read |
+| RF-DISC-002 | Neither CHD magic nor `CD001` at sector 16; raw sector dump; archive; CHD with a parent, an unsupported version or an unsupported codec |
+| RF-DISC-003 | `CD001` found but no primary volume descriptor; `SYSTEM.CNF` missing; only `BOOT` without `BOOT2`; boot executable not found in the root directory |
+| RF-DISC-004 | Both-endian mismatch, block size other than 2048, record overflowing its sector, directory cycle, extent beyond the end of the image, truncated image |
+| RF-DISC-005 | CHD decoding failed or the CHD header or map is impossible (checked before the `chd` crate allocates anything) |
+| RF-DISC-006 | `SYSTEM.CNF` found but the boot name yields no valid serial, or the name has wildcard or path characters |
+| RF-DISC-007 | Any `DiscLimits` bound exceeded (depth, entries, directory size, image or logical size, hunk size, file read cap, `SYSTEM.CNF` size) |
+| RF-DISC-008 | A read error occurred while streaming the hash |
+
+Directory records named `.`, `..`, or containing `:`, `/` or `\` are not returned as entries. `DirEntry` names are never safe as host path components.
 
 `DiscError` carries the code, a short message without host paths, and the byte offset of the failing structure when known. Panics are bugs: the crate is written without indexing that can panic on untrusted input (checked slicing helpers, `get(..)`), arithmetic uses checked or saturating operations, and release builds enable overflow checks ([security.md](../research/security.md), section 1).
 

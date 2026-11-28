@@ -147,6 +147,22 @@ Each entry has these fields.
 - Payment condition: EPIC-005 delivery 2, when commands read real input; shorten the timeout then.
 - Owner: Senior E. Status: scheduled (EPIC-005 delivery 2).
 
+### TD-016: Heavy `unsafe` and unused encoders in the `chd` dependency tree
+
+- Area: security. Severity: LOW. Created: 2026-11-28.
+- Description: `chd 0.4.0` has no `unsafe`, but its transitive crates do (`zlib-rs`, `zerocopy`, `fearless_simd`, `flate2`, `lzma-rust2`, `claxon`), and write-side crates (`zrip-encode`) are compiled although only decoding is used. Licences pass `cargo deny`; maintenance status was not checked (EPIC-002 security review).
+- Impact: a larger audited surface than the crate itself suggests.
+- Payment condition: the dependency review before the first public release; trim features if the crate allows it.
+- Owner: Specialist, security. Status: open.
+
+### TD-017: Disc parsing residual limits and untested formats
+
+- Area: security, tests. Severity: LOW. Created: 2026-11-28.
+- Description: compressed CHD codecs and multi-track CD CHDs are not verified (only the uncompressed path and track 1); `chd 0.4.0` allocates up to 16 MiB per metadata entry from its length field, bounded by its entry cap; `DiscLimits` fields are public, so a caller that sets `max_logical_bytes` near `u64::MAX` reopens an overflow inside the `chd` crate; Windows reserved device names (`CON`, `NUL`) are returned as directory entry names; the Windows "modified during copy" test accepts either outcome because the deny-writer share mode blocks the concurrent writer.
+- Impact: hostile or unusual images may reach untested code; consumers must never use entry names as host paths.
+- Payment condition: before CHD support is claimed beyond the uncompressed path; clamp limits in the pre-parse when the core sets them.
+- Owner: Senior A. Status: open.
+
 ## How to use this register
 
 1. Add an entry when you leave a known gap; a task that creates debt is not done until the entry exists.

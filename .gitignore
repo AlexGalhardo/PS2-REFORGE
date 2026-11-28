@@ -15,3 +15,4 @@
 
 # Local Claude Code settings
 /.claude/settings.local.json
+/PROMPT-WORKERS.md

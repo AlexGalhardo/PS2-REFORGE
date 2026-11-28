@@ -468,7 +468,7 @@ mod tests {
 			.write(true)
 			.open(&path)
 			.expect("open");
-		file.set_len(MAX_STORED_READ * 1024).expect("sparse");
+		file.set_len(MAX_STORED_READ + 1).expect("sparse");
 		assert_eq!(
 			code(read_regular_capped(&path, MAX_STORED_READ)),
 			Some("RF-LIB-003")

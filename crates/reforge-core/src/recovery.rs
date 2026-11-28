@@ -665,7 +665,7 @@ mod tests {
 		two_games(&store);
 		let id = GameId::new("SLUS-21672").expect("id");
 		let file = File::create(layout.analysis_path(&id)).expect("create");
-		file.set_len(MAX_STORED_READ * 1024).expect("sparse");
+		file.set_len(MAX_STORED_READ + 1).expect("sparse");
 		assert_c1_for_both(&store, &layout);
 		let refused = read_regular_capped(&layout.analysis_path(&id), MAX_STORED_READ);
 		assert!(
@@ -680,7 +680,7 @@ mod tests {
 		two_games(&store);
 		let id = GameId::new("SCUS-97481").expect("id");
 		let file = File::create(layout.identity_path(&id)).expect("create");
-		file.set_len(MAX_STORED_READ * 1024).expect("sparse");
+		file.set_len(MAX_STORED_READ + 1).expect("sparse");
 		fs::write(layout.library_path(), b"x").expect("corrupt");
 		fs::remove_file(layout.root().join("library.json.bak")).expect("rm bak");
 		assert_eq!(

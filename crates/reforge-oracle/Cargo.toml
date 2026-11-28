@@ -20,5 +20,7 @@ test-support = []
 workspace = true
 
 [dev-dependencies]
+# Turns on `test-support` for this crate's own tests, so the plain workspace commands run them.
+reforge-oracle = { path = ".", features = ["test-support"] }
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
 tempfile = "=3.27.0"

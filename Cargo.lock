@@ -526,6 +526,7 @@ name = "reforge-oracle"
 version = "0.2.0"
 dependencies = [
  "proptest",
+ "reforge-oracle",
  "serde",
  "serde_json",
  "tempfile",

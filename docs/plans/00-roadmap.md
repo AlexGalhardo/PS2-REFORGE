@@ -97,7 +97,7 @@ Task identifiers are globally unique and never reused.
 | 011 | `TASK-170` to `TASK-189` | reserved | plan blocked (D-034) |
 | 009 | `TASK-190` to `TASK-209` | 14 (`190` to `203`); `204` to `209` reserved, blocked | integrated in `release/v0.2.0` |
 | 008, 012, 013, 015 to 020 | from `TASK-210` upward, blocks of 20 (`TASK-210` to `TASK-369` for these eight epics) | 0 | assigned when each detailed epic is written |
-| 021 | `TASK-370` to `TASK-389` | 19 (`370` to `388`); `389` reserved | `370` to `381` launcher half; `382` to `388` runtime half, BLOCKED on B-1 |
+| 021 | `TASK-370` to `TASK-389` | 20 (all) | `370` to `384` launcher half; `385` to `389` runtime half, BLOCKED on B-1 |
 
 ## 6. Dependencies, critical path and parallelism
 

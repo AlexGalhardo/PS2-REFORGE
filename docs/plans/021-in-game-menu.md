@@ -6,8 +6,9 @@
 - Goal: a menu that belongs to this project and opens with F1 (or a gamepad chord) while a built game runs: performance readout, graphics, audio, controls and system sections, in the manner of the in-game menus of other open-source recompilation and port projects.
 - Two halves with different readiness. The **launcher half** (settings keys, an effective-settings snapshot written before launch, a validated event channel that brings changes back, CLI round trip, a fake-engine contract) needs no real engine and is startable. The **runtime half** (the overlay drawn inside the game window) lives in the engine fork and is BLOCKED on B-1 (the owner creates the fork, EPIC-016).
 - Honest scope of "modern optimisations": internal resolution scale, spatial upscaling (FSR 1 class), frame cap, vsync, frame pacing, window modes and filters are realistic. DLSS, XeSS, FSR 2 and FSR 3 are not: they need per-frame motion vectors and depth that a PS2 renderer does not have, and the DLSS SDK licence forbids use that makes the SDK subject to an open-source licence (the application is GPL-3.0). A real "minimum FPS" cannot be forced; it is delivered as a dynamic resolution target and a warning (section 6.2).
-- Nineteen tasks in the block `TASK-370` to `TASK-389`: twelve startable (`TASK-370` to `TASK-381`), seven BLOCKED runtime tasks (`TASK-382` to `TASK-388`), `TASK-389` reserved.
-- New keys, one event and one snapshot file are proposals in section 6.4; they shall be added to `docs/sdds/000-shared-definitions.md` and `docs/sdds/030-engine-adapter.md` before `TASK-371`.
+- Twenty tasks in the block `TASK-370` to `TASK-389`: fifteen startable (`TASK-370` to `TASK-384`) and five BLOCKED runtime tasks (`TASK-385` to `TASK-389`); no identifier is left reserved.
+- Keys, the event channel, the snapshot file and an SDD-030 change are proposals in section 6.4; they shall be added to `docs/sdds/000-shared-definitions.md` and `docs/sdds/030-engine-adapter.md` before `TASK-370`.
+- The runtime's output is untrusted (a guest can print any text), so the event channel is authenticated: stdout only, a reserved prefix and a per-run random token (D-3). Only per-game settings can be changed from the runtime (D-17).
 
 ## 1. Metadata
 
@@ -26,7 +27,7 @@
 | Branch | `epic/021-in-game-menu` from the active release branch |
 | Target release | planned `v0.5.0` for the launcher half; runtime half not assigned |
 | Wave | To be set by the orchestrator |
-| Task identifier block | `TASK-370` to `TASK-389` (`TASK-370` to `TASK-388` used, `TASK-389` reserved). The roadmap hands `TASK-210` upward in blocks of 20 to epics 008, 012, 013 and 015 to 020 (eight blocks, `TASK-210` to `TASK-369`); this block is the next one after them |
+| Task identifier block | `TASK-370` to `TASK-389` (all twenty used). The roadmap hands `TASK-210` upward in blocks of 20 to epics 008, 012, 013 and 015 to 020 (eight blocks, `TASK-210` to `TASK-369`); this block is the next one after them |
 
 ## 2. Objective
 
@@ -70,11 +71,11 @@ Players of recompiled PS2 games expect what other recompilation projects ship: a
 
 ### 5.1 In scope
 
-- Registry keys `overlay.*`, `video.*` and `audio.*` and their validation (`TASK-370` to `TASK-374`).
-- The effective-settings snapshot and its writer (`TASK-375`), the request field and the fake engine (`TASK-376`).
-- The event channel from the runtime and its core-side handler, with caps (`TASK-377`, `TASK-378`).
-- CLI round trip, end-to-end handshake and hostile-input tests (`TASK-379` to `TASK-381`).
-- BLOCKED runtime work: toolkit integration, F1 shell, Performance, Graphics, Audio, Controls and System sections (`TASK-382` to `TASK-388`).
+- Registry keys `overlay.*`, `video.*` and `audio.*` and their validation (`TASK-370` to `TASK-375`).
+- The effective-settings snapshot with its per-run token (`TASK-376`), the request field and the fake engine (`TASK-377`).
+- The authenticated event channel: parser, coalescing handler and the wiring into `run` (`TASK-378` to `TASK-380`).
+- CLI round trip, end-to-end handshake, hostile-input and flood tests (`TASK-381` to `TASK-384`).
+- BLOCKED runtime work: toolkit decision, F1 shell with System and Controls, Performance, Graphics, Audio and the accessibility pass (`TASK-385` to `TASK-389`).
 
 ### 5.2 Out of scope
 
@@ -88,10 +89,10 @@ Players of recompiled PS2 games expect what other recompilation projects ship: a
 
 ### 5.3 File scope
 
-- `crates/reforge-core/src/settings.rs` (keys and validation), new `src/runtime_settings.rs` (snapshot) and `src/overlay_events.rs` (event handler), `src/run.rs` (write the snapshot, attach the handler), `src/lib.rs` (declare and re-export only), `tests/settings_overlay_*.rs`, `tests/support/`.
-- `crates/reforge-engine/src/request.rs` or the module that defines the run request (one new field, `settings_snapshot`), `src/process.rs` only for forwarding the stdout lines, `tests/support/fake_engine.rs` (new fake behaviours), `tests/overlay_*.rs`.
+- `crates/reforge-core/src/settings.rs` (keys and validation), new `src/runtime_settings.rs` (snapshot and token) and `src/overlay_events.rs` (parser, coalescer, handler), `src/run.rs` (write the snapshot, attach the handler), `src/lib.rs` (declare and re-export only), `tests/settings_overlay_*.rs`, `tests/support/`.
+- `crates/reforge-engine/src/types.rs` (`RunRequest` gains one field, `settings_snapshot`), `src/native.rs` (the run command line is built there; the run supervision uses `LogOverflow::Truncate`), `src/process.rs` (a stdout-only tap that sees each line before the log budget, D-16), `tests/support/fake_engine.rs` (new fake behaviours), `tests/overlay_*.rs`.
 - `crates/reforge-cli/tests/` only (round trip and end-to-end); no handler change is expected because `config` is generic over the registry. A handler change is a stop condition.
-- Runtime tasks (`TASK-382` to `TASK-388`) edit the engine fork repository, which is outside this repository; they are BLOCKED and have no file scope here.
+- Runtime tasks (`TASK-385` to `TASK-389`) edit the engine fork repository, which is outside this repository; they are BLOCKED and have no file scope here.
 - Shared files: the root `Cargo.toml` is never edited. No dependency is added to this repository (`std`, `serde_json`, `toml` already used). `Cargo.lock` must not change; if it does, stop.
 - Everything else is read-only, including `docs/`, `crates/reforge-disc/`, `crates/reforge-analysis/`.
 
@@ -126,20 +127,25 @@ What the survey shows: the common pattern is a key toggles an immediate-mode or 
 | Id | Question | Decision |
 | --- | --- | --- |
 | D-1 | Where does the menu live? | In the runtime, inside the game window, drawn by the engine fork's renderer after the scene and the upscaling pass. The launcher never draws into the game. The launcher owns the keys, validation and persistence (`FR-RUN-013`) |
-| D-2 | Who writes settings files? | Only the core. The runtime reads a snapshot and sends events. This keeps one atomic writer, one validator and no path to `games/<GameId>/` from the runtime beyond reading its snapshot |
-| D-3 | Hand-off mechanism | Before launch the core writes `games/<GameId>/runtime-settings.json` (versioned, effective values with their source) and passes its path through one typed request field; the runtime emits `overlay.setting_changed` as JSON Lines on its standard output. Rationale: SDD-030 already reads engine stdout as events and passes the disc and memory card by flag; no new channel kind (socket, pipe) is introduced. The flag or environment name is a proposal for SDD-030 and is confirmed against the fork when it exists (O-2) |
+| D-2 | Who writes settings files? | Only the core. The runtime reads a snapshot and sends events. This keeps one atomic writer, one validator and no path to `games/<GameId>/` from the runtime beyond reading its snapshot. Only per-game scope can be changed from the runtime (D-17) |
+| D-3 | Hand-off mechanism, and why it is authenticated | Before launch the core writes `games/<GameId>/runtime-settings.json` (versioned, effective values with their source, and a per-run random token) and passes its path through one typed request field. The runtime sends changes back as lines on its standard output. This is a **new use** of the output channel: SDD-030 section 9.3 parses stdout as events for build stage detection only, and for `run` today the output only streams to `logs/run-<JobId>.log` (`supervise` hands both streams to `on_line`, which `native.rs` uses for the run only to feed the log and the sink). Because the same streams carry guest and engine text, a guest can print any line, including one that looks like an event. Rules: (1) events are accepted **only from stdout**, never stderr; (2) a valid line is `@@reforge-overlay <json>` with the reserved prefix at column 0; (3) the JSON carries the `token` of the snapshot of this run, compared in constant time; a missing or wrong token, a missing prefix, or a line from stderr changes nothing and is only counted; (4) the token is 128 random bits from the operating system's random source through `std` or an already allowed crate (the exact source is decided and recorded in `TASK-376`; no new dependency), is never logged and is valid for one run. The token is readable by the runtime by design (it is in the file the runtime reads): it stops accidental and in-guest-text forgery, not a fully compromised runtime, which the trust model already treats as able to do anything the process can (section 10). The SDD-030 change is a proposal in section 6.4 (new subsection for run output) |
 | D-4 | UI technology inside the runtime | Recommended: Dear ImGui (MIT) for the first delivery: proven for the F1-menu pattern in libultraship, small, has keyboard and gamepad navigation and backends for the graphics APIs the engine needs. Alternative: RmlUi (MIT), used by Zelda64Recomp, better for styled TV-mode layouts and larger-text accessibility at the cost of a heavier build (FreeType, an SVG library). Own widget code is rejected (accessibility and text rendering cost). Both are MIT and compatible with a GPL-3.0 application (ADR-0001); either enters through the fork's build, not through this repository's allow-list, and is listed in `THIRD_PARTY_NOTICES.md`. `TASK-382` records the choice after a size, build-time and gamepad-navigation comparison on the real fork; the recommendation changes only on evidence (O-1) |
-| D-5 | Hotkey and chord | Default `F1`, configurable (`overlay.hotkey`); gamepad chord configurable (`overlay.gamepad_chord`), default proposed `select+r3` (low collision with game inputs; confirm with the owner, O-3). Both are consumed while the game is not paused only for the press that opens the menu; while the menu is open all keyboard and gamepad input goes to the menu |
-| D-6 | Pausing | Default: opening the menu pauses the guest at the next frame boundary (`overlay.pause_on_open` = true). If the runtime cannot pause (not confirmed, O-4), the key stays but the menu says the game keeps running and audio is muted while open. Frame-time figures exclude paused time |
-| D-7 | Frame rate: maximum | `video.fps_limit` (0 = unlimited) is a presentation cap, never above the display's rate when vsync is on. It does not change the speed of the game: the PS2 game logic is tied to the display field rate of the title (50 or 60 Hz), so the cap above that rate only matters with interpolation, which is out of scope. The menu labels it "presentation cap" and shows a note when the value exceeds the title rate |
-| D-8 | Frame rate: minimum | A hard minimum is impossible (the game cannot be made faster by a setting). `video.fps_floor` (0 = off) is a target for **dynamic internal resolution**: when the measured rate stays under the floor, the runtime lowers `run.scale` in steps (never below 1) and raises it when there is headroom; it also shows a low-rate warning in the HUD. The key meaning is stated in its registry text so that nobody expects more |
-| D-9 | Upscaling | Offered: internal resolution scale (existing `run.scale`, 1 to 8, engine confirmation of 4 to 8 still open as in EPIC-009 O-5) and a spatial upscale pass of the FSR 1 class. FSR 1 is a single-frame spatial pass (EASU and RCAS), needs no motion vectors, and the AMD licence file is MIT. The project would write its own shader pass from the published algorithm description or use the MIT-licensed reference shaders with notice; this is decided in `TASK-386` after the licence of the exact files used is read. Not offered: DLSS (SDK licence clause 4(e) conflicts with a GPL-3.0 application; also needs motion vectors, depth and per-frame jitter; vendor GPU only), XeSS (binary-only licence, no modification, same motion vector need), FSR 2 and FSR 3 (temporal, need motion vectors and depth). The PS2 renderer receives GS drawing commands without per-object motion vectors; a per-game hook to synthesise them is per-game logic and out of scope. This is a recorded negative decision, revisited only if the owner opens a legal review of the DLSS licence (O-6) |
-| D-10 | Window mode | `video.window_mode` enum `windowed`, `borderless`, `fullscreen`. Existing `run.fullscreen` (boolean, not applied) stays valid: `true` means `fullscreen`, and when both are set `video.window_mode` wins and `config list` shows the source. A migration note is recorded; no value is rewritten (O-7) |
-| D-11 | Texture filtering and anti-aliasing | `video.texture_filter` (`native`, `bilinear`), `video.anisotropy` (1, 2, 4, 8, 16), `video.msaa` (off, 2, 4, 8) and `video.fxaa` (bool) are registered; each carries a "feasible" flag in the registry text and the runtime reports unsupported values back as an event so the menu greys them out (the core accepts the key either way). Forcing filtering on a PS2 title can break effects that rely on point sampling, so the default is `native` and per-game override is the escape hatch |
+| D-5 | Hotkey and chord | Default `F1`, configurable (`overlay.hotkey`); gamepad chord configurable (`overlay.gamepad_chord`), default proposed `select+r3`. This default is a guess, not a measured low-collision choice: the game sees Select (and R3) first, so the press that starts the chord is also delivered to the game unless the runtime holds Select back for a short window or the chord uses a button the game rarely reads. `TASK-386` measures this on the fork and the default is confirmed with the owner (O-3). Both inputs are inspected only for the opening press while the menu is closed; while the menu is open all keyboard and gamepad input goes to the menu |
+| D-6 | Pausing | Default: opening the menu pauses the guest at the next frame boundary (`overlay.pause_on_open` = true). A full pause means the guest clock stops: audio output, timers, the IOP, DMA and the vertical-blank source all stop together; pausing only the renderer is not a pause and is not offered. If the runtime cannot do this (not confirmed, O-4), the key stays but the menu says the game keeps running and audio is muted while open. Paused time is excluded from frame-time figures and from the run time used in compatibility observations: the run record keeps wall time and also records `paused_ms` (a proposal for SDD-030, with the runtime reporting it through the `overlay.closed` event), so that a level observation never counts menu time as gameplay |
+| D-7 | Frame rate: maximum | Open question O-10 first: how the fork couples the guest vertical blank to presentation (the guest runs on a fixed timer and the renderer presents when it can, or presentation drives the guest) is not known. The key is therefore constrained until measured. `video.fps_limit` semantics: `0` means **match the title rate** (the rate the guest produces frames at: 25, 30, 50 or 60 depending on the title, since many titles run 25 or 30 Hz logic), not unlimited; a value between the title rate and the display rate caps presentation, which changes anything only if the fork presents more often than the guest renders; a value below the title rate is **not applied** by the runtime until the fork is measured (the menu says "below the title rate, ignored"), because slowing presentation below the guest rate would drop frames or slow the game depending on the coupling; the core cannot refuse it because it does not know the title rate at set time. The title rate is only known at run time, so the core checks the key against the fixed range 0 or 20 to 360 and the runtime applies the rest (clamping to the display rate when vsync is on, and to the title rate from below), reporting what it applied. The setting is applied only when the runtime confirms the capability in `overlay.capabilities`; otherwise the menu shows "not supported by this build". It does not change the speed of the game. Frame interpolation is out of scope |
+| D-8 | Frame rate: minimum, and dynamic resolution | A hard minimum is impossible. `video.fps_floor` (0 = off) is a target for dynamic internal resolution: when the measured rate stays under the floor, the runtime lowers its internal scale in steps and raises it when there is headroom, and shows a low-rate warning. The scale the runtime picks is **runtime state only**: it is never emitted as an event, never persisted and never written over the stored `run.scale`. `run.scale` reaches the engine as `PS2_SCALE` at launch (SDD-030); whether it can change live is **unconfirmed**, so the menu marks a `run.scale` change "applies next launch" until the runtime reports the capability. Dynamic resolution may need a fractional internal scale that the integer `run.scale` cannot express; proposal: a key `video.min_scale` (percent of the launch scale, 50 to 100, default 50) bounding how far the runtime may lower it (O-11) |
+| D-9 | Upscaling | Offered: internal resolution scale (existing `run.scale`, 1 to 8; engine confirmation of 4 to 8 is still open as in EPIC-009 O-5) and a spatial upscale pass of the FSR 1 class, which needs no motion vectors (the AMD repository licence file is the MIT text). The pass applies only when the internal scale is 1 (the menu warns that it is skipped or redundant above 1) and runs **after deinterlacing** of the GS output, because it samples a progressive image. The project would write its own shader pass from the published description or use the MIT reference shaders with notice, decided in `TASK-388` after the licence of the exact files is read. Not offered: DLSS, XeSS, FSR 2 and FSR 3. The technical reason is sufficient alone: they are temporal and need per-frame motion vectors, depth and sub-pixel jitter that a PS2 renderer, which receives GS drawing commands, does not have, and DLSS and XeSS are also tied to vendor hardware levels. Licensing is a second, conditional point: the NVIDIA licence clause 4(e) forbids use that makes the SDK subject to an open-source licence. The project's own crates are `MIT OR Apache-2.0` and the desktop application is GPL-3.0 (ADR-0001); the engine fork is MIT and runs as a separate process (ADR-0002); whether the **distributed runtime** could carry a proprietary SDK depends on how that runtime is licensed and distributed, which is not decided here (O-6). Synthesising motion vectors per game would be per-game logic and is out of scope |
+| D-10 | Window mode | `video.window_mode` enum `windowed`, `borderless`, `fullscreen`. Existing `run.fullscreen` (boolean, not applied) stays valid: `true` means `fullscreen`, and when both are set `video.window_mode` wins and `config list` shows the source. `run.backend` and `run.fullscreen` keep their `run.*` names although the menu shows them under Graphics. A migration note is recorded; no value is rewritten (O-7) |
+| D-11 | Texture filtering and anti-aliasing | `video.texture_filter` (`native`, `bilinear`), `video.anisotropy` (1, 2, 4, 8, 16), `video.msaa` (off, 2, 4, 8) and `video.fxaa` (bool) are registered; **MSAA, anisotropy and FXAA are capability-gated**: they are applied only when the runtime reports support in `overlay.capabilities`, otherwise the menu greys them out and the stored value has no effect. The core accepts the key either way. Forcing filtering on a PS2 title can break effects that rely on point sampling, so the default is `native` and a per-game override is the escape hatch |
 | D-12 | Audio keys | `audio.volume` (master, 0 to 100) and `audio.mute_when_unfocused` are registered. Separate music and effects volume are NOT registered: PS2 titles mix their own streams in the game's IOP and SPU2 software, the recompiled runtime sees one stereo mix, and no evidence exists of separable buses (ADR-0008 item 7 lists sound accuracy as not established). `audio.latency_ms` and `audio.output_device` are registered as "Proposed", applied only when the runtime exposes them; `FR-GH-009` (audio latency offset for rhythm titles, EPIC-020) shares `audio.latency_ms` rather than adding a second key |
 | D-13 | Save and load state | Not in the first menu. The engine contract has no state save (O-5). The System section holds only "Resume", "Reset keybinds to defaults", "Quit to launcher" (closes the game the way `FR-RUN-006` does: ask, then end) |
 | D-14 | Per-game scope | Each change in the menu carries a scope choice, "this game" (default) or "all games", mapped to `settings.toml` in the game directory or `config.toml`. Keys that are global-only are not offered per game, as `RF-CFG-004` already enforces |
-| D-15 | Launcher visual consistency | The overlay reuses the tokens and the chosen launcher direction of `docs/design/launcher-models.md` (recommendation: model B "Shelf" as the default launcher with model A "Arena" as the full-screen TV mode, on shared tokens): same colour roles, type scale and focus ring, large-target layout in TV mode, key-hint line plus gamepad prompts. The overlay does not import launcher code; it consumes the exported token values through a small data file generated by the design tooling (`TASK-382` decides the format). A dark panel with 80 percent opacity by default so the game stays visible behind it, with `high-contrast` forcing opaque |
+| D-15 | Launcher visual consistency | The overlay reuses the tokens and the chosen launcher direction of `docs/design/launcher-models.md` (recommendation: model B "Shelf" as the default launcher with model A "Arena" as the full-screen TV mode, on shared tokens): same colour roles, type scale and focus ring, large-target layout in TV mode, key-hint line plus gamepad prompts. The overlay does not import launcher code; it consumes the exported token values through a small data file generated by the design tooling (`TASK-385` decides the format). A dark panel with 80 percent opacity by default so the game stays visible behind it, with `high-contrast` forcing opaque |
+| D-16 | Log budget and routing of events | The `run` supervision uses `LogOverflow::Truncate` (`native.rs`): once the log budget is reached, `supervise` stops calling `on_line` for every later line (`process.rs`: `on_line` runs only when the log write succeeds), so events would stop with the log. The overlay tap is therefore placed **before** the log write in `process.rs`: stdout lines that start with the reserved prefix are handed to the overlay handler first and are not written to the run log (a chatty menu cannot fill the budget; the log records only a count), and every other line follows the existing path. `TASK-380` adds a test that fills the log budget and then sends a valid event, which must still be applied. If the tap cannot be added within the file scope, the fallback is to document that events stop after truncation and to stop and report |
+| D-17 | Scope of changes from the runtime | Only per-game scope is accepted from the runtime. Global-scope keys (`overlay.hotkey`, `overlay.gamepad_chord`, `overlay.scale`, `audio.output_device` and every other global-only key) change only from the launcher, the CLI or the GUI; an event for one is dropped and counted. An "all games" choice in the menu is shown as a hint to use the launcher, not as a write. This limits what a forged or buggy event can change and keeps cross-game state out of the runtime path. The `scope` field of the event is therefore always `game` |
+| D-18 | Failures while applying | The handler never stops the game. A settings-lock timeout, an I/O error on write or a validation error drops the event and increments a counter; the run continues, and the counters are reported once at the end of the run (D-19). There is no acknowledgement in this contract, so the menu cannot show that a value was rejected, and the in-menu value can differ from the stored one until the next run. An acknowledgement would need a second channel (the runtime's standard input) and is not cheap; it is left out and recorded as O-12 |
+| D-19 | Where the once-per-run warning goes | SDD-000 has no warning event for a run. Proposal: a run event `run.overlay_dropped` with `{ build_id, dropped, reasons }` emitted once at the end of the run, and the same counts in the run record. If a new event is declined, the counts go into the stored warnings of the report. Never one event per dropped line |
+| D-20 | Open GUI and changed settings | After each coalescer flush the core emits a `config.changed` notification for the keys it persisted, so an open settings screen of EPIC-008 can refresh. The event name is a proposal for SDD-000 section 7 and is used only when the GUI exists; the CLI ignores it |
 
 ### 6.3 Menu sections
 
@@ -151,9 +157,9 @@ What the survey shows: the common pattern is a key toggles an immediate-mode or 
 | Controls | Shows the active device and profile; a link "Open mapping" that, in the launcher, opens the EPIC-013 mapping screen; no mapping logic here. `overlay.hotkey` and `overlay.gamepad_chord` rebinding | Live |
 | System | Resume, quit to launcher, overlay options (`overlay.scale`, `overlay.opacity`, `overlay.reduced_motion`, `overlay.high_contrast`, `overlay.hud_position`), "Reset this game to defaults" (maps to `config unset` of the keys of the section) | Live |
 
-### 6.4 Proposed additions to the shared definitions (before `TASK-371`)
+### 6.4 Proposed additions to the shared definitions (before `TASK-370`)
 
-The orchestrator adds these to `docs/sdds/000-shared-definitions.md` section 9.1 (keys), section 7 (event) and `docs/sdds/030-engine-adapter.md` (request). They are proposals: ranges are starting points that the runtime half can only tighten after a test on the fork. No new error code is registered: `RF-CFG-001`, `RF-CFG-002` and `RF-CFG-004` are reused.
+The orchestrator adds these to `docs/sdds/000-shared-definitions.md` section 9.1 (keys), section 7 (events `run.overlay_dropped` and `config.changed`) and to `docs/sdds/030-engine-adapter.md` (request field, a new subsection on run output). All of them precede `TASK-370`. They are proposals: ranges are starting points that the runtime half can only tighten after a test on the fork. No new error code is registered: `RF-CFG-001`, `RF-CFG-002` and `RF-CFG-004` are reused.
 
 | Key | Type | Default | Scope | Meaning |
 | --- | --- | --- | --- | --- |
@@ -171,37 +177,44 @@ The orchestrator adds these to `docs/sdds/000-shared-definitions.md` section 9.1
 | `video.resolution` | string `WxH`, 640x480 to 7680x4320 | `"1280x720"` | global and per game | Window size in windowed mode |
 | `video.aspect` | enum `auto`, `4:3`, `16:9`, `stretch` | `"auto"` | global and per game | Output aspect handling |
 | `video.vsync` | boolean | `true` | global and per game | Vertical sync |
-| `video.fps_limit` | integer, 0 or 20 to 1000 | `0` | global and per game | Presentation cap; 0 is unlimited (D-7) |
+| `video.fps_limit` | integer, 0 or 20 to 360 | `0` | global and per game | Presentation cap; `0` matches the title rate; below the title rate it is not applied; applied only when the runtime confirms the capability (D-7) |
 | `video.frame_pacing` | enum `auto`, `late`, `early` | `"auto"` | global and per game | When the limiter waits relative to presenting |
 | `video.fps_floor` | integer, 0 or 15 to 120 | `0` | global and per game | Target for dynamic resolution; 0 is off (D-8) |
-| `video.dynamic_resolution` | boolean | `false` | global and per game | Allow the runtime to lower `run.scale` to hold `video.fps_floor` |
+| `video.dynamic_resolution` | boolean | `false` | global and per game | Allow the runtime to lower its internal scale to hold `video.fps_floor`; the scale it picks is never stored (D-8) |
+| `video.min_scale` | integer, 50 to 100 (percent) | `50` | global and per game | Lowest internal scale dynamic resolution may use, as a percent of the launch scale (D-8, O-11) |
 | `video.upscale` | enum `none`, `bilinear`, `fsr1` | `"none"` | global and per game | Final-image upscale pass (D-9) |
 | `video.sharpness` | integer, 0 to 100 | `50` | global and per game | Sharpening amount of the upscale pass |
 | `video.texture_filter` | enum `native`, `bilinear` | `"native"` | global and per game | Texture filtering override |
-| `video.anisotropy` | enum `1`, `2`, `4`, `8`, `16` (string) | `"1"` | global and per game | Anisotropic filtering |
-| `video.msaa` | enum `off`, `2`, `4`, `8` (string) | `"off"` | global and per game | Multisample anti-aliasing; restart |
-| `video.fxaa` | boolean | `false` | global and per game | Post-process anti-aliasing |
+| `video.anisotropy` | enum `1`, `2`, `4`, `8`, `16` (strings) | `"1"` | global and per game | Anisotropic filtering; capability-gated (D-11) |
+| `video.msaa` | enum `off`, `2`, `4`, `8` (strings) | `"off"` | global and per game | Multisample anti-aliasing; capability-gated; restart (D-11) |
+| `video.fxaa` | boolean | `false` | global and per game | Post-process anti-aliasing; capability-gated (D-11) |
 | `audio.volume` | integer, 0 to 100 | `100` | global and per game | Master volume |
 | `audio.mute_when_unfocused` | boolean | `true` | global | Silence the game when its window loses focus |
 | `audio.latency_ms` | integer, 0 to 500 | `0` | global and per game | Output latency offset; `0` is runtime default; applied only when the runtime exposes it |
 | `audio.output_device` | string, up to 128 characters, no control characters | `""` | global | Device name; empty is the system default |
 
-Event (JSON Lines on the runtime's standard output, one object per line, up to 4,096 bytes):
+Event lines. A line is an event only if it comes from the runtime's **standard output**, starts at column 0 with the reserved prefix `@@reforge-overlay` plus one space and is followed by one JSON object of at most 4,096 bytes in total. Every object carries the `token` of the snapshot of this run. A line from standard error, a line without the prefix, a line with a missing or wrong token, or a line that is not valid JSON changes nothing and is only counted. `scope` is always `game` (D-17).
 
-```json
-{ "event": "overlay.setting_changed", "key": "video.fps_limit", "value": 120, "scope": "game" }
-{ "event": "overlay.capabilities", "unsupported": { "video.msaa": ["8"], "video.fxaa": true } }
-{ "event": "overlay.opened" }
-{ "event": "overlay.closed" }
+```text
+@@reforge-overlay {"token":"<128-bit hex>","event":"overlay.setting_changed","key":"video.fps_limit","value":60,"scope":"game"}
+@@reforge-overlay {"token":"<128-bit hex>","event":"overlay.capabilities","unsupported":{"video.msaa":["8"],"video.fxaa":true},"live":["video.fps_limit"]}
+@@reforge-overlay {"token":"<128-bit hex>","event":"overlay.opened"}
+@@reforge-overlay {"token":"<128-bit hex>","event":"overlay.closed","paused_ms":12000}
 ```
 
-Snapshot file `games/<GameId>/runtime-settings.json`, written by the core atomically before each run, mode readable by the user only where the platform supports it, replaced on the next run:
+Core-side events (proposals for SDD-000 section 7): `run.overlay_dropped` `{ build_id, dropped, reasons }`, once at the end of the run (D-19), and `config.changed` `{ keys }` after a coalescer flush (D-20). The run record gains `paused_ms` (D-6).
+
+Coalescing (replaces a per-second drop rule). The handler keeps one pending value per key, the last one received; it flushes the pending set to the settings store at most about four times per second (every 250 ms) and also on `overlay.closed` and on process exit, so the last value of a burst is always the one persisted. A flood cap applies only to the number of distinct pending keys (64 per run): events for further distinct keys are dropped and counted; repeated events for a key already pending are never dropped, they replace its value. At most 1,000 prefixed lines per second are parsed; the rest are dropped and counted. A line over 4,096 bytes is dropped and counted without being parsed.
+
+Snapshot file `games/<GameId>/runtime-settings.json`, written by the core atomically before each run, readable by the user only where the platform supports it, replaced on the next run, never logged:
 
 ```json
-{ "schema": 1, "game": "SLUS-00000", "values": { "video.fps_limit": { "value": 0, "source": "default" } } }
+{ "schema": 1, "game": "SLUS-00000", "token": "<128-bit hex>", "values": { "video.fps_limit": { "value": 0, "source": "default" } } }
 ```
 
 Request field proposal (SDD-030): `settings_snapshot`, an absolute path inside the data directory, passed as a typed field. The runtime flag or variable name that carries it is decided with the fork (O-2).
+
+SDD-030 change proposal (new subsection "Run output", after section 9.3): "For `run`, standard output and standard error stream to `logs/run-<JobId>.log` and carry guest and engine text, which is untrusted. The only structured lines are the overlay events above: standard output only, reserved prefix, per-run token. They are routed before the log budget and are not written to the log. Standard error is never parsed." The stage parser of section 9.3 is unchanged and applies to builds only.
 
 ### 6.5 Boundary between launcher and runtime
 
@@ -230,14 +243,14 @@ Request field proposal (SDD-030): `settings_snapshot`, an absolute path inside t
 
 ### 6.8 Performance budget of the overlay
 
-Budgets, to be measured on the fork with the reference machine of the test set: menu closed and HUD off, at most 0.05 ms per frame (hotkey poll only); HUD `compact`, at most 0.3 ms per frame of CPU and no per-frame heap allocation (fixed ring buffer for the frame times); menu open, at most 1.0 ms per frame; frame-time graph window 240 frames; draw calls added by the overlay at most 50; resident memory added by the overlay at most 32 MiB. The figures are targets, not measurements; `TASK-385` and `TASK-382` record the measured values with the machine class and engine reference, and a budget can be changed only with a recorded reason.
+Budgets, to be measured on the fork with the reference machine of the test set: menu closed and HUD off, at most 0.05 ms per frame (hotkey poll only); HUD `compact`, at most 0.3 ms per frame of CPU and no per-frame heap allocation (fixed ring buffer for the frame times); menu open, at most 1.0 ms per frame; frame-time graph window 240 frames; draw calls added by the overlay at most 50; resident memory added by the overlay at most 32 MiB. The figures are targets, not measurements; `TASK-387` and `TASK-385` record the measured values with the machine class and engine reference, and a budget can be changed only with a recorded reason.
 
 ### 6.9 Modules (launcher half)
 
 - `settings.rs`: the key table gains the section 6.4 keys; `registry()` and the drift test of EPIC-009 pick them up; cross-key rules (for example `video.fps_floor` above a non-zero `video.fps_limit` is `RF-CFG-002`) are checked at set time.
 - `runtime_settings.rs`: `RuntimeSnapshot` built from the resolved values, serialised once, written atomically. No game content, no paths other than the data-directory-relative game id.
-- `overlay_events.rs`: a bounded line parser and handler. A line over 4,096 bytes, an unknown event, an unknown or global-only key for the scope, an invalid value or a rate above 20 events per second is dropped, counted and reported once per run as a warning event; it never stops the game.
-- `run.rs`: writes the snapshot, sets the request field, attaches the handler to the engine event stream.
+- `overlay_events.rs`: the bounded line parser (prefix, token, size), the coalescer (one pending value per key, flush about every 250 ms and on close or exit, 64 distinct keys, 1,000 parsed lines per second) and the handler. An unknown event, an unknown key, a global-only key (D-17), an invalid value, a lock timeout or an I/O error drops the event and counts it; none of them ever stops the game (D-18). Counts are reported once per run (D-19).
+- `run.rs`: writes the snapshot, sets the request field, attaches the handler to the standard output tap and flushes the coalescer at close and exit. The tap itself is in `process.rs` (D-16).
 
 ## 7. Public contracts
 
@@ -246,23 +259,30 @@ Planned, crate `reforge-core` unless stated:
 ```rust
 // module runtime_settings
 pub const SNAPSHOT_SCHEMA: u32 = 1;
-pub struct RuntimeSnapshot { pub schema: u32, pub game: GameId, pub values: Vec<SnapshotValue> }
+pub struct RuntimeSnapshot { pub schema: u32, pub game: GameId, pub token: OverlayToken, pub values: Vec<SnapshotValue> }
 pub struct SnapshotValue { pub key: String, pub value: serde_json::Value, pub source: Source }
+pub struct OverlayToken(/* 128 random bits, never Debug-printed or logged */);
 impl Core {
-    pub fn write_runtime_snapshot(&self, game: &GameId) -> Result<PathBuf, CoreError>; // under the data directory
+    pub fn write_runtime_snapshot(&self, game: &GameId) -> Result<(PathBuf, OverlayToken), CoreError>; // under the data directory
 }
 
 // module overlay_events
-pub enum OverlayEvent { SettingChanged { key: String, value: serde_json::Value, scope: Scope }, Capabilities(...), Opened, Closed }
+pub enum OverlayEvent { SettingChanged { key: String, value: serde_json::Value }, Capabilities(...), Opened, Closed { paused_ms: u64 } }
+pub const LINE_PREFIX: &str = "@@reforge-overlay"; // followed by one space and the JSON object
 pub const MAX_LINE_BYTES: usize = 4096;
-pub const MAX_EVENTS_PER_SECOND: u32 = 20;
-pub fn parse_overlay_line(line: &str) -> Result<OverlayEvent, OverlayLineError>;
-impl Core {
-    pub fn apply_overlay_event(&self, game: &GameId, event: OverlayEvent) -> Result<(), CoreError>; // RF-CFG-001, -002, -004
+pub const MAX_DISTINCT_KEYS: usize = 64;
+pub const MAX_LINES_PER_SECOND: u32 = 1000;
+pub const FLUSH_INTERVAL_MS: u64 = 250;
+pub fn parse_overlay_line(stream: LogStream, line: &str, token: &OverlayToken) -> Result<OverlayEvent, OverlayLineError>; // stdout only
+pub struct Coalescer { /* last value per key */ }
+impl Coalescer {
+    pub fn push(&mut self, event: OverlayEvent) -> PushResult;      // Accepted, Replaced, DroppedKeyCap
+    pub fn pending_bytes(&self) -> usize;
+    pub fn flush(&mut self, core: &Core, game: &GameId) -> FlushReport; // per key: applied, rejected, io error; never panics, never stops the run
 }
 ```
 
-Crate `reforge-engine`: one field `settings_snapshot: Option<PathBuf>` on the run request (typed, never a shell string). The fake engine gains the behaviours `overlay-ok`, `overlay-hostile` and `overlay-flood` (section 9). A later epic may use only what is listed here. The exact signatures are fixed by the tests of `TASK-375` to `TASK-378`; a signature change after that is a contract change reported to the orchestrator.
+Crate `reforge-engine`: `RunRequest` (in `types.rs`) gains `settings_snapshot: Option<PathBuf>` (typed, never a shell string); `native.rs` adds it to the run command line; `process.rs` gains a stdout-only tap that receives prefixed lines before the log write. The fake engine gains `overlay-ok`, `overlay-hostile` and `overlay-flood` (section 9). A later epic may use only what is listed here. The exact signatures are fixed by the tests of `TASK-376` to `TASK-380`; a signature change after that is a contract change reported to the orchestrator.
 
 ## 8. Tasks
 
@@ -273,17 +293,20 @@ Task rules: one objective, one independent commit, tests with or before the code
 | Task | Objective | Files | Verify (exact command) | Expected result |
 | --- | --- | --- | --- | --- |
 | `TASK-370` | Add the `overlay.*` keys with types, ranges, defaults and scope to the key table, with registry unit tests per key | `crates/reforge-core/src/settings.rs` | `cargo test -p reforge-core settings_overlay_keys` | Every key valid at the bounds, rejected one outside, per-game refusal for global-only keys |
-| `TASK-371` | Add the `video.*` keys (window mode, resolution, aspect, vsync, fps limit, pacing, floor, dynamic resolution, upscale, sharpness, texture filter, anisotropy, msaa, fxaa) | `crates/reforge-core/src/settings.rs` | `cargo test -p reforge-core settings_video_keys` | Same matrix; `video.resolution` rejects malformed strings and out-of-range sizes |
-| `TASK-372` | Add the `audio.*` keys | `crates/reforge-core/src/settings.rs` | `cargo test -p reforge-core settings_audio_keys` | Bounds and device-name rules tested (control characters, length 129) |
-| `TASK-373` | Extend the EPIC-009 drift test so that SDD-000 section 9.1 equals `registry()` for the new keys | `crates/reforge-core/tests/settings_registry_drift.rs` | `cargo test -p reforge-core --test settings_registry_drift` | Passes; fails when a key is removed from either side |
-| `TASK-374` | Cross-key validation at set time (`fps_floor` against `fps_limit`; `dynamic_resolution` needs `fps_floor`; `video.window_mode` against `run.fullscreen` precedence reported in `config list`) | `crates/reforge-core/src/settings.rs` | `cargo test -p reforge-core settings_cross_key` | Each rule has an accept and a reject case; sources reported |
-| `TASK-375` | Build and atomically write the runtime snapshot (`RuntimeSnapshot`, `Core::write_runtime_snapshot`) | `crates/reforge-core/src/runtime_settings.rs`, `src/lib.rs` | `cargo test -p reforge-core runtime_snapshot` | Golden JSON for a fixed settings set; crash-safe replace; file under the data directory; no path of the user's disc inside |
-| `TASK-376` | Add the `settings_snapshot` request field and fake-engine behaviour `overlay-ok` (reads the snapshot and prints the events of section 6.4) | `crates/reforge-engine/src/`, `crates/reforge-engine/tests/support/fake_engine.rs`, `crates/reforge-engine/tests/overlay_request.rs` | `cargo test -p reforge-engine --test overlay_request` | The path reaches the child as a typed argument, nothing from the user's environment is forwarded, snapshot content is read back |
-| `TASK-377` | Add the bounded line parser `parse_overlay_line` | `crates/reforge-core/src/overlay_events.rs` | `cargo test -p reforge-core overlay_parse` | Valid lines parse; over-long, non-UTF-8, unknown event, wrong types are errors, never panics; a property test over random bytes |
-| `TASK-378` | Add `Core::apply_overlay_event`: validate through the settings store, persist to the right file by scope, rate limit | `crates/reforge-core/src/overlay_events.rs`, `src/run.rs` | `cargo test -p reforge-core overlay_apply` | Valid change persisted and visible through `config get`; invalid value, global-only key at game scope, unknown key rejected with the registered code and the file unchanged; flood limited to 20 per second |
-| `TASK-379` | CLI round trip of the new keys, global and per game, `config list` grouping and `unset` | `crates/reforge-cli/tests/settings_overlay_roundtrip.rs` | `cargo test -p reforge-cli --test settings_overlay_roundtrip` | Set, get, list with sources, unset, errors with exit codes |
-| `TASK-380` | End-to-end run with the fake engine: snapshot written, `overlay-ok` events applied, `config get` shows the change after the run | `crates/reforge-cli/tests/overlay_handshake.rs` | `cargo test -p reforge-cli --test overlay_handshake` | Setting changed by the fake engine is persisted; the user's disc image is byte-identical; the run exits 0 |
-| `TASK-381` | Hostile fake engine behaviours (`overlay-hostile`, `overlay-flood`): oversized line, escape of the data directory in a key, value type confusion, flood | `crates/reforge-engine/tests/support/fake_engine.rs`, `crates/reforge-cli/tests/overlay_hostile.rs` | `cargo test -p reforge-cli --test overlay_hostile` | No settings change from invalid events, at most one warning per run, the run result is unchanged, memory use bounded |
+| `TASK-371` | Add the video keys, part one: `window_mode`, `resolution`, `aspect`, `vsync`, `fps_limit`, `frame_pacing` | `crates/reforge-core/src/settings.rs` | `cargo test -p reforge-core settings_video_keys_basic` | Same matrix; `video.resolution` rejects malformed strings and out-of-range sizes; `fps_limit` accepts 0 and 20 to 360 only |
+| `TASK-372` | Add the video keys, part two: `fps_floor`, `dynamic_resolution`, `min_scale`, `upscale`, `sharpness`, `texture_filter`, `anisotropy`, `msaa`, `fxaa` | `crates/reforge-core/src/settings.rs` | `cargo test -p reforge-core settings_video_keys_quality` | Same matrix; enum keys that hold numbers (`anisotropy`, `msaa`) accept only the string form |
+| `TASK-373` | Add the `audio.*` keys | `crates/reforge-core/src/settings.rs` | `cargo test -p reforge-core settings_audio_keys` | Bounds and device-name rules tested (control characters, length 129) |
+| `TASK-374` | Extend the EPIC-009 drift test so that SDD-000 section 9.1 equals `registry()` for the new keys | `crates/reforge-core/tests/settings_registry_drift.rs` | `cargo test -p reforge-core --test settings_registry_drift` | Passes; fails when a key is removed from either side |
+| `TASK-375` | Cross-key validation at set time (`fps_floor` against a non-zero `fps_limit`; `dynamic_resolution` needs `fps_floor`; `video.window_mode` against `run.fullscreen` precedence reported in `config list`) | `crates/reforge-core/src/settings.rs` | `cargo test -p reforge-core settings_cross_key` | Each rule has an accept and a reject case; sources reported |
+| `TASK-376` | Build and atomically write the runtime snapshot with a fresh 128-bit token per run (`RuntimeSnapshot`, `OverlayToken`, `Core::write_runtime_snapshot`); record the random source used | `crates/reforge-core/src/runtime_settings.rs`, `src/lib.rs` | `cargo test -p reforge-core runtime_snapshot` | Golden JSON for a fixed settings set with a fixed test token; two runs give different tokens; crash-safe replace; file under the data directory; no path of the user's disc inside; the token never appears in `Debug` output or logs |
+| `TASK-377` | Add the `settings_snapshot` request field (`types.rs`, `native.rs`) and the fake-engine behaviour `overlay-ok` (reads the snapshot and prints prefixed events with the token on stdout) | `crates/reforge-engine/src/types.rs`, `src/native.rs`, `tests/support/fake_engine.rs`, `tests/overlay_request.rs` | `cargo test -p reforge-engine --test overlay_request` | The path reaches the child as a typed argument, nothing from the user's environment is forwarded, snapshot content and token are read back by the fake |
+| `TASK-378` | Add the stdout-only tap in `process.rs` (before the log write) and the bounded parser `parse_overlay_line` (prefix, token compared in constant time, size, JSON, stream) | `crates/reforge-engine/src/process.rs`, `crates/reforge-core/src/overlay_events.rs` | `cargo test -p reforge-core overlay_parse` and `cargo test -p reforge-engine --test overlay_tap` | Valid line parses; the same line on stderr, without the prefix, with a wrong or missing token, over 4,096 bytes, non-UTF-8, unknown event or wrong types is an error, never a panic; a property test over random bytes; prefixed lines are not written to the run log |
+| `TASK-379` | Add the `Coalescer` and `Core` handler: last value per key, flush every 250 ms and on demand, per-game scope only (D-17), validation through the settings store, lock timeout and I/O error drop and count (D-18) | `crates/reforge-core/src/overlay_events.rs` | `cargo test -p reforge-core overlay_apply` | The last value of a burst for a key is persisted; a global-only key, an invalid value and an unknown key are rejected with the registered code and the file unchanged; a held settings lock makes the event dropped and counted, the call returns and nothing panics |
+| `TASK-380` | Wire the handler into `run`: write the snapshot, set the request field, attach the tap, flush on `overlay.closed` and at exit, emit `run.overlay_dropped` once, and keep delivering events after the run log budget is exhausted (D-16) | `crates/reforge-core/src/run.rs` | `cargo test -p reforge-core --test run_overlay` | A run with the fake engine applies a valid event; a run whose log budget is filled first still applies a later valid event; the drop counts are reported once; the run result is unchanged |
+| `TASK-381` | CLI round trip of the new keys, global and per game, `config list` grouping and `unset` | `crates/reforge-cli/tests/settings_overlay_roundtrip.rs` | `cargo test -p reforge-cli --test settings_overlay_roundtrip` | Set, get, list with sources, unset, errors with exit codes |
+| `TASK-382` | End-to-end run with the fake engine through the real dispatcher: snapshot written, `overlay-ok` events applied, `config get` shows the change after the run | `crates/reforge-cli/tests/overlay_handshake.rs` | `cargo test -p reforge-cli --test overlay_handshake` | The change by the fake engine is persisted per game; the user's disc image is byte-identical; the run exits 0 |
+| `TASK-383` | Hostile fake-engine behaviours (`overlay-hostile`): forged line on stderr, forged line on stdout without the prefix, wrong token, missing token, oversized line, a key that tries a path (`../config`), a global-only key, type confusion (a string where a number is expected, a number where an enum string is expected such as `video.msaa` `4` against `"4"`, a boolean for a string) | `crates/reforge-engine/tests/support/fake_engine.rs`, `crates/reforge-cli/tests/overlay_hostile.rs` | `cargo test -p reforge-cli --test overlay_hostile` | No settings file changes for any of the cases; counts reported once; the run result is unchanged |
+| `TASK-384` | Flood and cap behaviour (`overlay-flood`): a burst of changes to one key persists the last value; 200 distinct keys keep at most 64 pending and drop the excess; 5,000 prefixed lines in one second parse at most 1,000; memory is bounded | `crates/reforge-engine/tests/support/fake_engine.rs`, `crates/reforge-cli/tests/overlay_flood.rs` | `cargo test -p reforge-cli --test overlay_flood` | Last value of a burst persisted; `Coalescer::pending_bytes()` never exceeds 262,144 bytes (64 keys of 4,096 bytes); at most 4 flushes per second plus the closing flush; the run result is unchanged |
 
 ### 8.2 Tasks BLOCKED until B-1 (runtime half, engine fork repository)
 
@@ -291,37 +314,35 @@ These are written as tasks so that numbering is stable. No senior starts them un
 
 | Task | Objective | Condition |
 | --- | --- | --- |
-| `TASK-382` | Decide the UI toolkit (D-4) with a measured comparison on the fork (build time, binary size, gamepad navigation, text scaling) and record it as an ADR; choose the token data format of D-15 | B-1; fork builds locally |
-| `TASK-383` | Overlay shell: F1 and chord toggle, input capture and release rules (section 6.6), pause on open, snapshot read, event emission | `TASK-382` |
-| `TASK-384` | System and Controls sections | `TASK-383` |
-| `TASK-385` | Performance section: FPS counter, frame-time graph, frame limiter, vsync, pacing, dynamic resolution; measure the budget of section 6.8 | `TASK-383` |
-| `TASK-386` | Graphics section: window modes, resolution, `run.scale`, aspect, upscale pass of the FSR 1 class after the exact licence of the files used is read, filters, MSAA and FXAA where the renderer supports them | `TASK-383` |
-| `TASK-387` | Audio section: volume, unfocused mute, latency and device when the runtime exposes them | `TASK-383` |
-| `TASK-388` | Accessibility pass: scale, high contrast, reduced motion, navigation with keyboard only and gamepad only; record the result | `TASK-384` to `TASK-387` |
+| `TASK-385` | Decide the UI toolkit (D-4) with a measured comparison on the fork (build time, binary size, gamepad navigation, text scaling) and record it as an ADR; choose the token data format of D-15 | B-1; fork builds locally |
+| `TASK-386` | Overlay shell: F1 and chord toggle (measure the chord collision of D-5), input capture and release rules (section 6.6), full pause on open (D-6), snapshot and token read, prefixed event emission on stdout, System and Controls sections | `TASK-385` |
+| `TASK-387` | Performance section: FPS counter, frame-time graph, frame limiter, vsync, pacing (after the coupling question O-10 is answered by measurement), dynamic resolution; measure the budget of section 6.8 | `TASK-386` |
+| `TASK-388` | Graphics section: window modes, resolution, `run.scale` (live change only if confirmed), aspect, the FSR 1 class pass at scale 1 after deinterlacing once the exact licence of the files used is read, filters, MSAA and FXAA where the renderer supports them (capabilities reported) | `TASK-386` |
+| `TASK-389` | Audio section (volume, unfocused mute, latency and device when exposed) and the accessibility pass: scale, high contrast, reduced motion, keyboard-only and gamepad-only navigation; record the result | `TASK-386` |
 
-`TASK-389` is reserved.
+All twenty identifiers of the block are used.
 
 ## 9. Test strategy
 
 - **Without the real engine** (the whole launcher half): unit tests of keys, ranges and cross-key rules; the drift test against SDD-000; golden snapshot; parser tests including a property test over random byte lines; the settings handler against an in-memory store and a temporary data directory; CLI round trip; end-to-end handshake through the real dispatcher with the fake engine.
-- **Fake engine contract**: `overlay-ok` reads the snapshot and prints valid events; `overlay-hostile` prints an oversized line, invalid UTF-8, a key `../config`, a string where a number is expected, a global-only key at game scope; `overlay-flood` prints a few thousand events in one second. The expectation for hostile input is that nothing changes on disk and the game process result is unaffected.
+- **Fake engine contract**: `overlay-ok` reads the snapshot and prints valid prefixed events with the token on stdout; `overlay-hostile` prints the forgeries and malformed lines listed in `TASK-383` (stderr, missing prefix, wrong or missing token, oversized, invalid UTF-8, path-like key, global-only key, type confusion); `overlay-flood` prints the bursts of `TASK-384`. The expectation for hostile input is that nothing changes on disk and the game process result is unaffected. `TASK-380` also fills the run log budget first and checks that a later valid event is still applied.
 - **Data**: all synthetic, built in test code; no disc data, no retail content, no screenshots of games.
 - **Runtime half**: unit tests inside the fork; a manual checklist on the maintainers' machine (open, navigate with keyboard only, with gamepad only, change each setting, close, confirm no stuck input), recorded as aggregates. Visual and timing behaviour cannot be proven by this repository's CI and is not claimed.
 - Not covered: the real renderer, real audio devices, real gamepads, the frame budget; each stays "not verified" until the runtime half runs on a real machine.
 
 ## 10. Security
 
-- Trust boundary: the runtime is an external process and its output is untrusted input, exactly like the engine's other output. Caps: 4,096 bytes per line, 20 events per second, 64 distinct keys per run, one warning per run for dropped lines.
+- Trust boundary: the runtime is an external process, and its standard output and standard error carry guest and engine text, so both are untrusted. Events are accepted only from standard output, only with the reserved prefix and the per-run token (constant-time comparison), and the token is never logged; a guest that prints a look-alike line cannot change a setting. A fully compromised runtime that reads the snapshot can forge events; the damage is limited to per-game settings that pass validation (D-17, D-2), which are the settings the user's own menu could change. Caps: 4,096 bytes per line, 1,000 parsed lines per second, 64 distinct pending keys per run, a flush at most every 250 ms, one report per run for dropped events.
 - A key from the runtime is looked up only in the registry; a key is never used to build a path. The snapshot path is a typed field built by the core under the data directory; the runtime receives no other writable path from this feature.
 - The runtime never receives the user's disc path through this feature; the snapshot holds no path and no game content.
 - Privacy: no network, no telemetry, no identifier leaves the machine (`NFR-PRIV-001`); the overlay does not log frame-time figures anywhere except into the local run record that already exists. Nothing logged contains a user name or a path.
 - `overlay.output_device` is a text value that is displayed and passed to the audio API only by the runtime; the core stores it as given after the control-character check and length cap.
 - A setting that would put the window or the process in an unusable state (zero-size window, frame cap of 0 with vsync off on a headless machine) is bounded by the ranges above; the runtime also clamps.
-- Tests: `TASK-377`, `TASK-378`, `TASK-381`.
+- Tests: `TASK-378`, `TASK-379`, `TASK-383`, `TASK-384`.
 
 ## 11. Performance
 
-The overlay budget is section 6.8, to be measured in `TASK-385` with the command defined there on the fork. For this repository: the handler processes at most 20 events per second, each a bounded parse and one small atomic file write; the snapshot is under 8 KiB; `run` start-up gains one small file write. "No budget at this stage" applies to the launcher half beyond these bounds. Memory is bounded by the caps of section 10.
+The overlay budget is section 6.8, to be measured in `TASK-387` with the command defined there on the fork. For this repository: the handler parses at most 1,000 lines per second, coalesces to at most four settings writes per second plus one on close, each a small atomic file write; the snapshot is under 8 KiB; `run` start-up gains one small file write. "No budget at this stage" applies to the launcher half beyond these bounds. Memory is bounded by the caps of section 10.
 
 ## 12. Cross-platform
 
@@ -364,11 +385,14 @@ Command outputs with test counts before and after, the list of new keys compared
 | --- | --- | --- | --- |
 | The fork has no pause or no way to draw on top of the final image | Medium | The menu runs the game behind it, or the overlay cannot be drawn | The menu states the behaviour; D-6 fallback; stop and report in `TASK-383` |
 | Users expect DLSS or a hard minimum FPS | High | Disappointment, issue noise | Section 1 summary and registry text say what each does; menu labels |
-| FSR 1 reference shader licence differs from the repository-level file | Low | Cannot ship the pass | Read the exact file licences in `TASK-386`; own implementation from the published description |
-| Snapshot or event contract differs from what the fork can do | Medium | Rework of `TASK-375` to `TASK-378` | Contract kept small; O-2 confirmed with the fork before the runtime half; versioned schema |
-| Frame cap above the game logic rate confuses users | Medium | Bug reports | D-7 note in the menu; cap range up to 1000 only with the note |
+| FSR 1 reference shader licence differs from the repository-level file | Low | Cannot ship the pass | Read the exact file licences in `TASK-388`; own implementation from the published description |
+| Snapshot or event contract differs from what the fork can do | Medium | Rework of `TASK-376` to `TASK-380` | Contract kept small; O-2 confirmed with the fork before the runtime half; versioned schema |
+| The fork couples guest and presentation in a way that makes a frame cap slow the game or drop frames | Medium | Wrong behaviour, bug reports | O-10; range limited and capability-gated until measured (D-7); `0` matches the title rate |
 | Settings written by the runtime and the launcher GUI at the same time | Low | Lost write | Core is the only writer under the settings lock (D-2) |
-| Hostile runtime floods events | Low | CPU use, log noise | Caps in section 10, tests in `TASK-381` |
+| Guest text forges an event | Medium | A setting changes without the user acting | Stdout only, reserved prefix, per-run token, per-game scope only (D-3, D-17); `TASK-383` |
+| Hostile runtime floods events | Low | CPU use, log noise | Coalescing and caps in section 6.4 and 10, `TASK-384` |
+| Events stop after the run log budget is exhausted | Medium | A late change is lost | Tap before the log write (D-16); `TASK-380` test |
+| The settings lock is held or the disk is full when an event is applied | Low | A change is silently not stored | Drop and count, never stop the game; reported once (D-18, D-19); no acknowledgement (O-12) |
 | Per-game forced filtering breaks a title | Medium | Visual bugs | Default `native`; per-game override; compatibility report records the setting |
 
 ## 17. Stop conditions
@@ -390,7 +414,7 @@ The branch is discarded before integration, or the integrated commits are revert
 ## 19. Parallelisation
 
 - The launcher half edits `reforge-core` (settings, run), `reforge-engine` (request, fake engine) and CLI tests; it conflicts with any epic editing `settings.rs` at the same time (EPIC-010, 011, 013 add keys there). The orchestrator integrates one key-adding epic at a time and rebases the drift test.
-- EPIC-013 (input) and EPIC-018 (accessibility) can run alongside after `TASK-373`; they consume `overlay.hotkey`, `overlay.gamepad_chord` and the accessibility keys.
+- EPIC-013 (input) and EPIC-018 (accessibility) can run alongside after `TASK-374`; they consume `overlay.hotkey`, `overlay.gamepad_chord` and the accessibility keys.
 - The runtime half waits for B-1 and EPIC-016; nothing waits for it.
 - The orchestrator integrates first: the shared-definitions additions of section 6.4.
 
@@ -409,3 +433,6 @@ Open questions for the owner:
 - **O-7**: Keep `run.fullscreen` as an alias of `video.window_mode` or deprecate it.
 - **O-8**: Accept that a native screen-reader tree inside the game window is not promised.
 - **O-9**: Whether a minimum FPS should exist at all (D-8) given that it is only a dynamic-resolution target.
+- **O-10**: How the fork couples the guest vertical blank to presentation; the answer decides what `video.fps_limit` can do (D-7).
+- **O-11**: Whether dynamic resolution needs a fractional internal scale and the key `video.min_scale` (D-8).
+- **O-12**: Whether a rejected value needs an acknowledgement to the menu, which would need a second channel (D-18).

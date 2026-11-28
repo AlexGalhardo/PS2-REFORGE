@@ -25,7 +25,7 @@ use crate::compat::CompatLevel;
 use crate::core::{Core, Services};
 use crate::engine_service::{JobSink, require_prepared};
 use crate::error::{CoreError, ErrorCode, HasErrorCode};
-use crate::identify::image_sha256;
+use crate::identify::{forget_hash, hash_image, image_sha256};
 use crate::layout::create_private_dir;
 use crate::locks::LockName;
 use crate::records::LibraryEntry;
@@ -98,6 +98,13 @@ impl BuildManifest {
 	}
 }
 
+fn image_changed() -> CoreError {
+	CoreError::library(
+		ErrorCode::LIB_IMAGE_CHANGED,
+		"the image differs from the one recorded for the game",
+	)
+}
+
 fn io_error(err: &std::io::Error, context: &str) -> CoreError {
 	CoreError::from_io(err, context)
 }
@@ -132,10 +139,8 @@ pub(crate) fn private_disc(
 	let image = DiscImage::open(&original, &DiscLimits::default()).map_err(|e| from_disc(&e))?;
 	let sha256 = image_sha256(&svc.layout, &image, &original, ctx)?;
 	if sha256 != entry.image_sha256 {
-		return Err(CoreError::library(
-			ErrorCode::LIB_IMAGE_CHANGED,
-			"the image differs from the one recorded for the game",
-		));
+		forget_hash(&svc.layout, &original);
+		return Err(image_changed());
 	}
 
 	let cache_disc = svc.layout.cache_dir().join("disc");
@@ -160,6 +165,26 @@ pub(crate) fn private_disc(
 			return Err(e);
 		}
 	};
+	// The copy must be of the image that was recorded. The first hash may come from the cache,
+	// which a file swapped with the same size and time would pass, and the file may change
+	// after it. A plain ISO copy hashes like the file, so the hash taken while writing it is
+	// compared. A CHD copy is the logical disc, whose hash is not the file's; the file is
+	// hashed again, without the cache, now that the copy is complete.
+	let unchanged = match image.format() {
+		ImageFormat::Iso => report.sha256.as_str() == entry.image_sha256,
+		ImageFormat::Chd => match hash_image(&image, ctx) {
+			Ok(again) => again == entry.image_sha256,
+			Err(e) => {
+				let _ = fs::remove_file(&temp);
+				return Err(e);
+			}
+		},
+	};
+	if !unchanged {
+		let _ = fs::remove_file(&temp);
+		forget_hash(&svc.layout, &original);
+		return Err(image_changed());
+	}
 	remove_sealed(&target).map_err(|e| io_error(&e, "replace the private copy"))?;
 	fs::rename(&temp, &target).map_err(|e| {
 		let _ = fs::remove_file(&temp);

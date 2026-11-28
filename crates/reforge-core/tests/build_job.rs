@@ -425,3 +425,40 @@ fn a_game_that_cannot_build_is_refused_at_submission() {
 		Some("RF-LIB-001")
 	);
 }
+
+#[test]
+fn an_image_swapped_with_the_same_size_and_time_never_becomes_a_private_copy() {
+	let env = env(true, None);
+	// The hash cache still holds the recorded hash for this path, size and time.
+	let original = fs::metadata(&env.image)
+		.expect("meta")
+		.modified()
+		.expect("mtime");
+	let mut bytes = fs::read(&env.image).expect("read");
+	let last = bytes.len() - 1;
+	bytes[last] ^= 0xff;
+	fs::write(&env.image, bytes).expect("swap");
+	fs::File::options()
+		.write(true)
+		.open(&env.image)
+		.expect("open")
+		.set_modified(original)
+		.expect("restore the time");
+
+	let (result, _) = run_build(&env);
+	assert_eq!(
+		result.expect_err("refused").code(),
+		Some("RF-LIB-007"),
+		"the copy hashes differently from the recorded image"
+	);
+	assert_eq!(env.engine.builds_started.load(Ordering::SeqCst), 0);
+	assert_eq!(state(&env), GameState::Imported);
+	let cache_disc = env.core.layout().cache_dir().join("disc");
+	let left: Vec<_> = fs::read_dir(&cache_disc)
+		.map(|d| d.flatten().map(|e| e.file_name()).collect())
+		.unwrap_or_default();
+	assert!(
+		left.is_empty(),
+		"nothing was adopted or left behind: {left:?}"
+	);
+}

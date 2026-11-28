@@ -3,6 +3,7 @@
 //! The image is only ever opened for reading. Its hash is cached by path, size and
 //! modification time so that a later job on an unchanged file does not read it again.
 
+use std::fmt::Write;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
@@ -115,6 +116,31 @@ fn remember_hash(layout: &DataDirLayout, key: &str, stamp: FileStamp, sha256: &s
 	}
 }
 
+/// The cache key of a path: its raw operating-system bytes in hex, so that two different
+/// paths never share a key the way two names that differ only in invalid text would.
+fn cache_key(path: &Path) -> String {
+	let mut key = String::new();
+	for byte in path.as_os_str().as_encoded_bytes() {
+		let _ = write!(key, "{byte:02x}");
+	}
+	key
+}
+
+/// Drops the cached hash of `path`, for example after a copy of it did not match.
+pub(crate) fn forget_hash(layout: &DataDirLayout, path: &Path) {
+	let key = cache_key(path);
+	let mut entries = read_cache(layout);
+	let before = entries.len();
+	entries.retain(|e| e.path != key);
+	if entries.len() != before && create_private_dir(&layout.cache_dir()).is_ok() {
+		let file = CacheFile {
+			schema_version: CACHE_POLICY.current,
+			entries,
+		};
+		let _ = write_versioned(&cache_path(layout), &file, &CACHE_POLICY);
+	}
+}
+
 /// The hash of the image at `path`, from the cache when path, size and time still match.
 pub(crate) fn image_sha256(
 	layout: &DataDirLayout,
@@ -122,11 +148,18 @@ pub(crate) fn image_sha256(
 	path: &Path,
 	ctx: &JobCtx<'_>,
 ) -> Result<String, CoreError> {
-	let key = path.to_string_lossy().into_owned();
+	let key = cache_key(path);
 	let stamp = FileStamp::of(path)?;
 	if let Some(hit) = cached_hash(layout, &key, stamp) {
 		return Ok(hit);
 	}
+	let hash = hash_image(image, ctx)?;
+	remember_hash(layout, &key, stamp, &hash);
+	Ok(hash)
+}
+
+/// Hashes the image file now, ignoring the cache.
+pub(crate) fn hash_image(image: &DiscImage, ctx: &JobCtx<'_>) -> Result<String, CoreError> {
 	let mut progress = |done: u64, total: u64| {
 		#[expect(
 			clippy::cast_precision_loss,
@@ -138,7 +171,6 @@ pub(crate) fn image_sha256(
 	let hash = image
 		.sha256(&mut progress, ctx.cancel_flag())
 		.map_err(|e| from_disc(&e))?;
-	remember_hash(layout, &key, stamp, hash.as_str());
 	Ok(hash.as_str().to_owned())
 }
 
@@ -233,5 +265,26 @@ impl Core {
 				Ok(json!({ "outcome": outcome, "entry": to_value(&entry)? }))
 			},
 		)
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn the_cache_key_is_the_raw_bytes_of_the_path_in_hex() {
+		assert_eq!(cache_key(Path::new("a/B")), "612f42");
+		assert_ne!(cache_key(Path::new("a")), cache_key(Path::new("A")));
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn paths_that_differ_only_in_invalid_text_have_different_keys() {
+		use std::ffi::OsStr;
+		use std::os::unix::ffi::OsStrExt;
+		let one = Path::new(OsStr::from_bytes(b"x\xff"));
+		let two = Path::new(OsStr::from_bytes(b"x\xfe"));
+		assert_ne!(cache_key(one), cache_key(two));
 	}
 }

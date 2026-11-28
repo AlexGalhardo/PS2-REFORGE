@@ -1,6 +1,10 @@
 //! Components of part 2 in every state, and the dialog focus contract (EPIC-008 TASK-214).
 
-#![allow(clippy::expect_used, reason = "test helpers fail loudly by design")]
+#![allow(
+	clippy::expect_used,
+	clippy::assert_is_empty,
+	reason = "test helpers fail loudly by design; emptiness checks read best as asserts"
+)]
 
 mod common;
 

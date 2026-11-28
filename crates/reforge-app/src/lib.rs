@@ -2,6 +2,8 @@
 //! renders what comes back.
 
 pub mod args;
+pub mod backend;
+pub mod bridge;
 pub mod view;
 
 /// The code Slint generates; see ADR-0010 and EPIC-008 D-15.

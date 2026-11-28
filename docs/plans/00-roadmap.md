@@ -75,6 +75,7 @@ Owner roles follow the senior profiles of the agent workflow. Sizes: S up to one
 | [EPIC-018](018-accessibility-and-localisation.md) | Accessibility and localisation | 2 | M2 | P2 | M | Slint UI | 008, 009, 013 | `reforge-app` | TODO (not scheduled) | v0.3.0 |
 | [EPIC-019](019-mcp-server.md) | MCP server | 6 | phase 6 | P3 | M | Rust systems | 005, 007, dependency decision | `reforge-mcp` (new) | TODO (not scheduled) | not assigned |
 | [EPIC-020](020-gh3-extension.md) | Guitar Hero III extension | 7 | phase 7 | P3 | L | Runtime, UI | 015, 012, 008 | extension | TODO (not scheduled) | not assigned |
+| [EPIC-021](021-in-game-menu.md) | In-game menu (F1 overlay) | 2 and 5 | after M2 | P2 | L | Rust systems (launcher half), runtime and C++ (runtime half) | 009, 004, 005, 007; runtime half 016 (B-1); linked 013, 018, 008 | core, engine (request, fake engine), cli tests; fork repository (runtime half) | TODO (launcher half startable after the SDD-000 additions; runtime half BLOCKED on B-1) | v0.5.0 (launcher half, planned); runtime half not assigned |
 
 EPIC-005 and EPIC-007 are delivered in two parts each (section 6) and keep one epic number, one branch name per delivery, and one status that becomes DONE when the second part is integrated.
 
@@ -95,7 +96,8 @@ Task identifiers are globally unique and never reused.
 | 010 | `TASK-150` to `TASK-169` | reserved | plan blocked (D-035) |
 | 011 | `TASK-170` to `TASK-189` | reserved | plan blocked (D-034) |
 | 009 | `TASK-190` to `TASK-209` | 14 (`190` to `203`); `204` to `209` reserved, blocked | integrated in `release/v0.2.0` |
-| 008, 012, 013, 015 to 020 | from `TASK-210` upward, blocks of 20 | 0 | assigned when each detailed epic is written |
+| 008, 012, 013, 015 to 020 | from `TASK-210` upward, blocks of 20 (`TASK-210` to `TASK-369` for these eight epics) | 0 | assigned when each detailed epic is written |
+| 021 | `TASK-370` to `TASK-389` | 19 (`370` to `388`); `389` reserved | `370` to `381` launcher half; `382` to `388` runtime half, BLOCKED on B-1 |
 
 ## 6. Dependencies, critical path and parallelism
 
@@ -128,6 +130,7 @@ flowchart TD
     E020[EPIC-020 GH3 extension]
     E017[EPIC-017 distribution]
     E019[EPIC-019 MCP]
+    E021[EPIC-021 in-game menu]
 
     E001 --> E002 & E003 & E004 & E007A & E005A & E014
     E002 & E003 & E004 & E007A --> E007B
@@ -144,6 +147,9 @@ flowchart TD
     E015 & E012 & E008 --> E020
     E008 & E016 --> E017
     E005C & E007B --> E019
+    E009 & E004 --> E021
+    E016 -.runtime half.-> E021
+    E013 & E018 -.linked.- E021
 ```
 
 ### 6.2 Parallelism plan

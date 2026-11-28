@@ -200,7 +200,7 @@ Values are illustrative. The image path is the user's location of the image; it 
 
 Duplicates: same hash and same `GameId`: update the stored path (relocation). Same `GameId`, different hash: refused with RF-LIB-003 (a different dump of the same serial) unless the existing entry is removed first. Same hash, different `GameId` cannot happen (identity is derived from content).
 
-The hash is cached by (path, size, modification time); an unchanged triple skips re-hashing. A mismatch on a later use (build, copy) triggers re-hashing and RF-LIB-005 if the content no longer matches the recorded hash.
+The hash is cached by (path, size, modification time); an unchanged triple skips re-hashing. A mismatch on a later use (build, copy) triggers re-hashing and RF-LIB-007 if the content no longer matches the recorded hash. As implemented (EPIC-007): the private copy is verified against the recorded hash from the bytes actually exported (an ISO through the hash taken while writing the copy, a CHD through a private temporary copy that is hashed and then exported), so a file swapped with the same size and time is refused.
 
 ### 5.3 Removal
 
@@ -405,7 +405,7 @@ Values are illustrative. Rules: the report includes serial, region, disc version
 
 ## 11. Error handling
 
-Codes are registered in SDD-000; core uses these RF-LIB, RF-CFG and RF-IO codes (names planned) and passes lower-layer codes through unchanged.
+Codes are registered in SDD-000 section 8.1, which wins over the meanings below where they differ (EPIC-007 decision D-1 gives the mapping the implementation follows; for example a hash mismatch is `RF-LIB-007`, and "interrupted" and "same serial, different image" are `RF-LIB-006` with a detail). Core passes lower-layer codes through unchanged (`CoreError::Lower`).
 
 | Code | Meaning | CLI exit |
 | --- | --- | --- |

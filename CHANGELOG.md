@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - `reforge-analysis` executable analysis (EPIC-003): bounded ELF32 parsing of the boot program with segment, overlap and size checks, R5900 instruction classification and statistics, syscall stub detection, IOP module inventory with SHA-256 fingerprints, VU microcode candidates, `analyze_boot_executable` with limits, cancellation and warnings, the SDD-020 `analysis.json` blocks with a privacy test that keeps code bytes out, and linear-time defences against hostile inputs (bounded name scans, executable segments sharing file bytes rejected, distinct call targets in bounded memory). Adds `sha2`, `serde` and `serde_json` to the crate (exact pins).
+- `reforge-core` orchestration (EPIC-007 delivery 2): `identify`, `library_add` and `analyze` over the disc and analysis crates with a hash cache and `analysis.json`; the engine service (`engine_status`, `engine_prepare`, `engine_verify`) and the `build` job with a private read-only disc copy verified against the recorded image hash from the exported bytes, the per-game and engine locks, and the build manifest read back; the `run` job with `runs.jsonl`; start-up recovery of interrupted jobs (game state restored, stale presence and cancel markers cleared, survivors terminated on Linux only when their boot-scoped start token matches). Lower-crate error codes pass through unchanged as `CoreError::Lower`.
 - SDD-000 section 8.3 registers the analysis warning codes `RF-ELF-W01` to `RF-ELF-W06`.
 
 ## [0.1.0] - 2026-11-28

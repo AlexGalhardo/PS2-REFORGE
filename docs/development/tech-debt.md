@@ -169,7 +169,7 @@ Each entry has these fields.
 - Description: heavy-job exclusivity is enforced per process only; across processes it relies on the `engine` lock that the build job takes in `TASK-113`. A cancel marker written for a job of a crashed process is never consumed (orphan recovery is `TASK-114`). The job event log is best effort and silently stops after the first write error, which also disables cross-process cancel for that job. `job.progress` rate limiting drops updates instead of keeping the latest, so a final progress value can be lost (EPIC-007 delivery 1 review).
 - Impact: two processes could run heavy jobs at once until `TASK-113`; stale markers and lost logs degrade cancellation silently.
 - Payment condition: EPIC-007 delivery 2 (`TASK-113`, `TASK-114`); the log and progress items before the GUI uses them.
-- Owner: Senior D. Status: scheduled (EPIC-007 delivery 2).
+- Owner: Senior D. Status: partly resolved: heavy-job exclusivity across processes and stale cancel markers paid in EPIC-007 delivery 2 (`bdc6920`, `a708484`, rebased); the best-effort log and progress items stay open.
 
 ### TD-019: Engine supervision gaps after EPIC-004
 
@@ -186,6 +186,14 @@ Each entry has these fields.
 - Impact: small skews in statistics and warnings; a rare legitimate layout would be refused with `RF-ELF-004`.
 - Payment condition: when real executables are measured locally (aggregates only) or the decoder oracle (B-7) is decided.
 - Owner: Senior B. Status: open.
+
+### TD-021: Core orchestration residual items after EPIC-007 delivery 2
+
+- Area: architecture, security, tests. Severity: MEDIUM. Created: 2026-11-28.
+- Description: survivors of a crashed run are terminated only on Linux (Windows and macOS have no start token; blocker B-6); a game left `analysis-pending` by a process that died while its analysis was still queued, with no log or pid record, is not repaired (needs a start-up sweep with cross-process queue visibility); the CHD staging copy reads the user's file to its end without a size bound, so a hostile swapped file can fill `cache/disc` before the hash fails, and a FIFO on Unix blocks without cancellation (bound it to the size seen at open); the stale-temporary sweep can delete a staging copy that another core instance is still hashing (integrity holds through the open handle); `presence.lock` is held while recovery waits for the library and game locks (availability only); the swap-and-restore test is conditional and the cancelled-CHD test may cancel before staging; `CoreError` is not `#[non_exhaustive]`; a heavy build waits for the engine lock only up to `lock_timeout` (10 s by default); `engine_dir` uses the full commit while the engine's fake root uses 12 characters.
+- Impact: orphaned game processes on Windows and macOS; rare stuck games after a hard kill; disk pressure from a hostile file.
+- Payment condition: before the GUI uses the job API; the CHD bound and the sweep before the first public release; the engine directory naming with the real pin (EPIC-016).
+- Owner: Senior D. Status: open.
 
 ## How to use this register
 

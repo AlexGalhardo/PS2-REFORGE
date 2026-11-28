@@ -101,6 +101,21 @@ fn main() -> ExitCode {
 			}
 			ExitCode::SUCCESS
 		}
+		"write-disc" => {
+			let game = args.next().unwrap_or_default();
+			let disc = format!("games/{game}/disc.iso");
+			match std::fs::OpenOptions::new().append(true).open(&disc) {
+				Ok(mut f) => {
+					let _ = f.write_all(b"tampered");
+					println!("wrote through {disc}");
+					ExitCode::SUCCESS
+				}
+				Err(e) => {
+					eprintln!("cannot write {disc}: {e}");
+					ExitCode::from(5)
+				}
+			}
+		}
 		"exit-code" => {
 			let code: u8 = args.next().and_then(|a| a.parse().ok()).unwrap_or(1);
 			println!("exiting");

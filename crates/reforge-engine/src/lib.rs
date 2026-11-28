@@ -1,6 +1,7 @@
 //! Engine contract: the `Engine` trait and parsing of engine output.
 
 mod contract;
+mod disc;
 mod error;
 mod events;
 mod hash;
@@ -11,6 +12,7 @@ mod stage;
 mod types;
 
 pub use contract::{ENGINE_CONTRACT_VERSION, Engine, EngineKind, EngineRef, RunCtx};
+pub use disc::{ensure_args_exclude_original, link_into_engine_root, seal_read_only};
 pub use error::EngineError;
 pub use events::{EngineEvent, EngineEventSink, LogStream, StageName, StageStatus};
 pub use output::{LineAssembler, MAX_LINE_BYTES, OutputItem, TRUNCATION_MARKER, classify};

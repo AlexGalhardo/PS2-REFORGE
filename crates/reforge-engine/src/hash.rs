@@ -22,10 +22,6 @@ pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 /// SHA-256 of a file, streamed with a bounded buffer.
-#[cfg_attr(
-	not(test),
-	expect(dead_code, reason = "first used by the disc and prepare code")
-)]
 pub(crate) fn sha256_file(path: &Path) -> io::Result<String> {
 	let mut file = File::open(path)?;
 	let mut hasher = Sha256::new();

@@ -2,7 +2,7 @@
 
 ## Summary
 
-The project's own crates are dual-licensed under `MIT OR Apache-2.0`, at your option. The desktop application, once it exists, is distributed under GPL-3.0 because it links Slint under Slint's GPLv3 option. The decision and its rationale are in [ADR-0001](docs/adrs/0001-project-license.md). This is not legal advice.
+The project's own crates are dual-licensed under `MIT OR Apache-2.0`, at your option. The desktop application (`reforge-app`) is distributed under GPL-3.0 because it links Slint under Slint's GPLv3 option. The decision and its rationale are in [ADR-0001](docs/adrs/0001-project-license.md). This is not legal advice.
 
 ## Crates
 
@@ -17,7 +17,7 @@ Unless you explicitly state otherwise, any contribution intentionally submitted 
 
 ## Desktop application
 
-The desktop application (`reforge-app`, planned and not yet created) is distributed under GPL-3.0; the full text is in [`LICENSE-GPL-3.0`](LICENSE-GPL-3.0). Only the distributed application is affected; the crates it depends on stay under `MIT OR Apache-2.0`.
+The desktop application (`reforge-app`) is distributed under GPL-3.0; the full text is in [`LICENSE-GPL-3.0`](LICENSE-GPL-3.0). Only the distributed application is affected; the crates it depends on stay under `MIT OR Apache-2.0`.
 
 ## Provenance
 

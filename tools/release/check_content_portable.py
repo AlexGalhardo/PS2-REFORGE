@@ -176,6 +176,9 @@ def check_items(items, allow, spec, target, name, extra_findings=()):
 		if wanted is None:
 			findings.append(f"{label!r}: not on the allow-list")
 			continue
+		if parts[1] != wanted:
+			findings.append(f"{label!r}: the name differs in case from {wanted!r}")
+			continue
 		want_mode = 0o755 if (target["os"] == "linux" and wanted in executables) else 0o644
 		if it.mode is not None and it.mode != want_mode:
 			findings.append(f"{label!r}: mode {oct(it.mode)}, expected {oct(want_mode)}")

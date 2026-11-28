@@ -174,6 +174,22 @@ class Case(unittest.TestCase):
 		self.assertFinding(link, "symbolic link")
 		self.assertFinding(dir_mode, "expected 0o755")
 
+	def test_a_name_that_differs_only_in_case_and_a_zip_without_unix_modes(self):
+		def lower(e):
+			find(e, "/LICENSE-MIT")["name"] = f"{ROOT}/license-mit"
+
+		self.assertFinding(lower, "differs in case", manifest=False)
+		path = self.dir / "nomode.zip"
+		with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
+			for e in self.entries:
+				info = zipfile.ZipInfo(e["name"], DATE)
+				info.create_system = 0
+				zf.writestr(info, e["data"])
+		err = io.StringIO()
+		with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+			self.assertEqual(ccm.main([str(path)]), 1)
+		self.assertIn("expected 0o", err.getvalue())
+
 	def test_encrypted_entries_are_refused(self):
 		path = self.dir / "enc.zip"
 		write_all(path, [dict(e) for e in self.entries])

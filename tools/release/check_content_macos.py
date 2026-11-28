@@ -98,7 +98,7 @@ def zip_items(path):
 			is_dir=info.is_dir(),
 			is_link=stat.S_ISLNK(unix),
 			encrypted=bool(info.flag_bits & 0x1),
-			mode=stat.S_IMODE(unix) if info.create_system == 3 and unix else None,
+			mode=stat.S_IMODE(unix) if info.create_system == 3 else -1,
 			size=info.file_size,
 			csize=info.compress_size,
 			read=None if info.is_dir() else read,
@@ -264,6 +264,9 @@ def check_items(items, allow, macos, min_os_text, cpu, require_seal, arch):
 		spec = spec_by_path.get(rel.lower())
 		if spec is None:
 			findings.append(f"{name!r}: not on the allow-list")
+			continue
+		if rel != spec["path"]:
+			findings.append(f"{name!r}: the name differs in case from {spec['path']!r}")
 			continue
 		if (spec["kind"] == "dir") != it.is_dir:
 			findings.append(f"{name!r}: expected a {spec['kind']}")

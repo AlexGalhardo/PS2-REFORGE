@@ -266,6 +266,13 @@ class CheckCase(Base):
 				dup[0] = f"{ROOT}/license.md"
 				self.assertFinding(name, lambda e: e.append(dup), "duplicate of")
 
+				def lower(e):
+					for x in e:
+						if x[0].endswith("/LICENSE-MIT"):
+							x[0] = x[0].replace("LICENSE-MIT", "license-mit")
+
+				self.assertFinding(name, lower, "differs in case")
+
 	def test_programs_and_content_in_both_formats(self):
 		for name in self.good:
 			with self.subTest(name):

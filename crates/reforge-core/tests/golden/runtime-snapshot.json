@@ -1,0 +1,139 @@
+{
+  "game": "SLUS-21672",
+  "schema": 1,
+  "token": "00112233445566778899aabbccddeeff",
+  "values": {
+    "audio.latency_ms": {
+      "source": "default",
+      "value": 0
+    },
+    "audio.mute_when_unfocused": {
+      "source": "default",
+      "value": true
+    },
+    "audio.output_device": {
+      "source": "default",
+      "value": ""
+    },
+    "audio.volume": {
+      "source": "game",
+      "value": 35
+    },
+    "overlay.enabled": {
+      "source": "default",
+      "value": true
+    },
+    "overlay.gamepad_chord": {
+      "source": "default",
+      "value": "select+start"
+    },
+    "overlay.high_contrast": {
+      "source": "default",
+      "value": false
+    },
+    "overlay.hotkey": {
+      "source": "default",
+      "value": "F1"
+    },
+    "overlay.hud": {
+      "source": "game",
+      "value": "compact"
+    },
+    "overlay.hud_position": {
+      "source": "default",
+      "value": "top-left"
+    },
+    "overlay.opacity": {
+      "source": "default",
+      "value": 80
+    },
+    "overlay.pause_on_open": {
+      "source": "default",
+      "value": true
+    },
+    "overlay.reduced_motion": {
+      "source": "default",
+      "value": false
+    },
+    "overlay.scale": {
+      "source": "default",
+      "value": 100
+    },
+    "run.backend": {
+      "source": "default",
+      "value": "auto"
+    },
+    "run.fullscreen": {
+      "source": "default",
+      "value": false
+    },
+    "run.scale": {
+      "source": "default",
+      "value": 1
+    },
+    "ui.language": {
+      "source": "default",
+      "value": "en"
+    },
+    "video.anisotropy": {
+      "source": "default",
+      "value": "1"
+    },
+    "video.aspect": {
+      "source": "default",
+      "value": "auto"
+    },
+    "video.dynamic_resolution": {
+      "source": "default",
+      "value": false
+    },
+    "video.fps_floor": {
+      "source": "default",
+      "value": 0
+    },
+    "video.fps_limit": {
+      "source": "global",
+      "value": 60
+    },
+    "video.frame_pacing": {
+      "source": "default",
+      "value": "auto"
+    },
+    "video.fxaa": {
+      "source": "default",
+      "value": false
+    },
+    "video.min_scale": {
+      "source": "default",
+      "value": 50
+    },
+    "video.msaa": {
+      "source": "default",
+      "value": "off"
+    },
+    "video.resolution": {
+      "source": "default",
+      "value": "1280x720"
+    },
+    "video.sharpness": {
+      "source": "default",
+      "value": 50
+    },
+    "video.texture_filter": {
+      "source": "default",
+      "value": "native"
+    },
+    "video.upscale": {
+      "source": "default",
+      "value": "none"
+    },
+    "video.vsync": {
+      "source": "default",
+      "value": true
+    },
+    "video.window_mode": {
+      "source": "default",
+      "value": "windowed"
+    }
+  }
+}

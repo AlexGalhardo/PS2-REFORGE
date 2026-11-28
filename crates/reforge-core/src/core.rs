@@ -205,6 +205,7 @@ impl Core {
 			Err(e) => return Err(e),
 		};
 		let interrupted_jobs = recover_jobs(&layout, processes.as_ref(), &library);
+		crate::runtime_settings::remove_orphans(&layout);
 		Ok(Self::assemble(
 			layout,
 			settings,

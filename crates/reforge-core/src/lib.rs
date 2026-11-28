@@ -25,6 +25,7 @@ mod records;
 mod recovery;
 mod report;
 mod run;
+pub mod runtime_settings;
 mod saves;
 mod scan;
 mod scheduler;

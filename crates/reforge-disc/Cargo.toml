@@ -14,8 +14,9 @@ workspace = true
 # Synthetic image builders for tests of this crate and of Wave B crates.
 test-support = []
 
-[dev-dependencies]
-tempfile = { version = "=3.27.0", default-features = false }
-
 [dependencies]
 sha2 = { version = "=0.11.2", default-features = false }
+
+[dev-dependencies]
+reforge-disc = { path = ".", features = ["test-support"] }
+tempfile = { version = "=3.27.0", default-features = false }

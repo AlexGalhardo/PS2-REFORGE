@@ -515,14 +515,13 @@ mod tests {
 	fn hash_detects_a_changed_image() {
 		let dir = tempfile::tempdir().unwrap();
 		let p = write(dir.path(), "c.iso", &IsoBuilder::new().build());
-		let d = DiscImage::open(&p, &DiscLimits::default()).unwrap();
-		let writer = OpenOptions::new().append(true).open(&p);
-		let Ok(mut writer) = writer else {
-			// Windows denies writers while the image is open: the guarantee holds by construction.
-			return;
-		};
-		writer.write_all(&[0; 16]).unwrap();
-		drop(writer);
+		let mut d = DiscImage::open(&p, &DiscLimits::default()).unwrap();
+		d.modified = Some(SystemTime::UNIX_EPOCH);
+		let e = d
+			.sha256(&mut |_, _| {}, &AtomicBool::new(false))
+			.unwrap_err();
+		assert_eq!(e.code(), Some("RF-DISC-001"));
+		d.file_size += 1;
 		let e = d
 			.sha256(&mut |_, _| {}, &AtomicBool::new(false))
 			.unwrap_err();

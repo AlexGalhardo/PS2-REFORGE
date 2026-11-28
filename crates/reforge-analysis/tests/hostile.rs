@@ -397,11 +397,14 @@ fn best_of_three<T>(mut f: impl FnMut() -> T) -> (T, std::time::Duration) {
 
 /// The hostile input must cost about what the same shape with a tiny payload
 /// costs: work that grew with the payload (the defect these tests guard
-/// against) would be orders of magnitude slower, while machine speed and load
-/// scale both sides. The fixed slack only absorbs timer noise on a baseline
-/// of a few milliseconds.
+/// against) would be orders of magnitude slower. Both sides are measured on
+/// the same machine in the same run, which cancels a uniform machine speed,
+/// but not a load spike that hits only one side, so the bound keeps a 5x
+/// multiplier and a 1 s slack instead of a tight ratio. The slack also absorbs
+/// timer noise on a baseline of a few milliseconds.
 fn assert_bounded(what: &str, hostile: std::time::Duration, baseline: std::time::Duration) {
-	let allowed = baseline * 20 + std::time::Duration::from_secs(3);
+	let allowed = baseline * 5 + std::time::Duration::from_secs(1);
+	eprintln!("{what}: hostile {hostile:?}, baseline {baseline:?}, allowed {allowed:?}");
 	assert!(
 		hostile <= allowed,
 		"{what} took {hostile:?} against a baseline of {baseline:?}"
@@ -421,30 +424,37 @@ fn section_name_scans_are_bounded_by_the_name_cap() {
 
 #[test]
 fn iop_module_name_scans_are_bounded_across_planted_candidates() {
-	let host = host_with_candidates(32 * 1024 * 1024);
-	let small = host_with_candidates(1024);
+	const HOST_TAIL: usize = 32 * 1024 * 1024;
+	let host = host_with_candidates(IOP_CANDIDATES, HOST_TAIL, HOST_TAIL);
+	// Same host length, so that the one linear magic scan costs the same on
+	// both sides; only the section each candidate declares differs.
+	let small = host_with_candidates(IOP_CANDIDATES, HOST_TAIL, 1024);
 	let (_, baseline) = best_of_three(|| run(&small).unwrap());
 	let (a, took) = best_of_three(|| run(&host).unwrap());
 	assert_bounded("analyze_boot_executable", took, baseline);
 	assert_eq!(a.iop_modules.len(), 0);
 }
 
-/// A host with 4096 planted IOP candidates sharing one section of `tail`
-/// bytes whose only NUL is its last byte.
-fn host_with_candidates(tail: usize) -> Vec<u8> {
-	const CANDIDATES: usize = 4096;
+/// Candidates in the IOP test: few enough that the per-candidate cost both
+/// sides share stays small next to the 1 s slack.
+const IOP_CANDIDATES: usize = 256;
+
+/// A host with `candidates` planted IOP candidates followed by `tail` bytes
+/// whose only NUL is the last one; every candidate declares one module
+/// information section of `section_len` bytes at the start of the tail.
+fn host_with_candidates(candidates: usize, tail: usize, section_len: usize) -> Vec<u8> {
 	const STRIDE: usize = 52 + 2 * SHDR;
 	let mut host = ElfBuilder::new()
 		.exec_segment(0x0010_0000, &[asm::nop(); 4])
 		.build();
 	let first = host.len().next_multiple_of(16);
-	let data_start = first + CANDIDATES * STRIDE;
+	let data_start = first + candidates * STRIDE;
 	let total = data_start + tail;
 	host.resize(data_start, 0);
 	host.resize(total, b'A');
 	host[total - 1] = 0;
 	let header = ElfBuilder::new().file_type(0xff80).build();
-	for k in 0..CANDIDATES {
+	for k in 0..candidates {
 		let at = first + k * STRIDE;
 		host[at..at + 52].copy_from_slice(&header[..52]);
 		let rel = |x: usize| u32::try_from(x).unwrap_or(u32::MAX);
@@ -458,7 +468,7 @@ fn host_with_candidates(tail: usize) -> Vec<u8> {
 			52 + SHDR,
 			0x7000_0080,
 			rel(data_start - at),
-			rel(total - data_start),
+			rel(section_len),
 		);
 	}
 	host

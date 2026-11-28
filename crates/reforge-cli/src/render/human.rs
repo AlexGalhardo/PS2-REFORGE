@@ -292,6 +292,50 @@ pub fn library_list_text(data: &Value) -> String {
 	table(&["GAME ID", "TITLE", "STATE", "LEVEL", "REGION"], &rows)
 }
 
+/// `library show` for people (SDD-050 section 6.3): identity, image location and status, state
+/// and level. The result carries no engine reference or report, so those rows are absent;
+/// `Last build` is the id of the latest build or `-`.
+#[must_use]
+pub fn library_show_text(result: &Value) -> String {
+	let game = &result["game"];
+	let identity = &result["identity"];
+	let status = if result["image_present"].as_bool() == Some(true) {
+		"present"
+	} else {
+		"missing"
+	};
+	let image = format!(
+		"{}  ({}, {status})",
+		text_of(&game["image_path"]),
+		text_of(&game["image_format"])
+	);
+	let mut rows = vec![
+		("Game ID", text_of(&game["game_id"])),
+		("Title", title_or_id(game)),
+		("State", text_of(&game["state"])),
+		("Region", text_of(&identity["region"])),
+		("Image", image),
+		("SHA-256", text_of(&game["image_sha256"])),
+		("Level", text_of(&game["compat_level"])),
+		("Last build", text_of(&game["latest_build_id"])),
+		("Added", text_of(&game["added_at"])),
+	];
+	if let Some(error) = game["last_error"].as_str() {
+		rows.push(("Last error", error.to_owned()));
+	}
+	key_value_block(&rows)
+}
+
+/// `library remove` for people (SDD-050 section 6.3): what was removed and what was kept.
+#[must_use]
+pub fn library_remove_text(result: &Value) -> String {
+	format!(
+		"Removed entry {} (identity, analysis, builds and older reports deleted; the image, saves, patches, mods and settings kept)
+",
+		sanitize(&text_of(&result["removed"]))
+	)
+}
+
 /// `1234567` as `1,234,567`.
 fn grouped(n: u64) -> String {
 	let digits = n.to_string();
@@ -586,6 +630,27 @@ mod tests {
 		assert_eq!(
 			library_list_text(&json!({ "games": [] })),
 			"The library is empty.\n"
+		);
+	}
+
+	#[test]
+	fn library_show_and_remove_render_rows_and_sanitise() {
+		let result = json!({
+			"game": { "game_id": "SLUS-21672", "title": "A\u{1b}B", "state": "imported",
+				"compat_level": "C1", "image_path": "x.iso", "image_format": "iso",
+				"image_sha256": "ab", "latest_build_id": null, "added_at": "T", "last_error": null },
+			"identity": null, "image_present": false });
+		let text = library_show_text(&result);
+		assert!(text.contains("Region      -\n"), "{text}");
+		assert!(
+			text.contains("Image       x.iso  (iso, missing)\n"),
+			"{text}"
+		);
+		assert!(text.contains("Title       A\u{1b}B\n"), "{text}");
+		assert!(!text.contains("Last error"), "{text}");
+		assert_eq!(
+			library_remove_text(&json!({ "removed": "A\u{1b}" })),
+			"Removed entry A\u{1b} (identity, analysis, builds and older reports deleted; the image, saves, patches, mods and settings kept)\n"
 		);
 	}
 

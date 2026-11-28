@@ -184,7 +184,13 @@ fn execute(
 				exit_code: 0,
 			})
 		}),
-		"library show" => backend.library_show(arg(0)?).map(Done::Document),
+		"library show" => backend.library_show(arg(0)?).map(|data| {
+			Done::Rendered(Rendered {
+				text: human::library_show_text(&data),
+				data,
+				exit_code: 0,
+			})
+		}),
 		"library remove" => {
 			// `--yes` was required by the parser, before the core was opened.
 			backend.library_remove(arg(0)?).map(Done::Document)

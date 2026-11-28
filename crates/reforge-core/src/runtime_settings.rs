@@ -20,7 +20,7 @@ use crate::core::Core;
 use crate::error::CoreError;
 use crate::layout::DataDirLayout;
 use crate::locks::{LockManager, LockName};
-use crate::settings::{ResolvedValue, Source};
+use crate::settings::{ResolvedValue, SettingsStore, Source};
 
 /// Schema of the snapshot file.
 pub const SNAPSHOT_SCHEMA: u32 = 1;
@@ -230,6 +230,23 @@ fn remove_file(path: &Path) -> io::Result<()> {
 	}
 }
 
+/// Writes the snapshot of `game` with a fresh token; the work of [`Core::write_runtime_snapshot`]
+/// for callers that hold the services and no `Core` (the run job).
+pub(crate) fn write_snapshot(
+	layout: &DataDirLayout,
+	settings: &SettingsStore,
+	game: &GameId,
+) -> Result<(PathBuf, OverlayToken), CoreError> {
+	let token = OverlayToken::generate();
+	let values = settings.list(Some(game))?;
+	let snapshot = RuntimeSnapshot::new(game.clone(), token.clone(), &values);
+	let mut bytes = snapshot.to_json().to_string().into_bytes();
+	bytes.push(b'\n');
+	let path = snapshot_path(layout, game);
+	write_private(&path, &bytes).map_err(|e| CoreError::from_io(&e, "write runtime settings"))?;
+	Ok((path, token))
+}
+
 impl Core {
 	/// The snapshot of `game` with the given token, not written.
 	///
@@ -255,14 +272,7 @@ impl Core {
 		&self,
 		game: &GameId,
 	) -> Result<(PathBuf, OverlayToken), CoreError> {
-		let token = OverlayToken::generate();
-		let snapshot = self.runtime_snapshot(game, token.clone())?;
-		let mut bytes = snapshot.to_json().to_string().into_bytes();
-		bytes.push(b'\n');
-		let path = snapshot_path(self.layout(), game);
-		write_private(&path, &bytes)
-			.map_err(|e| CoreError::from_io(&e, "write runtime settings"))?;
-		Ok((path, token))
+		write_snapshot(self.layout(), self.settings(), game)
 	}
 
 	/// Removes the snapshot of `game`; nothing there is not an error.
@@ -299,4 +309,23 @@ pub(crate) fn remove_orphans(layout: &DataDirLayout) -> usize {
 		}
 	}
 	removed
+}
+
+/// Removes the snapshot when dropped, so that every way out of a run (success, failure,
+/// cancellation, a panic) removes it.
+pub(crate) struct SnapshotGuard {
+	path: PathBuf,
+}
+
+impl SnapshotGuard {
+	pub(crate) fn new(path: PathBuf) -> Self {
+		Self { path }
+	}
+}
+
+impl Drop for SnapshotGuard {
+	fn drop(&mut self) {
+		// Best effort: a drop cannot report, and start-up recovery sweeps what is left.
+		let _ = remove_file(&self.path);
+	}
 }

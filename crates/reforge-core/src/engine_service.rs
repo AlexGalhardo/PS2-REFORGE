@@ -3,12 +3,13 @@
 //! Core never runs an engine inline. `engine_prepare` and `engine_verify` are jobs; build
 //! and run live in their own modules and use the helpers here.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Instant;
 
 use reforge_disc::GameId;
 use reforge_engine::{
 	Engine, EngineDirs, EngineError, EngineEvent, EngineEventSink, EngineRef, EngineState,
-	EngineStatus, LogStream, PinSet, PrepareRequest, RunCtx, StageStatus as EngineStage,
+	EngineStatus, LogStream, PinSet, PrepareRequest, RunCtx, StageStatus as EngineStage, TapStats,
 	engine_for,
 };
 use serde_json::{Value, json};
@@ -18,6 +19,7 @@ use crate::core::{Core, Services};
 use crate::error::{CoreError, ErrorCode};
 use crate::events::{EventBody, LogLevel, LogSource, StageStatus};
 use crate::locks::{LockManager, LockName};
+use crate::overlay_events::{OverlayHandler, OverlayReport};
 use crate::scheduler::{JobCtx, JobHandle};
 use crate::state::JobKind;
 
@@ -78,6 +80,10 @@ pub(crate) struct JobSink<'a, 'b> {
 	command_id: String,
 	/// Called with the pid of a started game process, to record it for crash recovery.
 	on_run_started: Option<&'a (dyn Fn(u32) + Send + Sync)>,
+	/// The in-game menu channel of a run that has a settings snapshot.
+	overlay: Option<&'a OverlayHandler>,
+	/// What the handler reported when the run's output ended.
+	overlay_report: Mutex<Option<OverlayReport>>,
 }
 
 impl<'a, 'b> JobSink<'a, 'b> {
@@ -87,6 +93,28 @@ impl<'a, 'b> JobSink<'a, 'b> {
 			build_id: None,
 			command_id: String::new(),
 			on_run_started: None,
+			overlay: None,
+			overlay_report: Mutex::new(None),
+		}
+	}
+
+	/// Routes the overlay lines of the run to `handler` (EPIC-021).
+	pub(crate) fn with_overlay(mut self, handler: &'a OverlayHandler) -> Self {
+		self.overlay = Some(handler);
+		self
+	}
+
+	/// The end-of-run report of the overlay handler, once the output has ended.
+	pub(crate) fn take_overlay_report(&self) -> Option<OverlayReport> {
+		self.overlay_report
+			.lock()
+			.unwrap_or_else(PoisonError::into_inner)
+			.take()
+	}
+
+	fn announce_changes(&self, keys: Vec<String>) {
+		if !keys.is_empty() {
+			let _ = self.ctx.emit(EventBody::ConfigChanged { keys });
 		}
 	}
 
@@ -105,6 +133,44 @@ impl<'a, 'b> JobSink<'a, 'b> {
 }
 
 impl EngineEventSink for JobSink<'_, '_> {
+	fn overlay_line(&self, line: &str) -> bool {
+		let Some(handler) = self.overlay else {
+			return false;
+		};
+		let outcome = handler.handle_line(line, Instant::now());
+		self.announce_changes(outcome.changed);
+		outcome.accepted
+	}
+
+	fn overlay_idle(&self) {
+		if let Some(handler) = self.overlay {
+			self.announce_changes(handler.idle(Instant::now()));
+		}
+	}
+
+	fn overlay_secret(&self) -> Option<&str> {
+		self.overlay.map(OverlayHandler::secret)
+	}
+
+	fn overlay_finished(&self, stats: &TapStats) {
+		let Some(handler) = self.overlay else {
+			return;
+		};
+		let (report, changed) = handler.finish(Some(stats));
+		self.announce_changes(changed);
+		if report.dropped() > 0 {
+			let _ = self.ctx.emit(EventBody::RunOverlayDropped {
+				build_id: self.build_id.clone().unwrap_or_default(),
+				dropped: report.dropped(),
+				reasons: report.reasons.clone(),
+			});
+		}
+		*self
+			.overlay_report
+			.lock()
+			.unwrap_or_else(PoisonError::into_inner) = Some(report);
+	}
+
 	fn emit(&self, event: EngineEvent) {
 		match event {
 			EngineEvent::DownloadProgress {

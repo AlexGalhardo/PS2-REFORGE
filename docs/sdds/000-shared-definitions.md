@@ -296,8 +296,10 @@ Every event has these fields.
 | `build.stage` | `stage` (integer 1 to 6), `name`, `status` (`started`, `ok`, `failed`), `duration_ms` (integer or null until `ok` or `failed`), `engine_line` (the raw `== [n/6]` line, short string) | Stage of the engine build |
 | `run.started` | `build_id`, `pid` (integer), `command_id` (opaque string identifying the launch configuration, not the command line) | The game process started |
 | `run.exited` | `build_id`, `exit_status` (integer or null if killed), `signal` (string or null), `duration_ms` | The game process ended |
+| `run.overlay_dropped` | `build_id`, `dropped` (integer), `reasons` (object: reason name to count) | Once, at the end of a run in which in-game menu events or lines were dropped (wrong token, bad value, rate or size cap, a lock timeout). Never one event per dropped line |
+| `config.changed` | `keys` (array of setting keys) | Settings were stored for the game on behalf of the in-game menu; an open settings screen can refresh. Emitted after each flush that stored something |
 
-Build stages: 1 `disc`, 2 `executable`, 3 `translate`, 4 `explore`, 5 `vector-units`, 6 `build`. Exactly one `job.finished` or `job.failed` event ends every job; for `run`, `run.exited` precedes it.
+Build stages: 1 `disc`, 2 `executable`, 3 `translate`, 4 `explore`, 5 `vector-units`, 6 `build`. Exactly one `job.finished` or `job.failed` event ends every job; for `run`, `run.exited` precedes it, and `run.overlay_dropped`, when there is one, comes just before `run.exited`.
 
 Rules:
 

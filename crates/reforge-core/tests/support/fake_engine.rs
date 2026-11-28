@@ -43,7 +43,27 @@ pub enum RunScript {
 	Gate,
 	/// Runs until the cancellation flag is set.
 	WaitForCancel,
+	/// Prints what a runtime with the in-game menu prints, through the real output routing.
+	Overlay(OverlayPlay),
 }
+
+/// What the overlay fake prints (the lines are the shared script of the engine tests).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OverlayPlay {
+	Ok,
+	Hostile,
+	/// This many filler lines first, so that the run log budget is gone before the event.
+	Fill(usize),
+	Burst,
+	Distinct,
+	Long,
+}
+
+#[path = "../../../reforge-engine/tests/support/overlay_script.rs"]
+pub mod overlay_script;
+
+/// The run log budget of the overlay fake: small, so that a fill exhausts it.
+pub const OVERLAY_LOG_BUDGET: u64 = 16 * 1024;
 
 pub struct FakeEngine {
 	reference: EngineRef,
@@ -55,6 +75,10 @@ pub struct FakeEngine {
 	pub builds_started: AtomicUsize,
 	pub runs_started: AtomicUsize,
 	pub in_operation: AtomicBool,
+	/// The tap counters of the last overlay play.
+	pub tap_stats: Mutex<Option<reforge_core::engine::TapStats>>,
+	/// The token of the last overlay play, so that tests can look for it in outputs.
+	pub last_token: Mutex<Option<String>>,
 	/// `verify` reports a mismatch of the item `fork`.
 	pub verify_fails: AtomicBool,
 	/// The artifact source needs the network: `prepare` refuses when offline, else fetches.
@@ -76,6 +100,8 @@ impl FakeEngine {
 			builds_started: AtomicUsize::new(0),
 			runs_started: AtomicUsize::new(0),
 			in_operation: AtomicBool::new(false),
+			tap_stats: Mutex::new(None),
+			last_token: Mutex::new(None),
 			verify_fails: AtomicBool::new(false),
 			needs_network: AtomicBool::new(false),
 			fetches: AtomicUsize::new(0),
@@ -122,6 +148,77 @@ impl FakeEngine {
 			self.in_operation.load(Ordering::SeqCst),
 			"the engine never started its operation"
 		);
+	}
+
+	/// Feeds the lines of `play` through `RunOutput`, the routing the real supervisor uses, with
+	/// the token of the request's snapshot.
+	fn play_overlay(
+		&self,
+		req: &RunRequest,
+		dirs: &EngineDirs,
+		ctx: &RunCtx<'_>,
+		play: OverlayPlay,
+	) {
+		use reforge_core::engine::{
+			LineAssembler, LogOverflow, LogStream, OverlayHook, ProcessLimits, RunOutput,
+			SinkOverlay,
+		};
+		let path = req.settings_snapshot.as_ref().expect("a snapshot path");
+		let doc: serde_json::Value =
+			serde_json::from_slice(&fs::read(path).expect("the snapshot")).expect("json");
+		let token = doc["token"].as_str().expect("token").to_owned();
+		*self.last_token.lock().expect("lock") = Some(token.clone());
+		let emits: Box<dyn Iterator<Item = overlay_script::Emit>> = match play {
+			OverlayPlay::Ok => Box::new(overlay_script::ok(&token).into_iter()),
+			OverlayPlay::Hostile => Box::new(overlay_script::hostile(&token).into_iter()),
+			OverlayPlay::Fill(n) => {
+				Box::new(overlay_script::fill_then_event(&token, n).into_iter())
+			}
+			OverlayPlay::Burst => Box::new(overlay_script::flood_burst(&token).into_iter()),
+			OverlayPlay::Distinct => Box::new(overlay_script::flood_distinct(&token).into_iter()),
+			OverlayPlay::Long => Box::new(
+				(0..overlay_script::LONG_FLOOD_LINES)
+					.map(move |i| overlay_script::long_flood_line(&token, i)),
+			),
+		};
+		let sink = ctx.sink;
+		let mut hook = SinkOverlay(sink);
+		let mut on_line = |stream: LogStream, line: &str| {
+			sink.emit(EngineEvent::Log {
+				stream,
+				line: line.to_owned(),
+			});
+		};
+		let log_path = dirs
+			.logs_root
+			.join(format!("run-{}.log", req.build_id.as_str()));
+		let mut out = RunOutput::open(
+			Some(&log_path),
+			ProcessLimits {
+				log_bytes: OVERLAY_LOG_BUDGET,
+				..ProcessLimits::default()
+			},
+			LogOverflow::Truncate,
+			Some(&mut hook as &mut dyn OverlayHook),
+			&mut on_line,
+		)
+		.expect("the run log");
+		let mut assembler = LineAssembler::new();
+		let mut lines = Vec::new();
+		for emit in emits {
+			let stream = if emit.stderr {
+				LogStream::Stderr
+			} else {
+				LogStream::Stdout
+			};
+			assembler.push(&emit.bytes, &mut lines);
+			assembler.push(b"\n", &mut lines);
+			for line in lines.drain(..) {
+				out.line(stream, &line).expect("a line");
+			}
+		}
+		*self.tap_stats.lock().expect("lock") = Some(out.stats().clone());
+		out.finish().expect("the log");
 	}
 
 	pub fn recorded(&self) -> Vec<String> {
@@ -325,6 +422,9 @@ impl Engine for FakeEngine {
 		req.disc.validate()?;
 		let script = *self.run_script.lock().expect("lock");
 		ctx.sink.emit(EngineEvent::RunStarted { pid: 4242 });
+		if let RunScript::Overlay(play) = script {
+			self.play_overlay(req, dirs, ctx, play);
+		}
 		match script {
 			RunScript::WaitForCancel => self.wait(ctx, true)?,
 			RunScript::Gate => self.wait(ctx, false)?,

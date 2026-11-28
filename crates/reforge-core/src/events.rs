@@ -145,6 +145,16 @@ pub enum EventBody {
 		signal: Option<String>,
 		duration_ms: u64,
 	},
+	/// In-game menu events were dropped during a run; once, at its end.
+	RunOverlayDropped {
+		build_id: String,
+		dropped: u64,
+		reasons: std::collections::BTreeMap<String, u64>,
+	},
+	/// Settings were stored on behalf of the in-game menu.
+	ConfigChanged {
+		keys: Vec<String>,
+	},
 }
 
 impl EventBody {
@@ -162,6 +172,8 @@ impl EventBody {
 			Self::BuildStage { .. } => "build.stage",
 			Self::RunStarted { .. } => "run.started",
 			Self::RunExited { .. } => "run.exited",
+			Self::RunOverlayDropped { .. } => "run.overlay_dropped",
+			Self::ConfigChanged { .. } => "config.changed",
 		}
 	}
 
@@ -286,6 +298,18 @@ impl EventBody {
 				put("exit_status", json!(exit_status));
 				put("signal", json!(signal));
 				put("duration_ms", json!(duration_ms));
+			}
+			Self::RunOverlayDropped {
+				build_id,
+				dropped,
+				reasons,
+			} => {
+				put("build_id", json!(build_id));
+				put("dropped", json!(dropped));
+				put("reasons", json!(reasons));
+			}
+			Self::ConfigChanged { keys } => {
+				put("keys", json!(keys));
 			}
 		}
 	}
@@ -520,6 +544,28 @@ mod tests {
 				expect(
 					"run.exited",
 					json!({"build_id": "bld-1", "exit_status": null, "signal": "SIGKILL", "duration_ms": 4}),
+				),
+			),
+			(
+				EventBody::RunOverlayDropped {
+					build_id: "bld-1".into(),
+					dropped: 3,
+					reasons: [("wrong-token".to_owned(), 2), ("rate".to_owned(), 1)]
+						.into_iter()
+						.collect(),
+				},
+				expect(
+					"run.overlay_dropped",
+					json!({"build_id": "bld-1", "dropped": 3, "reasons": {"rate": 1, "wrong-token": 2}}),
+				),
+			),
+			(
+				EventBody::ConfigChanged {
+					keys: vec!["audio.volume".into(), "video.vsync".into()],
+				},
+				expect(
+					"config.changed",
+					json!({"keys": ["audio.volume", "video.vsync"]}),
 				),
 			),
 		];

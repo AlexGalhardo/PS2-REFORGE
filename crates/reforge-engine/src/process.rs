@@ -816,58 +816,143 @@ pub fn supervise(
 	supervise_with_overlay(spec, sup, on_spawn, on_line, None)
 }
 
-/// [`supervise`] with the overlay tap in front of the log budget: a standard-output line that
-/// starts with [`OVERLAY_PREFIX`] goes to `overlay` and never to `on_line` or the log (except
-/// the redacted note of a rejected one), whatever state the log budget is in. The stream is
-/// always drained and the run is never ended by the tap. `overlay.finished` runs once, on every
-/// way out.
+/// Where the lines of one run go: the overlay tap first, then the log budget, the log file and
+/// the line callback. [`supervise`] is built on it, and in-process stand-ins of the engine in
+/// tests feed it the same way, so the routing they exercise is the real one.
+pub struct RunOutput<'a> {
+	log: LogWriter,
+	suppress: bool,
+	overflow: LogOverflow,
+	log_bytes: u64,
+	tap: OverlayTap,
+	hook: Option<&'a mut (dyn OverlayHook + 'a)>,
+	on_line: &'a mut (dyn FnMut(LogStream, &str) + 'a),
+}
+
+impl<'a> RunOutput<'a> {
+	/// Opens the log (when `log_path` is given) and starts a tap with zero counters.
+	///
+	/// # Errors
+	///
+	/// Returns [`SuperviseError::Io`] when the log file cannot be created.
+	pub fn open(
+		log_path: Option<&Path>,
+		limits: ProcessLimits,
+		overflow: LogOverflow,
+		hook: Option<&'a mut (dyn OverlayHook + 'a)>,
+		on_line: &'a mut (dyn FnMut(LogStream, &str) + 'a),
+	) -> Result<Self, SuperviseError> {
+		Ok(Self {
+			log: LogWriter::open(log_path, limits.log_bytes)?,
+			suppress: false,
+			overflow,
+			log_bytes: limits.log_bytes,
+			tap: OverlayTap::new(),
+			hook,
+			on_line,
+		})
+	}
+
+	/// Routes one output line. A standard-output line with the overlay prefix goes to the hook
+	/// and to nothing else (a rejected one leaves a redacted note in the log, within its
+	/// caps), whatever state the log budget is in. Any other line has the hook's secret
+	/// replaced, then follows the log budget: written and handed to `on_line`, or dropped once
+	/// the budget is gone.
+	///
+	/// # Errors
+	///
+	/// [`SuperviseError::LogBudget`] when the budget is exceeded under
+	/// [`LogOverflow::Terminate`], [`SuperviseError::Io`] when the log cannot be written. The
+	/// tap itself never fails and never ends a run.
+	pub fn line(&mut self, stream: LogStream, line: &str) -> Result<(), SuperviseError> {
+		if let Some(hook) = self.hook.as_deref_mut()
+			&& let TapOutcome::Consumed { log: note } =
+				self.tap.route(stream, line, Instant::now(), hook)
+		{
+			if let Some(note) = note
+				&& !self.suppress
+			{
+				self.log.line_if_room(&note);
+			}
+			return Ok(());
+		}
+		if self.suppress {
+			return Ok(());
+		}
+		// The secret can only be in a line the tap did not take, such as a guest echoing it.
+		let cleaned;
+		let text = match self.hook.as_deref().and_then(|h| h.secret()) {
+			Some(secret) if line.contains(secret) => {
+				cleaned = line.replace(secret, "<redacted>");
+				cleaned.as_str()
+			}
+			_ => line,
+		};
+		match self.log.line(text)? {
+			false => (self.on_line)(stream, text),
+			true if self.overflow == LogOverflow::Truncate => self.suppress = true,
+			true => return Err(SuperviseError::LogBudget(self.log_bytes)),
+		}
+		Ok(())
+	}
+
+	/// Tells the hook that the output is quiet.
+	pub fn idle(&mut self) {
+		if let Some(hook) = self.hook.as_deref_mut() {
+			hook.idle();
+		}
+	}
+
+	/// The tap's counters so far.
+	#[must_use]
+	pub fn stats(&self) -> &TapStats {
+		self.tap.stats()
+	}
+
+	/// Ends the output: the hook sees the final counters once, and the log is flushed.
+	///
+	/// # Errors
+	///
+	/// [`SuperviseError::Io`] when the log cannot be flushed.
+	pub fn finish(mut self) -> Result<(), SuperviseError> {
+		if let Some(hook) = self.hook.as_deref_mut() {
+			hook.finished(self.tap.stats());
+		}
+		self.log.finish()
+	}
+}
+
+/// [`supervise`] with the overlay tap in front of the log budget (see [`RunOutput::line`]). The
+/// stream is always drained and the run is never ended by the tap. `overlay.finished` runs once
+/// when the output has ended.
 ///
 /// # Errors
 ///
 /// As [`supervise`].
-pub fn supervise_with_overlay(
+pub fn supervise_with_overlay<'a>(
 	spec: &ProcessSpec,
 	sup: &Supervision<'_>,
 	on_spawn: &mut dyn FnMut(u32),
-	on_line: &mut dyn FnMut(LogStream, &str),
-	mut overlay: Option<&mut (dyn OverlayHook + '_)>,
+	on_line: &'a mut (dyn FnMut(LogStream, &str) + 'a),
+	overlay: Option<&'a mut (dyn OverlayHook + 'a)>,
 ) -> Result<ProcessOutcome, SuperviseError> {
-	let mut tap = OverlayTap::new();
-	let result = supervise_loop(
-		spec,
-		sup,
-		on_spawn,
-		on_line,
-		&mut tap,
-		overlay.as_deref_mut(),
-	);
-	if let Some(hook) = overlay {
-		hook.finished(tap.stats());
-	}
-	result
+	fs::create_dir_all(&spec.scratch)
+		.map_err(|e| SuperviseError::Io(format!("scratch directory: {e}")))?;
+	let output = RunOutput::open(sup.log_path, sup.limits, sup.overflow, overlay, on_line)?;
+	supervise_loop(spec, sup, on_spawn, output)
 }
 
-#[expect(
-	clippy::too_many_lines,
-	reason = "one loop that owns the whole life of the child: poll, route, terminate, reap"
-)]
 fn supervise_loop(
 	spec: &ProcessSpec,
 	sup: &Supervision<'_>,
 	on_spawn: &mut dyn FnMut(u32),
-	on_line: &mut dyn FnMut(LogStream, &str),
-	tap: &mut OverlayTap,
-	mut hook: Option<&mut (dyn OverlayHook + '_)>,
+	mut out: RunOutput<'_>,
 ) -> Result<ProcessOutcome, SuperviseError> {
-	fs::create_dir_all(&spec.scratch)
-		.map_err(|e| SuperviseError::Io(format!("scratch directory: {e}")))?;
-	let mut log = LogWriter::open(sup.log_path, sup.limits.log_bytes)?;
 	let started = Instant::now();
 	let (mut child, rx, readers) = start(spec, sup, on_spawn)?;
 
 	// A budget too large to represent means no deadline.
 	let deadline = started.checked_add(sup.limits.wall_clock);
-	let mut suppress = false;
 	let mut failure: Option<SuperviseError> = None;
 	let mut status: Option<ExitStatus> = None;
 	let mut exited_at: Option<Instant> = None;
@@ -908,45 +993,13 @@ fn supervise_loop(
 			continue;
 		}
 		match rx.recv_timeout(POLL) {
-			Ok((_, _)) if suppress && hook.is_none() => {}
 			Ok((stream, line)) => {
-				if let Some(hook) = hook.as_deref_mut()
-					&& let TapOutcome::Consumed { log: note } =
-						tap.route(stream, &line, Instant::now(), hook)
-				{
-					if let Some(note) = note
-						&& !suppress
-					{
-						log.line_if_room(&note);
-					}
-					continue;
-				}
-				if suppress {
-					continue;
-				}
-				// The secret may only be in a line the tap did not take (a guest echoing it).
-				let line = match hook.as_deref().and_then(|h| h.secret()) {
-					Some(secret) if line.contains(secret) => line.replace(secret, "<redacted>"),
-					_ => line,
-				};
-				match log.line(&line) {
-					Ok(false) => on_line(stream, &line),
-					Ok(true) if sup.overflow == LogOverflow::Truncate => suppress = true,
-					Ok(true) => {
-						failure = Some(SuperviseError::LogBudget(sup.limits.log_bytes));
-						break;
-					}
-					Err(e) => {
-						failure = Some(e);
-						break;
-					}
+				if let Err(e) = out.line(stream, &line) {
+					failure = Some(e);
+					break;
 				}
 			}
-			Err(mpsc::RecvTimeoutError::Timeout) => {
-				if let Some(hook) = hook.as_deref_mut() {
-					hook.idle();
-				}
-			}
+			Err(mpsc::RecvTimeoutError::Timeout) => out.idle(),
 			Err(mpsc::RecvTimeoutError::Disconnected) => drained = true,
 		}
 	}
@@ -975,7 +1028,7 @@ fn supervise_loop(
 	if let Some(p) = sup.pid_record {
 		let _ = fs::remove_file(p);
 	}
-	let flushed = log.finish();
+	let flushed = out.finish();
 	if let Some(e) = failure {
 		return Err(e);
 	}

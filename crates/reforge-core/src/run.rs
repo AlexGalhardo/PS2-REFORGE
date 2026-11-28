@@ -24,6 +24,8 @@ use crate::error::{CoreError, ErrorCode, HasErrorCode};
 use crate::events::LogLevel;
 use crate::layout::create_private_dir;
 use crate::locks::{LockGuard, LockName};
+use crate::overlay_events::OverlayHandler;
+use crate::runtime_settings::{SnapshotGuard, write_snapshot};
 use crate::scheduler::{JobCtx, JobHandle};
 use crate::state::{GameEvent, JobKind};
 use crate::time::utc_now;
@@ -180,13 +182,35 @@ impl RunJob {
 			.map_err(|e| CoreError::from_io(&e, "create the saves folder"))?;
 		ctx.check_cancelled()?;
 
+		// The snapshot of the in-game menu: written for this run, removed when this function
+		// ends, whatever the result. A failure only costs the menu its channel.
+		let (overlay, _snapshot_guard) = match write_snapshot(&svc.layout, &svc.settings, &self.id)
+		{
+			Ok((path, token)) => (
+				Some((
+					path.clone(),
+					OverlayHandler::new(token, self.id.clone(), &svc.settings),
+				)),
+				Some(SnapshotGuard::new(path)),
+			),
+			Err(e) => {
+				ctx.log(
+					LogLevel::Warn,
+					format!(
+						"the in-game menu has no settings snapshot: {}",
+						e.code().unwrap_or("RF-IO-001")
+					),
+				);
+				(None, None)
+			}
+		};
 		let request = RunRequest {
 			game_id: self.id.clone(),
 			build_id: self.build_id.clone(),
 			disc,
 			memory_card: saves.join(crate::saves::CARD_FILE),
 			options: self.options,
-			settings_snapshot: None,
+			settings_snapshot: overlay.as_ref().map(|(path, _)| path.clone()),
 		};
 		let command_id = format!(
 			"scale{}-{:?}-{}",
@@ -200,7 +224,10 @@ impl RunJob {
 		)
 		.to_lowercase();
 		let record_pid = |pid: u32| ctx.record_child(pid);
-		let sink = JobSink::new(ctx).for_run(self.build_id.as_str(), command_id, &record_pid);
+		let mut sink = JobSink::new(ctx).for_run(self.build_id.as_str(), command_id, &record_pid);
+		if let Some((_, handler)) = &overlay {
+			sink = sink.with_overlay(handler);
+		}
 		let mut run = RunCtx {
 			sink: &sink,
 			cancel: ctx.cancel_flag(),
@@ -214,8 +241,9 @@ impl RunJob {
 
 		// The line is written while the game lock is held, in one call (SDD-040 section 10).
 		let exit_code = outcome.as_ref().ok().and_then(|o| o.exit_code);
+		let paused_ms = sink.take_overlay_report().map_or(0, |r| r.paused_ms);
 		if !matches!(outcome, Err(EngineError::Cancelled))
-			&& let Err(e) = self.append_run_record(&began, duration_ms, exit_code)
+			&& let Err(e) = self.append_run_record(&began, duration_ms, exit_code, paused_ms)
 		{
 			// The engine's outcome is what the caller needs; a lost history line is not.
 			ctx.log(
@@ -282,6 +310,7 @@ impl RunJob {
 		started_at: &str,
 		duration_ms: u64,
 		exit_code: Option<i32>,
+		paused_ms: u64,
 	) -> Result<(), CoreError> {
 		let reports = self.svc.layout.reports_dir(&self.id);
 		create_private_dir(&reports)
@@ -291,6 +320,7 @@ impl RunJob {
 			"started_at": started_at,
 			"duration_ms": duration_ms,
 			"exit_code": exit_code,
+			"paused_ms": paused_ms,
 			"scale": self.options.scale,
 			"backend": format!("{:?}", self.options.backend).to_lowercase(),
 		})

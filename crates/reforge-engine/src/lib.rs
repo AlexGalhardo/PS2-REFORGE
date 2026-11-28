@@ -65,7 +65,7 @@ pub use prepared::RECORD_FILE;
 pub use process::{
 	ALLOWED_ENV, LogOverflow, OVERLAY_LOG_LINE_BYTES, OVERLAY_MAX_LINE_BYTES,
 	OVERLAY_MAX_LINES_PER_SECOND, OVERLAY_MAX_LOGGED_REJECTIONS, OVERLAY_MAX_PARSED_BYTES,
-	OVERLAY_PREFIX, OverlayHook, OverlayTap, ProcessOutcome, ProcessSpec, SinkOverlay,
+	OVERLAY_PREFIX, OverlayHook, OverlayTap, ProcessOutcome, ProcessSpec, RunOutput, SinkOverlay,
 	SuperviseError, Supervision, TapOutcome, TapStats, supervise, supervise_with_overlay,
 };
 pub use stage::StageLine;

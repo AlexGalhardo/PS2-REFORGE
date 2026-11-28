@@ -17,7 +17,7 @@ use serde_json::{Map, Value};
 use crate::core::Core;
 use crate::error::{CoreError, ErrorCode, HasErrorCode};
 use crate::runtime_settings::OverlayToken;
-use crate::settings::SettingsStore;
+use crate::settings::{KeyOutcome, SettingsStore};
 
 /// The reserved prefix of an event line. It is followed by one space and the JSON object.
 pub const LINE_PREFIX: &str = reforge_engine::OVERLAY_PREFIX;
@@ -239,6 +239,26 @@ fn capabilities(object: &Map<String, Value>) -> Result<OverlayEvent, OverlayLine
 	Ok(OverlayEvent::Capabilities(caps))
 }
 
+/// Runs the batch store on a thread of its own. The output of a run is read on the thread that
+/// holds the game lock for the whole run, and the lock order puts the settings lock before the
+/// game lock, so taking it there would be refused; a fresh thread holds no lock. The caller
+/// waits for it, so a flush still takes no longer than the settings lock wait and the write.
+fn store_on_a_clean_thread(
+	settings: &SettingsStore,
+	items: Vec<(String, Value)>,
+	game: &GameId,
+) -> Result<Vec<KeyOutcome>, CoreError> {
+	let failed = |what: &str| CoreError::from_io(&std::io::Error::other(what.to_owned()), what);
+	std::thread::scope(|scope| {
+		std::thread::Builder::new()
+			.name("overlay-settings".to_owned())
+			.spawn_scoped(scope, || settings.set_game_values(items, game))
+			.map_err(|_| failed("start the settings writer"))?
+			.join()
+			.map_err(|_| failed("the settings writer stopped"))?
+	})
+}
+
 /// What [`Coalescer::push`] did with an event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PushResult {
@@ -342,7 +362,7 @@ impl Coalescer {
 			return report;
 		}
 		let keys: Vec<String> = pending.keys().cloned().collect();
-		match settings.set_game_values(pending.into_iter().collect(), game) {
+		match store_on_a_clean_thread(settings, pending.into_iter().collect(), game) {
 			Ok(outcomes) => {
 				for (key, outcome) in outcomes {
 					match outcome {

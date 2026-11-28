@@ -191,22 +191,27 @@
 	background: radial-gradient(70rem 22rem at 50% 34rem, var(--glow), transparent 72%);
 }
 .lp-hero .lp-head {
-	margin-bottom: 28px;
+	margin-bottom: 44px;
 }
 
 /* Downloads: only a real download looks like a button. */
 .lp-downloads {
 	display: grid;
+	/* The space between the groups is a gap, not padding, so all three are equally wide and reach the page edges. */
 	grid-template-columns: repeat(3, minmax(0, 1fr));
-	max-width: 1080px;
+	column-gap: 33px;
 	margin-inline: auto;
 }
 .lp-system {
+	position: relative;
 	display: grid;
 	gap: 10px;
-	padding-inline: 20px;
 }
-.lp-system + .lp-system {
+.lp-system + .lp-system::before {
+	content: "";
+	position: absolute;
+	inset-block: 0;
+	left: -17px;
 	border-left: 1px solid var(--line);
 }
 .lp-system-name {
@@ -232,7 +237,7 @@
 	gap: 10px;
 	height: 100%;
 	min-height: 56px;
-	padding: 6px;
+	padding: 6px 2px;
 	color: var(--subtle);
 	line-height: 1.35;
 }
@@ -264,20 +269,13 @@ a.lp-build b {
 span.lp-build {
 	text-align: center;
 }
-.lp-unsigned {
-	margin-top: 16px;
-	text-wrap: balance;
-	color: var(--muted);
-	font-size: 0.875rem;
-	text-align: center;
-}
 
 .lp-check {
 	display: flex;
 	align-items: center;
 	justify-content: center;
 	gap: 8px;
-	margin-block: 6px 28px;
+	margin-block: 24px 28px;
 	color: var(--muted);
 	font-size: 0.875rem;
 }
@@ -804,9 +802,6 @@ html:not(.dark) .lp-embers {
 
 /* ---------- Narrower windows ---------- */
 @media (max-width: 68.99rem) {
-	.lp-system {
-		padding-inline: 12px;
-	}
 	.lp-step,
 	.lp-step:nth-child(even) {
 		grid-template-columns: minmax(0, 1fr);
@@ -841,14 +836,15 @@ html:not(.dark) .lp-embers {
 	}
 	.lp-system + .lp-system {
 		border-top: 1px solid var(--line);
-		border-left: 0;
+	}
+	.lp-system + .lp-system::before {
+		display: none;
 	}
 	.lp-system-name {
 		justify-content: start;
 	}
 	.lp-build {
 		gap: 6px;
-		padding: 6px 2px;
 	}
 }
 
@@ -866,11 +862,11 @@ html:not(.dark) .lp-embers {
 	.lp-head {
 		margin-bottom: 40px;
 	}
+	.lp-hero .lp-head {
+		margin-bottom: 28px;
+	}
 	.lp-build small {
 		font-size: 0.8125rem;
-	}
-	.lp-unsigned {
-		text-align: start;
 	}
 	.lp-embers {
 		--gutter: 14px;

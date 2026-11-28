@@ -11,6 +11,7 @@ mod library;
 mod locks;
 mod records;
 mod recovery;
+mod scheduler;
 mod schema;
 mod state;
 mod table;
@@ -34,6 +35,7 @@ pub use recovery::RecoveryOutcome;
 pub use reforge_analysis as analysis;
 pub use reforge_disc::{GameId, GameIdError, SystemCnf, SystemCnfError};
 pub use reforge_engine as engine;
+pub use scheduler::{JobCtx, JobHandle, JobResult, Scheduler};
 pub use schema::{Extra, Migration, SchemaPolicy, read_version, read_versioned, write_versioned};
 pub use state::{
 	GameEvent, GameState, JobKind, JobState, ParseStateError, derive_state, job_transition,

@@ -11,6 +11,8 @@ workspace = true
 
 [dependencies]
 reforge-core = { path = "../reforge-core" }
+serde = { version = "=1.0.229", default-features = false, features = ["derive"] }
+serde_json = { version = "=1.0.154", default-features = false, features = ["std"] }
 
 [[bin]]
 name = "reforge"

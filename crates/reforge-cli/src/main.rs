@@ -9,6 +9,7 @@
 mod args;
 mod commands;
 mod env;
+mod render;
 
 use std::process::ExitCode;
 

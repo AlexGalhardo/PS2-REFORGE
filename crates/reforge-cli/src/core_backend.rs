@@ -55,6 +55,26 @@ fn convert(error: &CoreError) -> BackendError {
 	}
 }
 
+/// An image argument the core would only report as an I/O error: an empty path, or a directory.
+/// Both are unreadable images (`RF-DISC-001`, exit 10); the core says "permission denied" for a
+/// directory on Windows, which misleads.
+fn check_image_arg(image: &str) -> Result<(), BackendError> {
+	let message = if image.is_empty() {
+		"the image path is empty"
+	} else if std::fs::metadata(image).is_ok_and(|m| m.is_dir()) {
+		"the image path is a directory, not an image file"
+	} else {
+		return Ok(());
+	};
+	Err(BackendError {
+		code: Some("RF-DISC-001".to_owned()),
+		message: message.to_owned(),
+		hint: None,
+		exit_code: reforge_core::exit_code_for("RF-DISC-001").unwrap_or(10),
+		kind: ErrorKind::Failed,
+	})
+}
+
 fn game_id(raw: &str) -> Result<GameId, BackendError> {
 	raw.parse::<GameId>().map_err(|e| {
 		BackendError::usage(format!("{e} (expected a GameId such as SLUS-21672)"), None)
@@ -332,11 +352,15 @@ impl Backend for CoreBackend {
 	}
 
 	fn identify(&self, image: &str, sink: &mut dyn EventSink) -> Result<(), BackendError> {
+		check_image_arg(image)?;
 		self.run_job(|core| core.identify(Path::new(image)), sink)
 	}
 
 	fn analyze(&self, target: &str, sink: &mut dyn EventSink) -> Result<(), BackendError> {
 		let (game, ambiguous) = Self::game_ref(target);
+		if matches!(game, GameRef::Path(_)) {
+			check_image_arg(target)?;
+		}
 		let mut sink = NoteSink {
 			inner: sink,
 			note: ambiguous.then(|| {
@@ -370,6 +394,7 @@ impl Backend for CoreBackend {
 	}
 
 	fn library_add(&self, image: &str, sink: &mut dyn EventSink) -> Result<(), BackendError> {
+		check_image_arg(image)?;
 		self.run_job(|core| core.library_add(Path::new(image)), sink)
 	}
 

@@ -160,6 +160,59 @@ fn unreadable_images_use_the_disc_exit_codes() {
 }
 
 #[test]
+fn an_empty_image_argument_is_an_unreadable_image() {
+	let rig = Rig::new();
+	for args in [
+		&["identify", ""][..],
+		&["analyze", ""],
+		&["library", "add", ""],
+	] {
+		let mut json = vec!["--json"];
+		json.extend_from_slice(args);
+		let out = rig.reforge(&json);
+		assert_eq!(out.status.code(), Some(10), "{args:?} {}", stderr(&out));
+		let last = lines(&out).pop().expect("a document");
+		let error = if last["ok"] == false {
+			&last["error"]
+		} else {
+			&last
+		};
+		assert_eq!(error["code"], "RF-DISC-001", "{args:?} {last}");
+		assert_eq!(error["exit_code"], 10);
+		assert!(
+			error["message"]
+				.as_str()
+				.is_some_and(|m| m.contains("empty")),
+			"{last}"
+		);
+	}
+}
+
+#[test]
+fn a_directory_given_as_an_image_says_so() {
+	let rig = Rig::new();
+	let dir = rig.dir.path().join("a-folder");
+	fs::create_dir(&dir).expect("dir");
+	for args in [&["identify"][..], &["analyze"], &["library", "add"]] {
+		let mut json = vec!["--json"];
+		json.extend_from_slice(args);
+		json.push(path_str(&dir));
+		let out = rig.reforge(&json);
+		assert_eq!(out.status.code(), Some(10), "{args:?} {}", stderr(&out));
+		let last = lines(&out).pop().expect("a document");
+		let error = if last["ok"] == false {
+			&last["error"]
+		} else {
+			&last
+		};
+		assert_eq!(error["code"], "RF-DISC-001", "{args:?} {last}");
+		let message = error["message"].as_str().expect("message");
+		assert!(message.contains("is a directory"), "{message}");
+		assert!(!message.contains("permission"), "{message}");
+	}
+}
+
+#[test]
 fn analyze_of_an_unknown_game_id_fails_with_the_library_code() {
 	let rig = Rig::new();
 	let out = rig.reforge(&["--json", "analyze", GAME]);

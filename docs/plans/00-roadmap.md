@@ -66,7 +66,7 @@ Owner roles follow the senior profiles of the agent workflow. Sizes: S up to one
 | [EPIC-009](009-settings.md) | Settings | 2 | M2 | P1 | M | Rust systems, Slint UI | 007, 004, 005; GUI parts 008 | core, cli (app after the GUI gate) | DONE for the library and CLI parts (2026-11-28, `release/v0.2.0`, `c143ab8` to `523886a`); TASK-204 to TASK-209 blocked (D-033, SDD-030 O-10, GUI) | v0.2.0 (library and CLI); GUI later |
 | [EPIC-010](010-saves.md) | Saves | 2 | M3 | P2 | M | Rust systems | 007, 004, 005 | core, cli | TODO (detailed plan approved 2026-11-28 by specialist-security after five rounds, `aed972f`, last notes fixed by the orchestrator) | v0.4.0 |
 | [EPIC-011](011-cheats-and-patches.md) | Cheats and patches | 2 | M4 | P2 | L | Rust systems | 007, 004, 005 | core, cli | TODO (detailed plan approved 2026-11-28 by specialist-security after five rounds, `9e73af3`; library and CLI parts) | v0.4.0 |
-| [EPIC-012](012-mods.md) | Mods | 2 and 6 | M5 | P3 | L | Rust systems, security | 007, 011, 004; real engine application needs 016 | core, engine, cli | TODO (detailed plan written, `TASK-230` to `TASK-247`; archive install, plugins and hooks, real-engine application blocked; not scheduled) | v0.6.0 |
+| [EPIC-012](012-mods.md) | Mods | 2 and 6 | M5 | P3 | L | Rust systems, security | 007, 011, 010, 004; real engine application needs 016 | core, engine, cli | TODO (detailed plan reviewed and finalized by specialist-security 2026-11-28, `TASK-230` to `TASK-247`; archive install, plugins and hooks, real-engine application blocked; not scheduled) | v0.6.0 |
 | [EPIC-013](013-input-and-controller-navigation.md) | Input and controller navigation | 2 | M2 | P2 | L | Slint UI and input, Rust systems | 008 delivery 1, 009, 004, 005; linked 021, 018 | `reforge-app`, core (profiles, keys, recording format), cli (`input` commands), engine tests | TODO (detailed plan, reviewed by specialist-ui; startable after EPIC-008 delivery 1 and the SDD-000 additions; only the gamepad adapter waits for owner question Q-1) | v0.5.0 (planned) |
 | [EPIC-014](014-oracle-and-differential-harness.md) | Oracle and differential test harness | 3 | none | P2 | M | Rust systems | 001 | `reforge-oracle` (new) | DONE (2026-11-28, `release/v0.2.0`, `da613a8` to `63d8225`, `d33e9e3`) | v0.2.0 (v0.1.0 if the commit cap allows) |
 | [EPIC-015](015-gh3-runtime-investigation.md) | Guitar Hero III runtime investigation | 3 | none | P2 | L | Runtime | 004, 006, 014, 016 | engine fork, core | TODO (not scheduled) | not assigned |
@@ -151,6 +151,7 @@ flowchart TD
     E008 --> E009 --> E013 --> E018
     E007B --> E010 & E011
     E011 --> E012
+    E010 --> E012
     E004 & E006 & E014 & E016 --> E015
     E015 & E012 & E008 --> E020
     E008 & E016 --> E017

@@ -116,7 +116,8 @@ impl FakeEngine {
 	}
 
 	pub fn wait_in_operation(&self) {
-		for _ in 0..2000 {
+		let started = std::time::Instant::now();
+		while started.elapsed() < super::app::WAIT_DEADLINE {
 			if self.in_operation.load(Ordering::SeqCst) {
 				return;
 			}

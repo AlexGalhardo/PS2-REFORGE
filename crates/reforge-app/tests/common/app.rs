@@ -35,6 +35,12 @@ pub fn iso_bytes(serial: &str) -> Vec<u8> {
 		.build()
 }
 
+/// The real jobs run on core worker threads, which a loaded machine or a CI runner can slow
+/// down a lot; the wait returns as soon as its condition holds, so a long deadline costs
+/// nothing when the job is fast and only turns a slow run into a pass instead of a flake.
+pub const WAIT_DEADLINE: Duration = Duration::from_secs(60);
+const WAIT_POLL: Duration = Duration::from_millis(5);
+
 pub struct App {
 	pub dir: TempDir,
 	pub window: AppWindow,
@@ -102,17 +108,17 @@ impl App {
 		settle();
 	}
 
-	/// Pumps until `done` holds or five seconds pass.
+	/// Pumps until `done` holds, giving up after [`WAIT_DEADLINE`].
 	pub fn wait(&self, what: &str, done: impl Fn(&Self) -> bool) {
-		let deadline = Instant::now() + Duration::from_secs(5);
-		while Instant::now() < deadline {
+		let started = Instant::now();
+		while started.elapsed() < WAIT_DEADLINE {
 			self.settle();
 			if done(self) {
 				return;
 			}
-			std::thread::sleep(Duration::from_millis(10));
+			std::thread::sleep(WAIT_POLL);
 		}
-		panic!("timed out waiting for {what}");
+		panic!("timed out waiting for {what} after {WAIT_DEADLINE:?}");
 	}
 
 	/// Writes a synthetic image under `user files/` and returns its path.

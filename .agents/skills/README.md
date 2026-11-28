@@ -33,5 +33,8 @@ Reusable procedures for agents working on this repository. Each skill is `<name>
 | `security-review` | Threat-model and audit parsers, plugins and downloads |
 | `performance-profiling` | Measure and profile against the performance budget |
 | `cross-platform-build` | Build and test on Windows, Linux and macOS |
+| `android-export` | Cross-compile for the Android target on a desktop host, package, sign and check alignment (ADR-0018) |
+| `provenance-record` | Write and check the provenance record of an approved port pilot (ADR-0013) |
+| `real-target-test` | Run and record the real test that makes a guest and target pair "supported" (ADR-0015) |
 | `qa-campaign` | Run a QA campaign and record `BUG-NNN` entries |
 | `release-pr` | Prepare the release branch, changelog and PR |

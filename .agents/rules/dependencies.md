@@ -27,6 +27,19 @@ Dev-only: `proptest`, `tempfile`.
 
 Slint is GPL-3.0 here. ADR-0001 rule 2 is the only exception to the copyleft rule below: it covers `reforge-app` and Slint's own crates, which makes `reforge-app` GPL-3.0-only. No other crate may depend on them, and `deny.toml` grants the exception per crate, never globally.
 
+## Approved in principle, not yet added
+
+An ADR accepted the direction; the epic that adds the dependency still records the exact version, hash, licence, build flags and review before the first use.
+
+| Component | Decided by | Allowed in | Use |
+| --- | --- | --- | --- |
+| SDL3 (C library, Zlib) | ADR-0017 | One FFI crate of the new console runtime | Window, controllers, audio device, Android life cycle |
+| FFmpeg (C library, LGPL configuration only) | ADR-0017 | One FFI crate of the new console runtime | Audio and video codecs |
+| `wgpu` | ADR-0016 | The new console runtime's graphics crate | Renderer on Direct3D 12, Vulkan and Metal |
+| Android NDK (toolchain download) | ADR-0018 | Engine preparation for the Android target | Cross-compilation |
+
+Nothing else in ADR-0015 to ADR-0019 approves a crate. A crate for decryption, bindings, fuzzing or packaging is requested in its epic under the rule below.
+
 ## Everything else
 
 - Any other crate, build tool, system library or toolchain component is a blocker that needs maintainer approval before it is added. Record the request with: purpose, alternatives, licence, maintenance status, size, and `unsafe`/build-script use.

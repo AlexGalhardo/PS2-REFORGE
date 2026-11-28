@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>Your own PS2 discs, rebuilt as native PC programs by static recompilation.</b></p>
+<p align="center"><b>Universal game recompilation platform: your own console discs, rebuilt as native programs. PlayStation 2 first.</b></p>
 
 <p align="center">
   <a href="https://github.com/AlexGalhardo/reforgeon/actions/workflows/ci.yml"><img src="https://github.com/AlexGalhardo/reforgeon/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
@@ -20,7 +20,9 @@
 
 ---
 
-REFORGEON is a desktop platform, written in Rust, that turns a PlayStation 2 disc image you legitimately own into a native program on your own machine, and manages those programs: a library, settings, saves, patches, mods and compatibility reports. The recompilation itself runs in an external engine process behind a contract owned by this project.
+REFORGEON is a desktop platform, written in Rust, that turns a console disc image you legitimately own into a native program on your own machine, and manages those programs: a library, settings, saves, patches and compatibility reports. The recompilation itself runs in an engine process behind a contract owned by this project.
+
+PlayStation 2 is the first console and the only one with any code today. The planned order is PlayStation 2 on Windows, then on Linux and macOS, then PlayStation 2 as an Android build made on your desktop, then PlayStation Portable; see the [roadmap](docs/plans/00-roadmap.md) and [ADR-0015](docs/adrs/0015-universal-platform-direction.md). "Universal" describes the architecture, not a compatibility promise.
 
 <!-- markdownlint-disable MD028 -->
 > [!WARNING]
@@ -54,6 +56,6 @@ If you discover a security vulnerability, please follow the [security policy](SE
 
 ## License
 
-The crates are open-source software licensed under `MIT OR Apache-2.0`; the desktop launcher is distributed under GPL-3.0 because it links Slint. See [`LICENSE.md`](LICENSE.md) and [ADR-0001](docs/adrs/0001-project-license.md). Product names are trademarks of their owners.
+The crates are open-source software licensed under `MIT OR Apache-2.0`; the desktop launcher is distributed under GPL-3.0 because it links Slint. See [`LICENSE.md`](LICENSE.md) and [ADR-0001](docs/adrs/0001-project-license.md). The maintainers decided to move the project's own code to GPL-3.0-or-later ([ADR-0013](docs/adrs/0013-gpl-licence-and-native-engine.md)); that switch has not happened yet, and the licences above apply until it does. Product names are trademarks of their owners.
 
 The projects this one was built with or learned from are credited in [`CREDITS.md`](CREDITS.md).

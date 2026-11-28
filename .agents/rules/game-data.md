@@ -16,6 +16,12 @@ Short disassembly excerpts of IOP middleware modules (for example audio streamin
 - Each use is logged locally: date, module name, purpose, excerpt size, result.
 - Findings are recorded as behaviour descriptions, not pasted code.
 
+## Keys, firmware and decrypted executables
+
+- Decryption keys, firmware and BIOS files always come from the user (ADR-0016). They are local-only like discs: never committed, logged, put in an event, a report, a prompt or a diagnostic bundle, and never downloaded by the project.
+- A decrypted executable is game data. It stays in the build's working directory and follows every rule of this file.
+- Tests use keys and encrypted modules that the project generates itself. A real key in a fixture is a release blocker.
+
 ## Handling
 
 - Tests that need a game run locally only; CI never sees discs.

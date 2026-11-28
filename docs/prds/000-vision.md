@@ -9,6 +9,16 @@
 - The project distributes no disc image, BIOS, game asset, generated code or recompiled binary.
 - This PRD holds 12 requirements (`FR-VISION-001` to `FR-VISION-012`).
 
+## Direction update (2026-11-28)
+
+[ADR-0015](../adrs/0015-universal-platform-direction.md) widens this vision. It is recorded here so that this PRD and the ADR do not contradict each other; the requirements table below is unchanged.
+
+- **Scope.** The platform is universal by architecture: PlayStation 2 first, PlayStation Portable next, other consoles only by a later ADR. Where the text below says "PlayStation 2 disc image", read it as the first guest console, not the only one.
+- **Targets.** Windows, then Linux and macOS, each proven by a real test. Android is a build target: the desktop launcher exports a package for the user's own device (ADR-0018). The non-goal "handhelds" below now means only that the launcher itself does not run on a handheld or phone.
+- **Milestones.** The sections "MVP milestones" and "Phases" below describe the previous plan and are superseded by the milestones M-A to M-G of ADR-0015 and by `docs/plans/00-roadmap.md`. M-A replaces M1 as the first exit criterion: one PlayStation 2 title built through the launcher's simple flow and played by the maintainer with a controller for 15 minutes on Windows.
+- **Deferred.** Mods (M5), the rhythm-title extension (Phase 7), the MCP server and accessibility and localisation work are deferred until M-A is done. Their requirements stay in this PRD set with their identifiers.
+- **Licence.** The maintainers accepted the move to GPL-3.0-or-later (ADR-0013); it has not taken effect.
+
 ## Vision
 
 A person who owns a PlayStation 2 disc can import it, let the platform prepare and build a native program on that person's own computer, and then play, configure, save, patch and mod it from one launcher. Everything that depends on the game stays on the user's machine.

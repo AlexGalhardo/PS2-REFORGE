@@ -3,7 +3,8 @@
 ## Summary
 
 - This folder holds the specification of REFORGEON: what it shall do, why it is designed this way, and how it will be checked.
-- The project is at the specification stage. No code exists; documents describe planned behaviour and never claim implemented features or supported platforms.
+- REFORGEON is a universal recompilation platform by architecture: PlayStation 2 first, PlayStation Portable planned next ([ADR-0015](adrs/0015-universal-platform-direction.md)). The state of the code on 2026-11-28 is in [`research/00-estado-atual.md`](research/00-estado-atual.md) (Portuguese); the order of work is in [`plans/00-roadmap.md`](plans/00-roadmap.md).
+- Documents describe planned behaviour unless they say otherwise, and never claim a feature, a console or a platform as supported without a recorded real test.
 - Start with the architecture overview, then the shared definitions; everything else refers to those two.
 - Documents are in English. Requirements use "shall"; decisions that still need maintainer approval are marked "Proposed".
 - The project never distributes disc images, BIOS, game assets or generated game code, and documents carry metadata only.
@@ -23,7 +24,10 @@
 | `testing/` | Test strategy, differential testing against an oracle, fixtures, benchmark protocol | Being written |
 | `security/` | Threat model and security policies | Being written |
 | `development/` | Contribution, dependency, licensing and release policies; Definition of Ready and Done; review protocol | Being written |
-| [`glossary.md`](glossary.md) | PS2 and project terms | Present |
+| [`plans/`](plans/00-roadmap.md) | The roadmap and one file per epic (`NNN-<slug>.md`) | Present |
+| [`design/`](design/README.md) | Design systems, launcher models and their tokens | Present |
+| `engine/`, `release/` | Engine pin and upstream records; release, installer and platform notes | Present |
+| [`glossary.md`](glossary.md) | Console, recompilation and project terms | Present |
 
 Some of the folders marked "Being written" may not exist yet while the documents are in preparation. Links to them are not added until they exist.
 
@@ -37,7 +41,7 @@ Some of the folders marked "Being written" may not exist yet while the documents
 6. `sdds/010` to `050`: how each module is designed.
 7. `compatibility/` and `testing/`: how progress is measured.
 8. `security/` and `development/`: how the project is kept safe and maintainable.
-9. [`glossary.md`](glossary.md): look up PS2 and project terms as needed.
+9. [`glossary.md`](glossary.md): look up console and project terms as needed.
 
 ## Conventions
 
@@ -51,8 +55,6 @@ Some of the folders marked "Being written" may not exist yet while the documents
 | Type | Reason |
 | --- | --- |
 | `rfcs/` | The project has few contributors and decisions are recorded as ADRs. RFCs are introduced when an outside contribution process exists |
-| `plans/` | Created in the roadmap stage (phases, epics, tasks). Writing plans before the requirements and design are reviewed would invent traceability |
-| `design/` | Created after the GUI design gate, when the maintainers choose a visual direction. Until then there is nothing to document |
 | `api/` | There is no library API to publish. The crate interfaces are specified in the shared definitions; a rendered API reference follows the first implementation |
 | `mcp/` | The MCP server is a later, thin wrapper over the same API as the CLI (EPIC-019). Nothing to specify before the CLI and `reforge-core` exist |
 | `modding/` | Mods arrive with milestone M5. The mod format is not decided; documenting it now would be speculation |

@@ -19,6 +19,12 @@ Project agents live in `.claude/agents/` and are dispatched by their exact name,
 
 The main session is the orchestrator (`.agents/rules/orchestration.md`).
 
+## Direction
+
+- The order of work and the active queue come from `docs/plans/00-roadmap.md` and ADR-0015: PlayStation 2 on Windows first, then Linux and macOS, then Android as a build target, then PlayStation Portable. Do not dispatch an epic that the roadmap marks `DEFERRED`.
+- `senior-b` and `specialist-compiler` cover the whole MIPS family; `senior-c` and `specialist-runtime` cover both console runtimes; `senior-e` covers cross-compilation and packaging for every target.
+- A briefing names the guest console and the target system of the work. A task that ports third-party code must cite its approved pilot (ADR-0013); without one, refuse it.
+
 ## Worktrees
 
 - One worktree per senior under `worktrees/`, branch `epic/NNN-description` or `fix/BUG-NNN-description`.

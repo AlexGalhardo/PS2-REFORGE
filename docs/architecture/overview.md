@@ -2,11 +2,12 @@
 
 ## Summary
 
-- REFORGEON is planned as a Rust desktop platform (Slint GUI and a CLI) that turns a PlayStation 2 disc image the user owns into a native program on the user's own machine, and manages those programs.
+- REFORGEON is a Rust desktop platform (Slint GUI and a CLI) that turns a console disc image the user owns into a native program on the user's own machine, and manages those programs. PlayStation 2 is the first console; PlayStation Portable is planned next ([ADR-0015](../adrs/0015-universal-platform-direction.md)).
+- This overview was written for PlayStation 2 with one external engine, and sections 1 to 9 still describe that design. The layers that make the platform universal are in section 2, "Universal platform layers".
 - Recompilation is done by an **engine** that runs as a separate process behind a contract owned by this project. The first engine is the project's own fork of an MIT-licensed C++ recompiler, pinned to a commit.
 - An own Rust engine is a later phase, allowed only after a gate with measured criteria (section 8).
 - The project never distributes disc images, BIOS, game assets, generated game code or recompiled binaries.
-- No code exists yet. Everything below is planned design; it is not a claim about implemented behaviour or supported platforms.
+- This is a design document, not a claim about implemented behaviour or supported platforms. What is implemented on 2026-11-28 is recorded in [`../research/00-estado-atual.md`](../research/00-estado-atual.md) (Portuguese): the launcher, the command line and the engine adapter exist; no runtime code is in this repository and no title is playable through the launcher yet.
 - Names, states, commands, events and file formats are defined in [`../sdds/000-shared-definitions.md`](../sdds/000-shared-definitions.md). Research is in [`../research/index.md`](../research/index.md).
 
 ## 1. Context
@@ -71,7 +72,59 @@ flowchart TB
 | `reforge-cli` | Command-line interface over `reforge-core` with JSON output |
 | `reforge-app` | GUI over `reforge-core`; created only after the GUI design gate |
 
-Planned and not created: `reforge-oracle`, `reforge-mcp`, and the own-engine crates `reforge-ir`, `reforge-translate`, `reforge-runtime`. Public interfaces are in section 13 of the shared definitions.
+`reforge-app` and `reforge-oracle` exist since `v0.5.0` and `v0.2.0`. Planned and not created: `reforge-mcp`, and the crates of the layers below. Crate names change to `reforgeon-*` with EPIC-028 (ADR-0019). Public interfaces are in section 13 of the shared definitions.
+
+### Universal platform layers
+
+Decided by ADR-0015. Nothing in this subsection is implemented.
+
+```mermaid
+flowchart TB
+    subgraph platform[Platform, Rust, exists]
+        ui[Launcher and CLI]
+        corel[Core: library, jobs, settings, saves, reports]
+    end
+    subgraph contracts[Console-independent contracts, Rust, EPIC-031]
+        registry[Console registry:<br/>identify, analyse, save and input model]
+        contract[Engine contract version 2:<br/>structured events, capabilities,<br/>guest, host and target]
+    end
+    subgraph kit[Recompilation kit for the MIPS family, Rust, EPIC-036]
+        dec[Decoders]
+        disco[Function discovery]
+        emit[C emitter]
+        interp[Fallback interpreter]
+    end
+    subgraph hostl[Host layer, Rust plus the C libraries of ADR-0017]
+        gfx[Graphics: wgpu]
+        io[Window, input, audio: SDL3]
+        codecs[Codecs: FFmpeg]
+        pack[Toolchains and packaging per target]
+    end
+    subgraph runtimes[One runtime per console]
+        ps2[PlayStation 2:<br/>imported C++ engine, ADR-0014]
+        psp[PlayStation Portable:<br/>new Rust runtime, ADR-0016]
+    end
+    ui --> corel --> registry
+    corel --> contract
+    contract --> ps2
+    contract --> psp
+    psp --> kit
+    psp --> hostl
+```
+
+| Term | Meaning |
+| --- | --- |
+| Guest | The console a game comes from |
+| Host | The machine REFORGEON runs on |
+| Target | The system a game is built for. When it differs from the host, the build is an export and the launcher cannot run it. Android is only ever a target (ADR-0018) |
+
+Rules that come with the layers:
+
+1. A console's code lives behind the console registry and in that console's own crates. Scheduler, storage, settings mechanics and events stay console-neutral.
+2. Sharing happens inside one instruction-set family. There is no intermediate representation for every instruction set.
+3. Runtimes are not shared between consoles.
+4. On desktop targets an engine and a built game are child processes (section 6). On Android the runtime is a library inside the exported package.
+5. New code is Rust. The register of exceptions is ADR-0017.
 
 ### Layering rule
 
@@ -83,7 +136,7 @@ Planned and not created: `reforge-oracle`, `reforge-mcp`, and the own-engine cra
 
 ## 3. Deployment
 
-Where each part lives on a user's machine. Windows 11 x86-64 is the first target; Linux x86-64 and macOS ARM64 follow, and "supported" will mean proven by a real test on that platform.
+Where each part lives on a user's machine. Windows 11 x86-64 is the first target; Linux x86-64 and macOS ARM64 follow, and "supported" will mean proven by a real test on that platform. Android ARM64 is a build target only: the package is built on one of these desktop hosts and moved to the device (ADR-0018).
 
 ```mermaid
 flowchart TB
@@ -240,6 +293,8 @@ Rule: universal code never contains per-game logic. A special case for one title
 The fork is a separate repository, not a directory inside the workspace. Its attribution and maintenance are tracked as EPIC-016. Swapping the engine must not change the CLI, the GUI or the stored formats, which is why the contract (`engine_contract_version`) is owned by this project.
 
 ## 9. Gate for an own Rust engine
+
+Scope since ADR-0015: this gate applies to **replacing the PlayStation 2 engine or one of its modules** with Rust, together with the parity rule of ADR-0014. It does not apply to the PlayStation Portable runtime, which is new code under ADR-0016 and replaces nothing. "Phase 4" below refers to the previous roadmap; the current order is in `docs/plans/00-roadmap.md`.
 
 The own engine (`reforge-ir`, `reforge-translate`, `reforge-runtime`, Phase 4) is not started on enthusiasm. Research shows the first phase is close to demonstrated with an existing engine, that the bottleneck is likely the renderer rather than the CPU translation, and that generic recompilation needs a run-time fallback in any case ([`../research/compiler-architecture.md`](../research/compiler-architecture.md)).
 

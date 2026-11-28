@@ -1,6 +1,6 @@
 # C++
 
-C++ exists only in the separately maintained engine fork (a fork of an MIT-licensed recompiler). This repository contains no C++ unless an ADR justifies it.
+C++ exists only in the PlayStation 2 engine: today a separately maintained fork of an MIT-licensed recompiler, and after the import of EPIC-026 the `engine/` directory of this repository (ADR-0014). No hand-written C or C++ is added anywhere else; ADR-0017 is the register of exceptions. When `engine/` exists, "the fork" below means `engine/`.
 
 - Touch the fork only through a task that names the fork commit it starts from; record the new commit and the reason in the engine pin.
 - Fixes land in the fork first; upstream contributions need maintainer approval case by case.

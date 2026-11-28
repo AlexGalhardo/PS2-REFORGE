@@ -2,7 +2,7 @@
 
 ## Summary
 
-- Terms used across the REFORGEON documents: PlayStation 2 hardware, recompilation and emulation vocabulary, and project-specific terms.
+- Terms used across the REFORGEON documents: PlayStation 2 hardware, recompilation and emulation vocabulary, and project-specific terms. Terms of a second console are added by the epic that first needs them.
 - Definitions are short and written for readers who know programming but not the PS2.
 - Project identifiers, states, commands and error codes are defined in [`sdds/000-shared-definitions.md`](sdds/000-shared-definitions.md); this glossary explains the words, that document fixes the contracts.
 - Hardware descriptions are simplified; the research documents in [`research/`](research/index.md) hold the detail and the evidence class of each claim.
@@ -68,6 +68,15 @@
 | --- | --- |
 | REFORGEON | Official name of the project, chosen by the maintainer on 2026-11-28. The project was called PS2-REFORGE before. Crate, binary and data-folder names still use the old name; renaming them and the trademark and legal review are open |
 | Platform | The project's own Rust code: library, jobs, settings, reports, CLI and GUI |
+| Guest | The console a game comes from, for example PlayStation 2. Decided by ADR-0015 |
+| Host | The machine and operating system on which REFORGEON itself runs |
+| Target | The operating system and CPU a game is built for. It equals the host for a normal build; it differs for an export, for example an Android package built on a desktop host |
+| Export | A build whose target is not the host. Its result is an artefact to move to another device; the launcher cannot run it |
+| Console registry | The planned set of console-specific implementations (identify a disc, analyse an executable, describe saves and input) behind one interface (EPIC-031) |
+| Recompilation kit | The planned Rust crates shared by consoles of one instruction-set family: decoders, function discovery, code emitter and fallback interpreter (ADR-0015) |
+| Console runtime | The code that stands in for one console at run time: its system services, graphics, audio and input. One per console; not shared |
+| Key file | A file the user provides with the decryption keys a console's executables need. The project never stores or ships one (ADR-0016) |
+| Supported | Said of a guest and target pair only after a recorded real test on that target passes. Anything less is "experimental" |
 | Engine | The component that translates a game and provides the runtime that runs it. The first engine is a C++ program driven as a separate process |
 | Engine fork | The project-maintained fork of the first engine, pinned to a commit. Fixes land in the fork; upstream contributions need maintainer approval |
 | Engine contract | The interface the platform defines between itself and any engine (prepare, build, run, events), versioned by `engine_contract_version` |

@@ -376,13 +376,18 @@ impl Backend for CoreBackend {
 		}))
 	}
 
-	fn library_remove(&self, game: &str) -> Result<Value, BackendError> {
+	fn library_remove(&self, game: &str, everything: bool) -> Result<Value, BackendError> {
 		let id = game_id(game)?;
+		let scope = if everything {
+			RemoveScope::Everything
+		} else {
+			RemoveScope::Entry
+		};
 		self.core
 			.library()
-			.remove(&id, RemoveScope::Entry)
+			.remove(&id, scope)
 			.map_err(|e| convert(&e))?;
-		Ok(json!({ "removed": id.as_str() }))
+		Ok(json!({ "removed": id.as_str(), "everything": everything }))
 	}
 
 	fn saves_list(&self, game: &str) -> Result<Value, BackendError> {

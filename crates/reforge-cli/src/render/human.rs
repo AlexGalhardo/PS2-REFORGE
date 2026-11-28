@@ -395,10 +395,16 @@ pub fn library_show_text(result: &Value) -> String {
 /// `library remove` for people (SDD-050 section 6.3): what was removed and what was kept.
 #[must_use]
 pub fn library_remove_text(result: &Value) -> String {
+	let game = sanitize(&text_of(&result["removed"]));
+	if result["everything"].as_bool() == Some(true) {
+		return format!(
+			"Removed {game} and everything stored for it: identity, analysis, builds, reports, saves, patches, mods and settings (the image was not touched)
+"
+		);
+	}
 	format!(
-		"Removed entry {} (identity, analysis, builds and older reports deleted; the image, saves, patches, mods and settings kept)
-",
-		sanitize(&text_of(&result["removed"]))
+		"Removed entry {game} (identity, analysis, builds and older reports deleted; the image, saves, patches, mods and settings kept)
+"
 	)
 }
 

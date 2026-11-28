@@ -375,7 +375,7 @@ fn run_layout(dirs: &EngineDirs, build_dir: &Path, game: &str) -> Result<RunLayo
 	if manifest["artifacts"]["in_place"] == true {
 		let exe = manifest["artifacts"]["executable"]
 			.as_str()
-			.filter(|p| !p.contains(".."))
+			.and_then(confined_executable)
 			.ok_or_else(|| EngineError::RunFailed("the manifest names no runner".into()))?;
 		return Ok(RunLayout {
 			runner: dirs.engine_root.join(exe),
@@ -383,6 +383,14 @@ fn run_layout(dirs: &EngineDirs, build_dir: &Path, game: &str) -> Result<RunLayo
 		});
 	}
 	Ok(RunLayout::in_build_dir(build_dir))
+}
+
+/// The executable named by an in-place manifest, only when it is a plain relative path
+/// (an absolute or UNC path would replace the engine root in `join`).
+fn confined_executable(exe: &str) -> Option<PathBuf> {
+	let path = Path::new(exe);
+	let plain = path.components().all(|c| matches!(c, Component::Normal(_)));
+	(plain && path.components().next().is_some()).then(|| path.to_path_buf())
 }
 
 /// Lexical confinement of the memory card to `<data>/games/<GameId>/saves/`.
@@ -570,6 +578,55 @@ pub fn engine_for(kind: &str, commit: &str, pins: &PinSet) -> Result<Box<dyn Eng
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn the_in_place_executable_must_be_a_plain_relative_path() {
+		for ok in ["build/native-g/runner.exe", "runner", "a/b"] {
+			assert!(confined_executable(ok).is_some(), "{ok}");
+		}
+		for bad in [
+			"",
+			"..",
+			"../x",
+			"a/../b",
+			"./x",
+			"/etc/passwd",
+			"C:/x/runner.exe",
+			"C:runner.exe",
+		] {
+			assert!(confined_executable(bad).is_none(), "{bad} accepted");
+		}
+		#[cfg(windows)]
+		for bad in [r"C:\x\runner.exe", r"\\host\share\x.exe", r"\runner.exe"] {
+			assert!(confined_executable(bad).is_none(), "{bad} accepted");
+		}
+	}
+
+	#[test]
+	fn an_in_place_manifest_naming_an_absolute_runner_is_refused() {
+		let dir = tempfile::tempdir().unwrap();
+		let build = dir.path().join("build");
+		fs::create_dir_all(&build).unwrap();
+		let dirs = EngineDirs {
+			engine_root: dir.path().join("engine"),
+			builds_root: dir.path().join("data").join("builds").join("G"),
+			cache_root: dir.path().join("cache"),
+			logs_root: dir.path().join("logs"),
+		};
+		let write = |exe: &str| {
+			let doc = serde_json::json!({
+				"outcome": "succeeded",
+				"artifacts": { "in_place": true, "executable": exe },
+			});
+			fs::write(build.join(MANIFEST_FILE), doc.to_string()).unwrap();
+		};
+		let outside = dir.path().join("outside.exe");
+		write(&outside.to_string_lossy());
+		assert!(run_layout(&dirs, &build, "G").is_err());
+		write("build/native-G/runner.exe");
+		let layout = run_layout(&dirs, &build, "G").unwrap();
+		assert!(layout.runner.starts_with(&dirs.engine_root));
+	}
 
 	#[test]
 	fn helper_programs_resolve_to_absolute_paths() {

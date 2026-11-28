@@ -178,9 +178,17 @@ mod tests {
 	fn opening_bad_files_fails() {
 		let dir = tempfile::tempdir().expect("tempdir");
 		let path = dir.path().join("bad.snap");
-		std::fs::write(&path, b"RFSNAP2\0\x01\0\0\0").expect("write");
-		assert!(SnapshotFileSource::open(&path).is_err());
-		assert!(SnapshotFileSource::open(&dir.path().join("none")).is_err());
+		// A valid header (magic, name) that promises one range and ends there.
+		let mut bytes = crate::snapshot::MAGIC.to_vec();
+		bytes.push(4);
+		bytes.extend_from_slice(b"boot");
+		bytes.extend_from_slice(&1u32.to_le_bytes());
+		std::fs::write(&path, &bytes).expect("write");
+		let err = SnapshotFileSource::open(&path).expect_err("incomplete range");
+		assert_eq!(err.kind(), "source");
+		assert!(err.to_string().contains("truncated"), "{err}");
+		let err = SnapshotFileSource::open(&dir.path().join("none")).expect_err("missing");
+		assert_eq!(err.kind(), "transport");
 	}
 }
 

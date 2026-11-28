@@ -221,6 +221,27 @@ impl Drop for TempFile {
 	}
 }
 
+/// Where `stage_chd` calls the test hook.
+#[cfg(feature = "test-support")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChdStage {
+	/// The original is open and the private copy is created, before any byte is copied.
+	Opened,
+	/// The private copy is complete and closed, before it is opened and hashed.
+	Copied,
+}
+
+/// A test hook called by `stage_chd` with the stage reached and the path of the original.
+#[cfg(feature = "test-support")]
+pub type ChdHook = Arc<dyn Fn(ChdStage, &Path) + Send + Sync>;
+
+#[cfg(feature = "test-support")]
+fn chd_hook(svc: &Services, stage: ChdStage, original: &Path) {
+	if let Some(hook) = &svc.chd_hook {
+		hook(stage, original);
+	}
+}
+
 /// Copies the CHD at `original` into `cache/disc`, checks that the copy has the recorded hash
 /// and opens it. A different file is refused with `RF-LIB-007` and the cache entry forgotten.
 fn stage_chd(
@@ -251,10 +272,14 @@ fn stage_chd(
 		return Err(image_changed());
 	}
 	let size = meta.len();
+	#[cfg(feature = "test-support")]
+	chd_hook(svc, ChdStage::Opened, original);
 	bounded_copy(&mut input, &mut out, size, || ctx.check_cancelled())?;
 	out.sync_all()
 		.map_err(|e| io_error(&e, "flush the private image copy"))?;
 	drop(out);
+	#[cfg(feature = "test-support")]
+	chd_hook(svc, ChdStage::Copied, original);
 	let image = DiscImage::open(&file.0, &DiscLimits::default()).map_err(|e| from_disc(&e))?;
 	let matches =
 		image.format() == ImageFormat::Chd && hash_image(&image, ctx)? == entry.image_sha256;

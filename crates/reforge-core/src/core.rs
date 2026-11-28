@@ -54,6 +54,8 @@ pub(crate) struct Services {
 	pub(crate) engine: Option<Arc<dyn Engine>>,
 	/// How long a job waits for a lock another job or process holds.
 	pub(crate) lock_timeout: Duration,
+	#[cfg(feature = "test-support")]
+	pub(crate) chd_hook: Option<crate::build::ChdHook>,
 }
 
 /// What a caller may replace when it opens a [`Core`]; the default is the real behaviour.
@@ -65,6 +67,9 @@ pub struct CoreDeps {
 	pub lock_timeout: Option<Duration>,
 	/// The operating-system process calls of crash recovery; the default is the real ones.
 	pub processes: Option<Arc<dyn ProcessOps>>,
+	/// Test seam: called while a CHD is staged, see [`crate::ChdStage`].
+	#[cfg(feature = "test-support")]
+	pub chd_hook: Option<crate::ChdHook>,
 }
 
 impl CoreDeps {
@@ -79,6 +84,14 @@ impl CoreDeps {
 	#[must_use]
 	pub fn with_processes(mut self, processes: Arc<dyn ProcessOps>) -> Self {
 		self.processes = Some(processes);
+		self
+	}
+
+	/// Calls `hook` at the points of [`crate::ChdStage`] while a build stages a CHD.
+	#[cfg(feature = "test-support")]
+	#[must_use]
+	pub fn with_chd_hook(mut self, hook: crate::ChdHook) -> Self {
+		self.chd_hook = Some(hook);
 		self
 	}
 
@@ -252,6 +265,8 @@ impl Core {
 				settings,
 				engine: deps.engine,
 				lock_timeout,
+				#[cfg(feature = "test-support")]
+				chd_hook: deps.chd_hook,
 			}),
 			bus,
 			scheduler,

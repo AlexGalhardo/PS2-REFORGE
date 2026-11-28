@@ -4,14 +4,14 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use reforge_analysis::test_support::ElfBuilder;
 use reforge_core::{
-	Core, CoreDeps, CoreOptions, DataDirLayout, GameId, GameRef, GameState, HasErrorCode,
-	JobHandle, LockManager, LockName,
+	ChdHook, ChdStage, Core, CoreDeps, CoreOptions, DataDirLayout, GameId, GameRef, GameState,
+	HasErrorCode, JobHandle, LockManager, LockName,
 };
 use reforge_disc::test_support::{ChdWriter, IsoBuilder};
 use serde_json::Value;
@@ -56,6 +56,15 @@ fn env(prepared: bool, lock_timeout: Option<Duration>) -> Env {
 }
 
 fn env_with(prepared: bool, lock_timeout: Option<Duration>, chd: Option<&[u8]>) -> Env {
+	env_hooked(prepared, lock_timeout, chd, None)
+}
+
+fn env_hooked(
+	prepared: bool,
+	lock_timeout: Option<Duration>,
+	chd: Option<&[u8]>,
+	hook: Option<ChdHook>,
+) -> Env {
 	let dir = tempfile::tempdir().expect("temp dir");
 	let user = dir.path().join("user files");
 	fs::create_dir_all(&user).expect("user dir");
@@ -73,6 +82,9 @@ fn env_with(prepared: bool, lock_timeout: Option<Duration>, chd: Option<&[u8]>) 
 	let mut deps = CoreDeps::default().with_engine(engine.clone());
 	if let Some(timeout) = lock_timeout {
 		deps = deps.with_lock_timeout(timeout);
+	}
+	if let Some(hook) = hook {
+		deps = deps.with_chd_hook(hook);
 	}
 	let core = Core::open_with(
 		CoreOptions {
@@ -626,65 +638,70 @@ fn a_chd_swapped_with_the_same_size_and_time_is_refused_and_leaves_nothing() {
 }
 
 /// The attack of a swap during the build: the evil file is at the path while the build copies
-/// it, and the good file is put back as soon as the copy starts, before any later re-hash.
+/// it, and the good file is put back as soon as the private copy is complete, before it is
+/// hashed. The copy holds the evil bytes, so it must be refused; a build that trusted the path
+/// again would seal them.
 #[test]
 fn a_chd_restored_during_the_build_never_seals_the_swapped_bytes() {
 	let big = |fill| game_iso_of(fill, Some(4000));
-	let env = env_with(true, None, Some(&big(0)));
-	let original = mtime(&env.image);
-	let good = fs::read(&env.image).expect("read");
+	let good = ChdWriter::new(big(0)).build();
 	let evil = ChdWriter::new(big(1)).build();
 	assert_eq!(evil.len(), good.len(), "same-size fixture");
-	let side = env.image.with_extension("good");
-	let evil_side = env.image.with_extension("evil");
-	fs::write(&side, &good).expect("good copy");
-	for (path, bytes) in [(&side, &good), (&env.image, &evil)] {
-		fs::write(path, bytes).expect("write");
+	let restored = Arc::new(AtomicBool::new(false));
+	// The restore needs the original to be movable while the job still holds it open, which
+	// Windows refuses (sharing violation); there the swapped copy is still refused, only the
+	// restore is not possible.
+	let hook: ChdHook = {
+		let restored = Arc::clone(&restored);
+		Arc::new(move |stage, original| {
+			if stage == ChdStage::Copied {
+				#[cfg(unix)]
+				{
+					fs::rename(original, original.with_extension("evil"))
+						.expect("move the evil file");
+					fs::rename(original.with_extension("good"), original)
+						.expect("put the good file back");
+					restored.store(true, Ordering::SeqCst);
+				}
+				#[cfg(not(unix))]
+				{
+					let _ = (original, &restored);
+				}
+			}
+		})
+	};
+	let env = env_hooked(true, None, Some(&big(0)), Some(hook));
+	assert_eq!(fs::read(&env.image).expect("read"), good);
+	let original = mtime(&env.image);
+	fs::write(env.image.with_extension("good"), &good).expect("good copy");
+	fs::write(&env.image, &evil).expect("swap");
+	for path in [env.image.clone(), env.image.with_extension("good")] {
 		fs::File::options()
 			.write(true)
-			.open(path)
+			.open(&path)
 			.expect("open")
 			.set_modified(original)
 			.expect("restore the time");
 	}
-	// The file cannot be moved while a reader has it open on Windows, so the swap is retried
-	// until the copy has closed it, which is the earliest the old check could be bypassed.
-	let restore = || {
-		let deadline = std::time::Instant::now() + Duration::from_secs(20);
-		while fs::rename(&env.image, &evil_side).is_err() {
-			if std::time::Instant::now() > deadline {
-				return;
-			}
-			std::thread::yield_now();
-		}
-		fs::rename(&side, &env.image).expect("put the good file back");
-	};
 
-	let sub = env.core.subscribe();
-	let handle = env.core.build(&game(&env), None).expect("submit");
-	while let Some(event) = sub.recv_timeout(Duration::from_secs(20)) {
-		if event.to_json()["event"] == "job.progress" {
-			restore();
-			break;
-		}
-	}
-	let result = handle.wait_bounded();
-	if let Err(e) = result {
-		assert_eq!(e.code(), Some("RF-LIB-007"));
-	} else {
-		let copies = cache_disc_files(&env);
-		assert_eq!(copies.len(), 1, "{copies:?}");
+	let (result, _) = run_build(&env);
+	#[cfg(unix)]
+	{
+		assert!(
+			restored.load(Ordering::SeqCst),
+			"the swap happened in the window"
+		);
 		assert_eq!(
-			fs::read(&copies[0]).expect("copy"),
-			big(0),
-			"the sealed copy is the recorded image"
+			fs::read(&env.image).expect("read"),
+			good,
+			"path holds the good file"
 		);
 	}
-	let temp: Vec<_> = cache_disc_files(&env)
-		.into_iter()
-		.filter(|p| p.to_string_lossy().contains("tmp"))
-		.collect();
-	assert!(temp.is_empty(), "temporary files left: {temp:?}");
+	assert_eq!(result.expect_err("refused").code(), Some("RF-LIB-007"));
+	assert_eq!(env.engine.builds_started.load(Ordering::SeqCst), 0);
+	assert_eq!(state(&env), GameState::Imported);
+	let left = cache_disc_files(&env);
+	assert!(left.is_empty(), "nothing adopted or left behind: {left:?}");
 }
 
 /// The CHD bytes are hashed (in the private copy) before they are exported, even when the
@@ -705,16 +722,49 @@ fn a_chd_is_verified_before_it_is_exported() {
 	assert!(hashing < copying, "{messages:?}");
 }
 
+/// The build is cancelled while the CHD is being staged: the hook holds the job after the
+/// private copy was created, the test cancels, and the copy loop must stop and remove it.
 #[test]
 fn a_cancelled_chd_build_leaves_no_temporary_file() {
-	let env = env_with(true, None, Some(&game_iso(0)));
+	let (reached_tx, reached_rx) = std::sync::mpsc::channel::<PathBuf>();
+	let (proceed_tx, proceed_rx) = std::sync::mpsc::channel::<()>();
+	let reached_tx = Mutex::new(reached_tx);
+	let proceed_rx = Mutex::new(proceed_rx);
+	let copy_finished = Arc::new(AtomicBool::new(false));
+	let copied = Arc::clone(&copy_finished);
+	let hook: ChdHook = Arc::new(move |stage, original| {
+		if stage == ChdStage::Copied {
+			copied.store(true, Ordering::SeqCst);
+		}
+		if stage == ChdStage::Opened {
+			reached_tx
+				.lock()
+				.expect("sender")
+				.send(original.to_owned())
+				.expect("signal");
+			let _ = proceed_rx
+				.lock()
+				.expect("receiver")
+				.recv_timeout(Duration::from_secs(30));
+		}
+	});
+	let env = env_hooked(true, None, Some(&game_iso(0)), Some(hook));
 	let handle = env.core.build(&game(&env), None).expect("submit");
+	reached_rx
+		.recv_timeout(Duration::from_secs(30))
+		.expect("the job reached staging");
+	let during: Vec<_> = cache_disc_files(&env);
+	assert_eq!(during.len(), 1, "the private copy exists: {during:?}");
 	let _ = handle.cancel();
-	let _ = handle.wait_bounded();
-	let left: Vec<_> = cache_disc_files(&env)
-		.into_iter()
-		.filter(|p| p.to_string_lossy().contains("tmp"))
-		.collect();
+	proceed_tx.send(()).expect("resume");
+	let err = handle.wait_bounded().expect_err("cancelled");
+	assert!(matches!(err, reforge_core::CoreError::Cancelled), "{err:?}");
+	assert!(
+		!copy_finished.load(Ordering::SeqCst),
+		"the copy stopped instead of finishing"
+	);
+	assert_eq!(env.engine.builds_started.load(Ordering::SeqCst), 0);
+	let left = cache_disc_files(&env);
 	assert!(left.is_empty(), "temporary files left: {left:?}");
 }
 

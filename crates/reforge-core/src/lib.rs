@@ -42,6 +42,8 @@ pub use atomic::{
 	FileOps, RealFileOps, STALE_TEMP_AGE, cleanup_stale_temps, write_atomic, write_atomic_with,
 };
 pub use build::{BuildManifest, ManifestEngine, ManifestStage};
+#[cfg(feature = "test-support")]
+pub use build::{ChdHook, ChdStage};
 pub use bus::{DEFAULT_BLOCK_TIMEOUT, DEFAULT_CAPACITY, EventBus, PROGRESS_INTERVAL, Subscription};
 pub use compat::{CompatLevel, CompatLevelError};
 pub use core::{Core, CoreDeps, CoreOptions, OpenReport};

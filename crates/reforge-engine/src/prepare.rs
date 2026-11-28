@@ -289,6 +289,16 @@ fn next_word_has_separator(chars: &[char], from: usize) -> bool {
 		.any(|c| matches!(c, '/' | '\\'))
 }
 
+/// Whether the text after a single leading backslash is a root-relative Windows path
+/// (`\Data\x`): a first component of at least two name characters, then a second backslash
+/// and one more name character. The two-character minimum keeps text escapes such as `\n`,
+/// `\n\t` and `\r\n` from matching; a path with a one-letter first component stays a residual.
+fn is_root_relative(rest: &[char]) -> bool {
+	let name = |c: &char| c.is_alphanumeric() || matches!(c, '.' | '_' | '-' | '~');
+	let len = rest.iter().take_while(|c| name(c)).count();
+	len >= 2 && rest.get(len) == Some(&'\\') && rest.get(len + 1).is_some_and(name)
+}
+
 fn path_kind(s: &[char]) -> Option<PathKind> {
 	if starts_with_ci(s, "file://") {
 		return Some(PathKind::Unix);
@@ -296,6 +306,7 @@ fn path_kind(s: &[char]) -> Option<PathKind> {
 	match s {
 		[d, ':', '\\' | '/', ..] if d.is_ascii_alphabetic() => Some(PathKind::Windows),
 		['\\', '\\', ..] => Some(PathKind::Windows),
+		['\\', rest @ ..] if is_root_relative(rest) => Some(PathKind::Windows),
 		['/', c, ..] if c.is_alphanumeric() || matches!(c, '.' | '_' | '-' | '~') => {
 			Some(PathKind::Unix)
 		}
@@ -727,6 +738,30 @@ mod tests {
 		let url = scrub_absolute_paths("see https://example.org/a/b and HTTP://h/x");
 		assert_eq!(url, "see https://example.org/a/b and HTTP://h/x");
 		assert!(scrub_absolute_paths("file:///home/alice/x.part: err").ends_with(": err"));
+	}
+
+	#[test]
+	fn scrubber_catches_root_relative_windows_paths() {
+		let cases = [
+			(r"\Data\alice\x", "<path>"),
+			(r"open \Data\alice\x.part: denied", "open <path>: denied"),
+			(r"(\Data\alice\x) denied", "(<path>) denied"),
+			(r"see '\Data\alice\x'", "see '<path>'"),
+			(r"at:\Data\alice\x", "at:<path>"),
+		];
+		for (input, expected) in cases {
+			assert_eq!(scrub_absolute_paths(input), expected, "{input}");
+		}
+		for kept in [
+			r"line one\nline two",
+			r"tab\tsep \n\t end",
+			r"a\nb",
+			r"\n",
+			r"word\Data\x",
+			r"\Data alone",
+		] {
+			assert_eq!(scrub_absolute_paths(kept), kept, "{kept}");
+		}
 	}
 
 	#[test]

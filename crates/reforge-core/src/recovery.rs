@@ -1,0 +1,363 @@
+//! Recovery of `library.json` (SDD-040 section 5.1).
+//!
+//! The per-game `identity.json` files are authoritative. A corrupt index is replaced, in
+//! this order, by its `.bak` previous generation or by an index rebuilt from the identity
+//! files. The bad file is always moved aside, never deleted, and nothing under a game folder
+//! is touched. An index written by a newer version is refused, not rebuilt.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use reforge_disc::GameId;
+
+use crate::atomic::write_atomic;
+use crate::compat::CompatLevel;
+use crate::error::{CoreError, ErrorCode};
+use crate::library::LibraryStore;
+use crate::locks::LockName;
+use crate::records::{
+	IdentityRecord, LibraryEntry, LibraryFile, RECORD_POLICY, RECORD_SCHEMA_VERSION,
+};
+use crate::schema::{Extra, read_version, read_versioned, write_versioned};
+use crate::state::GameState;
+use crate::time::utc_now;
+
+/// What [`LibraryStore::recover_index`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RecoveryOutcome {
+	/// The index was readable, or absent with nothing to rebuild from.
+	NotNeeded,
+	/// The previous generation replaced the corrupt index.
+	RestoredFromBackup,
+	/// The index was rebuilt from identity files. Entries get an empty `image_path`
+	/// (the path is not part of `identity.json`) until the user adds the image again;
+	/// `skipped` counts game folders whose identity file could not be used.
+	Rebuilt { entries: usize, skipped: usize },
+}
+
+impl LibraryStore {
+	/// Repairs a corrupt index and reports what it did.
+	///
+	/// # Errors
+	/// `RF-LIB-003` when the index is newer than supported (left untouched); `RF-IO-*` when
+	/// the repair cannot be written.
+	pub fn recover_index(&self) -> Result<RecoveryOutcome, CoreError> {
+		let path = self.layout.library_path();
+		match self.load_index() {
+			Ok(_) => return Ok(RecoveryOutcome::NotNeeded),
+			Err(e) if !is_corruption(&e) => return Err(e),
+			Err(e) => {
+				if read_version(&path).is_ok_and(|v| v > RECORD_SCHEMA_VERSION) {
+					return Err(e);
+				}
+			}
+		}
+
+		let _library = self.locks.acquire(&LockName::Library)?;
+		// Another process may have repaired it while this one waited for the lock.
+		if self.load_index().is_ok() {
+			return Ok(RecoveryOutcome::NotNeeded);
+		}
+
+		move_aside(&path)?;
+		let backup = path.with_file_name("library.json.bak");
+		if let Ok(bytes) = fs::read(&backup)
+			&& serde_json::from_slice::<serde_json::Value>(&bytes).is_ok()
+		{
+			write_atomic(&path, &bytes)?;
+			if self.load_index().is_ok() {
+				return Ok(RecoveryOutcome::RestoredFromBackup);
+			}
+			move_aside(&path)?;
+		}
+
+		let (index, skipped) = self.rebuild_from_identities()?;
+		let entries = index.games.len();
+		write_versioned(&path, &index, &RECORD_POLICY)?;
+		Ok(RecoveryOutcome::Rebuilt { entries, skipped })
+	}
+
+	fn rebuild_from_identities(&self) -> Result<(LibraryFile, usize), CoreError> {
+		let mut index = LibraryFile::empty(utc_now());
+		let mut skipped = 0;
+		let dirs = match fs::read_dir(self.layout.games_dir()) {
+			Ok(d) => d,
+			Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((index, 0)),
+			Err(e) => return Err(CoreError::from_io(&e, "scan games directory")),
+		};
+		for dir in dirs.flatten() {
+			if !dir.file_type().is_ok_and(|t| t.is_dir()) {
+				continue;
+			}
+			let name = dir.file_name().to_string_lossy().into_owned();
+			let Ok(id) = name.parse::<GameId>() else {
+				skipped += 1;
+				continue;
+			};
+			let identity_path = self.layout.identity_path(&id);
+			// A folder without identity.json is user data of a removed game, not a game.
+			if !identity_path.exists() {
+				continue;
+			}
+			let identity: Result<IdentityRecord, CoreError> =
+				read_versioned(&identity_path, &RECORD_POLICY);
+			match identity {
+				Ok(record) if record.game_id == id.as_str() => {
+					index.games.push(entry_from(&record)?);
+				}
+				_ => skipped += 1,
+			}
+		}
+		index.games.sort_by(|a, b| a.game_id.cmp(&b.game_id));
+		Ok((index, skipped))
+	}
+}
+
+fn entry_from(record: &IdentityRecord) -> Result<LibraryEntry, CoreError> {
+	Ok(LibraryEntry {
+		game_id: record.game_id.clone(),
+		title: None,
+		image_path: String::new(),
+		image_sha256: record.image.sha256.clone(),
+		image_format: record.image.format.clone(),
+		added_at: record.identified_at.clone(),
+		state: GameState::Imported,
+		base_state: None,
+		last_error: None,
+		latest_build_id: None,
+		compat_level: CompatLevel::new(1).map_err(|_| {
+			CoreError::library(ErrorCode::LIB_STORED_FILE, "internal compatibility level")
+		})?,
+		last_played_at: None,
+		extra: Extra::new(),
+	})
+}
+
+/// The corrupt-file case of `RF-LIB-003`, as opposed to I/O errors.
+fn is_corruption(err: &CoreError) -> bool {
+	err.body()
+		.is_some_and(|b| b.code == ErrorCode::LIB_STORED_FILE)
+}
+
+/// Renames `path` to `<name>.corrupt-<UTC>`, adding a counter when that name is taken.
+fn move_aside(path: &Path) -> Result<PathBuf, CoreError> {
+	if !path.exists() {
+		return Ok(path.to_path_buf());
+	}
+	let stamp: String = utc_now()
+		.chars()
+		.filter(|c| !matches!(c, '-' | ':'))
+		.collect();
+	let name = path
+		.file_name()
+		.map(|n| n.to_string_lossy().into_owned())
+		.unwrap_or_default();
+	let mut target = path.with_file_name(format!("{name}.corrupt-{stamp}"));
+	let mut n = 1;
+	while target.exists() {
+		target = path.with_file_name(format!("{name}.corrupt-{stamp}-{n}"));
+		n += 1;
+	}
+	fs::rename(path, &target).map_err(|e| CoreError::from_io(&e, "move aside corrupt file"))?;
+	Ok(target)
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::HasErrorCode;
+	use crate::layout::DataDirLayout;
+	use crate::records::{BootExecutable, ImageInfo};
+	use std::time::Duration;
+
+	const SHA_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+	const SHA_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+	fn identity(game: &str, sha: &str) -> IdentityRecord {
+		IdentityRecord {
+			schema_version: 1,
+			game_id: game.to_owned(),
+			region: "PAL".to_owned(),
+			disc_version: None,
+			media: "dvd".to_owned(),
+			boot_executable: BootExecutable {
+				name: "X".to_owned(),
+				size_bytes: 1,
+			},
+			video_mode: None,
+			image: ImageInfo {
+				format: "iso".to_owned(),
+				size_bytes: 1,
+				sha256: sha.to_owned(),
+			},
+			identified_at: "2026-11-28T12:00:00Z".to_owned(),
+			tool_version: "0.1.0".to_owned(),
+			serial_raw: None,
+			volume_id: None,
+			extra: Extra::new(),
+		}
+	}
+
+	fn setup() -> (tempfile::TempDir, DataDirLayout, LibraryStore) {
+		let dir = tempfile::tempdir().expect("tempdir");
+		let layout = DataDirLayout::new(dir.path());
+		layout.ensure_dirs().expect("layout");
+		let store = LibraryStore::open(&layout)
+			.expect("open")
+			.with_lock_timeout(Duration::from_millis(200));
+		(dir, layout, store)
+	}
+
+	fn names(dir: &Path) -> Vec<String> {
+		let mut v: Vec<String> = fs::read_dir(dir)
+			.expect("dir")
+			.map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
+			.collect();
+		v.sort();
+		v
+	}
+
+	fn two_games(store: &LibraryStore) {
+		store
+			.add(&identity("SLUS-21672", SHA_A), "/x/a.iso")
+			.expect("add");
+		store
+			.add(&identity("SCUS-97481", SHA_B), "/x/b.iso")
+			.expect("add");
+	}
+
+	#[test]
+	fn a_healthy_or_missing_index_needs_no_recovery() {
+		let (_dir, _layout, store) = setup();
+		assert_eq!(
+			store.recover_index().expect("missing"),
+			RecoveryOutcome::NotNeeded
+		);
+		two_games(&store);
+		assert_eq!(
+			store.recover_index().expect("healthy"),
+			RecoveryOutcome::NotNeeded
+		);
+	}
+
+	#[test]
+	fn a_corrupt_index_is_restored_from_the_backup() {
+		let (_dir, layout, store) = setup();
+		two_games(&store);
+		fs::write(layout.library_path(), b"{ not json").expect("corrupt");
+		assert_eq!(
+			store.recover_index().expect("recover"),
+			RecoveryOutcome::RestoredFromBackup
+		);
+		assert_eq!(store.list().expect("list").len(), 1);
+		assert_eq!(store.list().expect("list")[0].game_id, "SLUS-21672");
+		let aside: Vec<String> = names(layout.root())
+			.into_iter()
+			.filter(|n| n.starts_with("library.json.corrupt-"))
+			.collect();
+		assert_eq!(aside.len(), 1);
+		assert_eq!(
+			fs::read(layout.root().join(&aside[0])).expect("read"),
+			b"{ not json"
+		);
+	}
+
+	#[test]
+	fn corrupt_index_and_backup_rebuild_from_identities() {
+		let (_dir, layout, store) = setup();
+		two_games(&store);
+		let before = store.list().expect("list");
+		fs::write(layout.library_path(), b"garbage").expect("corrupt");
+		fs::write(layout.root().join("library.json.bak"), b"also garbage").expect("corrupt bak");
+		let saves = layout
+			.saves_dir(&GameId::new("SLUS-21672").expect("id"))
+			.join("mc0.ps2");
+		fs::write(&saves, b"save").expect("save");
+
+		assert_eq!(
+			store.recover_index().expect("recover"),
+			RecoveryOutcome::Rebuilt {
+				entries: 2,
+				skipped: 0
+			}
+		);
+		let after = store.list().expect("list");
+		assert_eq!(after.len(), 2);
+		for (a, b) in after.iter().zip(&before) {
+			assert_eq!(a.game_id, b.game_id);
+			assert_eq!(a.image_sha256, b.image_sha256);
+			assert_eq!(a.image_format, b.image_format);
+			assert_eq!(a.state, GameState::Imported);
+			assert_eq!(
+				a.image_path, "",
+				"the path cannot be recovered and is marked missing"
+			);
+		}
+		assert_eq!(fs::read(&saves).expect("save"), b"save");
+		assert!(
+			names(layout.root())
+				.iter()
+				.any(|n| n.starts_with("library.json.corrupt-"))
+		);
+	}
+
+	#[test]
+	fn a_rebuilt_entry_is_relocated_when_the_image_is_added_again() {
+		let (_dir, layout, store) = setup();
+		two_games(&store);
+		fs::write(layout.library_path(), b"x").expect("corrupt");
+		fs::remove_file(layout.root().join("library.json.bak")).expect("rm bak");
+		store.recover_index().expect("recover");
+		let outcome = store
+			.add(&identity("SLUS-21672", SHA_A), "/new/a.iso")
+			.expect("re-add");
+		assert!(matches!(outcome, crate::AddOutcome::Relocated(_)));
+	}
+
+	#[test]
+	fn unusable_identity_files_are_skipped_and_counted() {
+		let (_dir, layout, store) = setup();
+		two_games(&store);
+		fs::write(layout.library_path(), b"x").expect("corrupt");
+		fs::remove_file(layout.root().join("library.json.bak")).expect("rm bak");
+		fs::write(
+			layout.identity_path(&GameId::new("SCUS-97481").expect("id")),
+			b"nope",
+		)
+		.expect("break");
+		fs::create_dir(layout.games_dir().join("not-a-game")).expect("stray dir");
+		assert_eq!(
+			store.recover_index().expect("recover"),
+			RecoveryOutcome::Rebuilt {
+				entries: 1,
+				skipped: 2
+			}
+		);
+	}
+
+	#[test]
+	fn a_newer_index_is_refused_not_rebuilt() {
+		let (_dir, layout, store) = setup();
+		two_games(&store);
+		let newer = fs::read_to_string(layout.library_path())
+			.expect("read")
+			.replace("\"schema_version\": 1", "\"schema_version\": 7");
+		fs::write(layout.library_path(), &newer).expect("write");
+		let err = store.recover_index().expect_err("refused");
+		assert_eq!(err.code(), Some("RF-LIB-003"));
+		assert_eq!(
+			fs::read_to_string(layout.library_path()).expect("read"),
+			newer
+		);
+		assert!(!names(layout.root()).iter().any(|n| n.contains("corrupt")));
+	}
+
+	#[test]
+	fn open_repairs_a_corrupt_index() {
+		let (_dir, layout, store) = setup();
+		two_games(&store);
+		fs::write(layout.library_path(), b"{").expect("corrupt");
+		let reopened = LibraryStore::open(&layout).expect("open repairs");
+		assert_eq!(reopened.list().expect("list").len(), 1);
+	}
+}

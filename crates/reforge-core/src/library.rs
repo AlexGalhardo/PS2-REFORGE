@@ -51,20 +51,23 @@ pub struct RemoveReport {
 /// Reads and writes the library of one data directory.
 #[derive(Debug, Clone)]
 pub struct LibraryStore {
-	layout: DataDirLayout,
-	locks: LockManager,
+	pub(crate) layout: DataDirLayout,
+	pub(crate) locks: LockManager,
 }
 
 impl LibraryStore {
-	/// Opens the store; nothing is written until the first change.
+	/// Opens the store and repairs a corrupt index (see [`LibraryStore::recover_index`]).
 	///
 	/// # Errors
-	/// Currently never fails; kept fallible because opening will validate the index.
+	/// `RF-LIB-003` when the index was written by a newer version; `RF-IO-*` when it cannot
+	/// be read or repaired.
 	pub fn open(layout: &DataDirLayout) -> Result<Self, CoreError> {
-		Ok(Self {
+		let store = Self {
 			layout: layout.clone(),
 			locks: LockManager::new(layout),
-		})
+		};
+		store.recover_index()?;
+		Ok(store)
 	}
 
 	/// The same store with another lock timeout, for callers that must not wait.
@@ -202,7 +205,7 @@ impl LibraryStore {
 		Ok(report)
 	}
 
-	fn load_index(&self) -> Result<LibraryFile, CoreError> {
+	pub(crate) fn load_index(&self) -> Result<LibraryFile, CoreError> {
 		let path = self.layout.library_path();
 		if !path.exists() {
 			return Ok(LibraryFile::empty(utc_now()));

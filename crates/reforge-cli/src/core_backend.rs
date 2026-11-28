@@ -61,6 +61,37 @@ fn game_id(raw: &str) -> Result<GameId, BackendError> {
 	})
 }
 
+/// Forwards events and, right after `job.started`, adds one `job.log` warning (SDD-000 event
+/// table) so that the stream still starts with `job.started` and the note carries its job id.
+struct NoteSink<'a> {
+	inner: &'a mut dyn EventSink,
+	note: Option<String>,
+}
+
+impl EventSink for NoteSink<'_> {
+	fn event(&mut self, event: &Value) {
+		self.inner.event(event);
+		if event["event"] == "job.started"
+			&& let Some(message) = self.note.take()
+		{
+			let mut log = event.clone();
+			log["event"] = Value::from("job.log");
+			if let Some(map) = log.as_object_mut() {
+				map.retain(|k, _| {
+					matches!(
+						k.as_str(),
+						"event" | "schema_version" | "ts" | "job_id" | "game_id"
+					)
+				});
+				map.insert("level".to_owned(), Value::from("warn"));
+				map.insert("message".to_owned(), Value::from(message));
+				map.insert("source".to_owned(), Value::from("reforge"));
+			}
+			self.inner.event(&log);
+		}
+	}
+}
+
 /// The application behind the command line.
 pub struct CoreBackend {
 	core: Core,
@@ -137,9 +168,14 @@ impl CoreBackend {
 		Self::stream(handle, &events, sink)
 	}
 
-	fn game_ref(arg: &str) -> GameRef {
-		arg.parse::<GameId>()
-			.map_or_else(|_| GameRef::Path(PathBuf::from(arg)), GameRef::Id)
+	/// SDD-050 section 4.3: an existing file is an image; otherwise a `GameId`-shaped argument is
+	/// a game. The flag is true when both readings were possible and the file won.
+	fn game_ref(arg: &str) -> (GameRef, bool) {
+		match arg.parse::<GameId>() {
+			Ok(_) if Path::new(arg).is_file() => (GameRef::Path(PathBuf::from(arg)), true),
+			Ok(id) => (GameRef::Id(id), false),
+			Err(_) => (GameRef::Path(PathBuf::from(arg)), false),
+		}
 	}
 
 	/// Silently admits an image the user named to `analyze`, as SDD-050 section 6.2 asks.
@@ -276,7 +312,16 @@ impl Backend for CoreBackend {
 	}
 
 	fn analyze(&self, target: &str, sink: &mut dyn EventSink) -> Result<(), BackendError> {
-		let game = Self::game_ref(target);
+		let (game, ambiguous) = Self::game_ref(target);
+		let mut sink = NoteSink {
+			inner: sink,
+			note: ambiguous.then(|| {
+				format!(
+					"'{target}' is both a GameId and an existing file; using the file as an image 					 (rename or move the file to name the game)"
+				)
+			}),
+		};
+		let sink = &mut sink;
 		if let GameRef::Path(path) = &game
 			&& let Err(e) = self.core.resolve_game(&game)
 		{

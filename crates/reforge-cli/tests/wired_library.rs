@@ -186,3 +186,79 @@ fn analyze_of_an_image_path_admits_it_to_the_library() {
 	assert_eq!(lines(&listing)[0]["data"]["games"][0]["game_id"], GAME);
 	assert_eq!(fs::read(&image).expect("read"), before);
 }
+
+impl Rig {
+	fn reforge_in(&self, cwd: &Path, args: &[&str]) -> Output {
+		Command::new(env!("CARGO_BIN_EXE_reforge"))
+			.current_dir(cwd)
+			.arg("--data-dir")
+			.arg(self.data())
+			.args(args)
+			.env_remove("REFORGE_DATA_DIR")
+			.env_remove("REFORGE_OFFLINE")
+			.env_remove("REFORGE_LOG")
+			.output()
+			.expect("spawn reforge")
+	}
+}
+
+/// SDD-050 section 4.3 and section 10 "Argument resolution": a file named like a `GameId` wins,
+/// and the output says so.
+#[test]
+fn a_file_named_like_a_game_id_wins_and_the_output_says_so() {
+	let rig = Rig::new();
+	let image = rig.image("game.iso", &iso::game_iso());
+	let added = rig.reforge(&["library", "add", path_str(&image)]);
+	assert_eq!(added.status.code(), Some(0), "{}", stderr(&added));
+
+	let cwd = tempfile::tempdir().expect("cwd");
+	fs::write(cwd.path().join(GAME), iso::game_iso()).expect("file named like the id");
+
+	let human = rig.reforge_in(cwd.path(), &["analyze", GAME]);
+	let note = stderr(&human);
+	assert!(
+		note.contains("existing file") && note.contains(GAME),
+		"human mode must state the interpretation on stderr: {note}"
+	);
+
+	let json = rig.reforge_in(cwd.path(), &["--json", "analyze", GAME]);
+	let events = lines(&json);
+	assert_eq!(events[0]["event"], "job.started");
+	let log = events
+		.iter()
+		.find(|e| e["event"] == "job.log")
+		.expect("a job.log event states the interpretation");
+	assert_eq!(log["level"], "warn");
+	assert_eq!(log["source"], "reforge");
+	assert_eq!(log["job_id"], events[0]["job_id"]);
+	assert!(
+		log["message"]
+			.as_str()
+			.expect("message")
+			.contains("existing file")
+	);
+
+	// Without such a file the argument is a game and nothing is said.
+	let empty = tempfile::tempdir().expect("cwd");
+	let plain = rig.reforge_in(empty.path(), &["--json", "analyze", GAME]);
+	assert!(lines(&plain).iter().all(|e| e["event"] != "job.log"));
+}
+
+#[test]
+fn a_non_image_file_named_like_a_game_id_is_read_as_the_file() {
+	let rig = Rig::new();
+	let image = rig.image("game.iso", &iso::game_iso());
+	let added = rig.reforge(&["library", "add", path_str(&image)]);
+	assert_eq!(added.status.code(), Some(0), "{}", stderr(&added));
+
+	let cwd = tempfile::tempdir().expect("cwd");
+	fs::write(cwd.path().join(GAME), b"not a disc").expect("file");
+	let out = rig.reforge_in(cwd.path(), &["--json", "analyze", GAME]);
+	let code = lines(&out).last().expect("output")["error"]["code"]
+		.as_str()
+		.map(str::to_owned);
+	assert!(
+		code.as_deref().is_some_and(|c| c.starts_with("RF-DISC-")),
+		"the file, not the library game, must be read: {code:?}"
+	);
+}

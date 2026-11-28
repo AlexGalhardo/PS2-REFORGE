@@ -64,10 +64,12 @@ pub use layout::DataDirLayout;
 pub use library::{AddOutcome, LibraryStore, RemoveReport, RemoveScope};
 pub use locks::{DEFAULT_LOCK_TIMEOUT, LockGuard, LockManager, LockName};
 pub use patches::{
-	EnabledFile, EnabledSet, MAX_CANDIDATES, MAX_INDEX_BYTES, MAX_LINE_BYTES, MAX_LOOKUP_BYTES,
+	Candidate, EnabledFile, EnabledSet, LookupDisclosure, LookupLimits, LookupOutcome,
+	LookupRequest, MAX_CANDIDATES, MAX_INDEX_BYTES, MAX_LINE_BYTES, MAX_LOOKUP_BYTES,
 	MAX_PATCH_BYTES, MAX_PATCH_LINES, MAX_PATCHES_PER_GAME, MAX_STORED_BYTES, NewPatch,
-	PatchListing, PatchRejection, PatchStatus, PatchView, PatchesApi, RejectReason,
-	validate_patch_bytes, validate_patch_name, validate_patch_text,
+	PatchListing, PatchProvider, PatchRejection, PatchStatus, PatchView, PatchesApi, ProviderError,
+	RejectReason, RejectedCandidate, validate_patch_bytes, validate_patch_name,
+	validate_patch_text,
 };
 pub use process::{ProcessOps, SystemProcessOps};
 pub use records::{BootExecutable, IdentityRecord, ImageInfo, LibraryEntry, LibraryFile};

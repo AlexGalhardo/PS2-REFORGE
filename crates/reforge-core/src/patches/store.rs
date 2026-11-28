@@ -182,7 +182,7 @@ impl PatchesApi<'_> {
 }
 
 /// True when an entry of `dir` is `key` in any case, or a leftover of it such as `key.bak`.
-fn directory_has_name(dir: &Path, key: &str) -> Result<bool, CoreError> {
+pub(crate) fn directory_has_name(dir: &Path, key: &str) -> Result<bool, CoreError> {
 	let entries = match fs::read_dir(dir) {
 		Ok(entries) => entries,
 		Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),

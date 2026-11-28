@@ -44,10 +44,19 @@ pub(crate) fn identity(game: &str, disc_version: Option<&str>) -> IdentityRecord
 
 /// A core over a temporary data directory that holds game `SLUS-21672` at disc version 1.00.
 pub(crate) fn env() -> Env {
+	env_with(false)
+}
+
+/// Like [`env`] with `--offline` set.
+pub(crate) fn env_offline() -> Env {
+	env_with(true)
+}
+
+fn env_with(offline: bool) -> Env {
 	let dir = tempfile::tempdir().expect("tempdir");
 	let core = Core::open(CoreOptions {
 		data_dir: dir.path().join("data"),
-		offline: false,
+		offline,
 	})
 	.expect("open");
 	let id = GameId::new("SLUS-21672").expect("id");

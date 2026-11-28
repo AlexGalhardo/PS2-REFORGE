@@ -9,6 +9,7 @@
 mod export;
 mod index;
 mod limits;
+mod lookup;
 mod name;
 mod set;
 mod source;
@@ -27,6 +28,10 @@ use crate::core::Services;
 pub use limits::{
 	MAX_CANDIDATES, MAX_INDEX_BYTES, MAX_LINE_BYTES, MAX_LOOKUP_BYTES, MAX_PATCH_BYTES,
 	MAX_PATCH_LINES, MAX_PATCHES_PER_GAME, MAX_STORED_BYTES,
+};
+pub use lookup::{
+	Candidate, LookupDisclosure, LookupLimits, LookupOutcome, LookupRequest, PatchProvider,
+	ProviderError, RejectedCandidate,
 };
 pub use name::validate_patch_name;
 pub use validate::{validate_patch_bytes, validate_patch_text};

@@ -6,6 +6,8 @@ pub mod app;
 pub mod fake_backend;
 pub mod fake_engine;
 mod fixtures;
+pub mod flow;
+pub mod pad_rig;
 pub use fixtures::entry;
 
 use i_slint_backend_testing::{AccessibleRole, ElementHandle};

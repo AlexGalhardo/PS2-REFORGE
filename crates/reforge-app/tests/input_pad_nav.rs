@@ -10,68 +10,17 @@
 mod common;
 
 use std::collections::BTreeSet;
-use std::rc::Rc;
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
 
-use common::app::App;
 use common::fake_engine::RunScript;
+use common::pad_rig::rig;
 use reforge_app::input::action::PadButton;
 use reforge_app::input::device::DeviceKind;
-use reforge_app::input::pad::{FakePad, FakePadHandle, PadEvent};
-use reforge_app::input::repeat::ManualClock;
+use reforge_app::input::pad::PadEvent;
 use reforge_app::router::focus_name;
 use reforge_app::ui::{ActiveDevice, Route};
 use slint::ComponentHandle;
 use slint::platform::WindowEvent;
-
-struct Rig {
-	app: App,
-	pad: FakePadHandle,
-	clock: Rc<ManualClock>,
-}
-
-fn rig(games: u32) -> Rig {
-	let app = App::new(true, false);
-	for i in 0..games {
-		app.add(&format!("SLUS_001.{i:02}"), &format!("g{i}.iso"));
-	}
-	app.ui().set_focus_content(app.ui().get_focus_content() + 1);
-	app.settle();
-	let (fake, pad) = FakePad::new();
-	let clock = Rc::new(ManualClock::new());
-	app.ctl
-		.attach_pad_with_clock(Box::new(fake), Box::new(Rc::clone(&clock)));
-	Rig { app, pad, clock }
-}
-
-impl Rig {
-	/// Waits until the polling thread took every pushed event, then applies them.
-	fn deliver(&self) {
-		let deadline = Instant::now() + Duration::from_secs(5);
-		while self.pad.pending() > 0 && Instant::now() < deadline {
-			std::thread::sleep(Duration::from_millis(5));
-		}
-		assert_eq!(self.pad.pending(), 0, "the polling thread took the events");
-		// One more poll interval so the queue holds them, then apply.
-		std::thread::sleep(Duration::from_millis(30));
-		self.app.settle();
-		self.app.settle();
-	}
-
-	fn tap(&self, button: PadButton) {
-		self.pad.tap(1, button);
-		self.deliver();
-	}
-
-	fn connect(&self) {
-		self.pad.push(PadEvent::Connected {
-			id: 1,
-			name: "Fake Pad".into(),
-		});
-		self.deliver();
-	}
-}
 
 #[test]
 fn pad_events_navigate_the_library_exactly_as_keys_do() {

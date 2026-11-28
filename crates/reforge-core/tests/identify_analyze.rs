@@ -271,6 +271,29 @@ fn analyze_refuses_to_replace_a_newer_analysis_file() {
 }
 
 #[test]
+fn analyze_regenerates_a_corrupt_or_current_version_analysis_file() {
+	let env = default_env();
+	finish(env.core.library_add(&env.image).expect("add"));
+	let id = GameId::new("SLUS-21672").expect("id");
+	let path = env.core.layout().analysis_path(&id);
+	let cases: [&[u8]; 4] = [
+		br#"{"schema_version":"seven","game_id":"SLUS-21672"}"#,
+		br#"{"game_id":"SLUS-21672"}"#,
+		b"not json at all",
+		br#"{"schema_version":1,"game_id":"stale"}"#,
+	];
+	for planted in cases {
+		fs::write(&path, planted).expect("plant");
+		finish(env.core.analyze(&GameRef::Id(id.clone())).expect("submit"));
+		let stored: Value =
+			serde_json::from_slice(&fs::read(&path).expect("read")).expect("valid JSON");
+		assert_eq!(stored["schema_version"], 1, "{planted:?}");
+		assert_eq!(stored["game_id"], "SLUS-21672", "{planted:?}");
+		assert!(stored.get("evidence").is_some(), "{planted:?}");
+	}
+}
+
+#[test]
 fn analyze_refuses_an_image_that_changed_on_disk() {
 	let env = default_env();
 	finish(env.core.library_add(&env.image).expect("add"));

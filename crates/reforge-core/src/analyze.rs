@@ -15,6 +15,7 @@ use crate::compat::CompatLevel;
 use crate::core::{Core, Services};
 use crate::error::{CoreError, ErrorCode, HasErrorCode};
 use crate::identify::{absolute, image_sha256};
+use crate::locks::LockName;
 use crate::records::{LibraryEntry, RECORD_POLICY};
 use crate::scheduler::{JobCtx, JobHandle, Settle};
 use crate::schema::{read_version, write_versioned};
@@ -196,8 +197,12 @@ fn analyze_once(svc: &Services, id: &GameId, ctx: &JobCtx<'_>) -> Result<Value, 
 		document.extend(blocks);
 	}
 	let document = Value::Object(document);
-	refuse_newer_analysis(&analysis_path)?;
-	write_versioned(&analysis_path, &document, &RECORD_POLICY)?;
+	{
+		// The version check and the write are one step for every writer that takes this lock.
+		let _game = svc.lock_manager().acquire(&LockName::Game(id.clone()))?;
+		refuse_newer_analysis(&analysis_path)?;
+		write_versioned(&analysis_path, &document, &RECORD_POLICY)?;
+	}
 
 	if analysis.evidence.satisfied {
 		// C2 is measured evidence of a readable, well-formed boot executable.

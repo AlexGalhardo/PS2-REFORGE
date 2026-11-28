@@ -13,7 +13,7 @@ use reforge_core::{
 	Core, CoreDeps, CoreOptions, DataDirLayout, GameId, GameRef, GameState, HasErrorCode,
 	JobHandle, LockManager, LockName,
 };
-use reforge_disc::test_support::IsoBuilder;
+use reforge_disc::test_support::{ChdWriter, IsoBuilder};
 use serde_json::Value;
 use tempfile::TempDir;
 
@@ -32,19 +32,39 @@ struct Env {
 	id: GameId,
 }
 
+fn game_iso(fill: u8) -> Vec<u8> {
+	game_iso_of(fill, None)
+}
+
+fn game_iso_of(fill: u8, sectors: Option<usize>) -> Vec<u8> {
+	let builder = sectors.map_or_else(IsoBuilder::new, |n| IsoBuilder::new().sector_count(n));
+	builder
+		.boot_bytes(
+			ElfBuilder::new()
+				.exec_segment(0x0010_0000, &[u32::from(fill); 8])
+				.build(),
+		)
+		.build()
+}
+
 fn env(prepared: bool, lock_timeout: Option<Duration>) -> Env {
+	env_with(prepared, lock_timeout, None)
+}
+
+fn env_with(prepared: bool, lock_timeout: Option<Duration>, chd: Option<&[u8]>) -> Env {
 	let dir = tempfile::tempdir().expect("temp dir");
 	let user = dir.path().join("user files");
 	fs::create_dir_all(&user).expect("user dir");
-	let image = user.join("my game.iso");
-	let iso = IsoBuilder::new()
-		.boot_bytes(
-			ElfBuilder::new()
-				.exec_segment(0x0010_0000, &[0; 32])
-				.build(),
-		)
-		.build();
-	fs::write(&image, iso).expect("image");
+	let image = user.join(if chd.is_some() {
+		"my game.chd"
+	} else {
+		"my game.iso"
+	});
+	if let Some(iso) = chd {
+		ChdWriter::new(iso.to_vec()).write_to(&image).expect("chd");
+	} else {
+		fs::write(&image, game_iso(0)).expect("image");
+	}
 	let engine = Arc::new(FakeEngine::new(prepared));
 	let mut deps = CoreDeps::default().with_engine(engine.clone());
 	if let Some(timeout) = lock_timeout {
@@ -461,6 +481,139 @@ fn an_image_swapped_with_the_same_size_and_time_never_becomes_a_private_copy() {
 		left.is_empty(),
 		"nothing was adopted or left behind: {left:?}"
 	);
+}
+
+fn cache_disc_files(env: &Env) -> Vec<PathBuf> {
+	let cache_disc = env.core.layout().cache_dir().join("disc");
+	fs::read_dir(&cache_disc)
+		.map(|d| d.flatten().map(|e| e.path()).collect())
+		.unwrap_or_default()
+}
+
+#[test]
+fn a_chd_with_the_recorded_hash_becomes_a_private_iso_and_leaves_no_temporary_file() {
+	let env = env_with(true, None, Some(&game_iso(0)));
+	run_build(&env).0.expect("build succeeds");
+	let copies = cache_disc_files(&env);
+	assert_eq!(copies.len(), 1, "only the sealed copy remains: {copies:?}");
+	assert_eq!(fs::read(&copies[0]).expect("copy"), game_iso(0));
+}
+
+#[test]
+fn a_chd_swapped_with_the_same_size_and_time_is_refused_and_leaves_nothing() {
+	let env = env_with(true, None, Some(&game_iso(0)));
+	let original = mtime(&env.image);
+	let good = fs::read(&env.image).expect("read");
+	let evil = ChdWriter::new(game_iso(1)).build();
+	assert_eq!(evil.len(), good.len(), "same-size fixture");
+	assert_ne!(evil, good);
+	fs::write(&env.image, evil).expect("swap");
+	fs::File::options()
+		.write(true)
+		.open(&env.image)
+		.expect("open")
+		.set_modified(original)
+		.expect("restore the time");
+
+	let (result, _) = run_build(&env);
+	assert_eq!(result.expect_err("refused").code(), Some("RF-LIB-007"));
+	assert_eq!(env.engine.builds_started.load(Ordering::SeqCst), 0);
+	assert_eq!(state(&env), GameState::Imported);
+	let left = cache_disc_files(&env);
+	assert!(left.is_empty(), "nothing adopted or left behind: {left:?}");
+}
+
+/// The attack of a swap during the build: the evil file is at the path while the build copies
+/// it, and the good file is put back as soon as the copy starts, before any later re-hash.
+#[test]
+fn a_chd_restored_during_the_build_never_seals_the_swapped_bytes() {
+	let big = |fill| game_iso_of(fill, Some(4000));
+	let env = env_with(true, None, Some(&big(0)));
+	let original = mtime(&env.image);
+	let good = fs::read(&env.image).expect("read");
+	let evil = ChdWriter::new(big(1)).build();
+	assert_eq!(evil.len(), good.len(), "same-size fixture");
+	let side = env.image.with_extension("good");
+	let evil_side = env.image.with_extension("evil");
+	fs::write(&side, &good).expect("good copy");
+	for (path, bytes) in [(&side, &good), (&env.image, &evil)] {
+		fs::write(path, bytes).expect("write");
+		fs::File::options()
+			.write(true)
+			.open(path)
+			.expect("open")
+			.set_modified(original)
+			.expect("restore the time");
+	}
+	// The file cannot be moved while a reader has it open on Windows, so the swap is retried
+	// until the copy has closed it, which is the earliest the old check could be bypassed.
+	let restore = || {
+		let deadline = std::time::Instant::now() + Duration::from_secs(20);
+		while fs::rename(&env.image, &evil_side).is_err() {
+			if std::time::Instant::now() > deadline {
+				return;
+			}
+			std::thread::yield_now();
+		}
+		fs::rename(&side, &env.image).expect("put the good file back");
+	};
+
+	let sub = env.core.subscribe();
+	let handle = env.core.build(&game(&env), None).expect("submit");
+	while let Some(event) = sub.recv_timeout(Duration::from_secs(20)) {
+		if event.to_json()["event"] == "job.progress" {
+			restore();
+			break;
+		}
+	}
+	let result = handle.wait();
+	if let Err(e) = result {
+		assert_eq!(e.code(), Some("RF-LIB-007"));
+	} else {
+		let copies = cache_disc_files(&env);
+		assert_eq!(copies.len(), 1, "{copies:?}");
+		assert_eq!(
+			fs::read(&copies[0]).expect("copy"),
+			big(0),
+			"the sealed copy is the recorded image"
+		);
+	}
+	let temp: Vec<_> = cache_disc_files(&env)
+		.into_iter()
+		.filter(|p| p.to_string_lossy().contains("tmp"))
+		.collect();
+	assert!(temp.is_empty(), "temporary files left: {temp:?}");
+}
+
+/// The CHD bytes are hashed (in the private copy) before they are exported, even when the
+/// hash cache already holds the recorded hash.
+#[test]
+fn a_chd_is_verified_before_it_is_exported() {
+	let env = env_with(true, None, Some(&game_iso_of(0, Some(4000))));
+	let (result, events) = run_build(&env);
+	result.expect("build succeeds");
+	let messages: Vec<&str> = events
+		.iter()
+		.filter(|e| e["event"] == "job.progress")
+		.filter_map(|e| e["message"].as_str())
+		.collect();
+	let first = |text: &str| messages.iter().position(|m| *m == text);
+	let hashing = first("hashing the image").expect("the copy is hashed");
+	let copying = first("copying the image").expect("the copy is exported");
+	assert!(hashing < copying, "{messages:?}");
+}
+
+#[test]
+fn a_cancelled_chd_build_leaves_no_temporary_file() {
+	let env = env_with(true, None, Some(&game_iso(0)));
+	let handle = env.core.build(&game(&env), None).expect("submit");
+	let _ = handle.cancel();
+	let _ = handle.wait();
+	let left: Vec<_> = cache_disc_files(&env)
+		.into_iter()
+		.filter(|p| p.to_string_lossy().contains("tmp"))
+		.collect();
+	assert!(left.is_empty(), "temporary files left: {left:?}");
 }
 
 /// The manifest `reforge-engine` writes (its golden file), read by core.

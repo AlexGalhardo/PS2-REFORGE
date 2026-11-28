@@ -6,7 +6,7 @@
 //! across processes (SDD-040 section 9.2).
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{BufWriter, Write};
+use std::io::{BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -134,6 +134,9 @@ fn remove_sealed(path: &Path) -> std::io::Result<()> {
 ///
 /// The user's image is hashed (or found in the hash cache) and compared with the recorded
 /// hash first, so a changed file never becomes the source of a build.
+///
+/// A CHD needs temporary disk space of its own size in `cache/disc` while it is verified and
+/// exported; the temporary file is removed on every path.
 pub(crate) fn private_disc(
 	svc: &Services,
 	entry: &LibraryEntry,
@@ -161,8 +164,18 @@ pub(crate) fn private_disc(
 		return Ok(existing);
 	}
 
+	// A CHD is first copied into a private temporary file and hashed there, so the bytes that
+	// were verified are exactly the bytes that are exported; the user's file is never read
+	// twice. This needs as much temporary disk as the CHD file itself, until the build's copy
+	// is placed.
+	let staged = match image.format() {
+		ImageFormat::Chd => Some(stage_chd(svc, entry, &original, &cache_disc, ctx)?),
+		ImageFormat::Iso => None,
+	};
+	let source = staged.as_ref().map_or(&image, |s| &s.image);
+
 	let temp = cache_disc.join(format!(".{sha256}.iso.tmp-{}", ctx.job_id().as_str()));
-	let exported = write_copy(&image, &temp, ctx);
+	let exported = write_copy(source, &temp, ctx);
 	let report = match exported {
 		Ok(report) => report,
 		Err(e) => {
@@ -170,20 +183,14 @@ pub(crate) fn private_disc(
 			return Err(e);
 		}
 	};
+	drop(staged);
 	// The copy must be of the image that was recorded. The first hash may come from the cache,
 	// which a file swapped with the same size and time would pass, and the file may change
 	// after it. A plain ISO copy hashes like the file, so the hash taken while writing it is
-	// compared. A CHD copy is the logical disc, whose hash is not the file's; the file is
-	// hashed again, without the cache, now that the copy is complete.
+	// compared. A CHD was verified through its private copy above.
 	let unchanged = match image.format() {
 		ImageFormat::Iso => report.sha256.as_str() == entry.image_sha256,
-		ImageFormat::Chd => match hash_image(&image, ctx) {
-			Ok(again) => again == entry.image_sha256,
-			Err(e) => {
-				let _ = fs::remove_file(&temp);
-				return Err(e);
-			}
-		},
+		ImageFormat::Chd => true,
 	};
 	if !unchanged {
 		let _ = fs::remove_file(&temp);
@@ -197,6 +204,68 @@ pub(crate) fn private_disc(
 	})?;
 	seal_read_only(&target).map_err(|e| from_engine(&e))?;
 	PrivateDisc::adopt(&cache_disc, &target, report.sha256.as_str()).map_err(|e| from_engine(&e))
+}
+
+/// A private temporary copy of a CHD, removed when dropped. The image is declared first so its
+/// file handle closes before the file is removed.
+struct StagedChd {
+	image: DiscImage,
+	_file: TempFile,
+}
+
+struct TempFile(PathBuf);
+
+impl Drop for TempFile {
+	fn drop(&mut self) {
+		let _ = fs::remove_file(&self.0);
+	}
+}
+
+/// Copies the CHD at `original` into `cache/disc`, checks that the copy has the recorded hash
+/// and opens it. A different file is refused with `RF-LIB-007` and the cache entry forgotten.
+fn stage_chd(
+	svc: &Services,
+	entry: &LibraryEntry,
+	original: &Path,
+	cache_disc: &Path,
+	ctx: &JobCtx<'_>,
+) -> Result<StagedChd, CoreError> {
+	let path = cache_disc.join(format!(
+		".{}.chd.tmp-{}",
+		entry.image_sha256,
+		ctx.job_id().as_str()
+	));
+	let mut out = OpenOptions::new()
+		.write(true)
+		.create_new(true)
+		.open(&path)
+		.map_err(|e| io_error(&e, "create the private image copy"))?;
+	let file = TempFile(path);
+	let mut input = File::open(original).map_err(|e| io_error(&e, "read the image"))?;
+	let mut buffer = vec![0_u8; 1 << 20];
+	loop {
+		ctx.check_cancelled()?;
+		let n = input
+			.read(&mut buffer)
+			.map_err(|e| io_error(&e, "read the image"))?;
+		if n == 0 {
+			break;
+		}
+		out.write_all(&buffer[..n])
+			.map_err(|e| io_error(&e, "write the private image copy"))?;
+	}
+	out.sync_all()
+		.map_err(|e| io_error(&e, "flush the private image copy"))?;
+	drop(out);
+	let image = DiscImage::open(&file.0, &DiscLimits::default()).map_err(|e| from_disc(&e))?;
+	let matches =
+		image.format() == ImageFormat::Chd && hash_image(&image, ctx)? == entry.image_sha256;
+	if !matches {
+		drop(image);
+		forget_hash(&svc.layout, original);
+		return Err(image_changed());
+	}
+	Ok(StagedChd { image, _file: file })
 }
 
 fn write_copy(

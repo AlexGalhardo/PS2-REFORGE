@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "game_id": "SLUS-21672",
+  "generated_at": "2026-11-28T14:00:00Z",
+  "tool_version": "0.0.0-golden",
+  "disc": {
+    "region": "NTSC-U",
+    "disc_version": "1.00",
+    "media": "dvd"
+  },
+  "build_id": "bld-20261128T120000Z-a1b2c3d4",
+  "engine": {
+    "kind": "native-recomp",
+    "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "toolchain_manifest_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "level": "C1",
+  "levels": [
+    {
+      "level": "C1",
+      "confirmed_at": "2026-11-28T11:00:00Z",
+      "method": "automated",
+      "evidence": {
+        "artifact": "identity.json",
+        "boot_executable_named": true,
+        "image_hash_recorded": true,
+        "region": "NTSC-U",
+        "serial_valid": true
+      },
+      "notes": null
+    }
+  ],
+  "fallback_fraction": null,
+  "fallback_kind": "none",
+  "environment": {
+    "os": "os-fixture",
+    "arch": "arch-fixture",
+    "gpu_class": "not measured",
+    "backend": "not measured"
+  },
+  "frame_time": null,
+  "known_issues": [],
+  "next_steps": [
+    "Run analyze for the current image."
+  ],
+  "first_failing": {
+    "level": "C2",
+    "reason": "analysis.json is missing"
+  },
+  "build_summary": {
+    "outcome": "succeeded",
+    "stages_ok": 6,
+    "stages_total": 6,
+    "duration_ms": 7000,
+    "finished_at": "2026-11-28T12:00:07Z"
+  }
+}

@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "game_id": "SLUS-21672",
+  "generated_at": "2026-11-28T14:00:00Z",
+  "tool_version": "0.0.0-golden",
+  "disc": {
+    "region": "NTSC-U",
+    "disc_version": "1.00",
+    "media": "dvd"
+  },
+  "build_id": "bld-20261128T120000Z-a1b2c3d4",
+  "engine": {
+    "kind": "native-recomp",
+    "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "toolchain_manifest_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "level": "C4",
+  "levels": [
+    {
+      "level": "C1",
+      "confirmed_at": "2026-11-28T11:00:00Z",
+      "method": "automated",
+      "evidence": {
+        "artifact": "identity.json",
+        "boot_executable_named": true,
+        "image_hash_recorded": true,
+        "region": "NTSC-U",
+        "serial_valid": true
+      },
+      "notes": null
+    },
+    {
+      "level": "C2",
+      "confirmed_at": "2026-11-28T11:30:00Z",
+      "method": "automated",
+      "evidence": {
+        "artifact": "analysis.json",
+        "criteria_satisfied": true,
+        "matches_identity": true
+      },
+      "notes": null
+    },
+    {
+      "level": "C3",
+      "confirmed_at": "2026-11-28T12:00:07Z",
+      "method": "automated",
+      "evidence": {
+        "artifact": "build-manifest.json",
+        "executable_recorded": true,
+        "fallback_kind": "none",
+        "outcome": "succeeded",
+        "stages_ok": 6
+      },
+      "notes": null
+    },
+    {
+      "level": "C4",
+      "confirmed_at": "2026-11-28T13:00:00Z",
+      "method": "manual",
+      "evidence": {
+        "aborted": false,
+        "frames_sampled": 120,
+        "non_black_frames": 90
+      },
+      "notes": "menu appears"
+    }
+  ],
+  "fallback_fraction": null,
+  "fallback_kind": "none",
+  "environment": {
+    "os": "os-fixture",
+    "arch": "arch-fixture",
+    "gpu_class": "not measured",
+    "backend": "not measured"
+  },
+  "frame_time": null,
+  "known_issues": [],
+  "next_steps": [
+    "Record menu navigation from an input recording or a tester record."
+  ],
+  "first_failing": {
+    "level": "C5",
+    "reason": "no valid evidence record for C5 (menu navigation from a recording or tester record)"
+  },
+  "analysis_summary": {
+    "total_words": 8,
+    "iop_module_count": 1,
+    "warning_count": 0,
+    "criteria_satisfied": true
+  },
+  "build_summary": {
+    "outcome": "succeeded",
+    "stages_ok": 6,
+    "stages_total": 6,
+    "duration_ms": 7000,
+    "finished_at": "2026-11-28T12:00:07Z"
+  },
+  "run_summaries": [
+    {
+      "started_at": "2026-11-28T12:30:00Z",
+      "duration_ms": 1500,
+      "exit_code": 0
+    }
+  ]
+}

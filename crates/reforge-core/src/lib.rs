@@ -56,8 +56,9 @@ pub use reforge_engine as engine;
 pub use report::{
 	AnalysisFacts, AnalysisSummary, BuildSummary, CompatReport, DiscInfo, Environment,
 	EvidenceKind, EvidenceRead, EvidenceRecord, EvidenceStore, FirstFailing, FrameTime, KnownIssue,
-	LevelEvaluation, LevelRecord, MAX_EVIDENCE_LINE, MAX_EVIDENCE_RECORDS, Method, NewEvidence,
-	REPORT_SCHEMA_VERSION, ReportInput, RunSummary, evaluate_levels, render_markdown,
+	LevelEvaluation, LevelRecord, MAX_EVIDENCE_LINE, MAX_EVIDENCE_RECORDS, MAX_RUN_SUMMARIES,
+	Method, NewEvidence, REPORT_SCHEMA_VERSION, ReportInput, ReportMeta, RunSummary, build_report,
+	evaluate_levels, render_json, render_markdown,
 };
 pub use scheduler::{JobCtx, JobHandle, JobResult, Scheduler};
 pub use schema::{Extra, Migration, SchemaPolicy, read_version, read_versioned, write_versioned};

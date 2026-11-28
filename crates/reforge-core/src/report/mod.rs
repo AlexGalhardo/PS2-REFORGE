@@ -10,6 +10,7 @@ mod cumulative;
 mod evidence;
 mod levels;
 mod markdown;
+mod privacy;
 mod state_map;
 mod types;
 
@@ -20,6 +21,7 @@ pub use evidence::{
 };
 pub use levels::AnalysisFacts;
 pub use markdown::render_markdown;
+pub use privacy::{MAX_RUN_SUMMARIES, ReportMeta, build_report, render_json};
 pub use types::{
 	AnalysisSummary, BuildSummary, CompatReport, DiscInfo, Environment, FirstFailing, FrameTime,
 	KnownIssue, LevelRecord, Method, REPORT_SCHEMA_VERSION, RunSummary,

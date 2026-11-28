@@ -40,6 +40,20 @@ fn record(n: u8, at: &str, evidence: serde_json::Value) -> Result<LevelRecord, S
 	})
 }
 
+/// A short name from a closed alphabet, or `unknown`: engines write these as plain words.
+pub(crate) fn plain_word(text: &str) -> String {
+	let ok = !text.is_empty()
+		&& text.len() <= 32
+		&& text
+			.bytes()
+			.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_'));
+	if ok {
+		text.to_owned()
+	} else {
+		"unknown".to_owned()
+	}
+}
+
 fn is_sha256(text: &str) -> bool {
 	text.len() == 64
 		&& text
@@ -140,7 +154,7 @@ pub(crate) fn measure_build(
 			"outcome": "succeeded",
 			"stages_ok": stages_ok,
 			"executable_recorded": true,
-			"fallback_kind": build.fallback_kind,
+			"fallback_kind": plain_word(&build.fallback_kind),
 		}),
 	)
 }

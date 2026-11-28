@@ -8,6 +8,7 @@
 
 mod limits;
 mod name;
+mod validate;
 
 use std::fmt;
 
@@ -16,6 +17,7 @@ pub use limits::{
 	MAX_PATCH_LINES, MAX_PATCHES_PER_GAME, MAX_STORED_BYTES,
 };
 pub use name::validate_patch_name;
+pub use validate::{validate_patch_bytes, validate_patch_text};
 
 /// Why a patch file, name or text was refused. A closed set: no variant carries content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -31,6 +33,26 @@ pub enum RejectReason {
 	NameExtension,
 	/// The part of the name before the first dot is a Windows device name.
 	NameDevice,
+	/// The file is empty or holds only blank lines.
+	Empty,
+	/// The file is larger than 1 048 576 bytes.
+	TooLarge,
+	/// The file has more than 20 000 lines.
+	TooManyLines,
+	/// A line is longer than 2 048 bytes.
+	LineTooLong,
+	/// The bytes are not UTF-8.
+	NotUtf8,
+	/// A NUL byte.
+	NulByte,
+	/// A control character other than tab, line feed and a carriage return before a line feed.
+	ControlCharacter,
+	/// A bidirectional control character (U+202A to U+202E, U+2066 to U+2069, U+200E, U+200F, U+061C).
+	BidiControl,
+	/// A line or paragraph separator (U+2028, U+2029) or a line break inside a text field.
+	LineBreak,
+	/// A text field longer than its cap.
+	TextTooLong,
 }
 
 impl RejectReason {
@@ -45,6 +67,16 @@ impl RejectReason {
 			Self::NameDots => "the name must not contain two dots in a row",
 			Self::NameExtension => "the name must end in .pnach",
 			Self::NameDevice => "the name must not be a Windows device name",
+			Self::Empty => "the file is empty or has only blank lines",
+			Self::TooLarge => "the file is larger than 1048576 bytes",
+			Self::TooManyLines => "the file has more than 20000 lines",
+			Self::LineTooLong => "a line is longer than 2048 bytes",
+			Self::NotUtf8 => "the file is not valid UTF-8 text",
+			Self::NulByte => "the file contains a NUL byte",
+			Self::ControlCharacter => "the file contains a control character",
+			Self::BidiControl => "the text contains a bidirectional control character",
+			Self::LineBreak => "the text contains a line or paragraph separator",
+			Self::TextTooLong => "the text is longer than its limit",
 		}
 	}
 }

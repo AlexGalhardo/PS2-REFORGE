@@ -215,10 +215,24 @@ fn scrub_line(line: &str) -> String {
 		if at_start
 			&& (starts_with_ci(&chars[i..], "http://") || starts_with_ci(&chars[i..], "https://"))
 		{
+			let authority = chars[i..]
+				.iter()
+				.position(|c| *c == ':')
+				.map_or(0, |p| p + 3);
+			out.extend(&chars[i..i + authority]);
+			i += authority;
+			let mut in_path = false;
+			let mut depth = 0usize;
 			while i < chars.len() && !chars[i].is_whitespace() && !"'\"".contains(chars[i]) {
 				let c = chars[i];
-				if matches!(c, '|' | ',' | ';') && path_kind(&chars[i + 1..]).is_some() {
+				in_path |= c == '/';
+				if ends_url_before_path(c, in_path, depth) && path_kind(&chars[i + 1..]).is_some() {
 					break;
+				}
+				match c {
+					'(' => depth += 1,
+					')' => depth = depth.saturating_sub(1),
+					_ => {}
 				}
 				out.push(c);
 				i += 1;
@@ -227,6 +241,8 @@ fn scrub_line(line: &str) -> String {
 				{
 					i = token_end(&chars, i, kind);
 					out.push_str("<path>");
+					// The token ended by its own rules; the rest is plain text again.
+					break;
 				}
 			}
 			continue;
@@ -240,6 +256,18 @@ fn scrub_line(line: &str) -> String {
 		}
 	}
 	out
+}
+
+/// Whether `c`, followed by a path start, ends an `http(s)` URL: the list separators, the
+/// characters curl output wraps or joins a URL with, and `:` or `@` once past the authority
+/// (before it they are port and userinfo separators). A `)` first closes a `(` of the URL.
+fn ends_url_before_path(c: char, in_path: bool, depth: usize) -> bool {
+	match c {
+		'|' | ',' | ';' | '>' | '<' | '(' | '+' => true,
+		')' => depth == 0,
+		':' | '@' => in_path,
+		_ => false,
+	}
 }
 
 fn starts_with_ci(s: &[char], prefix: &str) -> bool {
@@ -815,6 +843,38 @@ mod tests {
 		];
 		for (input, expected) in cases {
 			assert_eq!(scrub_absolute_paths(input), expected, "{input}");
+		}
+	}
+
+	#[test]
+	fn scrubber_ends_a_url_at_a_joiner_before_a_path() {
+		let cases = [
+			("https://h/x)/home/alice/x", "https://h/x)<path>"),
+			("https://h/x>/home/alice/x", "https://h/x><path>"),
+			("https://h/x(/home/alice/x", "https://h/x(<path>"),
+			("https://h/x:/home/alice/x", "https://h/x:<path>"),
+			("https://h/x@/home/alice/x", "https://h/x@<path>"),
+			("https://h/x+/home/alice/x", "https://h/x+<path>"),
+			("https://h/x)Z:\\Users\\alice", "https://h/x)<path>"),
+			(
+				"https://h/?f=/home/alice)/home/bob",
+				"https://h/?f=<path>)<path>",
+			),
+			("https://h/?f=/home/alice)", "https://h/?f=<path>)"),
+		];
+		for (input, expected) in cases {
+			assert_eq!(scrub_absolute_paths(input), expected, "{input}");
+		}
+		for kept in [
+			"https://h:8080/a/b",
+			"https://user@h/a/b",
+			"https://h/a+b/c",
+			"https://h/a:b/c@d",
+			"https://h/wiki/Foo_(bar)/baz",
+			"(https://h/a/b) next",
+			"<https://h/a/b> next",
+		] {
+			assert_eq!(scrub_absolute_paths(kept), kept, "{kept}");
 		}
 	}
 

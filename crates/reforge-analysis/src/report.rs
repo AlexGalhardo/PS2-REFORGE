@@ -197,13 +197,14 @@ struct WarningOut<'a> {
 
 #[expect(
 	clippy::struct_excessive_bools,
-	reason = "mirrors the four criteria of SDD-020 section 5.6"
+	reason = "mirrors the criteria of SDD-020 section 5.6"
 )]
 #[derive(serde::Serialize)]
 struct CriteriaOut {
 	elf_parsed: bool,
 	has_executable_segment: bool,
 	entry_in_executable_segment: bool,
+	executable_type: bool,
 	statistics_computed: bool,
 }
 
@@ -330,6 +331,7 @@ fn report(a: &Analysis) -> Report<'_> {
 				elf_parsed: c.elf_parsed,
 				has_executable_segment: c.has_executable_segment,
 				entry_in_executable_segment: c.entry_in_executable_segment,
+				executable_type: c.executable_type,
 				statistics_computed: c.statistics_computed,
 			},
 			satisfied: a.evidence.satisfied,

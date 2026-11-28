@@ -158,6 +158,7 @@
       "elf_parsed": true,
       "has_executable_segment": true,
       "entry_in_executable_segment": true,
+      "executable_type": true,
       "statistics_computed": true
     },
     "satisfied": true

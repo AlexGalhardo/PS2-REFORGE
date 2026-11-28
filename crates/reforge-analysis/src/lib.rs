@@ -48,6 +48,7 @@ pub use vu::{VuCandidate, VuConfidence, VuScan, find_vu_candidates};
 pub use warning::{
 	AnalysisWarning, W01_ENTRY_OUTSIDE_EXECUTABLE, W02_SEGMENT_OUTSIDE_MEMORY,
 	W03_EXTENDED_SECTION_COUNT, W04_IOP_MODULE_MALFORMED, W05_DATA_IN_CODE,
+	W06_NOT_EXECUTABLE_TYPE,
 };
 
 #[cfg(any(test, feature = "test-support"))]

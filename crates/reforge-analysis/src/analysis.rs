@@ -10,7 +10,8 @@ use crate::sweep::{InstructionStats, sweep_executable_ranges};
 use crate::syscall::SyscallStubs;
 use crate::vu::{VuCandidate, find_vu_candidates};
 use crate::warning::{
-	AnalysisWarning, W01_ENTRY_OUTSIDE_EXECUTABLE, W05_DATA_IN_CODE, WarningSink,
+	AnalysisWarning, W01_ENTRY_OUTSIDE_EXECUTABLE, W05_DATA_IN_CODE, W06_NOT_EXECUTABLE_TYPE,
+	WarningSink,
 };
 
 /// Unknown-word share above which data is assumed to be mixed into code.
@@ -53,10 +54,10 @@ pub struct ElfSummary {
 	pub entry: u32,
 }
 
-/// The four C2 criteria.
+/// The C2 criteria.
 #[expect(
 	clippy::struct_excessive_bools,
-	reason = "four independent criteria named by SDD-020 section 5.6"
+	reason = "independent criteria named by SDD-020 section 5.6"
 )]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EvidenceCriteria {
@@ -66,6 +67,8 @@ pub struct EvidenceCriteria {
 	pub has_executable_segment: bool,
 	/// The entry point lies inside an executable segment.
 	pub entry_in_executable_segment: bool,
+	/// The ELF type is Executable (2), the boot program type of SDD-020 5.1.
+	pub executable_type: bool,
 	/// The sweep classified at least one word.
 	pub statistics_computed: bool,
 }
@@ -108,6 +111,9 @@ pub struct Analysis {
 	/// C2 evidence.
 	pub evidence: Evidence,
 }
+
+/// `e_type` of an executable file.
+const ET_EXEC: u16 = 2;
 
 fn file_type_name(t: u16) -> &'static str {
 	match t {
@@ -192,6 +198,13 @@ pub fn analyze_boot_executable(
 			String::from("entry"),
 		);
 	}
+	if elf.header.file_type != ET_EXEC {
+		sink.push(
+			W06_NOT_EXECUTABLE_TYPE,
+			"ELF type is not Executable",
+			String::from("e_type"),
+		);
+	}
 	if sweep.stats.unknown_share() > DATA_IN_CODE_SHARE {
 		sink.push(
 			W05_DATA_IN_CODE,
@@ -229,11 +242,13 @@ pub fn analyze_boot_executable(
 		elf_parsed: true,
 		has_executable_segment: has_exec_segment && sweep.stats.words_swept > 0,
 		entry_in_executable_segment: entry_ok,
+		executable_type: elf.header.file_type == ET_EXEC,
 		statistics_computed: sweep.stats.words_swept > 0,
 	};
 	let satisfied = criteria.elf_parsed
 		&& criteria.has_executable_segment
 		&& criteria.entry_in_executable_segment
+		&& criteria.executable_type
 		&& criteria.statistics_computed;
 
 	Ok(Analysis {
@@ -376,6 +391,31 @@ mod tests {
 			.entry(0x0010_000c)
 			.build();
 		assert!(run(&last_word, &[]).unwrap().evidence.satisfied);
+	}
+
+	#[test]
+	fn non_executable_file_type_is_not_boot_evidence() {
+		for file_type in [1u16, 3, 0xff80] {
+			let b = ElfBuilder::new()
+				.file_type(file_type)
+				.exec_segment(0x0010_0000, &[asm::nop(); 4])
+				.build();
+			let a = run(&b, &[]).unwrap();
+			assert!(!a.evidence.criteria.executable_type, "type {file_type:#x}");
+			assert!(a.evidence.criteria.has_executable_segment);
+			assert!(a.evidence.criteria.entry_in_executable_segment);
+			assert!(!a.evidence.satisfied, "type {file_type:#x}");
+			assert!(
+				a.warnings.iter().any(|w| w.code == "RF-ELF-W06"),
+				"type {file_type:#x}"
+			);
+		}
+		let b = ElfBuilder::new()
+			.exec_segment(0x0010_0000, &[asm::nop(); 4])
+			.build();
+		let a = run(&b, &[]).unwrap();
+		assert!(a.evidence.criteria.executable_type && a.evidence.satisfied);
+		assert!(a.warnings.iter().all(|w| w.code != "RF-ELF-W06"));
 	}
 
 	#[test]

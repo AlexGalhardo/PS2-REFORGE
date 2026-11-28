@@ -8,6 +8,8 @@ pub const W03_EXTENDED_SECTION_COUNT: &str = "RF-ELF-W03";
 pub const W04_IOP_MODULE_MALFORMED: &str = "RF-ELF-W04";
 /// Data appears mixed into executable segments.
 pub const W05_DATA_IN_CODE: &str = "RF-ELF-W05";
+/// The ELF type is not Executable, so the file is not a boot program.
+pub const W06_NOT_EXECUTABLE_TYPE: &str = "RF-ELF-W06";
 
 /// A non-fatal finding. Messages are fixed text; `context` is a short label
 /// such as `segment 3`.

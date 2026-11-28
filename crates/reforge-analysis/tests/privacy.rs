@@ -71,6 +71,7 @@ const APPROVED_KEYS: &[&str] = &[
 	"elf_parsed",
 	"has_executable_segment",
 	"entry_in_executable_segment",
+	"executable_type",
 	"statistics_computed",
 	"satisfied",
 ];

@@ -368,7 +368,8 @@ jobs:
       - name: Fetch every locked package for the offline metadata test
         run: cargo fetch --locked
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
+      # Every failure is shown in one run; any failure still fails the job.
+      - run: cargo test --workspace --locked --no-fail-fast
       - name: Release build of both binaries
         run: cargo build --release --locked -p reforge-cli -p reforge-app
       - name: Both binaries print the workspace version

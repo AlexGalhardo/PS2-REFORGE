@@ -55,14 +55,11 @@ fn deps_of(package: &Value) -> Vec<(String, Option<String>, Vec<String>)> {
 			(
 				d["name"].as_str().unwrap_or_default().to_owned(),
 				d["kind"].as_str().map(str::to_owned),
-				d["features"]
-					.as_array()
-					.map(|f| {
-						f.iter()
-							.filter_map(|x| x.as_str().map(str::to_owned))
-							.collect()
-					})
-					.unwrap_or_default(),
+				d["features"].as_array().map_or_default(|f| {
+					f.iter()
+						.filter_map(|x| x.as_str().map(str::to_owned))
+						.collect()
+				}),
 			)
 		})
 		.collect()

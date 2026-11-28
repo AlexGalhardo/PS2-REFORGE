@@ -26,7 +26,10 @@ fn tiles_and_rows_carry_title_serial_state_and_selection() {
 	init();
 	let gallery = Gallery::new().expect("gallery");
 	let items = find(&gallery, "Sample Game SLUS-00000, built");
-	let roles: Vec<_> = items.iter().filter_map(|e| e.accessible_role()).collect();
+	let roles: Vec<_> = items
+		.iter()
+		.filter_map(i_slint_backend_testing::ElementHandle::accessible_role)
+		.collect();
 	assert_eq!(roles.len(), 3, "two tiles and one row of the sample game");
 	assert!(roles.iter().all(|r| *r == AccessibleRole::ListItem));
 	let selected: Vec<_> = items

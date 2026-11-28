@@ -1,4 +1,17 @@
-//! Disc identification: `SYSTEM.CNF` parsing and game identifiers.
+//! Disc image reading and identification.
+//!
+//! [`DiscImage::open`] decides by content (never by extension) whether a file is a plain ISO
+//! or a CHD, opens it read-only and bounds every size, count and depth with [`DiscLimits`].
+//! From there [`DiscImage::identify`] derives an [`Identity`] from `SYSTEM.CNF`,
+//! [`DiscImage::sha256`] hashes the image file by streaming, and [`DiscImage::export_iso`]
+//! writes the logical disc as a plain ISO to any [`std::io::Write`].
+//!
+//! Every byte of an image is hostile input: nothing here panics on malformed data, and every
+//! failure is a [`DiscError`] with a stable `RF-DISC-NNN` code.
+//!
+//! The `test-support` feature exposes a `test_support` module with synthetic image builders.
+
+#![deny(missing_docs)]
 
 mod chd;
 mod error;

@@ -33,7 +33,9 @@ const canonicalUrl = new URL(withBase(withTrailingSlash(canonical ?? "/")), site
 		<title>{fullTitle}</title>
 		<meta name="description" content={description} />
 		<meta name="application-name" content={site.name} />
-		<link rel="icon" href={withBase("/brand/favicon.svg")} type="image/svg+xml" />
+		<link rel="icon" href={withBase("/brand/favicon-32.png")} type="image/png" sizes="32x32" />
+		<link rel="icon" href={withBase("/brand/favicon-48.png")} type="image/png" sizes="48x48" />
+		<link rel="apple-touch-icon" href={withBase("/brand/apple-touch-icon.png")} sizes="180x180" />
 		{noindex ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={canonicalUrl} />}
 		<meta property="og:site_name" content={site.name} />
 		<meta property="og:type" content="website" />

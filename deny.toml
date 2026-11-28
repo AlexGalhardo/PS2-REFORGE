@@ -7,6 +7,38 @@ allow = [
   "ISC",
   "Zlib",
   "Unicode-3.0",
+  "BSL-1.0",
+]
+
+# ADR-0001 rule 2: the desktop application links Slint under its GPLv3 option, so these crates
+# (and only these) may be GPL-3.0-only. Never a global allowance. Every `i-slint-*` crate is
+# listed because the lock file resolves the whole Slint family.
+exceptions = [
+  { crate = "reforge-app", allow = ["GPL-3.0-only"] },
+  { crate = "slint", allow = ["GPL-3.0-only"] },
+  { crate = "slint-build", allow = ["GPL-3.0-only"] },
+  { crate = "slint-macros", allow = ["GPL-3.0-only"] },
+  { crate = "i-slint-backend-selector", allow = ["GPL-3.0-only"] },
+  { crate = "i-slint-backend-testing", allow = ["GPL-3.0-only"] },
+  { crate = "i-slint-backend-winit", allow = ["GPL-3.0-only"] },
+  { crate = "i-slint-common", allow = ["GPL-3.0-only"] },
+  { crate = "i-slint-compiler", allow = ["GPL-3.0-only"] },
+  { crate = "i-slint-core", allow = ["GPL-3.0-only"] },
+  { crate = "i-slint-core-macros", allow = ["GPL-3.0-only"] },
+  { crate = "i-slint-renderer-femtovg", allow = ["GPL-3.0-only"] },
+  { crate = "i-slint-renderer-skia", allow = ["GPL-3.0-only"] },
+]
+
+# Unmaintained notices (not vulnerabilities) for crates that only the Slint window and
+# accessibility stack pulls in. Reviewed 2026-11-28; revisit at each Slint update.
+[advisories]
+ignore = [
+  { id = "RUSTSEC-2026-0192", reason = "ttf-parser unmaintained; used by Slint's font stack only" },
+  { id = "RUSTSEC-2026-0370", reason = "zvariant unmaintained; used by Slint's Linux accessibility stack only" },
+  { id = "RUSTSEC-2026-0371", reason = "zbus_names unmaintained; used by Slint's Linux accessibility stack only" },
+  { id = "RUSTSEC-2026-0372", reason = "zvariant_derive unmaintained; used by Slint's Linux accessibility stack only" },
+  { id = "RUSTSEC-2026-0441", reason = "pin-utils unmaintained; used by Slint's async runtime glue only" },
+  { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained; used by Slint's core only" },
 ]
 
 [sources]

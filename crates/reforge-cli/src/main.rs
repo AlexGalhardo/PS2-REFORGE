@@ -5,6 +5,7 @@ use std::process::ExitCode;
 
 use reforge_cli::app::{self, Streams};
 use reforge_cli::args::{Action, UsageError, parse};
+use reforge_cli::backend::BackendError;
 use reforge_cli::core_backend::CoreBackend;
 use reforge_cli::env::{self, Environment, Platform};
 use reforge_cli::render::human::{SystemClock, use_color};
@@ -50,7 +51,7 @@ fn main() -> ExitCode {
 				&Environment::from_process(),
 				Platform::current(),
 			) {
-				Ok(resolved) => match CoreBackend::open(resolved.data_dir, resolved.offline) {
+				Ok(resolved) => match open_backend(&invocation.command, resolved) {
 					Ok(backend) => app::run(&invocation, &backend, &mut streams),
 					Err(e) => app::backend_failure(&e, invocation.flags.json, &mut streams),
 				},
@@ -60,4 +61,14 @@ fn main() -> ExitCode {
 		Err(e) => app::usage_failure(&argv, &e, &mut streams),
 	};
 	ExitCode::from(status.code())
+}
+
+/// `doctor` alone may open an unwritable data directory, to report it; every other command
+/// needs a writable one.
+fn open_backend(command: &str, resolved: env::Resolved) -> Result<CoreBackend, BackendError> {
+	if command == "doctor" {
+		CoreBackend::open_for_doctor(resolved.data_dir, resolved.offline)
+	} else {
+		CoreBackend::open(resolved.data_dir, resolved.offline)
+	}
 }

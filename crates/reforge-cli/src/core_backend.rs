@@ -101,9 +101,21 @@ impl CoreBackend {
 	/// Opens the data directory with the real engine resolution.
 	///
 	/// # Errors
-	/// The core's error for an unusable data directory or an invalid `REFORGE_OFFLINE`.
+	/// The core's error for an unusable data directory or an invalid `REFORGE_OFFLINE`. `offline` is
+	/// the `--offline` flag only; the core reads the environment variable itself.
 	pub fn open(data_dir: PathBuf, offline: bool) -> Result<Self, BackendError> {
 		Core::open(CoreOptions { data_dir, offline })
+			.map(|core| Self { core })
+			.map_err(|e| convert(&e))
+	}
+
+	/// Like [`CoreBackend::open`] for `doctor`, which must report a data directory that exists
+	/// but cannot be written (SDD-050 section 6.9) instead of failing with `RF-IO-006`.
+	///
+	/// # Errors
+	/// As [`CoreBackend::open`], except for an unwritable directory that exists.
+	pub fn open_for_doctor(data_dir: PathBuf, offline: bool) -> Result<Self, BackendError> {
+		Core::open_for_doctor(CoreOptions { data_dir, offline })
 			.map(|core| Self { core })
 			.map_err(|e| convert(&e))
 	}

@@ -280,6 +280,37 @@ fn exit_30_unusable_data_directory_binary() {
 }
 
 #[test]
+fn exit_1_doctor_on_a_read_only_data_directory_reports_instead_of_aborting() {
+	// SDD-050 section 6.9: the doctor must report data-dir-writable as failed (exit 1), not abort
+	// with RF-IO-006. A directory named like the write probe makes the probe fail on every host.
+	let rig = Rig::new(true, false);
+	let data = tempfile::tempdir().expect("tempdir");
+	assert_eq!(harness::spawn(&["doctor"], Some(data.path()), &[]).code, 0);
+	std::fs::create_dir(data.path().join(".reforge-write-probe")).expect("block the probe");
+	for json in [false, true] {
+		let args: &[&str] = if json {
+			&["--json", "doctor"]
+		} else {
+			&["doctor"]
+		};
+		let run = harness::spawn(args, Some(data.path()), &[]);
+		assert_eq!(run.code, 1, "{args:?}: {}{}", run.stdout, run.stderr);
+		assert_private(&rig, args, [&run, &run]);
+		if json {
+			let doc = &run.lines()[0];
+			assert_eq!(doc["data"]["checks"][0]["id"], "data-dir-writable");
+			assert_eq!(doc["data"]["checks"][0]["status"], "fail");
+		} else {
+			assert!(run.stdout.starts_with("fail  RF-IO-006"), "{}", run.stdout);
+			assert!(run.stdout.contains("1 failure"), "{}", run.stdout);
+		}
+	}
+	// Other commands still need a writable directory.
+	let run = harness::spawn(&["library", "list"], Some(data.path()), &[]);
+	assert_eq!(run.code, 30, "{}{}", run.stdout, run.stderr);
+}
+
+#[test]
 fn exit_40_cancelled_through_the_marker_in_process() {
 	let rig = Rig::new(true, false);
 	let image = rig.game_image();

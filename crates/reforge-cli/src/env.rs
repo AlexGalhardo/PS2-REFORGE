@@ -1,0 +1,412 @@
+//! Resolution of the data directory, offline mode and log filter from flags and environment.
+//!
+//! Everything here is a pure function over an injected [`Environment`] and [`Platform`], so tests
+//! never touch the real process environment. An empty variable counts as unset.
+
+use std::collections::HashMap;
+use std::fmt;
+use std::path::PathBuf;
+
+use crate::args::GlobalFlags;
+
+/// Operating system family, for platform defaults.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Platform {
+	Windows,
+	Linux,
+	MacOs,
+}
+
+impl Platform {
+	/// The platform this binary was built for. Other targets use the Linux layout.
+	#[must_use]
+	pub fn current() -> Self {
+		if cfg!(windows) {
+			Self::Windows
+		} else if cfg!(target_os = "macos") {
+			Self::MacOs
+		} else {
+			Self::Linux
+		}
+	}
+}
+
+/// A snapshot of environment variables.
+#[derive(Debug, Default, Clone)]
+pub struct Environment(HashMap<String, String>);
+
+impl Environment {
+	/// Captures the process environment; variables that are not valid Unicode are skipped.
+	#[must_use]
+	pub fn from_process() -> Self {
+		Self(
+			std::env::vars_os()
+				.filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
+				.collect(),
+		)
+	}
+
+	/// Builds an environment from pairs, for tests and embedding.
+	#[must_use]
+	pub fn from_pairs<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> Self {
+		Self(
+			pairs
+				.into_iter()
+				.map(|(k, v)| (k.to_owned(), v.to_owned()))
+				.collect(),
+		)
+	}
+
+	/// Value of a variable; `None` when unset or empty.
+	fn get(&self, key: &str) -> Option<&str> {
+		self.0
+			.get(key)
+			.map(String::as_str)
+			.filter(|v| !v.is_empty())
+	}
+}
+
+/// An invalid environment value or an environment that cannot give a default.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EnvError {
+	/// Registry code, always `RF-CFG-002`.
+	pub code: &'static str,
+	pub message: String,
+}
+
+impl EnvError {
+	fn invalid(message: String) -> Self {
+		Self {
+			code: "RF-CFG-002",
+			message,
+		}
+	}
+}
+
+impl fmt::Display for EnvError {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		f.write_str(&self.message)
+	}
+}
+
+/// Log severity, ordered from quietest to most verbose.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum LogLevel {
+	Error,
+	Warn,
+	Info,
+	Debug,
+	Trace,
+}
+
+impl LogLevel {
+	fn parse(raw: &str) -> Option<Self> {
+		Some(match raw {
+			"error" => Self::Error,
+			"warn" => Self::Warn,
+			"info" => Self::Info,
+			"debug" => Self::Debug,
+			"trace" => Self::Trace,
+			_ => return None,
+		})
+	}
+}
+
+/// Log verbosity: a default level plus per-target overrides.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LogFilter {
+	pub default: LogLevel,
+	pub targets: Vec<(String, LogLevel)>,
+}
+
+impl LogFilter {
+	/// Parses a `REFORGE_LOG` value: a level, or comma-separated `level` and `target=level`
+	/// directives. The last bare level wins.
+	fn parse(raw: &str) -> Result<Self, EnvError> {
+		let bad = |why: &str| EnvError::invalid(format!("REFORGE_LOG: {why}: '{raw}'"));
+		let mut filter = Self {
+			default: LogLevel::Info,
+			targets: Vec::new(),
+		};
+		for directive in raw.split(',') {
+			match directive.split_once('=') {
+				None => {
+					filter.default =
+						LogLevel::parse(directive).ok_or_else(|| bad("unknown level"))?;
+				}
+				Some((target, level)) => {
+					let valid_target = !target.is_empty()
+						&& target
+							.chars()
+							.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | ':' | '-'));
+					if !valid_target {
+						return Err(bad("invalid target"));
+					}
+					let level = LogLevel::parse(level).ok_or_else(|| bad("unknown level"))?;
+					filter.targets.push((target.to_owned(), level));
+				}
+			}
+		}
+		Ok(filter)
+	}
+}
+
+/// Everything the dispatcher needs from flags and environment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Resolved {
+	pub data_dir: PathBuf,
+	pub offline: bool,
+	pub log: LogFilter,
+}
+
+const APP_DIR: &str = "ps2-reforge";
+
+/// Data directory: `--data-dir`, then `REFORGE_DATA_DIR`, then the platform default.
+pub fn data_dir(
+	flag: Option<&PathBuf>,
+	env: &Environment,
+	platform: Platform,
+) -> Result<PathBuf, EnvError> {
+	if let Some(dir) = flag {
+		return Ok(dir.clone());
+	}
+	if let Some(dir) = env.get("REFORGE_DATA_DIR") {
+		return Ok(PathBuf::from(dir));
+	}
+	let need = |var: &str| {
+		env.get(var).map(PathBuf::from).ok_or_else(|| {
+			EnvError::invalid(format!(
+				"cannot choose a data directory: {var} is not set; pass --data-dir or set REFORGE_DATA_DIR"
+			))
+		})
+	};
+	Ok(match platform {
+		Platform::Windows => need("LOCALAPPDATA")?.join(APP_DIR),
+		Platform::MacOs => need("HOME")?
+			.join("Library")
+			.join("Application Support")
+			.join(APP_DIR),
+		Platform::Linux => match env.get("XDG_DATA_HOME").map(PathBuf::from) {
+			// The XDG specification says a relative path is invalid and shall be ignored. The check
+			// is textual so that it gives the same answer on every host.
+			Some(base) if base.to_string_lossy().starts_with('/') => base.join(APP_DIR),
+			_ => need("HOME")?.join(".local").join("share").join(APP_DIR),
+		},
+	})
+}
+
+/// Offline mode: `--offline` wins; otherwise `REFORGE_OFFLINE` (`1`, `true`, `0`, `false`).
+pub fn offline(flag: bool, env: &Environment) -> Result<bool, EnvError> {
+	if flag {
+		return Ok(true);
+	}
+	match env.get("REFORGE_OFFLINE") {
+		None | Some("0" | "false") => Ok(false),
+		Some("1" | "true") => Ok(true),
+		Some(other) => Err(EnvError::invalid(format!(
+			"REFORGE_OFFLINE must be 1, true, 0 or false, got '{other}'"
+		))),
+	}
+}
+
+/// Log filter from `REFORGE_LOG` (default `info`); `--verbose` raises the default to `debug`.
+pub fn log_filter(verbose: bool, env: &Environment) -> Result<LogFilter, EnvError> {
+	let mut filter = match env.get("REFORGE_LOG") {
+		Some(raw) => LogFilter::parse(raw)?,
+		None => LogFilter {
+			default: LogLevel::Info,
+			targets: Vec::new(),
+		},
+	};
+	if verbose {
+		filter.default = filter.default.max(LogLevel::Debug);
+	}
+	Ok(filter)
+}
+
+/// Resolves all three settings.
+pub fn resolve(
+	flags: &GlobalFlags,
+	env: &Environment,
+	platform: Platform,
+) -> Result<Resolved, EnvError> {
+	Ok(Resolved {
+		data_dir: data_dir(flags.data_dir.as_ref(), env, platform)?,
+		offline: offline(flags.offline, env)?,
+		log: log_filter(flags.verbose, env)?,
+	})
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	fn env(pairs: &[(&str, &str)]) -> Environment {
+		Environment::from_pairs(pairs.iter().copied())
+	}
+
+	#[test]
+	fn platform_defaults() {
+		let e = env(&[
+			("LOCALAPPDATA", "C:\\Users\\u\\AppData\\Local"),
+			("HOME", "/home/u"),
+		]);
+		assert_eq!(
+			data_dir(None, &e, Platform::Windows),
+			Ok(PathBuf::from("C:\\Users\\u\\AppData\\Local").join("ps2-reforge"))
+		);
+		assert_eq!(
+			data_dir(None, &e, Platform::Linux),
+			Ok(PathBuf::from("/home/u").join(".local/share/ps2-reforge"))
+		);
+		assert_eq!(
+			data_dir(None, &e, Platform::MacOs),
+			Ok(PathBuf::from("/home/u").join("Library/Application Support/ps2-reforge"))
+		);
+	}
+
+	#[test]
+	fn linux_prefers_an_absolute_xdg_data_home() {
+		let e = env(&[("XDG_DATA_HOME", "/data"), ("HOME", "/home/u")]);
+		assert_eq!(
+			data_dir(None, &e, Platform::Linux),
+			Ok(PathBuf::from("/data").join("ps2-reforge"))
+		);
+		let e = env(&[("XDG_DATA_HOME", "relative"), ("HOME", "/home/u")]);
+		assert_eq!(
+			data_dir(None, &e, Platform::Linux),
+			Ok(PathBuf::from("/home/u").join(".local/share/ps2-reforge"))
+		);
+	}
+
+	#[test]
+	fn data_dir_precedence_is_flag_then_environment_then_default() {
+		let e = env(&[("REFORGE_DATA_DIR", "from-env"), ("HOME", "/h")]);
+		let flag = PathBuf::from("from-flag");
+		assert_eq!(data_dir(Some(&flag), &e, Platform::Linux), Ok(flag));
+		assert_eq!(
+			data_dir(None, &e, Platform::Linux),
+			Ok(PathBuf::from("from-env"))
+		);
+		let e = env(&[("REFORGE_DATA_DIR", ""), ("HOME", "/h")]);
+		assert_eq!(
+			data_dir(None, &e, Platform::Linux),
+			Ok(PathBuf::from("/h").join(".local/share/ps2-reforge"))
+		);
+	}
+
+	#[test]
+	fn the_flag_needs_no_environment_at_all() {
+		let flag = PathBuf::from("d");
+		assert_eq!(
+			data_dir(Some(&flag), &Environment::default(), Platform::Windows),
+			Ok(flag)
+		);
+	}
+
+	#[test]
+	fn missing_base_variable_is_a_configuration_error() {
+		for platform in [Platform::Windows, Platform::Linux, Platform::MacOs] {
+			let err = data_dir(None, &Environment::default(), platform).unwrap_err();
+			assert_eq!(err.code, "RF-CFG-002");
+			assert!(err.message.contains("--data-dir"), "{err}");
+		}
+	}
+
+	#[test]
+	fn offline_precedence_and_values() {
+		for (value, want) in [("1", true), ("true", true), ("0", false), ("false", false)] {
+			let e = env(&[("REFORGE_OFFLINE", value)]);
+			assert_eq!(offline(false, &e), Ok(want), "{value}");
+		}
+		let e = env(&[("REFORGE_OFFLINE", "0")]);
+		assert_eq!(offline(true, &e), Ok(true));
+		assert_eq!(offline(false, &Environment::default()), Ok(false));
+		assert_eq!(offline(false, &env(&[("REFORGE_OFFLINE", "")])), Ok(false));
+	}
+
+	#[test]
+	fn offline_rejects_other_values() {
+		for value in ["yes", "TRUE", "2", " 1", "on"] {
+			let err = offline(false, &env(&[("REFORGE_OFFLINE", value)])).unwrap_err();
+			assert_eq!(err.code, "RF-CFG-002", "{value}");
+		}
+	}
+
+	#[test]
+	fn log_default_levels_and_directives() {
+		let default = log_filter(false, &Environment::default()).unwrap();
+		assert_eq!(default.default, LogLevel::Info);
+		assert_eq!(default.targets.len(), 0);
+		for (raw, want) in [
+			("error", LogLevel::Error),
+			("warn", LogLevel::Warn),
+			("info", LogLevel::Info),
+			("debug", LogLevel::Debug),
+			("trace", LogLevel::Trace),
+		] {
+			let f = log_filter(false, &env(&[("REFORGE_LOG", raw)])).unwrap();
+			assert_eq!(f.default, want);
+		}
+		let f = log_filter(
+			false,
+			&env(&[("REFORGE_LOG", "warn,reforge_core::job=trace")]),
+		)
+		.unwrap();
+		assert_eq!(f.default, LogLevel::Warn);
+		assert_eq!(
+			f.targets,
+			[("reforge_core::job".to_owned(), LogLevel::Trace)]
+		);
+	}
+
+	#[test]
+	fn log_rejects_invalid_filters() {
+		for raw in [
+			"loud",
+			"info,",
+			",info",
+			"=debug",
+			"core=loud",
+			"core=",
+			"a b=debug",
+			"INFO",
+			"info,,debug",
+		] {
+			let err = log_filter(false, &env(&[("REFORGE_LOG", raw)])).unwrap_err();
+			assert_eq!(err.code, "RF-CFG-002", "{raw}");
+		}
+	}
+
+	#[test]
+	fn verbose_raises_the_default_to_debug_but_never_lowers_it() {
+		let f = log_filter(true, &Environment::default()).unwrap();
+		assert_eq!(f.default, LogLevel::Debug);
+		let f = log_filter(true, &env(&[("REFORGE_LOG", "error")])).unwrap();
+		assert_eq!(f.default, LogLevel::Debug);
+		let f = log_filter(true, &env(&[("REFORGE_LOG", "trace")])).unwrap();
+		assert_eq!(f.default, LogLevel::Trace);
+		let f = log_filter(true, &env(&[("REFORGE_LOG", "error,core=warn")])).unwrap();
+		assert_eq!(f.targets, [("core".to_owned(), LogLevel::Warn)]);
+	}
+
+	#[test]
+	fn resolve_combines_the_three_settings() {
+		let flags = GlobalFlags {
+			offline: true,
+			verbose: true,
+			data_dir: Some(PathBuf::from("dd")),
+			..GlobalFlags::default()
+		};
+		let r = resolve(&flags, &Environment::default(), Platform::Linux).unwrap();
+		assert_eq!(r.data_dir, PathBuf::from("dd"));
+		assert!(r.offline);
+		assert_eq!(r.log.default, LogLevel::Debug);
+	}
+
+	#[test]
+	fn process_environment_snapshot_and_platform_do_not_panic() {
+		let _ = Environment::from_process();
+		let _ = Platform::current();
+	}
+}

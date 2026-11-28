@@ -1,14 +1,14 @@
 //! `reforge` command-line entry point.
 
-mod args;
-#[cfg_attr(
+// Removed in TASK-076, when the dispatcher uses every module.
+#![cfg_attr(
 	not(test),
-	expect(
-		dead_code,
-		reason = "the reference renderer has no consumer until a docs step uses it"
-	)
+	expect(dead_code, reason = "modules are wired by the dispatcher in TASK-076")
 )]
+
+mod args;
 mod commands;
+mod env;
 
 use std::process::ExitCode;
 

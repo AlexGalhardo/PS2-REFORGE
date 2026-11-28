@@ -8,6 +8,7 @@
 
 mod limits;
 mod name;
+mod source;
 mod validate;
 
 use std::fmt;

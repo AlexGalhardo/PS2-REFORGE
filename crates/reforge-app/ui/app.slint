@@ -124,6 +124,10 @@ export component AppWindow inherits Window {
 				Ui.build-game();
 			} else if (event.modifiers.control && event.text == Key.Return && Ui.route == Route.detail && Ui.can-play) {
 				Ui.play-game();
+			} else if (event.text == Key.DownArrow || event.text == Key.RightArrow) {
+				Ui.traverse(true);
+			} else if (event.text == Key.UpArrow || event.text == Key.LeftArrow) {
+				Ui.traverse(false);
 			} else if (event.text == Key.Escape) {
 				if (Ui.notice-title != "") {
 					Ui.dismiss-notice();

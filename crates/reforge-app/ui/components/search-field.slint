@@ -8,6 +8,12 @@ export component SearchField inherits Rectangle {
 	in-out property <string> text <=> input.text;
 	callback edited(string);
 	callback accepted(string);
+	// Up and Down leave the field: a single-line field has no use for them, and a pad has no Tab.
+	callback exit-up();
+	callback exit-down();
+	// Left and Right leave an empty field for the same reason.
+	callback exit-left();
+	callback exit-right();
 	public function grab-focus() {
 		input.focus();
 	}
@@ -53,6 +59,22 @@ export component SearchField inherits Rectangle {
 					}
 				}
 				key-pressed(event) => {
+					if (event.text == Key.DownArrow) {
+						root.exit-down();
+						return accept;
+					}
+					if (event.text == Key.UpArrow) {
+						root.exit-up();
+						return accept;
+					}
+					if (event.text == Key.RightArrow && self.text == "") {
+						root.exit-right();
+						return accept;
+					}
+					if (event.text == Key.LeftArrow && self.text == "") {
+						root.exit-left();
+						return accept;
+					}
 					if (event.text == Key.Escape && self.text != "") {
 						self.text = "";
 						root.edited("");

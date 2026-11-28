@@ -18,9 +18,14 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::backend::Backend;
 use crate::bridge::{Bridge, Msg};
+use crate::input::action::{Key, KeyStroke};
 use crate::input::device::{DeviceKind, DeviceState, PadId, PromptStyle};
+use crate::input::dispatch::{dispatch_action, dispatch_stroke};
+use crate::input::pad::{Pad, PadEvent, PadInput, PadOutput};
+use crate::input::pad_thread::PadThread;
+use crate::input::repeat::{Clock, SystemClock};
 use crate::ui::{
-	self, ActiveDevice, AppWindow, FilterKind, ImportPhase, Motion, Route, SettingKind, Ui,
+	self, ActiveDevice, AppWindow, FilterKind, Focus, ImportPhase, Motion, Route, SettingKind, Ui,
 };
 use crate::view::detail::ladder;
 use crate::view::jobs::{Ended, JobView, STAGES, Session};
@@ -119,6 +124,12 @@ impl Models {
 	}
 }
 
+/// The polling thread of a pad and the conversion of what it reports.
+struct PadRuntime {
+	thread: PadThread,
+	input: PadInput<Box<dyn Clock>>,
+}
+
 struct Inner {
 	backend: Arc<dyn Backend>,
 	window: slint::Weak<AppWindow>,
@@ -132,12 +143,14 @@ struct Inner {
 	synthetic: Cell<bool>,
 	/// `ui.gamepad_navigation`; the core has no such key yet, so this is its default.
 	gamepad_navigation: Cell<bool>,
+	pad: RefCell<Option<PadRuntime>>,
 }
 
 /// Owns the wiring between one window and one backend.
 pub struct Controller {
 	inner: Rc<Inner>,
 	timer: slint::Timer,
+	pad_timer: slint::Timer,
 }
 
 fn fact(label: &str, value: &str) -> ui::Fact {
@@ -233,17 +246,20 @@ impl Controller {
 			device: RefCell::new(DeviceState::default()),
 			synthetic: Cell::new(false),
 			gamepad_navigation: Cell::new(true),
+			pad: RefCell::new(None),
 		});
 		inner.wire(window);
 		inner.startup();
 		Self {
 			inner,
 			timer: slint::Timer::default(),
+			pad_timer: slint::Timer::default(),
 		}
 	}
 
 	/// Applies what the bridge delivered since the last call; the application calls it from a timer.
 	pub fn pump(&self) {
+		self.inner.pump_pad();
 		self.inner.pump();
 	}
 
@@ -300,6 +316,53 @@ impl Controller {
 		self.inner.refresh_prompts();
 	}
 
+	/// Starts reading `pad` in a polling thread (EPIC-013 D-16). Its events become actions
+	/// only while the window is active and no game runs (D-6). Replaces a pad attached before.
+	pub fn attach_pad(&self, pad: Box<dyn Pad + Send>) {
+		self.attach_pad_with_clock(pad, Box::new(SystemClock::new()));
+	}
+
+	/// Like [`Controller::attach_pad`] with the clock of the key repeat injected, for tests.
+	pub fn attach_pad_with_clock(&self, pad: Box<dyn Pad + Send>, clock: Box<dyn Clock>) {
+		*self.inner.pad.borrow_mut() = Some(PadRuntime {
+			thread: PadThread::start(pad),
+			input: PadInput::new(clock),
+		});
+		let inner = Rc::clone(&self.inner);
+		self.pad_timer.start(
+			slint::TimerMode::Repeated,
+			Duration::from_millis(16),
+			move || inner.pump_pad(),
+		);
+	}
+
+	/// True while the pad polling thread runs.
+	#[must_use]
+	pub fn pad_running(&self) -> bool {
+		self.inner
+			.pad
+			.borrow()
+			.as_ref()
+			.is_some_and(|p| p.thread.is_running())
+	}
+
+	/// A flag that turns false when the pad thread has ended.
+	#[must_use]
+	pub fn pad_alive_flag(&self) -> Option<std::sync::Arc<std::sync::atomic::AtomicBool>> {
+		self.inner
+			.pad
+			.borrow()
+			.as_ref()
+			.map(|p| p.thread.alive_flag())
+	}
+
+	/// True while the launcher would act on a pad: navigation is on, the window is the active
+	/// window and no game runs.
+	#[must_use]
+	pub fn pad_navigation_active(&self) -> bool {
+		self.inner.pad_allowed()
+	}
+
 	/// True while the event pump thread is alive.
 	#[must_use]
 	pub fn bridge_running(&self) -> bool {
@@ -318,6 +381,9 @@ impl Controller {
 
 	/// Stops the pump and drops the subscription (also done on drop).
 	pub fn shutdown(&self) {
+		if let Some(mut p) = self.inner.pad.borrow_mut().take() {
+			p.thread.shutdown();
+		}
 		if let Some(mut b) = self.inner.bridge.borrow_mut().take() {
 			b.shutdown();
 		}
@@ -352,6 +418,92 @@ impl Inner {
 	fn notice_error(&self, e: &CoreError) {
 		let (code, message) = error_text(e);
 		self.notice(&code, &message, true);
+	}
+
+	/// The launcher acts on a pad only while navigation is on, its own window is the active
+	/// window and no game runs, so a controller used for the game cannot drive the launcher.
+	fn pad_allowed(&self) -> bool {
+		self.gamepad_navigation.get()
+			&& self
+				.with_window(|w| w.global::<Focus>().get_window_active())
+				.unwrap_or(false)
+			&& !self
+				.st
+				.borrow()
+				.session
+				.running()
+				.iter()
+				.any(|j| j.kind == "run")
+	}
+
+	fn apply_pad_outputs(&self, outputs: Vec<PadOutput>) {
+		for output in outputs {
+			match output {
+				PadOutput::Action(action) => {
+					self.synthetic.set(true);
+					self.with_window(|w| dispatch_action(w.window(), action));
+					self.synthetic.set(false);
+				}
+				PadOutput::Used(id) => {
+					self.device.borrow_mut().pad_used(id);
+					self.refresh_prompts();
+				}
+				PadOutput::Connected(id, name) => {
+					self.device.borrow_mut().connected(id, &name);
+					self.refresh_prompts();
+				}
+				PadOutput::Disconnected(id) => {
+					self.device.borrow_mut().disconnected(id);
+					self.refresh_prompts();
+				}
+			}
+		}
+	}
+
+	/// Reads what the pad thread queued and applies it.
+	fn pump_pad(&self) {
+		let allowed = self.pad_allowed();
+		let outputs = {
+			let mut guard = self.pad.borrow_mut();
+			let Some(rt) = guard.as_mut() else {
+				return;
+			};
+			let mut outputs = Vec::new();
+			for event in rt.thread.drain() {
+				// The list of controllers is kept up to date whatever the window does; the
+				// rest is dropped while the launcher must not react.
+				let list_change = matches!(
+					event,
+					PadEvent::Connected { .. } | PadEvent::Disconnected { .. }
+				);
+				if allowed || list_change {
+					outputs.extend(rt.input.handle(&event));
+				} else {
+					rt.input.reset();
+				}
+			}
+			if allowed {
+				outputs.extend(rt.input.tick());
+			}
+			outputs
+		};
+		self.apply_pad_outputs(outputs);
+	}
+
+	/// An arrow key that nothing consumed moves the focus like Tab does. It is sent one tick
+	/// later so the key handler that asked for it has returned.
+	fn traverse(self: &Rc<Self>, forward: bool) {
+		let from_pad = self.synthetic.get();
+		let me = Rc::downgrade(self);
+		slint::Timer::single_shot(Duration::ZERO, move || {
+			let Some(me) = me.upgrade() else {
+				return;
+			};
+			let stroke = KeyStroke::plain(if forward { Key::Tab } else { Key::Backtab });
+			me.synthetic.set(from_pad);
+			me.with_window(|w| dispatch_stroke(w.window(), stroke));
+			me.synthetic.set(false);
+		});
 	}
 
 	fn refresh_prompts(&self) {
@@ -1397,6 +1549,7 @@ impl Inner {
 				.global::<ActiveDevice>()
 				.on_key_used(move || me.key_used());
 		}
+		on!(on_traverse, |forward| |me: &Rc<Inner>| me.traverse(forward));
 		on!(on_navigate, |r| |me: &Rc<Inner>| me.navigate(r));
 		on!(on_dismiss_notice, || |me: &Rc<Inner>| {
 			me.with_ui(|ui| ui.set_notice_title(ss("")));

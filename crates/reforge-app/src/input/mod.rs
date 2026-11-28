@@ -6,4 +6,5 @@ pub mod device;
 pub mod dispatch;
 pub mod keyboard;
 pub mod pad;
+pub mod pad_thread;
 pub mod repeat;

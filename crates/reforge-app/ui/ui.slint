@@ -39,6 +39,8 @@ export global Ui {
 	in-out property <int> focus-tray;
 	callback navigate(Route);
 	callback dismiss-notice();
+	// An arrow key nothing consumed: move the focus to the next (true) or previous element.
+	callback traverse(bool);
 	callback close-confirmed();
 
 	// Library

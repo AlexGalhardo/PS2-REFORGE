@@ -85,21 +85,21 @@ fn the_whole_flow_with_keys_only_has_the_expected_focus_report() {
 	assert_eq!(
 		names,
 		[
-			"Game library",  // start: the grid
-			"Game library",  // Right
-			"Game library",  // Left
-			"Build",         // Enter opens the detail; Play is disabled, so Build has the focus
-			"Build",         // F5 builds
-			"Analyse",       // Tab
+			"Game library",            // start: the grid
+			"Game library",            // Right
+			"Game library",            // Left
+			"Build",   // Enter opens the detail; Play is disabled, so Build has the focus
+			"Build",   // F5 builds
+			"Analyse", // Tab
 			"Game settings", // Tab
-			"Settings",      // Enter opens the per-game settings
-			"Settings",      // Down scrolls
-			"Game library",  // Escape goes back to the library
-			"Play",          // Enter opens the built game; Play has the focus
-			"Play",          // Ctrl+Enter runs it
-			"Play",          // Escape dismisses the notice (the top layer)
-			"Game library",  // Escape goes back
-			"Game library",  // the final report
+			"Settings", // Enter opens the per-game settings
+			"Back to global settings", // Down moves to the first control
+			"Game library", // Escape goes back to the library
+			"Play",    // Enter opens the built game; Play has the focus
+			"Play",    // Ctrl+Enter runs it
+			"Play",    // Escape dismisses the notice (the top layer)
+			"Game library", // Escape goes back
+			"Game library", // the final report
 		],
 		"the focus report of the flow"
 	);

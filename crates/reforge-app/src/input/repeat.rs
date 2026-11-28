@@ -49,6 +49,12 @@ impl Clock for ManualClock {
 	}
 }
 
+impl Clock for Box<dyn Clock> {
+	fn now_ms(&self) -> u64 {
+		(**self).now_ms()
+	}
+}
+
 impl<C: Clock + ?Sized> Clock for Rc<C> {
 	fn now_ms(&self) -> u64 {
 		(**self).now_ms()

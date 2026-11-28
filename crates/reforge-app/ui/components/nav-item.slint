@@ -9,6 +9,8 @@ export component NavItem inherits Rectangle {
 	in property <bool> selected;
 	in property <bool> enabled: true;
 	callback clicked();
+	// Right arrow: the neighbouring region is on the right.
+	callback edge-right();
 	public function grab-focus() {
 		fs.focus();
 	}
@@ -71,7 +73,21 @@ export component NavItem inherits Rectangle {
 				Focus.changes += 1;
 			}
 		}
+		focus-gained(reason) => {
+			if (reason == FocusReason.window-activation) {
+				Focus.window-active = true;
+			}
+		}
+		focus-lost(reason) => {
+			if (reason == FocusReason.window-activation) {
+				Focus.window-active = false;
+			}
+		}
 		key-pressed(event) => {
+			if (root.enabled && event.text == Key.RightArrow) {
+				root.edge-right();
+				return accept;
+			}
 			if (root.enabled && !event.modifiers.control && (event.text == Key.Return || event.text == " ")) {
 				root.clicked();
 				return accept;

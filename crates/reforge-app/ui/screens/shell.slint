@@ -63,6 +63,10 @@ export component Sidebar inherits Rectangle {
 			height: Metrics.space-3;
 		}
 		library := NavItem {
+			edge-right => {
+				Ui.region = 2;
+				Ui.focus-content += 1;
+			}
 			text: @tr("Library");
 			icon: IconKind.library;
 			count: "" + Ui.total-count;
@@ -73,6 +77,10 @@ export component Sidebar inherits Rectangle {
 			}
 		}
 		NavItem {
+			edge-right => {
+				Ui.region = 2;
+				Ui.focus-content += 1;
+			}
 			text: @tr("Jobs");
 			icon: IconKind.jobs;
 			count: "" + Ui.running-jobs;
@@ -83,6 +91,10 @@ export component Sidebar inherits Rectangle {
 			}
 		}
 		NavItem {
+			edge-right => {
+				Ui.region = 2;
+				Ui.focus-content += 1;
+			}
 			text: @tr("Engine");
 			icon: IconKind.engine;
 			selected: Ui.route == Route.engine;
@@ -92,6 +104,10 @@ export component Sidebar inherits Rectangle {
 			}
 		}
 		NavItem {
+			edge-right => {
+				Ui.region = 2;
+				Ui.focus-content += 1;
+			}
 			text: @tr("Settings");
 			icon: IconKind.settings;
 			selected: Ui.route == Route.settings;
@@ -108,6 +124,10 @@ export component Sidebar inherits Rectangle {
 					text: @tr("STATE");
 				}
 				for f in Ui.state-filters: NavItem {
+			edge-right => {
+				Ui.region = 2;
+				Ui.focus-content += 1;
+			}
 					text: Labels.state(f.key);
 					icon: f.selected ? IconKind.check-on : IconKind.check-off;
 					count: f.count;
@@ -121,6 +141,10 @@ export component Sidebar inherits Rectangle {
 					text: @tr("COMPATIBILITY");
 				}
 				for f in Ui.group-filters: NavItem {
+			edge-right => {
+				Ui.region = 2;
+				Ui.focus-content += 1;
+			}
 					text: f.text;
 					icon: f.selected ? IconKind.check-on : IconKind.check-off;
 					count: f.count;
@@ -134,6 +158,10 @@ export component Sidebar inherits Rectangle {
 					text: @tr("REGION");
 				}
 				for f in Ui.region-filters: NavItem {
+			edge-right => {
+				Ui.region = 2;
+				Ui.focus-content += 1;
+			}
 					text: Labels.region(f.key);
 					icon: f.selected ? IconKind.check-on : IconKind.check-off;
 					count: f.count;

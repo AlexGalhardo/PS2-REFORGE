@@ -33,6 +33,15 @@ export component Dialog inherits Rectangle {
 				root.dismissed();
 				return accept;
 			}
+			// Arrows move between the controls of the dialog, so a pad can reach them all.
+			if (event.text == Key.DownArrow || event.text == Key.RightArrow) {
+				root.tab(true);
+				return accept;
+			}
+			if (event.text == Key.UpArrow || event.text == Key.LeftArrow) {
+				root.tab(false);
+				return accept;
+			}
 			if (event.text == Key.Tab) {
 				root.tab(!event.modifiers.shift);
 				return accept;

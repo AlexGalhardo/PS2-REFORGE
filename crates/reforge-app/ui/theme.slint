@@ -13,4 +13,6 @@ export { Motion } from "tokens/motion.slint";
 export global Focus {
 	in-out property <string> current;
 	in-out property <int> changes;
+	// False while the window is not the active window (a focused item reports the change).
+	in-out property <bool> window-active: true;
 }

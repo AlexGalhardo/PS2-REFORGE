@@ -112,6 +112,18 @@ export component LibraryScreen inherits Rectangle {
 				accepted(text) => {
 					grid-focus.focus();
 				}
+				exit-down => {
+					root.focus-content();
+				}
+				exit-up => {
+					Ui.traverse(false);
+				}
+				exit-right => {
+					Ui.traverse(true);
+				}
+				exit-left => {
+					Ui.traverse(false);
+				}
 			}
 			Button {
 				text: Ui.sort-label;
@@ -229,16 +241,50 @@ export component LibraryScreen inherits Rectangle {
 						Focus.changes += 1;
 					}
 				}
+				focus-gained(reason) => {
+					if (reason == FocusReason.window-activation) {
+						Focus.window-active = true;
+					}
+				}
+				focus-lost(reason) => {
+					if (reason == FocusReason.window-activation) {
+						Focus.window-active = false;
+					}
+				}
 				key-pressed(event) => {
+					// The list is a grid of one column. A direction pressed at an edge of the
+					// grid moves the focus to the neighbouring region: left to the sidebar, up to
+					// the toolbar, down to the jobs tray (EPIC-013 D-3).
 					let step = Ui.grid-view ? Ui.columns : 1;
+					let at-last-row = Math.floor(Ui.cursor / step) == Math.floor((Ui.visible-count - 1) / step);
 					if (event.text == Key.RightArrow && Ui.grid-view) {
 						Ui.cursor = root.clamp-cursor(Ui.cursor + 1);
-					} else if (event.text == Key.LeftArrow && Ui.grid-view) {
-						Ui.cursor = root.clamp-cursor(Ui.cursor - 1);
+					} else if (event.text == Key.LeftArrow) {
+						if (Ui.grid-view && mod(Ui.cursor, step) != 0) {
+							Ui.cursor = root.clamp-cursor(Ui.cursor - 1);
+						} else {
+							Ui.region = 0;
+							Ui.focus-sidebar += 1;
+							return accept;
+						}
 					} else if (event.text == Key.DownArrow) {
-						Ui.cursor = root.clamp-cursor(Ui.cursor + step);
+						if (Ui.cursor + step < Ui.visible-count) {
+							Ui.cursor = Ui.cursor + step;
+						} else if (!at-last-row) {
+							Ui.cursor = Ui.visible-count - 1;
+						} else {
+							Ui.region = 3;
+							Ui.focus-tray += 1;
+							return accept;
+						}
 					} else if (event.text == Key.UpArrow) {
-						Ui.cursor = root.clamp-cursor(Ui.cursor - step);
+						if (Ui.cursor >= step) {
+							Ui.cursor = Ui.cursor - step;
+						} else {
+							Ui.region = 1;
+							Ui.focus-toolbar += 1;
+							return accept;
+						}
 					} else if (event.text == Key.PageDown) {
 						Ui.cursor = root.clamp-cursor(Ui.cursor + root.page-step());
 					} else if (event.text == Key.PageUp) {

@@ -56,6 +56,16 @@ export component JobsScreen inherits Rectangle {
 						Focus.changes += 1;
 					}
 				}
+				focus-gained(reason) => {
+					if (reason == FocusReason.window-activation) {
+						Focus.window-active = true;
+					}
+				}
+				focus-lost(reason) => {
+					if (reason == FocusReason.window-activation) {
+						Focus.window-active = false;
+					}
+				}
 				key-pressed(event) => {
 					let at = Ui.selected-index;
 					if (event.text == Key.DownArrow && at + 1 < Ui.jobs.length) {

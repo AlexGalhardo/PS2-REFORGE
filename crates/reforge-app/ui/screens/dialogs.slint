@@ -45,6 +45,18 @@ export component ImportDialog inherits Dialog {
 		accepted(t) => {
 			Ui.import-check(t);
 		}
+		exit-down => {
+			root.tab(true);
+		}
+		exit-up => {
+			root.tab(false);
+		}
+		exit-right => {
+			root.tab(true);
+		}
+		exit-left => {
+			root.tab(false);
+		}
 	}
 	if Ui.import-phase == ImportPhase.checking || Ui.import-phase == ImportPhase.adding: ProgressBar {
 		indeterminate: true;

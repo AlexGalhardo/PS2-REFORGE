@@ -36,17 +36,25 @@ export component SettingsScreen inherits Rectangle {
 				Focus.changes += 1;
 			}
 		}
+		focus-gained(reason) => {
+			if (reason == FocusReason.window-activation) {
+				Focus.window-active = true;
+			}
+		}
+		focus-lost(reason) => {
+			if (reason == FocusReason.window-activation) {
+				Focus.window-active = false;
+			}
+		}
 		key-pressed(event) => {
-			if (event.text == Key.DownArrow) {
-				root.scroll-y = root.scroll-y - Metrics.size-control-height * 2;
-			} else if (event.text == Key.UpArrow) {
-				root.scroll-y = min(Metrics.space-0, root.scroll-y + Metrics.size-control-height * 2);
+			// Up and Down move between the controls (they bubble to the window); the page
+			// keys and Home scroll.
+			if (event.text == Key.Home) {
+				root.scroll-y = Metrics.space-0;
 			} else if (event.text == Key.PageDown) {
 				root.scroll-y = root.scroll-y - Metrics.size-tile-height;
 			} else if (event.text == Key.PageUp) {
 				root.scroll-y = min(Metrics.space-0, root.scroll-y + Metrics.size-tile-height);
-			} else if (event.text == Key.Home) {
-				root.scroll-y = Metrics.space-0;
 			} else {
 				return reject;
 			}
@@ -197,6 +205,18 @@ export component SettingsScreen inherits Rectangle {
 					enabled: !root.modal;
 					accepted(t) => {
 						Ui.setting-text(s.key, t);
+					}
+					exit-down => {
+						Ui.traverse(true);
+					}
+					exit-up => {
+						Ui.traverse(false);
+					}
+					exit-right => {
+						Ui.traverse(true);
+					}
+					exit-left => {
+						Ui.traverse(false);
 					}
 				}
 			}

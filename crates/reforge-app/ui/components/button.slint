@@ -79,6 +79,16 @@ export component Button inherits Rectangle {
 				Focus.changes += 1;
 			}
 		}
+		focus-gained(reason) => {
+			if (reason == FocusReason.window-activation) {
+				Focus.window-active = true;
+			}
+		}
+		focus-lost(reason) => {
+			if (reason == FocusReason.window-activation) {
+				Focus.window-active = false;
+			}
+		}
 		key-pressed(event) => {
 			if (root.enabled && !event.modifiers.control && (event.text == Key.Return || event.text == " ")) {
 				root.clicked();

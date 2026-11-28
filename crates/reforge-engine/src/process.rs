@@ -22,8 +22,9 @@ use crate::types::ProcessLimits;
 /// Everything else is removed; [`ProcessSpec::command`] walks this list and nothing else.
 /// `SYSTEMROOT`, `WINDIR`, `PATHEXT` and `COMSPEC` are forwarded from the host on Windows
 /// only (programs there need them to start); on other platforms they are never set. The user's `PS2_*` and proxy variables are never
-/// forwarded; `PS2_JOBS` and `PS2_SCALE` are set from typed fields only.
-pub const ALLOWED_ENV: [&str; 13] = [
+/// forwarded; `PS2_JOBS`, `PS2_SCALE` and `REFORGE_SETTINGS_SNAPSHOT` are set from typed fields
+/// only.
+pub const ALLOWED_ENV: [&str; 14] = [
 	"PATH",
 	"HOME",
 	"USERPROFILE",
@@ -37,6 +38,7 @@ pub const ALLOWED_ENV: [&str; 13] = [
 	"PS2_JOBS",
 	"PS2_SCALE",
 	"COMSPEC",
+	"REFORGE_SETTINGS_SNAPSHOT",
 ];
 
 /// How to start one child process.
@@ -56,6 +58,8 @@ pub struct ProcessSpec {
 	pub jobs: Option<u32>,
 	/// Value of `PS2_SCALE`, when set.
 	pub scale: Option<u32>,
+	/// Value of `REFORGE_SETTINGS_SNAPSHOT`, when set: the settings snapshot of a run.
+	pub settings_snapshot: Option<PathBuf>,
 }
 
 impl ProcessSpec {
@@ -106,6 +110,11 @@ impl ProcessSpec {
 				"PS2_SCALE" => {
 					if let Some(s) = self.scale {
 						cmd.env(key, s.to_string());
+					}
+				}
+				"REFORGE_SETTINGS_SNAPSHOT" => {
+					if let Some(p) = &self.settings_snapshot {
+						cmd.env(key, p);
 					}
 				}
 				// Windows programs need these to start at all; forwarded from the host.
@@ -720,6 +729,7 @@ mod tests {
 			scratch: "scratch".into(),
 			jobs: Some(2),
 			scale: Some(3),
+			settings_snapshot: Some("snapshot.json".into()),
 		}
 	}
 
@@ -740,6 +750,7 @@ mod tests {
 			"TMPDIR",
 			"PS2_JOBS",
 			"PS2_SCALE",
+			"REFORGE_SETTINGS_SNAPSHOT",
 			"PS2APP_NO_UPDATE_CHECK",
 		] {
 			assert!(keys.iter().any(|x| x == k), "{k} missing");
@@ -766,10 +777,12 @@ mod tests {
 		let mut s = spec();
 		s.jobs = None;
 		s.scale = None;
+		s.settings_snapshot = None;
 		let cmd = s.command().unwrap();
 		assert!(
-			cmd.get_envs()
-				.all(|(k, _)| k != "PS2_JOBS" && k != "PS2_SCALE")
+			cmd.get_envs().all(|(k, _)| k != "PS2_JOBS"
+				&& k != "PS2_SCALE"
+				&& k != "REFORGE_SETTINGS_SNAPSHOT")
 		);
 	}
 }

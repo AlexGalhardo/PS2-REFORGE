@@ -389,6 +389,7 @@ impl ArtifactSource for CurlSource {
 			path_dirs: Vec::new(),
 			jobs: None,
 			scale: None,
+			settings_snapshot: None,
 		};
 		let sup = Supervision {
 			limits: ProcessLimits {
@@ -601,6 +602,7 @@ impl SystemTarExtractor {
 			scratch,
 			jobs: None,
 			scale: None,
+			settings_snapshot: None,
 		};
 		let sup = Supervision {
 			limits: ProcessLimits {

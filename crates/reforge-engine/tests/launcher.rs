@@ -197,6 +197,7 @@ fn run_request(w: &World) -> RunRequest {
 			scale: 3,
 			fullscreen: true,
 		},
+		settings_snapshot: None,
 	}
 }
 

@@ -69,5 +69,5 @@ pub use stage::StageLine;
 pub use types::{
 	Backend, BuildId, BuildIdError, BuildOptions, BuildOutcome, BuildRequest, EngineDirs,
 	EngineState, EngineStatus, PrepareRequest, PrivateDisc, ProcessLimits, RunOptions, RunOutcome,
-	RunRequest, VerifyReport,
+	RunRequest, SETTINGS_SNAPSHOT_FILE, VerifyReport,
 };

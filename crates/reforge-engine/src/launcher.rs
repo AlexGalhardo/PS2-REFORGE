@@ -111,6 +111,7 @@ impl SetupScripts {
 			scratch: scratch.to_path_buf(),
 			jobs: None,
 			scale: None,
+			settings_snapshot: None,
 		}
 	}
 
@@ -126,6 +127,7 @@ impl SetupScripts {
 			scratch: scratch.to_path_buf(),
 			jobs: None,
 			scale: None,
+			settings_snapshot: None,
 		}
 	}
 }
@@ -268,6 +270,7 @@ impl Launcher for PortScriptLauncher {
 			scratch: scratch.to_path_buf(),
 			jobs: (req.options.jobs > 0).then_some(req.options.jobs),
 			scale: None,
+			settings_snapshot: None,
 		})
 	}
 
@@ -297,6 +300,7 @@ impl Launcher for PortScriptLauncher {
 			scratch: scratch.to_path_buf(),
 			jobs: None,
 			scale: Some(req.options.scale),
+			settings_snapshot: req.settings_snapshot.clone(),
 		})
 	}
 }
@@ -339,6 +343,7 @@ impl Launcher for FakeLauncher {
 			scratch: scratch.to_path_buf(),
 			jobs: (req.options.jobs > 0).then_some(req.options.jobs),
 			scale: None,
+			settings_snapshot: None,
 		})
 	}
 
@@ -362,6 +367,7 @@ impl Launcher for FakeLauncher {
 			scratch: scratch.to_path_buf(),
 			jobs: None,
 			scale: Some(req.options.scale),
+			settings_snapshot: req.settings_snapshot.clone(),
 		})
 	}
 }

@@ -447,6 +447,25 @@ fn confine_memory_card(dirs: &EngineDirs, game: &str, card: &Path) -> Result<(),
 	}
 }
 
+/// The settings snapshot must be exactly `<data>/games/<GameId>/runtime-settings.json`: the
+/// runner is handed no other path through this feature.
+fn confine_snapshot(dirs: &EngineDirs, game: &str, snapshot: &Path) -> Result<(), EngineError> {
+	let data = dirs
+		.data_dir()
+		.ok_or_else(|| EngineError::RunFailed("data directory cannot be derived".into()))?;
+	let expected = data
+		.join("games")
+		.join(game)
+		.join(crate::types::SETTINGS_SNAPSHOT_FILE);
+	if snapshot == expected {
+		Ok(())
+	} else {
+		Err(EngineError::RunFailed(
+			"the settings snapshot path is not the one of this game".into(),
+		))
+	}
+}
+
 impl NativeRecompEngine {
 	/// Starts a built game and waits for it to exit.
 	///
@@ -465,6 +484,9 @@ impl NativeRecompEngine {
 		req.disc.validate()?;
 		let game = req.game_id.as_str();
 		confine_memory_card(dirs, game, &req.memory_card)?;
+		if let Some(snapshot) = &req.settings_snapshot {
+			confine_snapshot(dirs, game, snapshot)?;
+		}
 		let build_dir = dirs.builds_root.join(req.build_id.as_str());
 		let layout = run_layout(dirs, &build_dir, game)?;
 		if !layout.runner.is_file() || !layout.game_dir.is_dir() {

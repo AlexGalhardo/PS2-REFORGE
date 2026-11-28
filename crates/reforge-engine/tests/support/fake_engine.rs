@@ -150,6 +150,49 @@ fn fake_setup(args: &[String]) -> ExitCode {
 	ExitCode::SUCCESS
 }
 
+/// Reads the settings snapshot named by `REFORGE_SETTINGS_SNAPSHOT` and returns its token and
+/// the number of values it holds.
+fn read_snapshot() -> Option<(String, usize)> {
+	let path = std::env::var_os("REFORGE_SETTINGS_SNAPSHOT")?;
+	let json: serde_json::Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+	let token = json.get("token")?.as_str()?.to_owned();
+	let values = json.get("values")?.as_object()?.len();
+	Some((token, values))
+}
+
+/// What a well-behaved runtime with the in-game menu does: reads the snapshot, then reports
+/// the menu opening, its capabilities, one changed setting and the closing on standard output.
+fn overlay_ok(card: &str) -> ExitCode {
+	let Some((token, values)) = read_snapshot() else {
+		eprintln!("no readable settings snapshot");
+		return ExitCode::from(6);
+	};
+	println!("game running");
+	println!("snapshot values: {values}");
+	let events = [
+		serde_json::json!({"token": token, "event": "overlay.capabilities",
+			"unsupported": {"video.msaa": ["8"], "video.fxaa": true}, "live": ["video.fps_limit"]}),
+		serde_json::json!({"token": token, "event": "overlay.opened"}),
+		serde_json::json!({"token": token, "event": "overlay.setting_changed",
+			"key": "video.fps_limit", "value": 60, "scope": "game"}),
+		serde_json::json!({"token": token, "event": "overlay.closed", "paused_ms": 1200}),
+	];
+	for event in events {
+		println!("@@reforge-overlay {event}");
+	}
+	if !card.is_empty()
+		&& std::fs::write(
+			card,
+			"memory card
+",
+		)
+		.is_err()
+	{
+		return ExitCode::from(8);
+	}
+	ExitCode::SUCCESS
+}
+
 #[expect(clippy::too_many_lines, reason = "one match arm per fake mode")]
 fn main() -> ExitCode {
 	let all: Vec<String> = std::env::args().skip(1).collect();
@@ -314,6 +357,7 @@ fn main() -> ExitCode {
 			}
 			ExitCode::SUCCESS
 		}
+		"overlay-ok" => overlay_ok(&args.next().unwrap_or_default()),
 		"exit-code" => {
 			let code: u8 = args.next().and_then(|a| a.parse().ok()).unwrap_or(1);
 			println!("exiting");

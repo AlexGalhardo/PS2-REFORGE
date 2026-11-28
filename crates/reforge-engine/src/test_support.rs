@@ -242,6 +242,7 @@ size_bytes = 0
 				.join("saves")
 				.join("card.ps2"),
 			options: RunOptions::default(),
+			settings_snapshot: None,
 		}
 	}
 }

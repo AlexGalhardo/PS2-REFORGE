@@ -26,7 +26,7 @@ use crate::settings::{ResolvedValue, Source};
 pub const SNAPSHOT_SCHEMA: u32 = 1;
 
 /// File name inside the game directory.
-pub const SNAPSHOT_FILE: &str = "runtime-settings.json";
+pub const SNAPSHOT_FILE: &str = reforge_engine::SETTINGS_SNAPSHOT_FILE;
 
 /// Keys whose effective values go into the snapshot: the menu's own, plus the three `run.*`
 /// switches it shows under Graphics and the interface language. No path key is ever included.

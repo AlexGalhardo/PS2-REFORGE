@@ -263,6 +263,9 @@ impl Default for RunOptions {
 	}
 }
 
+/// File name of the settings snapshot inside `games/<GameId>/`.
+pub const SETTINGS_SNAPSHOT_FILE: &str = "runtime-settings.json";
+
 /// Input of an engine run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunRequest {
@@ -276,6 +279,10 @@ pub struct RunRequest {
 	pub memory_card: PathBuf,
 	/// Run options.
 	pub options: RunOptions,
+	/// Effective-settings snapshot of the in-game menu (`games/<GameId>/runtime-settings.json`),
+	/// passed to the runner as the `REFORGE_SETTINGS_SNAPSHOT` environment variable. A run
+	/// without it has no overlay channel: the output tap stays off.
+	pub settings_snapshot: Option<PathBuf>,
 }
 
 /// Result of a successful build.

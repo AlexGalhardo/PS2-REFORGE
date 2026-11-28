@@ -19,6 +19,7 @@ fn spec(dir: &Path, args: &[&str]) -> ProcessSpec {
 		scratch: dir.join("scratch dir \u{e9}"),
 		jobs: None,
 		scale: None,
+		settings_snapshot: None,
 	}
 }
 

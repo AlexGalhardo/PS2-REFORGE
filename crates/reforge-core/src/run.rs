@@ -186,6 +186,7 @@ impl RunJob {
 			disc,
 			memory_card: saves.join(crate::saves::CARD_FILE),
 			options: self.options,
+			settings_snapshot: None,
 		};
 		let command_id = format!(
 			"scale{}-{:?}-{}",

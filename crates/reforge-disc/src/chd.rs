@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
 
 use chd::Chd;
 use chd::header::{Header, Version};
@@ -136,6 +137,100 @@ fn cd_geometry(text: &str, hunk_bytes: usize) -> Result<Geometry, DiscError> {
 	})
 }
 
+const CHD_V5_HEADER: usize = 124;
+const CHD_MAP_HEADER: u64 = 16;
+
+fn be32(raw: &[u8], at: usize) -> Option<u32> {
+	Some(u32::from_be_bytes(raw.get(at..at + 4)?.try_into().ok()?))
+}
+
+fn be64(raw: &[u8], at: usize) -> Option<u64> {
+	Some(u64::from_be_bytes(raw.get(at..at + 8)?.try_into().ok()?))
+}
+
+/// Validates the raw V5 header and map header from a fixed-size buffer.
+///
+/// The `chd` crate sizes allocations from these fields (`map length`) and adds to them
+/// without overflow checks (`logical_bytes + hunk_bytes`), so everything it would trust is
+/// bounded here, before it sees the file.
+fn preflight(file: &mut File, file_size: u64, limits: &DiscLimits) -> Result<(), DiscError> {
+	const MAP_BEYOND: DiscError = DiscError::ChdDecode("the CHD map extends beyond the file");
+	const SHORT: DiscError = DiscError::ChdDecode("the CHD header is truncated");
+	let mut raw = [0u8; CHD_V5_HEADER];
+	file.seek(SeekFrom::Start(0))
+		.map_err(|e| DiscError::io(&e, "reading the CHD header"))?;
+	let mut filled = 0;
+	while filled < raw.len() {
+		let n = file
+			.read(&mut raw[filled..])
+			.map_err(|e| DiscError::io(&e, "reading the CHD header"))?;
+		if n == 0 {
+			break;
+		}
+		filled += n;
+	}
+	let raw = &raw[..filled];
+	if raw.get(..8) != Some(b"MComprHD") {
+		return Err(DiscError::ChdDecode("the CHD magic is missing"));
+	}
+	match be32(raw, 12).ok_or(SHORT)? {
+		5 => {}
+		1..=4 => {
+			return Err(DiscError::UnsupportedFormat(
+				"only CHD version 5 is supported",
+			));
+		}
+		_ => return Err(DiscError::ChdDecode("the CHD version is unknown")),
+	}
+	if raw.len() < CHD_V5_HEADER || be32(raw, 8) != Some(124) {
+		return Err(DiscError::ChdDecode("the CHD header length is wrong"));
+	}
+	let compressor = be32(raw, 16).ok_or(SHORT)?;
+	let logical = be64(raw, 32).ok_or(SHORT)?;
+	let map_offset = be64(raw, 40).ok_or(SHORT)?;
+	let hunk_bytes = be32(raw, 56).ok_or(SHORT)?;
+	let unit_bytes = be32(raw, 60).ok_or(SHORT)?;
+	if hunk_bytes > limits.max_chd_hunk_bytes {
+		return Err(DiscError::LimitExceeded("CHD hunk size exceeds the limit"));
+	}
+	if logical > limits.max_logical_bytes {
+		return Err(DiscError::LimitExceeded(
+			"CHD logical size exceeds the limit",
+		));
+	}
+	if hunk_bytes < DVD_UNIT || unit_bytes == 0 || hunk_bytes % unit_bytes != 0 {
+		return Err(DiscError::ChdDecode("the CHD geometry is impossible"));
+	}
+	let hunk_count = logical.div_ceil(u64::from(hunk_bytes));
+	if hunk_count > file_size || map_offset > file_size {
+		return Err(DiscError::ChdDecode("the CHD geometry is impossible"));
+	}
+	if compressor == 0 {
+		let need = hunk_count.checked_mul(4).ok_or(MAP_BEYOND)?;
+		if need > file_size - map_offset {
+			return Err(MAP_BEYOND);
+		}
+	} else {
+		let start_end = map_offset.checked_add(CHD_MAP_HEADER).ok_or(MAP_BEYOND)?;
+		if start_end > file_size {
+			return Err(MAP_BEYOND);
+		}
+		let mut head = [0u8; 4];
+		file.seek(SeekFrom::Start(map_offset))
+			.and_then(|_| file.read_exact(&mut head))
+			.map_err(|e| DiscError::io(&e, "reading the CHD map header"))?;
+		let end = start_end
+			.checked_add(u64::from(u32::from_be_bytes(head)))
+			.ok_or(MAP_BEYOND)?;
+		if end > file_size {
+			return Err(MAP_BEYOND);
+		}
+	}
+	file.seek(SeekFrom::Start(0))
+		.map_err(|e| DiscError::io(&e, "reading the CHD header"))?;
+	Ok(())
+}
+
 impl ChdSource {
 	/// Opens `file` as a CHD, checking the header against `limits` before decoding anything.
 	pub(crate) fn open(mut file: File, limits: &DiscLimits) -> Result<Self, DiscError> {
@@ -143,6 +238,7 @@ impl ChdSource {
 			.metadata()
 			.map_err(|e| DiscError::io(&e, "reading image metadata"))?
 			.len();
+		preflight(&mut file, file_size, limits)?;
 		let header = Header::try_read_header(&mut file).map_err(|e| decode_error(&e))?;
 		if !matches!(header.version(), Version::ChdV5) {
 			return Err(DiscError::UnsupportedFormat(
@@ -379,6 +475,25 @@ mod tests {
 			DiscImage::open(&p, &tight).err().unwrap().code(),
 			Some("RF-DISC-007")
 		);
+	}
+
+	#[test]
+	fn chd_huge_compressed_map_is_rejected_before_chd_allocates() {
+		let dir = tempfile::tempdir().unwrap();
+		let w = ChdWriter::new(IsoBuilder::new().build()).corrupt(ChdCorruption::HugeCompressedMap);
+		let start = std::time::Instant::now();
+		let e = open(&w, &dir).err().unwrap();
+		assert!(start.elapsed() < std::time::Duration::from_secs(2));
+		assert_eq!(e.code(), Some("RF-DISC-005"));
+		assert!(e.to_string().contains("map extends beyond"), "{e}");
+	}
+
+	#[test]
+	fn chd_overflowing_logical_size_is_a_coded_error() {
+		let dir = tempfile::tempdir().unwrap();
+		let w = ChdWriter::new(IsoBuilder::new().build()).corrupt(ChdCorruption::HugeLogicalBytes);
+		let e = open(&w, &dir).err().unwrap();
+		assert_eq!(e.code(), Some("RF-DISC-007"));
 	}
 
 	#[test]

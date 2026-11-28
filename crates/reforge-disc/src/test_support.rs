@@ -515,6 +515,10 @@ pub enum ChdCorruption {
 	Parent,
 	/// The file ends in the middle of the last hunk.
 	TruncatedHunks,
+	/// A zlib-compressed map whose length field is `0xFFFF_FFF0`, far beyond the file.
+	HugeCompressedMap,
+	/// The header declares `u64::MAX` logical bytes.
+	HugeLogicalBytes,
 }
 
 /// Track layout of a CD-style CHD.
@@ -651,6 +655,12 @@ impl ChdWriter {
 			32,
 			&((units.len() * unit_bytes) as u64).to_be_bytes(),
 		);
+		if self.corruptions.contains(&ChdCorruption::HugeLogicalBytes) {
+			put(&mut header, 32, &u64::MAX.to_be_bytes());
+		}
+		if self.corruptions.contains(&ChdCorruption::HugeCompressedMap) {
+			put(&mut header, 16, b"zlib");
+		}
 		put(&mut header, 40, &(map_offset as u64).to_be_bytes());
 		let meta_at = if meta.is_some() {
 			meta_offset as u64
@@ -680,6 +690,9 @@ impl ChdWriter {
 				first + u32_of(i)
 			};
 			out.extend_from_slice(&entry.to_be_bytes());
+		}
+		if self.corruptions.contains(&ChdCorruption::HugeCompressedMap) {
+			put(&mut out, map_offset, &0xFFFF_FFF0u32.to_be_bytes());
 		}
 		if let Some(entry) = meta {
 			out.extend_from_slice(&entry);

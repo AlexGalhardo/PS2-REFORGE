@@ -193,7 +193,7 @@ pub(crate) fn sample_report() -> CompatReport {
 			disc_version: None,
 			media: "dvd".into(),
 		},
-		build_id: "20261128T120000Z-a1b2c3d".into(),
+		build_id: "bld-20261128T120000Z-a1b2c3d4".into(),
 		engine: ManifestEngine {
 			kind: "native-recomp".into(),
 			commit: "a".repeat(40),

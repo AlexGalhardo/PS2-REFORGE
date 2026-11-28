@@ -5,8 +5,13 @@
 //! evidence record that someone else produced and `Core::attest` validated. Reports hold
 //! metadata only (SDD-040 section 10).
 
+mod evidence;
 mod types;
 
+pub use evidence::{
+	EvidenceKind, EvidenceRead, EvidenceRecord, EvidenceStore, MAX_EVIDENCE_LINE,
+	MAX_EVIDENCE_RECORDS, NewEvidence,
+};
 pub use types::{
 	AnalysisSummary, BuildSummary, CompatReport, DiscInfo, Environment, FirstFailing, FrameTime,
 	KnownIssue, LevelRecord, Method, REPORT_SCHEMA_VERSION, RunSummary,

@@ -239,6 +239,14 @@ Each entry has these fields.
 - Payment condition: before the real engine pin (EPIC-016) for the curl and `job.log` items; at the next test-hygiene pass for the rest.
 - Owner: Senior B (engine), Senior D (core). Status: open.
 
+### TD-027: Oracle harness residual items after EPIC-014
+
+- Area: tests, tooling. Severity: LOW. Created: 2026-11-28.
+- Description: snapshot files (`RFSNAP1`) record ranges but not the checkpoint name, so a snapshot cannot be checked against the checkpoint it claims to belong to; the privacy guard tests scan a fixed list of source files rather than the whole crate; the bounded-time hostile-reply tests use a fixed 4 s limit (about four times the exchange deadline), which a heavily loaded CI machine could approach; until `d33e9e3` the feature-gated tests did not run under the workspace commands or CI.
+- Impact: weaker self-checks of the developer tooling; no effect on shipped crates.
+- Payment condition: before the harness is used by the compatibility lab or the runtime work.
+- Owner: Senior E. Status: open.
+
 ## How to use this register
 
 1. Add an entry when you leave a known gap; a task that creates debt is not done until the entry exists.

@@ -83,14 +83,15 @@ Layout planned: `error.rs`, `wire.rs`, `transport.rs`, `client.rs`, `fake.rs` (f
 
 ## 7. Public contracts
 
-Later epics (the runtime and performance work, the compatibility lab) rely on exactly these items, exported from `reforge_oracle`:
+Later epics (the runtime and performance work, the compatibility lab) rely on exactly these items, exported from `reforge_oracle` (updated at integration to the implemented names: `validate`, `validate_name`, `runs_omitted`, `MAX_MASK_RANGES`):
 
 ```rust
 // planned; crate reforge-oracle
 pub enum OracleError { /* transport, protocol, limit, source, mismatch-setup variants; Display without host paths */ }
-pub struct MemoryRange { pub address: u32, pub length: u32 }
+pub struct MemoryRange { pub address: u32, pub length: u32 }                    // MemoryRange::validate() (non-empty, per-range cap, inside 32 bits)
 pub struct Checkpoint { pub name: String, pub ranges: Vec<MemoryRange> }
-pub struct CheckpointFile { pub checkpoints: Vec<Checkpoint> }                  // CheckpointFile::from_toml(&str) with caps
+pub struct CheckpointFile { pub checkpoints: Vec<Checkpoint> }                  // CheckpointFile::from_toml(&str) with caps; validate(), also run by the harness
+pub fn validate_name(name: &str) -> Result<(), OracleError>;                     // checkpoint names
 pub trait StateSource { fn read(&mut self, checkpoint: &str, range: &MemoryRange) -> Result<Vec<u8>, OracleError>; }
 pub struct PineSource;                                                          // PineSource::new(PineClient)
 pub struct SnapshotFileSource;                                                  // SnapshotFileSource::open(&Path); write_snapshot(&Path, &[(MemoryRange, Vec<u8>)])
@@ -99,10 +100,12 @@ pub enum Endpoint { Tcp { port: u16 }, Unix { path: PathBuf } }
 pub fn default_endpoint(env: &dyn Fn(&str) -> Option<String>, platform: Platform) -> Endpoint;
 pub trait Stepper { fn advance_to(&mut self, checkpoint: &str) -> Result<(), OracleError>; }
 pub struct Harness<A, B> { /* two StateSource, two Stepper, mask, limits */ }
-pub struct Divergence { pub checkpoint: String, pub first_address: u32, pub mismatch_bytes: u64, pub range_length: u32, pub runs: Vec<(u32, u32)> }
+pub struct Divergence { pub checkpoint: String, pub first_address: u32, pub mismatch_bytes: u64, pub range_length: u32, pub runs: Vec<(u32, u32)>, pub runs_omitted: u64 }
+pub const MAX_MASK_RANGES: usize = 1024;                                         // harness mask cap
 pub struct HarnessReport { pub checkpoints_compared: u32, pub first_divergence: Option<Divergence> }
 impl HarnessReport { pub fn to_json(&self) -> String; }                         // metadata only
 pub fn diff_ranges(a: &[u8], b: &[u8], base: u32, mask: &[MemoryRange], max_runs: usize) -> DiffResult;
+// DiffResult { first_address: Option<u32>, mismatch_bytes: u64, runs: Vec<(u32, u32)>, runs_truncated: bool, runs_omitted: u64 }
 ```
 
 Test-support (feature `test-support`): `FakePineServer` and a builder for snapshot files; later epics may use them as dev-dependencies.

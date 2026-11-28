@@ -68,7 +68,7 @@ Owner roles follow the senior profiles of the agent workflow. Sizes: S up to one
 | [EPIC-011](011-cheats-and-patches.md) | Cheats and patches | 2 | M4 | P2 | L | Rust systems | 007, 004, 005 | core, engine, cli | TODO (not scheduled) | v0.5.0 |
 | [EPIC-012](012-mods.md) | Mods | 2 and 6 | M5 | P3 | L | Rust systems, security | 007, 011, 004 | core, engine, cli | TODO (not scheduled) | v0.6.0 |
 | [EPIC-013](013-input-and-controller-navigation.md) | Input and controller navigation | 2 | M2 | P2 | M | Slint UI | 008, 009, 004 | `reforge-app`, core | TODO (not scheduled) | v0.3.0 |
-| [EPIC-014](014-oracle-and-differential-harness.md) | Oracle and differential test harness | 3 | none | P2 | M | Rust systems | 001 | `reforge-oracle` (new) | TODO (spare slot) | v0.2.0 (v0.1.0 if the commit cap allows) |
+| [EPIC-014](014-oracle-and-differential-harness.md) | Oracle and differential test harness | 3 | none | P2 | M | Rust systems | 001 | `reforge-oracle` (new) | DONE (2026-11-28, `release/v0.2.0`, `da613a8` to `63d8225`, `d33e9e3`) | v0.2.0 (v0.1.0 if the commit cap allows) |
 | [EPIC-015](015-gh3-runtime-investigation.md) | Guitar Hero III runtime investigation | 3 | none | P2 | L | Runtime | 004, 006, 014, 016 | engine fork, core | TODO (not scheduled) | not assigned |
 | [EPIC-016](016-engine-fork-maintenance-and-attribution.md) | Engine fork maintenance and attribution | 1 and 3 | M1a (pin) | P1 | M | Platform, C++ | maintainer decisions | fork repository, notices | BLOCKED (maintainer decisions) | before the v0.1.0 smoke check |
 | [EPIC-017](017-distribution-and-installer.md) | Distribution and installer | 9 (parts earlier) | M2, phase 9 | P3 | L | Platform | 008, 016, offline-installer decision | packaging | TODO (not scheduled) | v0.3.0 onward |
@@ -91,8 +91,11 @@ Task identifiers are globally unique and never reused.
 | 005 | `TASK-070` to `TASK-089` | 14 (`070` to `083`) | `070` to `079` Wave A; `080` and `081` B2; `082` and `083` B3 |
 | 006 | `TASK-090` to `TASK-099` | 10 | Wave B2 |
 | 007 | `TASK-100` to `TASK-119` | 15 (`100` to `114`) | `100` to `111` Wave A; `112` to `114` B1 |
-| 014 | `TASK-120` to `TASK-139` | 13 (`120` to `132`) | spare slot |
-| 008 to 013, 015 to 020 | from `TASK-150` upward, blocks of 20 | 0 | assigned when each detailed epic is written |
+| 014 | `TASK-120` to `TASK-139` | 13 (`120` to `132`) | integrated in `release/v0.2.0` |
+| 010 | `TASK-150` to `TASK-169` | reserved | `release/v0.2.0`, detailed epic in writing |
+| 011 | `TASK-170` to `TASK-189` | reserved | `release/v0.2.0`, detailed epic in writing |
+| 009 | `TASK-190` to `TASK-209` | reserved | `release/v0.2.0`, detailed epic in writing |
+| 008, 012, 013, 015 to 020 | from `TASK-210` upward, blocks of 20 | 0 | assigned when each detailed epic is written |
 
 ## 6. Dependencies, critical path and parallelism
 

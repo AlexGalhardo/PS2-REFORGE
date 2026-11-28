@@ -112,6 +112,9 @@ class Case(unittest.TestCase):
 		staged = self.dir / "staged"
 		with zipfile.ZipFile(self.good) as zf:
 			zf.extractall(staged)
+			# extractall drops the modes, which the check reads from a folder on Linux and macOS
+			for info in zf.infolist():
+				os.chmod(staged / info.filename, stat.S_IMODE(info.external_attr >> 16))
 		with contextlib.redirect_stdout(io.StringIO()):
 			self.assertEqual(ccm.main([str(self.good)]), 0)
 			self.assertEqual(ccm.main([str(staged / ROOT)]), 0)

@@ -2,11 +2,11 @@
 
 ## Summary
 
-- Summary form. Not scheduled for the first release train (`release/v0.1.0`); no senior is assigned.
-- Milestone or phase: Phase 6 (6 Modding and Extensions). Size M, priority P3.
-- Depends on: `EPIC-005`, `EPIC-007`; a decision on the protocol implementation dependency.
-- A detailed epic (tasks, contracts, acceptance criteria, evidence) is written when its dependencies are integrated; see the roadmap.
-- Use the template `docs/plans/templates/epic.md` then. Nothing in this file is implemented.
+- A new crate `reforge-mcp` (library and the binary `reforge-mcp`) that serves the Model Context Protocol over standard input and output only, as a thin wrapper over the same `reforge_core::Core` that the command line uses. It adds no capability the CLI lacks (`ADR-0009`, `FR-MCP-001`).
+- Read-only tools are listed by default (library list and show, engine status, config get and list, doctor, identify, analyze, report). Mutating tools (library add and remove, build, run, config set and unset) appear only when the user starts the server with `--allow-mutating`. Destructive tools need an explicit confirmation argument.
+- Every response passes one output filter that removes host paths, user names and anything outside an allow-list of fields, so the server returns metadata only (`FR-MCP-004`, `ADR-0004`).
+- The protocol is implemented with the `rmcp` crate, approved by the owner (decision D-038, to be used after the GUI). Version `3.12.0`, published 2026-11-26, checked on crates.io on 2026-11-28, licence Apache-2.0. It needs an asynchronous runtime, so `tokio` is a second direct dependency; both need the dependency review of section 6.2. The root `Cargo.toml` is not edited (the workspace members are `crates/*`).
+- Sixteen tasks (`TASK-350` to `TASK-365`), one commit each. All test data is synthetic and built in test code; no network is used by the server or the tests.
 
 ## 1. Metadata
 
@@ -17,44 +17,326 @@
 | Phase | 6 Modding and Extensions |
 | Milestone | Phase 6 |
 | Priority | P3 |
-| Size | M |
-| Owner role | Senior, Rust systems |
-| Status | `TODO` (not scheduled) |
-| Depends on | `EPIC-005`, `EPIC-007`; a decision on the protocol implementation dependency |
-| Crates touched | `crates/reforge-mcp/` (new crate) |
-| Target release | Not assigned |
-| Task identifier block | Reserved when the detailed epic is written (from `TASK-150` upward, in blocks of 20) |
+| Size | L (up to 1 week; larger than the former estimate M because of the dependency review, the output filter and the contract suites) |
+| Owner role | Senior, Rust systems (protocol, hostile-input handling) |
+| Status | `TODO` (detailed plan; not scheduled before the GUI, D-038) |
+| Depends on | `EPIC-005`, `EPIC-007` (integrated); `EPIC-006` (report job, integrated); the owner's approval of `rmcp` and `tokio` (section 6.2); for the tool `library_add` only, `EPIC-011` (its `screen_path`, see D-8) |
+| Crates touched | `crates/reforge-mcp/` (new), plus the narrow edits to `reforge-core` and `reforge-cli` listed in section 5.3 |
+| Branch | `epic/019-mcp-server` from the active release branch |
+| Target release | Not assigned (after the GUI gate) |
+| Wave | Phase 6 |
+| Task identifier block | `TASK-350` to `TASK-369` (sixteen used: `TASK-350` to `TASK-365`) |
 
 ## 2. Objective
 
-A thin MCP server over the same `Core` API and JSON shapes as the CLI, with the same privacy rules (metadata only, no secrets) and no business logic of its own.
+After this epic a user can add `reforge-mcp --data-dir <dir>` to an MCP client (an agent or an editor) and the client can list the library, show a game, read settings and the engine status, run the doctor, identify and analyze a library game and read its compatibility report, each through a tool whose result has the same JSON shape and error codes as the matching `reforge ... --json` command. With `--allow-mutating` the client can also add or remove a game, build, run, change settings and cancel its own jobs, with progress notifications and with cancellation of a call ending the job. The server speaks only over standard input and output, opens no socket, makes no outgoing connection and never returns a host path, a user name, game content, disassembly, generated code or a secret.
 
-## 3. Requirements covered (principal)
+## 3. Value
 
-`FR-MCP-001` to `FR-MCP-008`, `NFR-SEC-008`. The full matrix is in `docs/prds/traceability.md`; the rows that name `EPIC-019` are the complete list.
+Agents and scripting tools get a safe, typed interface to the platform without parsing command-line output, and the privacy rule of `ADR-0004` stays enforced in one place. It closes `FR-MCP-001` to `FR-MCP-008` and `NFR-SEC-008`, and it is the "MCP server is a thin wrapper over the same core API" exit criterion of phase 6.
 
-## 4. Scope
+## 4. Requirements covered
 
-### 4.1 In scope
+| Requirement | Covered how | ADR | SDD |
+| --- | --- | --- | --- |
+| `FR-MCP-001` | One tool table; each tool names its core operation; a contract test fails on a tool with no counterpart and on a counterpart with no tool where the CLI has one (`TASK-352`, `TASK-363`) | `ADR-0009` | SDD-050, SDD-040 |
+| `FR-MCP-002` | Standard input and output only. The optional network transport is not offered (the requirement says "if"); a test proves the binary has no listen option and the crate no socket type (`TASK-361`) | `ADR-0009` | SDD-050 |
+| `FR-MCP-003` | Default tool list is read-only; mutating tools only with `--allow-mutating` (`TASK-352`, `TASK-359`, `TASK-360`) | `ADR-0009` | SDD-050 |
+| `FR-MCP-004` | One output filter and a contract test over every tool (`TASK-353`, `TASK-362`) | `ADR-0004`, `ADR-0009` | SDD-050, SDD-040 |
+| `FR-MCP-005` | No network crate, no socket type, no outgoing connection; offline mode forwarded to the core (`TASK-350`, `TASK-361`). The "network capture" of the acceptance text is replaced by a dependency-tree and source check plus a session test, because a capture needs an environment the repository does not have (D-11) | `ADR-0009` | SDD-050 |
+| `FR-MCP-006` | Request size cap, rate cap, cancellation of a call ends the job as `cancelled` (`TASK-354`, `TASK-358`, `TASK-364`) | `ADR-0009` | SDD-050, SDD-040 |
+| `FR-MCP-007` | Same shapes, codes and event names; a shared schema suite validates CLI and MCP outputs against one set of schemas (`TASK-351`, `TASK-363`) | `ADR-0009` | SDD-050, SDD-000 |
+| `FR-MCP-008` | Job events are a resource `reforge://jobs/<job_id>/events` (`TASK-358`) | `ADR-0009` | SDD-050 |
+| `NFR-SEC-008` | Dependency review, no `unsafe` in the crate, supply-chain checks (`TASK-350`) | `ADR-0001`, `ADR-0006` | SDD-050 |
 
-- Tool definitions mirroring the CLI commands
-- Result and event mapping from `Core`
+## 5. Scope and out of scope
 
-### 4.2 Out of scope
+### 5.1 In scope
 
-- Capabilities that do not exist in the CLI first (ADR-0009: CLI first, MCP later)
+- The crate skeleton, the dependency review and the exact pins (`TASK-350`).
+- Moving the JSON documents that both interfaces return into `reforge-core` so the CLI and the server share one builder (`TASK-351`).
+- The tool table, the output filter, the transport limits, the handler, the read-only tools, the job tools and the resource (`TASK-352` to `TASK-358`).
+- The mutating gate and the mutating tools (`TASK-359`, `TASK-360`).
+- The network-free proof, the privacy contract, the CLI and MCP schema suite, the limits and cancellation tests, the stdio end-to-end test and the hostile-request corpus (`TASK-361` to `TASK-365`).
 
-## 5. Dependencies
+### 5.2 Out of scope
 
-`EPIC-005`, `EPIC-007`; a decision on the protocol implementation dependency.
+| Id | Item | Why | What unblocks it |
+| --- | --- | --- | --- |
+| B-1 | A network transport (streamable HTTP) | `FR-MCP-002` makes it optional, it needs authentication, a loopback bind and many more dependencies, and the owner approved the standard-input transport | A maintainer decision and a new epic |
+| B-2 | Tools that the CLI lacks | `ADR-0009`; the server adds no capability | A CLI command first |
+| B-3 | The save, patch, mod and cheat tools | Those commands are `EPIC-010`, `EPIC-011` and `EPIC-012` and are not integrated; each adds its tools in its own later task (the tool table is built to accept rows) | The integration of each epic |
+| B-4 | Tools that accept an arbitrary host path other than `library_add` | An agent must not be able to point the server at any file of the machine; see D-5 | Not planned |
+| B-5 | Prompts, sampling, elicitation and roots of the MCP specification | Not needed by any `FR-MCP` requirement; each is a larger attack surface | Not scheduled |
+| B-6 | Authentication and per-client identity | There is exactly one client, the process that started the server over a pipe | Only with B-1 |
+| B-7 | Distribution of the binary in the installer | `EPIC-017` | `EPIC-017` |
 
-## 6. Why it is not scheduled yet
+### 5.3 File scope
 
-- ADR-0009 orders the work: every capability exists in the CLI with JSON output first.
-- An MCP or JSON-RPC implementation is outside the dependency allow-list and needs maintainer approval of a crate or an own minimal implementation.
-- Phase 6; not needed for the first releases.
+The senior may edit exactly:
 
-## 7. Before it can start
+- `crates/reforge-mcp/` (new: `Cargo.toml`, `src/`, `tests/`)
+- `crates/reforge-core/src/documents.rs` (new), `crates/reforge-core/src/lib.rs` (module declaration and re-exports only), and `crates/reforge-core/tests/documents.rs` (new), only for `TASK-351`
+- `crates/reforge-cli/src/core_backend.rs` (call sites of the moved builders only) and `crates/reforge-cli/tests/` (a schema test, `TASK-363`), only for `TASK-351` and `TASK-363`
+- `crates/reforge-mcp/Cargo.toml` is the only manifest edited; `Cargo.lock` is changed by `cargo` when `rmcp` and `tokio` are added and the hand-off lists the packages added.
 
-- The dependencies above are integrated and their contracts exist.
-- The orchestrator writes the detailed epic from `docs/plans/templates/epic.md` (tasks with exact verification commands, public contracts, security, performance, cross-platform notes, acceptance criteria, evidence, stop conditions, rollback, parallelisation, hand-off) and checks it against the code that exists then.
+Shared files: the root `Cargo.toml` is never edited. `deny.toml`, `THIRD_PARTY_NOTICES.md`, `docs/` and the SDDs are read-only; the orchestrator applies the proposals of the hand-off (section 6.1). A change outside this scope is a stop condition.
+
+## 6. Design
+
+### 6.1 Additions to the shared definitions (proposals, applied by the orchestrator)
+
+- SDD-050 gains a section "MCP server" (no SDD describes it today; SDD-000 section on the crate map names `reforge-mcp` only). It records the tool catalogue (6.4), the rules of 6.5 and the two error codes below.
+- New area `MCP` and two rows for SDD-000 section 8.1 (and `ERROR_TABLE`, in the same commit as `TASK-352`, because the test `error_table_matches_sdd_registry` compares the two and asserts the row count; the expected count is the count at the branch point plus 2):
+
+| Code | Meaning | Exit |
+| --- | --- | --- |
+| `RF-MCP-001` | A tool or an argument is not enabled in this session (a mutating tool without `--allow-mutating`, a refused configuration key, a job tool for a job this session did not start) | 2 |
+| `RF-MCP-002` | The request was refused by a transport limit (size, nesting, rate or concurrent jobs) | 2 |
+
+The exit column is required by the registry; the server is a long-running process and a tool failure never ends it, so the value is used only by tests and by the CLI's `help codes`. Confirmation failures reuse `RF-CFG-004` (invalid arguments); everything else reuses the existing codes unchanged (`FR-MCP-007`).
+
+- A setting is not added. The user turns mutating tools on per server process with the flag `--allow-mutating` in the client's server configuration (D-4); a persistent key could be flipped by the very agent it guards.
+
+### 6.2 Dependency review
+
+The dependency rules (`.agents/rules/dependencies.md`) allow neither crate; the owner approved `rmcp` (D-038). The review below is the record that rule asks for, and `TASK-350` verifies each line against the lock file.
+
+| Item | Finding (checked on crates.io on 2026-11-28) |
+| --- | --- |
+| Crate | `rmcp` `3.12.0`, published 2026-11-26, the latest stable release (no pre-release is used); repository `modelcontextprotocol/rust-sdk` (the official MCP Rust SDK) |
+| Licence | Apache-2.0, in the `deny.toml` allow-list and compatible with `ADR-0001` (the project is `MIT OR Apache-2.0`); no copyleft |
+| Minimum Rust | 1.88; the workspace uses 1.99 |
+| Maintenance | Frequent releases (8 in the last 8 weeks), very high download count |
+| Features used | `default-features = false`, `features = ["server", "transport-io"]`. The default set also enables `macros`, `chrono` and `base64`; the tool table is written by hand (D-2), so the macros are not needed. `server` pulls `schemars`, which only describes tool inputs |
+| Features never enabled | `auth`, `reqwest`, `client`, `transport-streamable-http-*`, `server-side-http`, `transport-child-process`, `skills-fs`, `elicitation`, `request-state`. Each of these brings an HTTP client or server, a TLS stack or file-system access that this epic must not have |
+| Direct runtime dependencies of the chosen features | `tokio` (`sync`, `macros`, `rt`, `time`, plus `io-std` and `net` from `transport-io`), `tokio-util`, `futures`, `serde`, `serde_json`, `schemars`, `thiserror`, `sha2`, `indexmap`, `percent-encoding`, `pin-project-lite`, `tracing`, `unicode-general-category`, `jiff`, `libc`, `uuid`, `pastey`. Every one is checked by `cargo deny` for licence and registry; the hand-off lists the packages added to `Cargo.lock` |
+| Second direct dependency | `tokio` `1.54.1` (MIT), needed to build the runtime that `rmcp` requires. Features: `rt`, `io-std`, `io-util`, `sync`, `time`; `default-features = false`. `rt-multi-thread` is not enabled: a current-thread runtime plus `spawn_blocking` is enough because the core is synchronous. Open question Q-1 asks the owner to confirm this second approval |
+| `unsafe` | `unsafe_code = "forbid"` applies to this workspace's crates, not to dependencies. `tokio`, `libc` and others contain `unsafe`; the review records it as accepted for a protocol runtime and the hand-off says so. No `unsafe` is added to `reforge-mcp` (`ADR-0006`) |
+| Build scripts and network | Some transitive crates have build scripts (for example `libc`). None reaches the network; a task check lists them |
+| Alternative considered | An own minimal JSON-RPC implementation (about 600 lines, no runtime). Rejected by the owner's approval of the SDK; it stays the documented fallback if the review in `TASK-350` finds a licence or `deny` failure that cannot be resolved (stop condition) |
+
+### 6.3 Modules
+
+`crates/reforge-mcp/src/`:
+
+- `lib.rs` (public entry `serve`, options) and `main.rs` (argument parsing for `--data-dir`, `--offline`, `--allow-mutating`, `--help`, `--version`; nothing else).
+- `tools.rs`: the tool table (name, description, input schema as `serde_json::Value`, `mutating` flag, `CoreOp` identifier of the operation it calls).
+- `redact.rs`: the output filter (6.5, D-6).
+- `limits.rs`: the bounded line reader, the nesting-depth check, the rate limiter and the concurrent-job cap.
+- `handler.rs`: the protocol handler (initialize, tools list and call, resources list and read, cancellation notice), which only maps a call to a `Session` method.
+- `session.rs`: `Session` owns the `Core`, the allow-mutating flag, the list of jobs this session started and the event ring buffer; every tool is one method returning `serde_json::Value`.
+- `jobs.rs`: the job runner (start, forward progress, wait, cancel) and the bounded event buffer behind the resource.
+- `errors.rs`: `CoreError` to the CLI-shaped error object `{ code, message, hint }`.
+
+### 6.4 Tool catalogue
+
+Names are lower-case with underscores. The "CLI equivalent" column is the contract of `FR-MCP-001`.
+
+| Tool | Group | CLI equivalent | Arguments | Result |
+| --- | --- | --- | --- | --- |
+| `library_list` | read | `library list` | none | The CLI document (`games`) |
+| `library_show` | read | `library show` | `game` (GameId) | The CLI document, filtered (D-6) |
+| `engine_status` | read | `engine status` | none | The CLI document |
+| `config_get` | read | `config get` | `key`, optional `game` | The resolved value with its source |
+| `config_list` | read | `config list` | optional `game` | The entries |
+| `doctor` | read | `doctor` | none | The checks, failures and warnings of the CLI document |
+| `identify` | read | `identify` | `game` (GameId of a library game) | The `result` of the terminal event, plus `job_id` and the first events |
+| `analyze` | read | `analyze` | `game` (GameId) | As `identify` |
+| `report` | read | `report` | `game` (GameId) | As `identify` |
+| `job_cancel` | read | none (Ctrl-C of a job) | `job_id` | `{ job_id, cancel_requested }`; only for a job this session started, else `RF-MCP-001` |
+| `library_add` | mutating | `library add` | `image` (host path, screened) | As `identify` (the job result) |
+| `library_remove` | mutating | `library remove` | `game`, `confirm` (must equal `game`) | `{ removed }` |
+| `build` | mutating | `build` | `game`, optional `jobs`, `rounds`, `frames`, `explore` | As `identify` |
+| `run` | mutating | `run` | `game`, optional `build` | As `identify` |
+| `config_set` | mutating | `config set` | `key`, `value`, optional `game` | The resolved value; keys starting `network.` or `engine.` are refused with `RF-MCP-001` |
+| `config_unset` | mutating | `config unset` | `key`, optional `game`; same key rule | The resolved value |
+
+The resource `reforge://jobs/<job_id>/events` (D-9) returns the retained events of a job of this session as JSON Lines text. The `job_id` is validated against the `JobId` shape before any lookup.
+
+`identify`, `analyze` and `report` accept a library game only, unlike the CLI that also accepts an image path: an agent must not be able to make the server read an arbitrary file of the machine (D-5). The tools are "read-only" in the sense of `FR-MCP-003`: they change no library entry, setting or user data; `analyze` may write the derived `analysis.json` cache exactly as the CLI does.
+
+### 6.5 Rules
+
+- Output filter (D-6), applied to every result, event, error message, hint, detail and resource body: (1) a fixed allow-list of keys per tool is not kept (the shapes come from the core and would drift); instead the filter walks the JSON value and applies deny rules; (2) the keys `image_path`, `path`, `dir`, `home`, `user`, `username` and `host` are removed wherever they appear; (3) a string value that looks like an absolute path (a drive or UNC prefix on Windows, a leading `/` or `~` on Unix, or the data directory text anywhere inside) is replaced by a path relative to the data directory when it is inside it, otherwise by the text `<path>`; (4) the current user name and the host name, read once at startup, are replaced by `<user>` and `<host>` wherever they occur as a whole word, case-insensitively; (5) a string longer than 4 096 characters is cut to that length; (6) a value that cannot be filtered (not JSON) is never returned. The filter runs after the tool builds its result and before it is serialised, and is the only code that serialises a response (a function that takes a `serde_json::Value`, so a tool cannot bypass it).
+- Confirmation semantics: a destructive or irreversible tool (`library_remove`) takes `confirm` equal to the target name and refuses with `RF-CFG-004` otherwise; the tool description says what will be deleted. `build` and `run` need no confirmation beyond `--allow-mutating` because they only write inside the data directory and can be cancelled. `config_set` and `config_unset` refuse the `network.` and `engine.` families so that an agent can never flip the privacy switches, the offline default or the engine pin; the user changes them with the CLI.
+- Limits (D-7): a request line of more than 1 048 576 bytes, a JSON nesting depth above 32, more than 30 requests in 10 seconds and more than 4 concurrent jobs are refused with `RF-MCP-002` and never reach a tool. A tool result is cut to 262 144 bytes: the `events` array keeps the last 200 events, the rest is read through the resource.
+- Offline: `--offline` and the variable `REFORGE_OFFLINE` are passed to `CoreOptions`, so engine download and any future lookup stay refused with `RF-NET-001`. The server itself never opens a connection.
+- Logging: the server writes nothing to standard output except protocol messages. Diagnostics go to standard error through the filter above, one short line per event, never a request body and never a path.
+- Job cancellation: the protocol notice `notifications/cancelled` for a running call calls `JobHandle::cancel` for that call's job and the call returns the `cancelled` terminal state. Closing standard input cancels every running job of the session, waits up to 10 seconds for them and exits 0.
+
+### 6.6 Decisions and divergences
+
+| Id | Topic | Decision |
+| --- | --- | --- |
+| D-1 | Where the documents live | The CLI builds `library list`, `library show` and `engine status` documents inside `core_backend.rs`. They move to `reforge_core::documents` (pure functions over `Core`), the CLI calls them, and the CLI goldens stay byte-identical. The MCP crate never depends on `reforge-cli` (the CLI is a leaf; `cargo tree -p reforge-cli --depth 1` must still show `reforge-core` alone) |
+| D-2 | Handwritten tool table | Not the `macros` feature. The table is data, so the contract test of `FR-MCP-001` can iterate it, and a macro does not add a core operation to the list by accident |
+| D-3 | Result and error shape | A success is a tool result whose single text content is the filtered JSON document (the CLI document). A core error is a tool result with `isError: true` whose content is `{ "error": { "code", "message", "hint" } }`, the object of SDD-050 section 5.1 without `exit_code` (the exit code is meaningless over a pipe). Malformed protocol use (unknown tool, arguments of the wrong type) is a JSON-RPC error whose data carries `RF-CFG-004` |
+| D-4 | Enabling mutating tools | A command-line flag of the server process, not a setting; see 6.1 |
+| D-5 | Host paths from the client | Only `library_add` takes a host path, and only after the Windows and Unix screening of EPIC-011 (D-8) and the existing `admit` checks of the CLI backend. All other tools take a `GameId`. The server resolves the stored image path internally and never echoes it |
+| D-6 | `library show` today returns the entry with `image_path` | The CLI keeps its shape (the user's own terminal); the MCP result passes through the filter, which removes `image_path` and any other absolute path. The filter is therefore a contract of this crate, not a change of the CLI document (`FR-MCP-007` compares shapes after the documented removal) |
+| D-7 | Limits | The values of 6.5 are proposals for SDD-050; they are constants in `limits.rs` and tested at the boundary |
+| D-8 | `library_add` path screening | Reuses the five-step `screen_path` of the EPIC-011 plan (raw NT check first, `absolute`, `Disk` or `VerbatimDisk` prefix, no `?` or `*`, no `:` in the last component). If `EPIC-011` is not integrated when `TASK-360` starts, `library_add` is left out of the table, recorded as `BLOCKED` in the hand-off, and the other tools are delivered; no second implementation of the screening is written |
+| D-9 | Job events as a resource | The session keeps the events of at most 16 jobs, 1 000 events each, in memory only (nothing is written to disk), oldest dropped. A client reads them while the job runs or after it ends |
+| D-10 | Runtime | One current-thread `tokio` runtime; tool calls run on `spawn_blocking` because `Core` is synchronous and blocks on locks and on `JobHandle::wait`. No `Core` method is changed to be asynchronous |
+| D-11 | Proof of "no outgoing connection" | A network capture is not available to the tests. The proof is three checks: the dependency tree has none of `reqwest`, `hyper`, `axum`, `http`, `tonic`, `native-tls`, `rustls`, `openssl`; the crate source has none of `TcpStream`, `TcpListener`, `UdpSocket`, `UnixListener`; and a session test with every tool and `--offline` ends with the stand-in engine having received no download request. The remaining risk (a dependency opening a socket at runtime) is recorded in section 16 |
+| D-12 | SDD-050 and SDD-040 | Neither names the MCP tools. This plan is the design record until the orchestrator adds the SDD-050 section of 6.1; where they differ later the SDD wins and the plan is amended |
+
+## 7. Public contracts
+
+The crate is mainly a binary. Its public library surface, all in `reforge-mcp`:
+
+| Item | Shape | Notes |
+| --- | --- | --- |
+| `ServerOptions` | `{ data_dir: PathBuf, offline: bool, allow_mutating: bool }` | Built by `main.rs` |
+| `serve` | `fn serve<R: AsyncRead + Unpin + Send + 'static, W: AsyncWrite + Unpin + Send + 'static>(options: ServerOptions, input: R, output: W) -> Result<(), ServeError>` | Used by `main` with standard input and output and by tests with in-memory pipes; returns when the input closes |
+| `serve_with_core` | `fn serve_with_core<R, W>(core: Core, options: ServerOptions, input: R, output: W) -> Result<(), ServeError>` | For tests that inject a fake engine through `Core::open_with` |
+| `ToolSpec` | `{ name: &'static str, description: &'static str, mutating: bool, op: CoreOp, input_schema: fn() -> Value }` | |
+| `TOOLS` | `pub static TOOLS: &[ToolSpec]` | The table of 6.4; the contract test iterates it |
+| `CoreOp` | enum of the core operations a tool may call, one variant per row of 6.4 | Closed set, so a tool without a counterpart does not compile |
+| `redact_value` | `fn redact_value(value: Value, ctx: &RedactContext) -> Value` | The only function that prepares a response |
+| `RedactContext` | `{ data_dir: PathBuf, user: Option<String>, host: Option<String> }` | |
+| `Limits` | `pub const MAX_REQUEST_BYTES: usize = 1_048_576; MAX_NESTING: usize = 32; RATE_REQUESTS: usize = 30; RATE_WINDOW_SECS: u64 = 10; MAX_CONCURRENT_JOBS: usize = 4; MAX_RESULT_BYTES: usize = 262_144; MAX_RESULT_EVENTS: usize = 200; MAX_STRING_CHARS: usize = 4096; RETAINED_JOBS: usize = 16; RETAINED_EVENTS: usize = 1000` | |
+| `ServeError` | `thiserror` enum: `Core(CoreError)`, `Transport` | No path in `Display` |
+| In `reforge-core` | `documents::library_list(&Core) -> Result<Value, CoreError>`, `documents::library_show(&Core, &GameId) -> Result<Value, CoreError>`, `documents::engine_status(&Core) -> Result<Value, CoreError>` | Pure moves of the CLI builders (D-1) |
+| Error codes | `ErrorCode::MCP_NOT_ENABLED`, `ErrorCode::MCP_LIMIT` | Registered per 6.1 |
+
+The exact `rmcp` types used by `handler.rs` are not part of the contract; `TASK-350` records the API surface of the pinned version that the handler uses, and the plan is amended if a name differs.
+
+## 8. Tasks
+
+Task rules: one objective, one independent commit, tests with or before the code, an exact verification command and an expected result. Commit message: Conventional Commits with the trailer `Refs: EPIC-019 TASK-NNN`. Test-first: the failing test is written and seen failing before the code in the same commit.
+
+| Task | Objective | Files | Verify (exact command) | Expected result |
+| --- | --- | --- | --- | --- |
+| `TASK-350` | Create the crate `reforge-mcp` (library plus binary, workspace lints, `unsafe_code` forbidden) with `rmcp =3.12.0` (`default-features = false`, `features = ["server", "transport-io"]`) and `tokio =1.54.1` (`default-features = false`, features of 6.2) as exact pins; a `serve` stub that completes the initialize handshake; record the `rmcp` API names the handler needs (initialize, tools list and call, resources, cancellation, transport from a reader and writer) in the module comment; the dependency review checks of 6.2 as a test | `crates/reforge-mcp/Cargo.toml`, `crates/reforge-mcp/src/lib.rs`, `crates/reforge-mcp/src/main.rs`, `crates/reforge-mcp/tests/deps.rs` | `cargo test -p reforge-mcp --test deps` and `cargo deny check licenses sources bans` and `cargo tree -p reforge-mcp -e normal --prefix none` | The test passes: the lock file lists `rmcp 3.12.0` and `tokio 1.54.1`, no package of the forbidden network list (D-11), no feature outside 6.2 (`cargo tree -p reforge-mcp -e features` has no `reqwest`, `auth`, `client` or `server-side-http`); `cargo deny` exit 0; the hand-off lists the packages added to `Cargo.lock`. A deny failure or a forbidden package is a stop condition |
+| `TASK-351` | Move the `library list`, `library show` and `engine status` document builders into `reforge_core::documents`; the CLI calls them; add the core test that the documents equal the previous output on a fixture library | `crates/reforge-core/src/documents.rs`, `crates/reforge-core/src/lib.rs`, `crates/reforge-core/tests/documents.rs`, `crates/reforge-cli/src/core_backend.rs` | `cargo test -p reforge-core --test documents` and `cargo test -p reforge-cli` | Pass; the existing CLI goldens are unchanged (`git diff --stat` shows no golden file touched); `cargo tree -p reforge-cli --depth 1` still shows `reforge-core` as the only workspace dependency |
+| `TASK-352` | Register `RF-MCP-001` and `RF-MCP-002` (constants, registry rows, the two SDD-000 rows and the `MCP` area, expected count plus 2) and add the tool table `TOOLS`, `CoreOp` and the default-list rule | `crates/reforge-core/src/error.rs`, `crates/reforge-core/src/table.rs`, `docs/sdds/000-shared-definitions.md` (those lines only; the orchestrator grants this exception for this commit), `crates/reforge-mcp/src/tools.rs` | `cargo test -p reforge-core error_table_matches_sdd_registry` and `cargo test -p reforge-mcp tools` | Both pass; every `ToolSpec` has a `CoreOp`; `TOOLS` has the sixteen rows of 6.4; the read-only subset has ten tools and the mutating subset has six; no row lacks a CLI equivalent other than `job_cancel` (the one documented exception) |
+| `TASK-353` | Implement `redact_value` and `RedactContext` (6.5 rules 1 to 6): key removal, path detection for Windows drive and UNC forms, Unix absolute paths and `~`, data-directory text anywhere in a string, user and host replacement as whole words, string cap, never-return-unfiltered rule | `crates/reforge-mcp/src/redact.rs`, `crates/reforge-mcp/tests/redact.rs` | `cargo test -p reforge-mcp --test redact` | Pass; corpus: `image_path` removed; `C:` and verbatim and UNC forms and `/home/x/y` replaced by `<path>`; a path inside the data directory becomes relative; the user name inside a longer word is kept (`userland` stays) while `User` as a word is replaced; a 10 000-character string is cut to 4 096; nested arrays and objects are walked to depth 64 and deeper values are replaced by `null`; a property test over generated JSON finds no output string that starts like an absolute path |
+| `TASK-354` | Implement the transport limits: the bounded line reader (1 MiB, refused with `RF-MCP-002` without allocating the excess), the nesting-depth check (32), the rate limiter (30 in 10 seconds) and the concurrent-job counter, each as pure types with an injected clock | `crates/reforge-mcp/src/limits.rs`, `crates/reforge-mcp/tests/limits.rs` | `cargo test -p reforge-mcp --test limits` | Pass; boundary tests: exactly 1 048 576 bytes accepted, one more refused; depth 32 accepted and 33 refused; the 31st request in a window refused and the window slides; the reader uses constant memory for a 100 MiB line (asserted with a counting reader); the 5th concurrent job is refused |
+| `TASK-355` | Implement the handler and `Session` skeleton: initialize with server information and the `instructions` text (metadata only, no game content), tools list (default read-only, all with `--allow-mutating`), tool call dispatch to `Session` methods, error mapping (D-3), the single response function that applies the filter, standard input and output wiring through the bounded reader | `crates/reforge-mcp/src/handler.rs`, `crates/reforge-mcp/src/session.rs`, `crates/reforge-mcp/src/errors.rs`, `crates/reforge-mcp/src/lib.rs`, `crates/reforge-mcp/tests/session_basic.rs` | `cargo test -p reforge-mcp --test session_basic` | Pass, through in-memory pipes: initialize, tools list (ten tools without the flag, sixteen with it), an unknown tool is a JSON-RPC error carrying `RF-CFG-004`, a mutating tool without the flag is a tool error `RF-MCP-001`, arguments of the wrong type are `RF-CFG-004`, and a `CoreError` becomes `{ error: { code, message, hint } }` with no `exit_code` |
+| `TASK-356` | Implement the read-only document tools: `library_list`, `library_show`, `engine_status`, `config_get`, `config_list`, `doctor` over `reforge_core::documents` and the core services; `GameId` arguments parsed before any use | `crates/reforge-mcp/src/session.rs`, `crates/reforge-mcp/tests/tools_read.rs` | `cargo test -p reforge-mcp --test tools_read` | Pass on a fixture data directory: each tool returns the CLI document shape; `library_show` has no `image_path` and no absolute path; a malformed or unknown `GameId` is `RF-CFG-004` or `RF-LIB-001`; `config_get` of a path-valued key returns the path relative to the data directory or `<path>`; `doctor` returns checks without a host path |
+| `TASK-357` | Implement the job runner and the read-only job tools `identify`, `analyze`, `report` (library game only, D-5) and `job_cancel`: subscribe before the job starts (as the CLI does), forward `job.progress` as protocol progress notifications when the client sent a progress token, wait on `spawn_blocking`, return the terminal event's `result` with the last 200 events and the `job_id` | `crates/reforge-mcp/src/jobs.rs`, `crates/reforge-mcp/src/session.rs`, `crates/reforge-mcp/tests/tools_jobs.rs` | `cargo test -p reforge-mcp --test tools_jobs` | Pass with the stand-in engine of the test support: identify, analyze and report of a fixture game return the same `result` object as the CLI JSON; progress notifications arrive in order and carry no path; a failed job returns the `job.failed` code; `job_cancel` of a job that this session did not start is `RF-MCP-001`; a result over 262 144 bytes is cut and says so |
+| `TASK-358` | Implement the event ring buffer and the resource `reforge://jobs/<job_id>/events` (D-9), and the handling of the cancellation notice (6.5): cancel the job of the cancelled call, return `cancelled` | `crates/reforge-mcp/src/jobs.rs`, `crates/reforge-mcp/src/handler.rs`, `crates/reforge-mcp/tests/resource.rs` | `cargo test -p reforge-mcp --test resource` | Pass: during a stand-in build a client reads the resource and sees the `build.stage` events in order; reading an unknown or malformed id is `RF-LIB-005` or `RF-CFG-004`; the 17th job evicts the oldest; the 1 001st event evicts the first; cancelling a build call ends the job in state `cancelled` (the `job.finished` event) and a second cancel is harmless |
+| `TASK-359` | Implement the mutating gate and the job tools `build` and `run`: flag handling in `main.rs`, the tool list switch, `RF-MCP-001` for a call to a hidden tool even if the client guesses its name, the same options and defaults as `reforge build` and `reforge run` | `crates/reforge-mcp/src/main.rs`, `crates/reforge-mcp/src/session.rs`, `crates/reforge-mcp/tests/tools_mutating.rs` | `cargo test -p reforge-mcp --test tools_mutating` | Pass: without the flag a `tools/call` of `build` is `RF-MCP-001` and the stand-in engine saw no call; with the flag the build produces the six stage pairs and a `built` state; `run` of a build runs the stand-in; options out of range are `RF-CFG-002` |
+| `TASK-360` | Implement `library_add` (path screening of D-8 and the CLI `admit` checks), `library_remove` (`confirm` equal to `game`, `RemoveScope::Entry` only, never `Everything`), `config_set` and `config_unset` (refuse `network.` and `engine.` keys) | `crates/reforge-mcp/src/session.rs`, `crates/reforge-mcp/tests/tools_mutating.rs` | `cargo test -p reforge-mcp --test tools_mutating -- library config` | Pass: removal without or with a wrong `confirm` is `RF-CFG-004` and changes nothing; a removal keeps saves, patches and mods; `config_set network.allow_toolchain_download true` is `RF-MCP-001` and the setting is unchanged; `library_add` of a path with the Windows corpus forms (`#[cfg(windows)]`) is refused before any open; a directory, a missing file and a file without a PS2 disc are the CLI's codes. If `EPIC-011` is not integrated this commit omits `library_add` (D-8) and the hand-off says `BLOCKED` |
+| `TASK-361` | Prove the server is network-free and offline-correct: the crate-source scan for socket types (D-11), the option check that the binary accepts no listen or port option, `--offline` and `REFORGE_OFFLINE` forwarded to the core, and a full-session test with the stand-in engine that records download requests | `crates/reforge-mcp/tests/network_free.rs` | `cargo test -p reforge-mcp --test network_free` | Pass: the source scan finds none of `TcpStream`, `TcpListener`, `UdpSocket`, `UnixListener`, `UnixStream`; `reforge-mcp --listen 127.0.0.1:1` and `--port 1` are usage errors (exit 2) naming the accepted options; with `--offline` an engine `prepare` through any tool is refused with `RF-NET-001`; the stand-in saw zero downloads in a session that called every tool |
+| `TASK-362` | Add the privacy contract test (`FR-MCP-004`): a fixture data directory whose game title, image path, identity and analysis carry a sentinel string, a secret-looking string, the test user name and an absolute path; call every tool with every outcome (success, each error code reachable) and scan the full serialised responses, progress notifications, the resource body and the standard error text | `crates/reforge-mcp/tests/privacy.rs` | `cargo test -p reforge-mcp --test privacy` | Pass: no response contains the sentinel from game content, the secret, the user name, the host name, the temporary directory path or any absolute path outside the data directory; a deliberately broken filter (the test replaces `redact_value` with identity under a `cfg(test)` switch) makes the same scan fail, so the test is shown to detect leaks |
+| `TASK-363` | Add the shared schema suite (`FR-MCP-007`): one set of JSON schema checks (hand-written validators over `serde_json::Value`, no new dependency) for the documents `library list`, `library show`, `engine status`, `doctor`, the error object and the event names, run against the CLI `--json` output and against the MCP result of the same fixture; the `FR-MCP-001` mapping test over `TOOLS` against the CLI command table | `crates/reforge-cli/tests/mcp_schema.rs`, `crates/reforge-mcp/tests/schema_suite.rs`, `crates/reforge-mcp/tests/support/` | `cargo test -p reforge-mcp --test schema_suite` and `cargo test -p reforge-cli --test mcp_schema` | Pass: both interfaces satisfy the same validators; the only differences are the documented ones (the filtered paths of D-6, no `exit_code`); a tool whose `CoreOp` has no CLI command (other than `job_cancel`) fails the mapping test, shown by a deliberately added row in a test-only copy of the table |
+| `TASK-364` | Add the limits and cancellation tests over the real handler: oversized line, deep nesting, rate burst, concurrent job cap, the cancellation notice, closing standard input with a running job (jobs cancelled, exit 0 within 10 seconds) | `crates/reforge-mcp/tests/limits_session.rs` | `cargo test -p reforge-mcp --test limits_session` | Pass: a 1 MiB plus one request gets `RF-MCP-002` and the session continues; a 33-deep request is refused; 31 requests in a window: the 31st refused; a fifth job refused; the cancellation notice ends a stand-in build as `cancelled`; closing input ends the session and leaves no lock or temp file in the data directory |
+| `TASK-365` | Add the stdio end-to-end test and the hostile-request corpus: spawn the real binary (`env!("CARGO_BIN_EXE_reforge-mcp")`) on a temporary data directory and speak protocol lines from test code (no client feature of `rmcp`); the corpus: invalid JSON, a request without `method`, a huge id, a NUL in a string, a `GameId` with traversal (`../x`), arguments of the wrong type, unknown fields, a duplicate `jsonrpc` key, truncated input, binary garbage | `crates/reforge-mcp/tests/e2e_stdio.rs`, `crates/reforge-mcp/tests/hostile.rs` | `cargo test -p reforge-mcp --test e2e_stdio --test hostile` | Pass: initialize, list, `library_list`, `doctor` and a stand-in-free read sequence work on the real binary; standard output contains only protocol messages; every corpus item gets a protocol error or a tool error, never a panic, a hang, an exit other than clean on end of input, or a response containing the input text with a path |
+
+## 9. Test strategy
+
+- Layers: pure unit tests (filter, limits, tool table), property tests (the filter over generated JSON), contract tests (privacy, schema suite, tool mapping), integration tests over in-memory pipes with a fake engine, and an end-to-end test on the real binary.
+- Fixtures: a data directory built in test code with games added from synthetic images (the helpers of `reforge-core` tests are re-created in `crates/reforge-mcp/tests/support/`, because test support code of another crate is not importable). The stand-in engine implements the `reforge-engine` `Engine` trait and is injected with `Core::open_with`; `reforge-engine` is a dev-dependency by path (a workspace crate, not a new third-party package).
+- Test-first: each task's failing test is seen failing before the code.
+- Not covered: a real MCP client from a third party (the repository has none); the behaviour of every `rmcp` version other than the pin; a network capture (D-11); the Windows and macOS behaviour of the screening beyond what the CI runs.
+
+## 10. Security
+
+Trust boundaries: standard input is untrusted (an agent or a program that may itself be steered by hostile text); the data directory is trusted state; the stand-in and the real engine are subprocesses reached only through the core.
+
+- Hostile input handled: oversized lines, deep nesting, request floods, wrong argument types, traversal in ids, host paths in arguments (only `library_add`, screened), tool names that are not listed. Proven by `TASK-354`, `TASK-364`, `TASK-365`.
+- What must never leave the process: host paths, user and host names, game content, disassembly, generated code, secrets, environment variables. One function prepares every response (`redact_value`), proven by `TASK-353` and `TASK-362` including a test that the privacy test detects a broken filter.
+- Prompt-injection resilience: tool results carry data written by the user's own files (game titles, file names). The server never executes, evaluates or interprets that text; the `instructions` text tells the client that results are data, not instructions. The mutating tools are off by default and cannot flip the privacy settings (`network.` and `engine.` keys refused), so a hostile title cannot make an agent change them through this server. Residual: an agent with mutating tools on can still build, run and remove library entries; `library_remove` needs the exact game id.
+- No code execution: the server starts no process of its own; engine processes are started by the core under its existing limits.
+- Supply chain: exact pins, `cargo deny` on every build (licences, registry), the feature list of 6.2, a recorded list of added packages. `rmcp` is a young, fast-moving crate: a version bump is a separate commit with a reviewed changelog (`.agents/rules/dependencies.md`).
+- Logging: standard error lines are filtered like responses and carry no request body.
+- No `unsafe` is added (`ADR-0006`); the dependencies' own `unsafe` is recorded in the review.
+
+## 11. Performance
+
+No budget at this stage. The server is idle between requests; the bounded reader and the 262 144-byte result cap keep memory flat, asserted by the counting-reader test of `TASK-354`.
+
+## 12. Cross-platform
+
+Standard input and output are used on all three platforms; there is no platform-specific code except the path detection of the filter (Windows drive, UNC and verbatim forms, Unix absolute paths), which has tests for both families that run on every host because they work on strings, not on the host file system. The `library_add` screening is `#[cfg(windows)]` as in `EPIC-011`. Line endings: protocol messages are one JSON document per line ended by a line feed on every platform; a carriage return before it is accepted on input. The acceptance evidence comes from the platform the senior runs; no platform is claimed as supported without a real run (the end-to-end test runs in CI on all three).
+
+## 13. Acceptance criteria
+
+| Id | Criterion | Command | Expected outcome |
+| --- | --- | --- | --- |
+| AC-1 | Formatting is clean | `cargo fmt --all --check` | Exit code 0, no output |
+| AC-2 | No lint warnings | `cargo clippy --workspace --all-targets -- -D warnings` | Exit code 0 |
+| AC-3 | Whole workspace passes | `cargo test --workspace` | Exit code 0, no failed or ignored test added by this epic |
+| AC-4 | Dependency review holds | `cargo test -p reforge-mcp --test deps` and `cargo deny check licenses sources bans` | Pass; exactly `rmcp 3.12.0` and `tokio 1.54.1` as direct third-party dependencies; no forbidden network package |
+| AC-5 | The CLI still depends on the core only | `cargo tree -p reforge-cli --depth 1` | `reforge-core` is the only workspace dependency |
+| AC-6 | Every tool maps to a core operation (`FR-MCP-001`) | `cargo test -p reforge-mcp --test schema_suite -- mapping` | Pass |
+| AC-7 | Default list is read-only, mutating tools need the flag (`FR-MCP-003`) | `cargo test -p reforge-mcp --test session_basic --test tools_mutating` | Pass |
+| AC-8 | No leak in any response (`FR-MCP-004`) | `cargo test -p reforge-mcp --test privacy` | Pass, including the broken-filter detection |
+| AC-9 | No network (`FR-MCP-002`, `FR-MCP-005`) | `cargo test -p reforge-mcp --test network_free` | Pass |
+| AC-10 | Limits and cancellation (`FR-MCP-006`) | `cargo test -p reforge-mcp --test limits --test limits_session` | Pass |
+| AC-11 | Same shapes and codes as the CLI (`FR-MCP-007`) | `cargo test -p reforge-mcp --test schema_suite` and `cargo test -p reforge-cli --test mcp_schema` | Pass |
+| AC-12 | Job events as a resource (`FR-MCP-008`) | `cargo test -p reforge-mcp --test resource` | Pass |
+| AC-13 | Real binary session and hostile corpus | `cargo test -p reforge-mcp --test e2e_stdio --test hostile` | Pass |
+| AC-14 | CLI goldens unchanged by the document move | `cargo test -p reforge-cli --test golden` and `git diff --stat <branch point> -- crates/reforge-cli/tests/golden` | Pass; the diff is empty |
+| AC-15 | No `unsafe` in the new crate | `rg -n "unsafe" crates/reforge-mcp/src` | No match |
+| AC-16 | Files outside the scope untouched | `git diff --stat <branch point>` | Only the paths of section 5.3 |
+
+## 14. Required evidence
+
+Summaries of the commands above, test counts for `reforge-mcp` and the change in `reforge-core` and `reforge-cli`, the packages added to `Cargo.lock` (name and version, from `cargo tree -p reforge-mcp -e normal --prefix none`), the output of `cargo deny check`, the `rmcp` API names recorded in `TASK-350`, and the list of crates with build scripts and with `unsafe` among the additions. Evidence is metadata only.
+
+## 15. Definition of done
+
+- Every task committed separately, in order, each green on its own.
+- Every acceptance criterion run again at the final commit and passing.
+- No file outside the file scope changed.
+- Public contracts of section 7 exist with exactly the listed names.
+- Hand-off written; no background process left running (the end-to-end test kills its child on every path).
+- Documentation and CHANGELOG entry proposed in the hand-off: the SDD-050 section of 6.1, the `THIRD_PARTY_NOTICES.md` rows for `rmcp`, `tokio` and the added transitive crates, the user documentation for the server configuration and the privacy rules.
+
+## 16. Risks
+
+| Risk | Likelihood | Impact | Mitigation |
+| --- | --- | --- | --- |
+| `rmcp` changes its API quickly (eight releases in eight weeks) and a bump breaks the handler | High | Medium | Exact pin; the handler touches `rmcp` in one module; a bump is a separate commit |
+| The transitive set is large (a runtime, `schemars`, `tracing`, `jiff`) and a licence or advisory problem appears | Medium | Medium | `cargo deny` in `TASK-350` and in CI; fallback to an own minimal implementation (6.2) as a stop-condition option |
+| The filter misses a path form and leaks | Medium | High | Deny rules by shape and by the data-directory text, the property test, the privacy test that is shown to detect a broken filter, and a rule that only `redact_value` prepares a response |
+| A dependency opens a socket at runtime | Low | High | Features of 6.2, the dependency-tree and source checks, the session test with the stand-in; residual risk recorded |
+| An agent steered by hostile titles uses the mutating tools | Medium | Medium | Off by default; the privacy and engine settings are not settable; confirmation for removal; the user decides per process |
+| `rmcp` does not give control of message framing, so the size cap is bypassed | Medium | Medium | The bounded reader sits in front of the transport (`TASK-354`); if the SDK cannot take a custom reader, stop and report (the fallback of 6.2) |
+| Moving the documents changes a CLI golden | Low | Medium | `TASK-351` and AC-14: pure move, goldens must not change |
+| `EPIC-011` is not integrated, so `library_add` cannot reuse the screening | Medium | Low | D-8: the tool is omitted and recorded as blocked |
+
+## 17. Stop conditions
+
+The senior stops and reports (reason, what was tried, options, recommendation) instead of improvising when:
+
+- A premise of this epic is false (a cited file, function or contract does not match the repository, or the `rmcp` API of the pin lacks a hook this plan relies on, such as a custom reader and writer transport or a cancellation notice).
+- `cargo deny` fails for `rmcp` or a transitive crate, or `tokio` is not approved (Q-1).
+- A change outside the file scope, or another dependency, would be needed.
+- A task still fails after three reasoned attempts at its cause.
+- A test would have to be disabled, skipped or weakened to pass.
+- The CLI goldens would have to change.
+- Real game data, a network access or the third-party engine would be needed.
+
+## 18. Rollback
+
+The branch is discarded before integration, or the orchestrator reverts the integrated commits in reverse order. Reverting `TASK-351` is safe (a pure move). The new crate and its lock entries disappear with the revert; no stored file schema is added, so nothing on disk depends on the epic. The error-code rows added by `TASK-352` are reverted together with the registry test count.
+
+## 19. Parallelisation
+
+Runs after the GUI gate (D-038). It touches `reforge-core` and `reforge-cli` only in the narrow places of section 5.3 (a new module and call sites), so it can run beside `EPIC-010`, `EPIC-011` and `EPIC-012` if their commits to `error.rs` and `table.rs` are integrated in order: the expected registry count is read at the branch point and re-verified after every rebase. `library_add` waits for `EPIC-011`. Later epics (saves, patches, mods tools) add rows to the tool table; they wait for this epic.
+
+## 20. Hand-off for review
+
+The reviewer receives only: this epic, its acceptance criteria, the public contracts, the diff against the branch point and the final commit identifier. The senior's hand-off lists:
+
+- The commits, one per task, with the verification result of each.
+- Each acceptance criterion as pass or fail with the command output summary.
+- The dependency changes (crate, exact version, reason), the packages added to `Cargo.lock`, the `cargo deny` result and the review notes of 6.2.
+- Deviations from the epic with the reason, the `rmcp` API names recorded, and open questions.
+- What was not verified (a third-party client, a network capture, platforms other than the one used).
+
+Review severities: BLOCKER, CRITICAL, HIGH, MEDIUM, LOW, NIT, PRE-EXISTING. Approval applies to one commit.
+
+## Open questions
+
+| Id | Question | Recommendation |
+| --- | --- | --- |
+| Q-1 | Does the owner confirm `tokio` `1.54.1` (MIT, `rt`, `io-std`, `io-util`, `sync`, `time`) as the second direct dependency? It is required by `rmcp` and cannot be avoided if the SDK is used | Yes; without it the fallback is an own minimal JSON-RPC implementation |
+| Q-2 | Is `--allow-mutating` per process (D-4) acceptable, or does the owner want a finer split (builds and runs allowed, removals not)? | Keep one flag in this epic; a finer split is a later change of the tool table |
+| Q-3 | Which SDD owns the MCP contract? SDD-050 is the CLI; a short SDD-060 may be cleaner | Add a section to SDD-050 for now |
+| Q-4 | Is the rate limit (30 requests in 10 seconds) right for agents that poll job status? | Start with it; the values are constants in one file |

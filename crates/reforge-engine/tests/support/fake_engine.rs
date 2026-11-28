@@ -156,9 +156,16 @@ fn main() -> ExitCode {
 				// Replace the marker atomically: a plain write truncates first, and a reader
 				// polling at that instant sees an empty file.
 				let tmp = format!("{marker}.tmp");
-				if std::fs::write(&tmp, n.to_string()).is_err()
-					|| std::fs::rename(&tmp, &marker).is_err()
-				{
+				// A transient lock (antivirus, indexer) can fail one attempt; only a
+				// failure that outlasts a few retries is reported.
+				let written = (0..10).any(|attempt| {
+					if attempt > 0 {
+						std::thread::sleep(Duration::from_millis(20));
+					}
+					std::fs::write(&tmp, n.to_string()).is_ok()
+						&& std::fs::rename(&tmp, &marker).is_ok()
+				});
+				if !written {
 					return ExitCode::from(4);
 				}
 				std::thread::sleep(Duration::from_millis(50));

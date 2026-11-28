@@ -3,6 +3,7 @@
 //! Developer tooling that runs as a separate process and is never shipped.
 //! Reports hold addresses, lengths and counts only, never memory contents.
 
+pub mod client;
 mod error;
 #[cfg(feature = "test-support")]
 pub mod fake;

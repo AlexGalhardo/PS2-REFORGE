@@ -283,9 +283,11 @@ fn serve(mut stream: TcpStream, shared: &Shared) -> io::Result<()> {
 				log.push(msg.clone());
 			}
 		}
-		let state = lock(&shared.state).clone();
-		let reply = answer(&state, &msg);
-		if !send(&mut stream, reply, state.fault, shared)? {
+		let (reply, fault) = {
+			let state = lock(&shared.state);
+			(answer(&state, &msg), state.fault)
+		};
+		if !send(&mut stream, reply, fault, shared)? {
 			return Ok(());
 		}
 	}

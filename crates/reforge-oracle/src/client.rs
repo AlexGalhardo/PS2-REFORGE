@@ -1,0 +1,356 @@
+//! Read-only PINE client (epic D-3).
+//!
+//! The client has no function that can emit a write, save-state or
+//! load-state opcode: the request type of [`crate::wire`] has no such variant,
+//! and a test scans the public method names of this module and of the codec.
+
+use std::io::Write;
+
+use crate::OracleError;
+use crate::transport::{self, Connection, Endpoint, Timeouts};
+use crate::wire::{
+	EmuStatus, MAX_BATCH_REQUESTS, Reply, Request, decode_reply, encode_batch, read_message,
+};
+
+/// Largest block `read_block` accepts in one call (16 MiB, epic D-5).
+pub const MAX_BLOCK_LEN: u32 = 16 * 1024 * 1024;
+
+/// A connected, read-only PINE client.
+pub struct PineClient {
+	conn: Connection,
+}
+
+fn unexpected() -> OracleError {
+	OracleError::Protocol("the answer does not match the request".into())
+}
+
+impl PineClient {
+	/// Connects to a PINE server.
+	///
+	/// # Errors
+	///
+	/// [`OracleError::Transport`] or [`OracleError::Setup`] from the transport.
+	pub fn connect(endpoint: &Endpoint, timeouts: &Timeouts) -> Result<Self, OracleError> {
+		Ok(Self::from_connection(transport::connect(
+			endpoint, timeouts,
+		)?))
+	}
+
+	/// Wraps an already open connection.
+	#[must_use]
+	pub const fn from_connection(conn: Connection) -> Self {
+		Self { conn }
+	}
+
+	/// Sends one message and decodes its answer.
+	fn exchange(&mut self, requests: &[Request]) -> Result<Vec<Reply>, OracleError> {
+		let bytes = encode_batch(requests)?;
+		self.conn.write_all(&bytes)?;
+		self.conn.flush()?;
+		let answer = read_message(&mut self.conn)?;
+		let replies = decode_reply(requests, &answer)?;
+		if replies.len() == requests.len() {
+			Ok(replies)
+		} else {
+			Err(unexpected())
+		}
+	}
+
+	fn single(&mut self, request: Request) -> Result<Reply, OracleError> {
+		self.exchange(&[request])?
+			.into_iter()
+			.next()
+			.ok_or_else(unexpected)
+	}
+
+	/// Reads one byte.
+	///
+	/// # Errors
+	///
+	/// Any transport, protocol or limit error.
+	pub fn read8(&mut self, address: u32) -> Result<u8, OracleError> {
+		match self.single(Request::Read8(address))? {
+			Reply::U8(v) => Ok(v),
+			_ => Err(unexpected()),
+		}
+	}
+
+	/// Reads a little-endian 16-bit value.
+	///
+	/// # Errors
+	///
+	/// Any transport, protocol or limit error.
+	pub fn read16(&mut self, address: u32) -> Result<u16, OracleError> {
+		match self.single(Request::Read16(address))? {
+			Reply::U16(v) => Ok(v),
+			_ => Err(unexpected()),
+		}
+	}
+
+	/// Reads a little-endian 32-bit value.
+	///
+	/// # Errors
+	///
+	/// Any transport, protocol or limit error.
+	pub fn read32(&mut self, address: u32) -> Result<u32, OracleError> {
+		match self.single(Request::Read32(address))? {
+			Reply::U32(v) => Ok(v),
+			_ => Err(unexpected()),
+		}
+	}
+
+	/// Reads a little-endian 64-bit value.
+	///
+	/// # Errors
+	///
+	/// Any transport, protocol or limit error.
+	pub fn read64(&mut self, address: u32) -> Result<u64, OracleError> {
+		match self.single(Request::Read64(address))? {
+			Reply::U64(v) => Ok(v),
+			_ => Err(unexpected()),
+		}
+	}
+
+	/// Reads `length` bytes starting at `address`, split into batched
+	/// requests that stay under the message size cap.
+	///
+	/// # Errors
+	///
+	/// [`OracleError::Limit`] when `length` exceeds [`MAX_BLOCK_LEN`] or the
+	/// range leaves the 32-bit address space; otherwise any error of the
+	/// underlying exchange.
+	pub fn read_block(&mut self, address: u32, length: u32) -> Result<Vec<u8>, OracleError> {
+		if length > MAX_BLOCK_LEN {
+			return Err(OracleError::Limit("block length exceeds the cap".into()));
+		}
+		let end = u64::from(address) + u64::from(length);
+		if end > u64::from(u32::MAX) + 1 {
+			return Err(OracleError::Limit(
+				"block leaves the 32-bit address space".into(),
+			));
+		}
+		let mut out = Vec::with_capacity(usize::try_from(length).unwrap_or(0));
+		let mut cursor = u64::from(address);
+		while cursor < end {
+			let mut batch = Vec::new();
+			while batch.len() < MAX_BATCH_REQUESTS && cursor < end {
+				let left = end - cursor;
+				let a = u32::try_from(cursor).map_err(|_| unexpected())?;
+				let (req, width) = if left >= 8 {
+					(Request::Read64(a), 8)
+				} else if left >= 4 {
+					(Request::Read32(a), 4)
+				} else if left >= 2 {
+					(Request::Read16(a), 2)
+				} else {
+					(Request::Read8(a), 1)
+				};
+				batch.push(req);
+				cursor += width;
+			}
+			for reply in self.exchange(&batch)? {
+				match reply {
+					Reply::U8(v) => out.push(v),
+					Reply::U16(v) => out.extend_from_slice(&v.to_le_bytes()),
+					Reply::U32(v) => out.extend_from_slice(&v.to_le_bytes()),
+					Reply::U64(v) => out.extend_from_slice(&v.to_le_bytes()),
+					_ => return Err(unexpected()),
+				}
+			}
+		}
+		Ok(out)
+	}
+
+	fn text(&mut self, request: Request) -> Result<String, OracleError> {
+		match self.single(request)? {
+			Reply::Text(t) => Ok(t),
+			_ => Err(unexpected()),
+		}
+	}
+
+	/// Emulator version string.
+	///
+	/// # Errors
+	///
+	/// Any transport, protocol or limit error.
+	pub fn version(&mut self) -> Result<String, OracleError> {
+		self.text(Request::Version)
+	}
+
+	/// Title of the running game.
+	///
+	/// # Errors
+	///
+	/// Any transport, protocol or limit error.
+	pub fn title(&mut self) -> Result<String, OracleError> {
+		self.text(Request::Title)
+	}
+
+	/// Identifier of the running game.
+	///
+	/// # Errors
+	///
+	/// Any transport, protocol or limit error.
+	pub fn game_id(&mut self) -> Result<String, OracleError> {
+		self.text(Request::GameId)
+	}
+
+	/// Emulator status.
+	///
+	/// # Errors
+	///
+	/// Any transport, protocol or limit error.
+	pub fn status(&mut self) -> Result<EmuStatus, OracleError> {
+		match self.single(Request::Status)? {
+			Reply::Status(s) => Ok(s),
+			_ => Err(unexpected()),
+		}
+	}
+}
+
+#[cfg(test)]
+#[cfg(feature = "test-support")]
+mod tests {
+	use super::*;
+	use crate::fake::FakePineServer;
+	use crate::wire;
+	use std::time::{Duration, Instant};
+
+	fn image(len: usize) -> Vec<u8> {
+		let mut x: u32 = 0x1234_5678;
+		(0..len)
+			.map(|_| {
+				x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+				x.to_le_bytes()[2]
+			})
+			.collect()
+	}
+
+	fn start(base: u32, bytes: &[u8]) -> (FakePineServer, PineClient) {
+		let server = FakePineServer::builder()
+			.memory(base, bytes)
+			.version("fake 1")
+			.title("A Title")
+			.game_id("SLUS-12345")
+			.status(EmuStatus::Paused)
+			.start()
+			.unwrap_or_else(|e| panic!("server: {e}"));
+		let client = PineClient::connect(&server.endpoint(), &Timeouts::default())
+			.unwrap_or_else(|e| panic!("client: {e}"));
+		(server, client)
+	}
+
+	#[test]
+	fn scalar_reads_match_the_image() {
+		let bytes = [1_u8, 2, 3, 4, 5, 6, 7, 8, 9];
+		let (_s, mut c) = start(0x100, &bytes);
+		assert_eq!(c.read8(0x100).ok(), Some(1));
+		assert_eq!(c.read16(0x100).ok(), Some(0x0201));
+		assert_eq!(c.read32(0x101).ok(), Some(0x0504_0302));
+		assert_eq!(c.read64(0x100).ok(), Some(0x0807_0605_0403_0201));
+		assert!(c.read8(0x109).is_err());
+	}
+
+	#[test]
+	fn metadata_calls_return_the_configured_values() {
+		let (_s, mut c) = start(0, &[0]);
+		assert_eq!(c.version().ok().as_deref(), Some("fake 1"));
+		assert_eq!(c.title().ok().as_deref(), Some("A Title"));
+		assert_eq!(c.game_id().ok().as_deref(), Some("SLUS-12345"));
+		assert_eq!(c.status().ok(), Some(EmuStatus::Paused));
+	}
+
+	#[test]
+	fn one_mebibyte_block_is_exact_aligned_and_unaligned() {
+		let bytes = image(1 << 20);
+		let (_s, mut c) = start(0x0010_0000, &bytes);
+		assert_eq!(c.read_block(0x0010_0000, 1 << 20).ok(), Some(bytes.clone()));
+		let got = c.read_block(0x0010_0003, 1021);
+		assert_eq!(got.ok().as_deref(), bytes.get(3..1024));
+		assert_eq!(c.read_block(0x0010_0000, 0).ok(), Some(Vec::new()));
+		for len in 1..=17_u32 {
+			let want = bytes.get(5..5 + len as usize);
+			assert_eq!(c.read_block(0x0010_0005, len).ok().as_deref(), want);
+		}
+	}
+
+	#[test]
+	fn four_mebibyte_block_is_fast_enough() {
+		let bytes = image(4 << 20);
+		let (_s, mut c) = start(0x0020_0000, &bytes);
+		let start = Instant::now();
+		let got = c.read_block(0x0020_0000, 4 << 20);
+		assert!(start.elapsed() < Duration::from_secs(5), "too slow");
+		assert_eq!(got.ok(), Some(bytes));
+	}
+
+	#[test]
+	fn block_limits_are_enforced() {
+		let (_s, mut c) = start(0, &[0]);
+		assert_eq!(
+			c.read_block(0, MAX_BLOCK_LEN + 1).err().map(|e| e.kind()),
+			Some("limit")
+		);
+		assert_eq!(
+			c.read_block(u32::MAX, 2).err().map(|e| e.kind()),
+			Some("limit")
+		);
+	}
+
+	#[test]
+	fn only_read_and_info_opcodes_reach_the_server() {
+		let bytes = image(64);
+		let (s, mut c) = start(0, &bytes);
+		let _ = (c.read8(0), c.read16(0), c.read32(0), c.read64(0));
+		let _ = c.read_block(0, 64);
+		let _ = (c.version(), c.title(), c.game_id(), c.status());
+		let log = s.raw_requests();
+		assert_ne!(log.len(), 0);
+		for msg in log {
+			let reqs = wire::decode_requests(&msg).unwrap_or_default();
+			assert_ne!(reqs.len(), 0);
+			for r in reqs {
+				assert!(matches!(
+					r.opcode().code(),
+					0 | 1 | 2 | 3 | 8 | 11 | 12 | 15
+				));
+			}
+		}
+	}
+
+	/// Names of the `pub fn` items in the non-test part of a source file.
+	fn public_fn_names(source: &str) -> Vec<String> {
+		let code = source.split("mod tests {").next().unwrap_or(source);
+		code.lines()
+			.map(str::trim_start)
+			.filter_map(|l| {
+				let l = l.strip_prefix("pub ")?;
+				let l = l.strip_prefix("const ").unwrap_or(l);
+				let l = l.strip_prefix("fn ")?;
+				Some(l.split(['(', '<']).next().unwrap_or("").to_owned())
+			})
+			.collect()
+	}
+
+	#[test]
+	fn public_methods_have_no_write_or_state_names() {
+		let sources = [
+			include_str!("client.rs"),
+			include_str!("wire.rs"),
+			include_str!("transport.rs"),
+		];
+		let mut seen = 0;
+		for src in sources {
+			for name in public_fn_names(src) {
+				seen += 1;
+				let lower = name.to_lowercase();
+				assert!(!lower.contains("write"), "{name}");
+				assert!(!lower.contains("load_state"), "{name}");
+				assert!(!lower.contains("save_state"), "{name}");
+				assert!(!lower.contains("savestate"), "{name}");
+				assert!(!lower.contains("loadstate"), "{name}");
+			}
+		}
+		assert!(seen > 20, "the guard must actually see the methods");
+	}
+}

@@ -5,7 +5,7 @@
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use reforge_analysis::test_support::ElfBuilder;
 use reforge_core::{
@@ -116,8 +116,12 @@ fn first_frame(build: &str) -> NewEvidence {
 
 fn collect(sub: &reforge_core::Subscription, job: &JobHandle) -> Vec<Value> {
 	let id = job.id().as_str().to_owned();
+	let deadline = Instant::now() + Duration::from_secs(30);
 	let mut out = Vec::new();
-	while let Some(event) = sub.recv_timeout(Duration::from_millis(500)) {
+	while Instant::now() < deadline {
+		let Some(event) = sub.recv_timeout(Duration::from_millis(100)) else {
+			continue;
+		};
 		let json = event.to_json();
 		if json["job_id"] != id.as_str() {
 			continue;
@@ -125,9 +129,16 @@ fn collect(sub: &reforge_core::Subscription, job: &JobHandle) -> Vec<Value> {
 		let end = matches!(json["event"].as_str(), Some("job.finished" | "job.failed"));
 		out.push(json);
 		if end {
-			break;
+			return out;
 		}
 	}
+	let terminal = out
+		.last()
+		.is_some_and(|e| matches!(e["event"].as_str(), Some("job.finished" | "job.failed")));
+	assert!(
+		terminal,
+		"no terminal event within 30 s; collected: {out:?}"
+	);
 	out
 }
 

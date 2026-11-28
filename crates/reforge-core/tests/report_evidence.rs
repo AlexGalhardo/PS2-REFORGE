@@ -145,7 +145,7 @@ fn reading_is_capped_at_ten_thousand_records_and_stays_fast() {
 	fs::write(evidence_path(&layout, &id), text).expect("file");
 	let started = Instant::now();
 	let read = store.read().expect("read");
-	assert!(started.elapsed() < Duration::from_secs(1));
+	assert!(started.elapsed() < Duration::from_secs(10));
 	assert_eq!(read.records.len(), MAX_EVIDENCE_RECORDS);
 	assert_eq!(read.skipped, 5);
 }

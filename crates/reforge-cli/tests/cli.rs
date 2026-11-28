@@ -53,16 +53,14 @@ fn help_lists_every_command() {
 }
 
 #[test]
-fn unimplemented_commands_fail_explicitly() {
-	// Only `report` is still interim: it waits for the report module of the core.
-	let args = &["report", "SLUS-21672"][..];
-	let out = reforge(args);
-	assert_eq!(out.status.code(), Some(1), "{args:?}");
-	assert!(
-		text(&out.stderr).contains("RF-CLI-001: command not implemented yet"),
-		"{args:?}"
-	);
-	assert!(out.stdout.is_empty(), "{args:?}");
+fn every_command_is_wired_and_report_answers_from_the_core() {
+	// `unimplemented_commands_fail_explicitly` pinned the interim "not implemented" answer of
+	// `report`; with the report module wired, the real binary answers with the core's error.
+	let out = reforge(&["--json", "report", "SLUS-21672"]);
+	assert_eq!(out.status.code(), Some(1));
+	let doc: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+	assert_eq!(doc["error"]["code"], "RF-LIB-001");
+	assert!(!text(&out.stderr).contains("not implemented"));
 }
 
 #[test]

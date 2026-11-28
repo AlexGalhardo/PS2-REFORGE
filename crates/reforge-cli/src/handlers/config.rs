@@ -179,8 +179,10 @@ mod tests {
 			}
 		}
 		fn doctor(&self) -> Result<DoctorView, BackendError> {
-			Err(BackendError::not_wired("doctor"))
+			Err(BackendError::usage("unused: doctor", None))
 		}
+		crate::backend::unused_documents!();
+		crate::backend::unused_jobs!();
 	}
 
 	fn entry(key: &str, value: Value, source: &str, not_applied: bool) -> ConfigEntryView {

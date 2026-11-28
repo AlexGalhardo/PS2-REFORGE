@@ -279,7 +279,7 @@ fn human_event(
 fn error_report(error: &BackendError) -> (ErrorReport, ExitStatus) {
 	let status = match error.kind {
 		ErrorKind::Cancelled => ExitStatus::Cancelled,
-		_ => ExitStatus::from_code(error.exit_code)
+		ErrorKind::Failed => ExitStatus::from_code(error.exit_code)
 			.filter(|s| *s != ExitStatus::Success)
 			.unwrap_or(ExitStatus::Failure),
 	};
@@ -341,14 +341,6 @@ pub fn run(inv: &Invocation, backend: &dyn Backend, streams: &mut Streams<'_>) -
 			)
 		}
 		Ok(Done::Job) => finish_job(&facts, json, streams),
-		Err(error) if error.kind == ErrorKind::NotWired => {
-			// Interim marker (D-13): standard error only, in both modes.
-			let code = error.code.as_deref().unwrap_or("RF-CLI-001");
-			match writeln!(streams.err, "{code}: {}", error.message) {
-				Ok(()) => ExitStatus::from_code(error.exit_code).unwrap_or(ExitStatus::Failure),
-				Err(_) => ExitStatus::Io,
-			}
-		}
 		Err(error) => {
 			let (report, status) = error_report(&error);
 			if json && facts.terminal_seen {

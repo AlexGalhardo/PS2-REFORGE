@@ -5,7 +5,7 @@ use serde_json::json;
 
 use super::*;
 use crate::args::{Action, parse};
-use crate::backend::{CheckStatus, ConfigEntryView, DoctorCheck, DoctorView, NotWiredBackend};
+use crate::backend::{CheckStatus, ConfigEntryView, DoctorCheck, DoctorView};
 
 struct Fixed;
 impl Clock for Fixed {
@@ -29,7 +29,7 @@ impl Fake {
 			job: Ok(()),
 			doc: Ok(json!({})),
 			config: Ok(Vec::new()),
-			doctor: Err(BackendError::not_wired("doctor")),
+			doctor: Err(failed(None, 1)),
 		}
 	}
 
@@ -73,6 +73,30 @@ impl Backend for Fake {
 		self.emit(sink)
 	}
 	fn build(&self, _: &str, sink: &mut dyn EventSink) -> Result<(), BackendError> {
+		self.emit(sink)
+	}
+	fn library_show(&self, _: &str) -> Result<Value, BackendError> {
+		self.doc.clone()
+	}
+	fn engine_status(&self) -> Result<Value, BackendError> {
+		self.doc.clone()
+	}
+	fn analyze(&self, _: &str, sink: &mut dyn EventSink) -> Result<(), BackendError> {
+		self.emit(sink)
+	}
+	fn library_add(&self, _: &str, sink: &mut dyn EventSink) -> Result<(), BackendError> {
+		self.emit(sink)
+	}
+	fn engine_prepare(&self, sink: &mut dyn EventSink) -> Result<(), BackendError> {
+		self.emit(sink)
+	}
+	fn engine_verify(&self, sink: &mut dyn EventSink) -> Result<(), BackendError> {
+		self.emit(sink)
+	}
+	fn run(&self, _: &str, _: Option<&str>, sink: &mut dyn EventSink) -> Result<(), BackendError> {
+		self.emit(sink)
+	}
+	fn report(&self, _: &str, sink: &mut dyn EventSink) -> Result<(), BackendError> {
 		self.emit(sink)
 	}
 }
@@ -135,26 +159,6 @@ fn lines(text: &str) -> Vec<Value> {
 	text.lines()
 		.map(|l| serde_json::from_str(l).unwrap())
 		.collect()
-}
-
-#[test]
-fn not_wired_is_stderr_only_in_both_modes() {
-	for args in [
-		&["identify", "d.iso"][..],
-		&["--json", "identify", "d.iso"],
-		&["--json", "doctor"],
-		&["config", "list"],
-	] {
-		let r = exec(args, &NotWiredBackend);
-		assert_eq!(r.status, ExitStatus::Failure, "{args:?}");
-		assert_eq!(r.out, "", "{args:?}");
-		assert!(
-			r.err
-				.starts_with("RF-CLI-001: command not implemented yet: "),
-			"{}",
-			r.err
-		);
-	}
 }
 
 #[test]
@@ -392,21 +396,21 @@ fn library_remove_never_prompts_and_needs_yes() {
 
 #[test]
 fn usage_failures_by_mode() {
-	let r = exec(&["frobnicate"], &NotWiredBackend);
+	let r = exec(&["frobnicate"], &Fake::new());
 	assert_eq!(r.status, ExitStatus::Usage);
 	assert_eq!(r.out, "");
 	assert_eq!(
 		r.err,
 		"error: unknown command: frobnicate [RF-CFG-004]\nhint: Try 'reforge --help' for usage.\n"
 	);
-	let r = exec(&["--json", "frobnicate"], &NotWiredBackend);
+	let r = exec(&["--json", "frobnicate"], &Fake::new());
 	assert_eq!(r.status, ExitStatus::Usage);
 	assert_eq!(r.err, "");
 	let doc = &lines(&r.out)[0];
 	assert_eq!(doc["ok"], false);
 	assert_eq!(doc["error"]["code"], "RF-CFG-004");
 	assert_eq!(doc["error"]["exit_code"], 2);
-	let r = exec(&["--verbose", "--quiet", "doctor"], &NotWiredBackend);
+	let r = exec(&["--verbose", "--quiet", "doctor"], &Fake::new());
 	assert_eq!(r.status, ExitStatus::Usage);
 }
 
@@ -434,11 +438,11 @@ fn environment_failures_use_the_registry_code_and_exit_2() {
 
 #[test]
 fn help_and_version() {
-	let r = exec(&["--help"], &NotWiredBackend);
+	let r = exec(&["--help"], &Fake::new());
 	assert_eq!(r.out, commands::render_help());
-	let r = exec(&["--version"], &NotWiredBackend);
+	let r = exec(&["--version"], &Fake::new());
 	assert_eq!(r.out, format!("reforge {}\n", env!("CARGO_PKG_VERSION")));
-	let r = exec(&["--version", "--json"], &NotWiredBackend);
+	let r = exec(&["--version", "--json"], &Fake::new());
 	let doc = &lines(&r.out)[0];
 	assert_eq!(doc["data"]["version"], env!("CARGO_PKG_VERSION"));
 	assert_eq!(doc["data"]["schemas"]["event"], 1);

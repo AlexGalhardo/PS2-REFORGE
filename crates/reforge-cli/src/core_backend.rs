@@ -346,4 +346,9 @@ impl Backend for CoreBackend {
 		self.run_job(|core| core.run(&game, build.as_ref()), sink)
 			.map(drop)
 	}
+
+	fn report(&self, game: &str, sink: &mut dyn EventSink) -> Result<(), BackendError> {
+		let id = game_id(game)?;
+		self.run_job(|core| core.report(&id), sink).map(drop)
+	}
 }

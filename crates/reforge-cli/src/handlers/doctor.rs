@@ -87,7 +87,7 @@ mod tests {
 
 	impl Backend for Fake {
 		fn config_get(&self, _: &str, _: Option<&GameId>) -> Result<ConfigEntryView, BackendError> {
-			Err(BackendError::not_wired("config get"))
+			Err(BackendError::usage("unused: config", None))
 		}
 		fn config_set(
 			&self,
@@ -95,14 +95,16 @@ mod tests {
 			_: &str,
 			_: Option<&GameId>,
 		) -> Result<ConfigEntryView, BackendError> {
-			Err(BackendError::not_wired("config set"))
+			Err(BackendError::usage("unused: config", None))
 		}
 		fn config_list(&self, _: Option<&GameId>) -> Result<Vec<ConfigEntryView>, BackendError> {
-			Err(BackendError::not_wired("config list"))
+			Err(BackendError::usage("unused: config", None))
 		}
 		fn doctor(&self) -> Result<DoctorView, BackendError> {
 			self.0.clone()
 		}
+		crate::backend::unused_documents!();
+		crate::backend::unused_jobs!();
 	}
 
 	fn check(id: &str, status: CheckStatus, message: Option<&str>) -> DoctorCheck {
@@ -262,7 +264,7 @@ mod tests {
 
 	#[test]
 	fn backend_errors_pass_through() {
-		let e = BackendError::not_wired("doctor");
+		let e = BackendError::usage("unused: doctor", None);
 		let got = run(&Fake(Err(e.clone())), Style::new(false)).unwrap_err();
 		assert_eq!(got, e);
 	}

@@ -1,10 +1,7 @@
 //! User-supplied patch files per game: storage, validation, status, the enabled set and the
 //! lookup rules (EPIC-011). Patch bytes are opaque text: nothing here interprets them.
 
-#![allow(
-	dead_code,
-	reason = "items are consumed by later tasks of EPIC-011 and by the public re-exports"
-)]
+#![warn(missing_docs)]
 
 mod export;
 mod index;
@@ -101,7 +98,9 @@ impl RejectReason {
 /// A refusal with the 1-based line where it was found, when it has one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PatchRejection {
+	/// 1-based line of the first offence, when it has one.
 	pub line: Option<u32>,
+	/// The rule that was broken.
 	pub reason: RejectReason,
 }
 
@@ -168,16 +167,27 @@ pub struct NewPatch {
 /// One stored patch as shown to a caller.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PatchView {
+	/// File name.
 	pub name: String,
+	/// Status against the file and the game.
 	pub status: PatchStatus,
+	/// Whether the patch is enabled.
 	pub enabled: bool,
+	/// Size of the stored file in bytes.
 	pub size_bytes: u64,
+	/// Lower-case hexadecimal SHA-256.
 	pub sha256: String,
+	/// Plain-text description.
 	pub description: String,
+	/// Plain-text author.
 	pub author: String,
+	/// `user`, or `lookup:<provider-id>`.
 	pub origin: String,
+	/// Eight hexadecimal digits from a `_<crc>` file-name suffix; informational only.
 	pub declared_crc: Option<String>,
+	/// `disc_version` of the game's identity when the patch was added.
 	pub disc_version: Option<String>,
+	/// RFC 3339 UTC time the patch was added.
 	pub added_at: String,
 }
 
@@ -189,7 +199,9 @@ pub struct PatchesApi<'a> {
 /// A game's patches and what its patch directory holds besides them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PatchListing {
+	/// The game the listing belongs to.
 	pub game_id: String,
+	/// The registered patches in apply order.
 	pub patches: Vec<PatchView>,
 	/// Valid-named files in the patch directory that no record accounts for.
 	pub unregistered: Vec<String>,
@@ -205,6 +217,7 @@ pub struct PatchListing {
 pub struct EnabledFile {
 	/// Absolute path inside the data directory.
 	pub path: std::path::PathBuf,
+	/// Lower-case hexadecimal SHA-256.
 	pub sha256: String,
 }
 
@@ -214,6 +227,7 @@ pub struct EnabledFile {
 /// each hash or stage a copy before use.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnabledSet {
+	/// The enabled `ok` patches in order.
 	pub files: Vec<EnabledFile>,
 	/// `patch_set_sha256`; none for an empty set, like the `null` of SDD-030.
 	pub sha256: Option<String>,

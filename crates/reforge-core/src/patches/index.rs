@@ -135,10 +135,6 @@ impl PatchIndex {
 		}
 		Ok(())
 	}
-
-	pub(crate) fn find(&self, name: &str) -> Option<&PatchRecord> {
-		self.patches.iter().find(|r| r.name == name)
-	}
 }
 
 impl PatchRecord {

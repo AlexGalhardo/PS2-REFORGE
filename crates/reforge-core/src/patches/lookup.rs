@@ -34,14 +34,18 @@ const PATCH_LOOKUP_KEY: &str = "network.allow_patch_lookup";
 /// What a lookup sends: exactly these two fields, nothing else.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LookupRequest {
+	/// The game serial.
 	pub serial: String,
+	/// The executable CRC as eight hexadecimal digits.
 	pub executable_crc: String,
 }
 
 /// The caps a provider shall stop fetching at; they are not part of the request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LookupLimits {
+	/// Most candidates to return.
 	pub max_candidates: usize,
+	/// Most bytes to return in total.
 	pub max_bytes: u64,
 }
 
@@ -57,7 +61,9 @@ impl Default for LookupLimits {
 /// Shown before any query: who receives which fields.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LookupDisclosure {
+	/// Who receives the request.
 	pub recipient: String,
+	/// The names of the two fields that are sent.
 	pub fields: [&'static str; 2],
 }
 
@@ -75,9 +81,13 @@ impl LookupDisclosure {
 /// A patch file offered by a provider, not yet validated.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Candidate {
+	/// File name.
 	pub name: String,
+	/// The file content.
 	pub bytes: Vec<u8>,
+	/// Plain-text description.
 	pub description: String,
+	/// Plain-text author.
 	pub author: String,
 }
 
@@ -147,7 +157,9 @@ pub struct RejectedCandidate {
 /// What a lookup did.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct LookupOutcome {
+	/// Canonical names of the candidates that were stored, disabled.
 	pub stored: Vec<String>,
+	/// The candidates that were refused.
 	pub rejected: Vec<RejectedCandidate>,
 }
 

@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>Universal game recompilation platform: your own console discs, rebuilt as native programs. PlayStation 2 first.</b></p>
+<p align="center"><b>Universal game recompilation platform: your own console discs, rebuilt as native programs.</b></p>
 
 <p align="center">
   <a href="https://github.com/AlexGalhardo/reforgeon/actions/workflows/ci.yml"><img src="https://github.com/AlexGalhardo/reforgeon/actions/workflows/ci.yml/badge.svg" alt="CI"></a>

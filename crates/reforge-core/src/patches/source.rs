@@ -4,10 +4,12 @@
 //! `read_regular_capped` (`symlink_metadata` refusing links and reparse points before the
 //! open, the open, `is_file()` and the size on the handle, and a hard `take(cap + 1)`).
 //!
-//! Residual risks: the race between the pre-check and the open (the entry can be swapped for
-//! a link in between), and on Unix a FIFO can block the open before a handle exists. Closing
-//! either needs no-follow or non-blocking open flags that the no-`unsafe` rule and the
-//! dependency list do not allow. A drive letter mapped to a network share and a Unix network
+//! On Windows the open uses `FILE_FLAG_OPEN_REPARSE_POINT` and the handle is checked again, so
+//! a link or junction swapped in after the pre-check is opened itself and refused. Residual
+//! risks (Unix): a link swapped in between the pre-check and the open is followed before the
+//! handle check refuses a non-regular target, and a FIFO can block the open before a handle
+//! exists; closing either needs no-follow or non-blocking open flags that the no-`unsafe` rule
+//! and the dependency list do not allow. A drive letter mapped to a network share and a Unix network
 //! mount look like local paths and are not detected.
 
 use std::path::Path;

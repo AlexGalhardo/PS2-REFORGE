@@ -177,8 +177,10 @@ fn is_nt_namespace(path: &Path) -> bool {
 /// True for the Windows device names (`CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`,
 /// `CLOCK$`, `COM0`-`COM9`, `LPT0`-`LPT9`, including the superscript digits Windows also
 /// treats as devices), whatever the extension and whatever trailing dots or spaces follow the
-/// stem. Copy of `is_windows_device_name` in reforge-engine and `is_reserved_device_name` in
-/// reforge-disc (the crates share no code); all are checked against one fixed table.
+/// stem. This is the one device-name table of reforge-core: the patch name rule uses it, and
+/// saves and mods shall use it too instead of a copy of their own. It mirrors
+/// `is_windows_device_name` in reforge-engine and `is_reserved_device_name` in reforge-disc
+/// (the crates share no code); all are checked against one fixed table.
 pub(crate) fn is_device_name(component: &str) -> bool {
 	let stem = component
 		.split('.')
@@ -248,6 +250,39 @@ mod tests {
 	fn device_name_rules_match_the_shared_table() {
 		for (name, reserved) in DEVICE_NAME_TABLE {
 			assert_eq!(is_device_name(name), *reserved, "{name:?}");
+		}
+	}
+
+	/// reforge-core keeps one device-name table, this one: no other source file of the crate
+	/// may spell a device-name list of its own.
+	#[test]
+	fn no_other_core_module_holds_a_device_name_list() {
+		fn walk(dir: &Path, found: &mut Vec<PathBuf>) {
+			for entry in std::fs::read_dir(dir).expect("read src") {
+				let path = entry.expect("entry").path();
+				if path.is_dir() {
+					walk(&path, found);
+				} else if path.extension().is_some_and(|e| e == "rs") {
+					found.push(path);
+				}
+			}
+		}
+		let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+		let mut files = Vec::new();
+		walk(&src, &mut files);
+		let needle = ["\"PRN\"", "\"CONOUT$\""];
+		for file in files {
+			if file.file_name().is_some_and(|n| n == "user_path.rs") {
+				continue;
+			}
+			let text = std::fs::read_to_string(&file).expect("read");
+			for n in needle {
+				assert!(
+					!text.contains(n),
+					"{} holds a device-name list",
+					file.display()
+				);
+			}
 		}
 	}
 

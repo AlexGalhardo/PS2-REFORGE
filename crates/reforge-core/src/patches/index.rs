@@ -18,7 +18,7 @@ use super::validate::validate_patch_text;
 use super::{MAX_INDEX_BYTES, MAX_PATCH_BYTES, MAX_PATCHES_PER_GAME, MAX_STORED_BYTES};
 use crate::atomic::{FileOps, RealFileOps, write_atomic_with};
 use crate::error::{CoreError, ErrorCode};
-use crate::schema::{Extra, SchemaPolicy, read_versioned};
+use crate::schema::{Extra, SchemaPolicy, read_versioned_readonly};
 use crate::time::utc_now;
 
 /// Current `schema_version` of `patches/index.json`.
@@ -86,7 +86,9 @@ impl PatchIndex {
 			Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Self::empty()),
 			Err(e) => return Err(CoreError::from_io(&e, "read patch index")),
 		}
-		let index: Self = read_versioned(path, &INDEX_POLICY)?;
+		// Read-only: a load never writes, not even a migration backup; only `save` writes,
+		// and its callers hold the game lock.
+		let index: Self = read_versioned_readonly(path, &INDEX_POLICY)?;
 		index.validate()?;
 		Ok(index)
 	}

@@ -227,15 +227,23 @@ Binary: `reforge`. Planned.
 | `reforge config unset <key>` | Remove a stored value so the key resolves from the next lower level; per-game with `--game <GameId>`, otherwise from `config.toml`. Succeeds when nothing was stored | none | `{ key, value, source, not_applied }` (the value that applies after the reset) |
 | `reforge config list` | Print all settings with defaults and sources | none | Array of `{ key, value, source, not_applied }` |
 | `reforge doctor` | Diagnose the environment and write a local diagnostic bundle under `diagnostics/` | none | `{ checks, bundle_path }` |
+| `reforge patch list <GameId>` | List the game's patches with status and the unregistered files in its patch directory | none | `{ game_id, patches, unregistered, ignored, patch_set_sha256 }` |
+| `reforge patch show <GameId> <name>` | Show one patch | none | The patch object |
+| `reforge patch add <GameId> <file> [--description <text>] [--author <text>]` | Validate a user-supplied file and store a copy, disabled | none | The patch object |
+| `reforge patch enable <GameId> <name>` | Enable a patch for the game | none | The patch object |
+| `reforge patch disable <GameId> <name>` | Disable a patch for the game | none | The patch object |
+| `reforge patch remove <GameId> <name> --yes` | Delete a stored patch and its record | none | `{ game_id, removed }` |
+| `reforge patch export <GameId> <name> <destination>` | Copy the stored patch to a new file; never overwrites | none | `{ game_id, name, bytes }` |
+| `reforge patch lookup <GameId> --yes` | Ask the configured patch provider for candidates; needs the global opt-in, the explicit per-game opt-in and a network | none | `{ game_id, stored, rejected }` |
 
-Additional flags are limited to those in the table (`--build`, `--game`, `--yes`). A new command or flag is added to this table before it is implemented.
+Additional flags are limited to those in the table (`--build`, `--game`, `--yes`, `--description`, `--author`). The `--yes` help text is per command: for `patch remove` "confirm deleting the stored patch"; for `patch lookup` "confirm sending the game serial and executable CRC to the provider named in the disclosure". A new command or flag is added to this table before it is implemented.
 
 ### 6.3 Exit codes
 
 | Code | Meaning | Typical error codes |
 | --- | --- | --- |
 | 0 | Success | |
-| 1 | Unspecified failure | `RF-LIB-*` not listed below |
+| 1 | Unspecified failure | `RF-LIB-*` not listed below, `RF-PATCH-*` |
 | 2 | Usage error (bad flag, missing argument, invalid configuration value) | `RF-CFG-001`, `RF-CFG-002`, `RF-CFG-004` |
 | 10 | Invalid or unreadable image (also a malformed boot executable) | `RF-DISC-001`, `RF-DISC-004`, `RF-DISC-005`, `RF-DISC-007`, `RF-ELF-*`, `RF-LIB-008` |
 | 11 | Unsupported image format | `RF-DISC-002` |
@@ -420,6 +428,7 @@ Offline rule: `--offline` or `REFORGE_OFFLINE` wins over `network.allow_toolchai
 | `analysis.json` | 1 |
 | `build-manifest.json` | 1 |
 | `compat-report.json` | 1 |
+| `patches/index.json` | 1 |
 | Event envelope | 1 |
 | `config.toml` / `settings.toml` | not versioned; unknown keys rejected, new keys have defaults |
 
@@ -447,6 +456,7 @@ games/<GameId>/analysis.json      what `analyze` found (metadata only)
 games/<GameId>/settings.toml      per-game settings
 games/<GameId>/saves/             memory cards and quick saves
 games/<GameId>/patches/           user-supplied patch files
+games/<GameId>/patches/index.json patch records of the game (schema_version)
 games/<GameId>/mods/              user-supplied mods
 games/<GameId>/reports/           compatibility reports
 engine/<commit>/                  engine source snapshot and its pinned toolchain
@@ -568,6 +578,25 @@ Entry fields:
 | `latest_build_id` | string or null | Latest successful `BuildId` |
 | `compat_level` | string | Highest confirmed level, `C0` to `C9` |
 | `last_played_at` | string or null | RFC 3339 UTC |
+
+### 11.8 `patches/index.json`
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `schema_version` | integer | 1 |
+| `updated_at` | string | RFC 3339 UTC |
+| `patches` | array | Ordered records (insertion order; this is the apply order) |
+| `patches[].name` | string | Canonical file name (stored form: `^[A-Za-z0-9][A-Za-z0-9._-]{0,89}\.pnach$`, 96 bytes at most, no `..`, no device name); the same function validates names on add, on lookup storage and on index load |
+| `patches[].sha256` | string | Lowercase hex SHA-256 of the stored bytes |
+| `patches[].size_bytes` | integer | Size of the stored file |
+| `patches[].description` | string | 0 to 200 characters of plain text, no control, line break or bidirectional character |
+| `patches[].author` | string | 0 to 100 characters of plain text under the same rule |
+| `patches[].origin` | string | `user`, or `lookup:<provider-id>` with `<provider-id>` matching `^[a-z0-9][a-z0-9-]{0,31}$` |
+| `patches[].enabled` | boolean | Default false |
+| `patches[].added_at` | string | RFC 3339 UTC |
+| `patches[].game_id` | string | `GameId` the patch was added for |
+| `patches[].disc_version` | string or null | `disc_version` of the game's `identity.json` at add time |
+| `patches[].declared_crc` | string or null | Eight hexadecimal digits taken from a `_<crc>` suffix of the file name, informational only |
 
 ## 12. Process and trust rules referenced by the contracts
 

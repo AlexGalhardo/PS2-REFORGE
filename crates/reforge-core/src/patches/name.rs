@@ -2,6 +2,7 @@
 //! on index load and on every command argument.
 
 use super::{PatchRejection, RejectReason};
+use crate::user_path::is_device_name;
 
 const EXTENSION: &str = ".pnach";
 const MIN_NAME_BYTES: usize = 7;
@@ -70,17 +71,6 @@ pub(crate) fn declared_crc(name: &str) -> Option<String> {
 
 fn allowed_byte(b: u8) -> bool {
 	b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-')
-}
-
-fn is_device_name(stem: &str) -> bool {
-	let upper = stem.to_ascii_uppercase();
-	if matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL") {
-		return true;
-	}
-	let numbered = upper
-		.strip_prefix("COM")
-		.or_else(|| upper.strip_prefix("LPT"));
-	numbered.is_some_and(|n| n.len() == 1 && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
 #[cfg(test)]

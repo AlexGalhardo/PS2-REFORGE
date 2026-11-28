@@ -79,7 +79,7 @@ fn version_of(value: &Value) -> Result<u32, CoreError> {
 /// # Errors
 /// `RF-LIB-003` when the file is not a JSON object with an integer `schema_version`;
 /// an `RF-IO-*` code when it cannot be read. A file that is not a regular one, or is larger
-/// than [`MAX_STORED_READ`], is `RF-LIB-003` ([`read_regular_capped`]).
+/// than `MAX_STORED_READ`, is `RF-LIB-003` (`read_regular_capped`).
 pub fn read_version(path: &Path) -> Result<u32, CoreError> {
 	let bytes = read_regular_capped(path, MAX_STORED_READ)?;
 	let value: Value = serde_json::from_slice(&bytes).map_err(|_| corrupt("not valid JSON"))?;

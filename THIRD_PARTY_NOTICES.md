@@ -357,7 +357,7 @@ The engine snapshot is a fork of the native recompiler of the PS2 recompilation 
 - `puff.c` of zlib contrib (zlib-style licence, Copyright (C) 2002-2013 Mark Adler): the inflate decoder and its tables, an altered version.
 - ps2sdk (Academic Free License 2.0): behaviour, export numbers and structure layouts of IOP modules, reimplemented from the public source.
 - mymc by Ross Ridge: the memory-card ECC and layout rules; the licence of its repository is to be confirmed.
-- MAME and libchdr (BSD 3-clause, Aaron Giles, MAMEdev and contributors): the CHD v5 layout and LZMA dictionary alignment; the maxcso (ISC) and CISO header formats are cited as format provenance.
+- MAME and libchdr (BSD 3-clause, Aaron Giles, MAMEdev and contributors): the CHD v5 layout and LZMA dictionary alignment; the maxcso (ISC) and CISO header formats are cited as format provenance. The BSD 3-clause licence file of libchdr itself reads "Copyright Romain Tisserand" (checked in the libchdr repository on 2026-11-28); the fork's own notice names the MAME holders and does not yet name that holder.
 - Specifications used without copying code: ISO/IEC 13818-2, RFC 1951, RFC 8878, RFC 9639, the LZMA specification, ECMA-119 and ECMA-130.
 
 No GPL code is in the fork. The pinned snapshot is commit `955a125621343c5dfbb08d3e9724fea4d6bfb299` (tag `reforge-base-955a125`); the attribution of the fork is added after that commit and enters the pin with the next pin entry. This project does not distribute the fork either: it is downloaded and verified on the user's machine.
@@ -374,7 +374,7 @@ Pinned versions, exactly as in `docs/engine/pin-record.md`; licences are the mai
 - BusyBox for Windows FRP-6075 (GPL-2.0).
 - wgpu-native v29.0.1.1 (MIT or Apache-2.0).
 - SDL2 2.32.10 (zlib licence).
-- DirectX Shader Compiler v1.9.2609 (Microsoft's own terms and the LLVM licence).
+- DirectX Shader Compiler v1.9.2609 (the `LICENSE.TXT` of its repository is the LLVM Release License of the University of Illinois/NCSA; the release package is said to carry Microsoft's own terms in `LICENSE-MS.txt`, which is not confirmed here).
 
 ## Installer runtime (Inno Setup)
 

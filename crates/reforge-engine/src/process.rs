@@ -14,7 +14,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::events::LogStream;
-use crate::output::LineAssembler;
+use crate::output::{LineAssembler, TRUNCATION_MARKER};
 use crate::types::ProcessLimits;
 
 /// Variables a child may see, compared case-insensitively.
@@ -429,6 +429,30 @@ fn redacted_log_line(line: &str) -> String {
 		out.truncate(end);
 	}
 	out
+}
+
+/// Shortest start of the secret that is removed from the end of a cut line.
+const MIN_CUT_SECRET: usize = 8;
+
+/// `line` without the secret, or `None` when it has none. A line cut at the length limit can
+/// end in the first part of the secret, which is replaced as well. This stops the secret from
+/// being echoed by accident; a process that encodes or splits it on purpose can still print it.
+fn without_secret(line: &str, secret: &str) -> Option<String> {
+	if secret.is_empty() {
+		return None;
+	}
+	let whole = line
+		.contains(secret)
+		.then(|| line.replace(secret, "<redacted>"));
+	let text = whole.as_deref().unwrap_or(line);
+	let cut = text.strip_suffix(TRUNCATION_MARKER).and_then(|body| {
+		(MIN_CUT_SECRET..secret.len())
+			.rev()
+			.filter_map(|n| secret.get(..n))
+			.find_map(|part| body.strip_suffix(part))
+			.map(|kept| format!("{kept}<redacted>{TRUNCATION_MARKER}"))
+	});
+	cut.or(whole)
 }
 
 struct LogWriter {
@@ -880,14 +904,12 @@ impl<'a> RunOutput<'a> {
 			return Ok(());
 		}
 		// The secret can only be in a line the tap did not take, such as a guest echoing it.
-		let cleaned;
-		let text = match self.hook.as_deref().and_then(|h| h.secret()) {
-			Some(secret) if line.contains(secret) => {
-				cleaned = line.replace(secret, "<redacted>");
-				cleaned.as_str()
-			}
-			_ => line,
-		};
+		let cleaned = self
+			.hook
+			.as_deref()
+			.and_then(|h| h.secret())
+			.and_then(|secret| without_secret(line, secret));
+		let text = cleaned.as_deref().unwrap_or(line);
 		match self.log.line(text)? {
 			false => (self.on_line)(stream, text),
 			true if self.overflow == LogOverflow::Truncate => self.suppress = true,

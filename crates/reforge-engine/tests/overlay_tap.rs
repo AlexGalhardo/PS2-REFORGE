@@ -410,3 +410,50 @@ fn a_flood_through_a_real_pipe_is_drained_counted_and_bounded() {
 	assert!(run.log.len() <= 5120, "{}", run.log.len());
 	assert_eq!(run.lines.len(), 0, "{:?}", run.lines.first());
 }
+
+struct Secret(String);
+impl OverlayHook for Secret {
+	fn accept(&mut self, _line: &str) -> bool {
+		false
+	}
+	fn secret(&self) -> Option<&str> {
+		Some(&self.0)
+	}
+}
+
+#[test]
+fn a_secret_cut_by_the_line_limit_is_redacted_on_both_streams() {
+	let secret = "0123456789abcdef0123456789abcdef".to_owned();
+	for stream in [LogStream::Stdout, LogStream::Stderr] {
+		for kept in [8, 20, 31, 32] {
+			// The assembler keeps the first bytes of a long line: cut inside the secret.
+			let keep = reforge_engine::MAX_LINE_BYTES - reforge_engine::TRUNCATION_MARKER.len();
+			let raw = format!(
+				"{}{secret} tail
+",
+				"x".repeat(keep - kept)
+			);
+			let mut assembler = reforge_engine::LineAssembler::new();
+			let mut lines = Vec::new();
+			for chunk in raw.as_bytes().chunks(8191) {
+				assembler.push(chunk, &mut lines);
+			}
+			assert_eq!(lines.len(), 1);
+			let mut seen = Vec::new();
+			let mut sink = |_: LogStream, line: &str| seen.push(line.to_owned());
+			let mut hook = Secret(secret.clone());
+			let mut out = reforge_engine::RunOutput::open(
+				None,
+				reforge_engine::ProcessLimits::default(),
+				reforge_engine::LogOverflow::Truncate,
+				Some(&mut hook),
+				&mut sink,
+			)
+			.expect("output");
+			out.line(stream, &lines[0]).expect("line");
+			out.finish().expect("finish");
+			assert!(!seen[0].contains(&secret[..8]), "{stream:?} {kept}");
+			assert!(seen[0].contains("<redacted>"), "{stream:?} {kept}");
+		}
+	}
+}

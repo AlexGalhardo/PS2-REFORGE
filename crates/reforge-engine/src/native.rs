@@ -2,12 +2,14 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use crate::contract::{EngineRef, RunCtx};
 use crate::disc::link_into_engine_root;
 use crate::error::EngineError;
 use crate::events::StageName;
 use crate::launcher::{Launcher, runner_relative_path};
+use crate::manifest::{BuildEnd, finalize_outputs, write_manifest};
 use crate::pin::EnginePin;
 use crate::process::{ProcessOutcome, SuperviseError, Supervision, supervise};
 use crate::stages::BuildTracker;
@@ -90,6 +92,7 @@ impl NativeRecompEngine {
 	) -> Result<BuildOutcome, EngineError> {
 		Self::require_prepared(dirs)?;
 		req.disc.validate()?;
+		let started = Instant::now();
 		let game = req.game_id.as_str();
 		for rel in per_game_dirs(game) {
 			if rel.starts_with("games") {
@@ -127,17 +130,48 @@ impl NativeRecompEngine {
 		// Scratch is per job; failing to remove it only wastes space.
 		let _ = fs::remove_dir_all(&scratch);
 
-		let failure = classify_outcome(result, &mut tracker, dirs, game);
+		let mut failure = classify_outcome(result, &mut tracker, dirs, game);
+		let mut artifacts = None;
+		if failure.is_none() {
+			match finalize_outputs(&dirs.engine_root, &build_dir, game, false) {
+				Ok(a) => artifacts = Some(a),
+				Err(e) => failure = Some(e),
+			}
+		}
+		let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
 		if let Some(err) = failure {
 			// A failed build may have damaged the private copy; check it before reporting.
-			if matches!(err, EngineError::BuildFailed { .. }) {
-				req.disc.verify_hash()?;
-			}
+			let err = match &err {
+				EngineError::BuildFailed { .. } => req.disc.verify_hash().err().unwrap_or(err),
+				_ => err,
+			};
+			// The manifest of a failed build is best effort; the error itself is the result.
+			let _ = write_manifest(
+				&build_dir,
+				req,
+				&self.engine_ref,
+				&tracker,
+				duration_ms,
+				&BuildEnd::Failed(&err),
+			);
 			return Err(err);
 		}
+		let artifacts = artifacts.ok_or_else(|| {
+			EngineError::UnexpectedOutput("build finished without outputs".into())
+		})?;
+		let manifest_path = write_manifest(
+			&build_dir,
+			req,
+			&self.engine_ref,
+			&tracker,
+			duration_ms,
+			&BuildEnd::Succeeded(&artifacts),
+		)?;
+		let mut warnings = tracker.warnings;
+		warnings.extend(artifacts.warnings);
 		Ok(BuildOutcome {
-			manifest_path: build_dir.join("build-manifest.json"),
-			warnings: tracker.warnings,
+			manifest_path,
+			warnings,
 		})
 	}
 }

@@ -6,6 +6,7 @@ mod error;
 mod events;
 mod hash;
 mod launcher;
+mod manifest;
 mod native;
 mod output;
 mod pin;

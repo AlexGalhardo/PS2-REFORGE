@@ -274,7 +274,12 @@ impl JobView {
 				self.duration_ms = Some(*duration_ms);
 				self.failure = Some(failure(code, message));
 			}
-			EventBody::RunStarted { .. } | EventBody::EngineVerifyResult { .. } => {}
+			// Not about the state of the job. The settings screen reads its values each time it
+			// opens, so it needs no refresh here.
+			EventBody::RunStarted { .. }
+			| EventBody::EngineVerifyResult { .. }
+			| EventBody::RunOverlayDropped { .. }
+			| EventBody::ConfigChanged { .. } => {}
 		}
 	}
 }

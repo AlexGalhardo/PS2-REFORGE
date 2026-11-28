@@ -180,3 +180,30 @@ fn an_unknown_job_is_created_and_a_terminal_job_never_reopens() {
 	let anonymous = Event::new(None, None, started("x").body);
 	assert!(s.apply(&anonymous, now).is_none());
 }
+
+#[test]
+fn the_events_of_the_in_game_menu_leave_the_job_as_it_was() {
+	let now = Instant::now();
+	let mut s = Session::default();
+	s.register("r1", JobKind::Run, Some("SLUS-00000"));
+	let run = EventBody::JobStarted {
+		kind: JobKind::Run,
+		args: json!({}),
+	};
+	assert!(s.apply(&ev("r1", run), now).is_none());
+	let before = format!("{:?}", s.get("r1").expect("job"));
+	for body in [
+		EventBody::ConfigChanged {
+			keys: vec!["audio.volume".to_owned()],
+		},
+		EventBody::RunOverlayDropped {
+			build_id: "bld-1".to_owned(),
+			dropped: 1,
+			reasons: [("wrong-token".to_owned(), 1)].into_iter().collect(),
+		},
+	] {
+		assert!(s.apply(&ev("r1", body), now).is_none());
+		assert_eq!(format!("{:?}", s.get("r1").expect("job")), before);
+	}
+	assert_eq!(s.running().len(), 1);
+}

@@ -138,6 +138,45 @@ fn the_same_image_again_is_reported_and_a_moved_one_is_relocated() {
 }
 
 #[test]
+fn a_path_changed_after_the_check_is_checked_again_before_it_is_added() {
+	let app = App::new(true, false);
+	let first = app.image("SLUS_000.11", "first.iso");
+	let second = app.image("SLUS_000.12", "second.iso");
+	open_dialog(&app, &first.display().to_string());
+	check(&app, &first.display().to_string());
+	assert_eq!(app.ui().get_import_phase(), ImportPhase::Ready);
+
+	app.ui()
+		.set_import_path(second.display().to_string().as_str().into());
+	app.settle();
+	app.ui().invoke_import_add();
+	app.wait("the new check to end", |a| {
+		!matches!(
+			a.ui().get_import_phase(),
+			ImportPhase::Checking | ImportPhase::Idle
+		)
+	});
+	assert_eq!(app.ui().get_import_phase(), ImportPhase::Ready);
+	assert_eq!(app.ui().get_total_count(), 0, "nothing was added unchecked");
+	let facts: Vec<(String, String)> = app
+		.ui()
+		.get_import_facts()
+		.iter()
+		.map(|f| (f.label.to_string(), f.value.to_string()))
+		.collect();
+	assert!(
+		facts.contains(&("Serial".into(), "SLUS-00012".into())),
+		"{facts:?}"
+	);
+
+	add(&app);
+	assert_eq!(app.ui().get_import_phase(), ImportPhase::Done);
+	assert_eq!(app.ui().get_total_count(), 1);
+	let row = app.ui().get_list_rows().row_data(0).expect("row");
+	assert_eq!(row.serial, "SLUS-00012");
+}
+
+#[test]
 fn a_bad_image_shows_its_registered_code_and_message() {
 	let app = App::new(true, false);
 	let junk = app.dir.path().join("junk.iso");

@@ -39,6 +39,8 @@ struct Import {
 	phase: ImportPhase,
 	pending: Option<String>,
 	adding: bool,
+	/// The cleaned path of the last check; Add uses only this path.
+	checked: Option<String>,
 }
 
 #[derive(Default)]
@@ -919,6 +921,7 @@ impl Inner {
 					let mut st = self.st.borrow_mut();
 					st.import.pending = Some(id);
 					st.import.adding = false;
+					st.import.checked = Some(path.clone());
 				}
 				self.set_import(ImportPhase::Checking, "", "", Vec::new());
 			}
@@ -938,6 +941,12 @@ impl Inner {
 		if self.st.borrow().import.phase != ImportPhase::Ready
 			|| self.st.borrow().import.pending.is_some()
 		{
+			return;
+		}
+		// The field stays editable after a check: a changed path is checked first, so the facts
+		// on screen always describe the image that is added.
+		if self.st.borrow().import.checked.as_deref() != Some(path.as_str()) {
+			self.import_check(&path);
 			return;
 		}
 		match self.backend.library_add(Path::new(&path)) {

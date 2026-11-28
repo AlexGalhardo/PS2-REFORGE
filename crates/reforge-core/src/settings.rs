@@ -205,7 +205,7 @@ const KEYS: &[KeyDef] = &[
 	},
 	KeyDef {
 		name: "ui.theme",
-		kind: Kind::Choice(&["system", "light", "dark"]),
+		kind: Kind::Choice(&["system", "light", "dark", "high-contrast"]),
 		default: Default::Text("system"),
 		per_game: false,
 		not_applied: false,
@@ -806,6 +806,52 @@ mod registry {
 		assert!(info("run.scale").per_game);
 		assert!(!info("engine.jobs").per_game);
 		assert!(!info("ui.theme").per_game);
+	}
+}
+
+#[cfg(test)]
+mod theme {
+	use super::*;
+	use crate::HasErrorCode;
+
+	fn rig() -> (tempfile::TempDir, DataDirLayout) {
+		let dir = tempfile::tempdir().expect("tempdir");
+		let layout = DataDirLayout::new(dir.path());
+		layout.ensure_dirs().expect("layout");
+		(dir, layout)
+	}
+
+	#[test]
+	fn four_values_are_accepted_and_stored() {
+		let (_dir, layout) = rig();
+		let s = SettingsStore::with_env(&layout, false, None).expect("store");
+		for theme in ["system", "light", "dark", "high-contrast"] {
+			let r = s.set("ui.theme", theme, None).expect(theme);
+			assert_eq!(r.value, json!(theme));
+			assert_eq!(s.get("ui.theme", None).expect("get").value, json!(theme));
+		}
+	}
+
+	#[test]
+	fn other_values_are_cfg_002_and_leave_the_file_alone() {
+		let (_dir, layout) = rig();
+		let s = SettingsStore::with_env(&layout, false, None).expect("store");
+		s.set("ui.theme", "dark", None).expect("set");
+		let before = fs::read(layout.config_path()).expect("file");
+		for bad in ["sepia", "High-Contrast", "high_contrast", ""] {
+			let err = s.set("ui.theme", bad, None).expect_err(bad);
+			assert_eq!(err.code(), Some("RF-CFG-002"), "{bad}");
+		}
+		assert_eq!(fs::read(layout.config_path()).expect("file"), before);
+	}
+
+	#[test]
+	fn the_registry_lists_the_four_choices() {
+		let theme = registry()
+			.into_iter()
+			.find(|k| k.name == "ui.theme")
+			.expect("key");
+		assert_eq!(theme.choices, ["system", "light", "dark", "high-contrast"]);
 	}
 }
 

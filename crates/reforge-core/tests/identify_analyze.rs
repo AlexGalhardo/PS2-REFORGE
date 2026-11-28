@@ -402,6 +402,32 @@ fn analyze_refuses_an_image_that_changed_on_disk() {
 }
 
 #[test]
+fn analyze_of_an_entry_without_a_recorded_image_asks_to_add_it_again() {
+	let Env { _dir, core, image } = default_env();
+	finish(core.library_add(&image).expect("add"));
+	let root = core.layout().root().to_path_buf();
+	let index = core.layout().library_path();
+	drop(core);
+	fs::write(index, b"garbage").expect("corrupt index");
+	let _ = fs::remove_file(root.join("library.json.bak"));
+	let core = Core::open_with(
+		CoreOptions {
+			data_dir: root,
+			offline: false,
+		},
+		CoreDeps::default(),
+	)
+	.expect("reopen");
+	let id = GameId::new("SLUS-21672").expect("id");
+	assert_eq!(core.library().get(&id).expect("entry").image_path, "");
+
+	let err = failure(core.analyze(&GameRef::Id(id.clone())).expect("submit"));
+	assert_eq!(err.code(), Some("RF-LIB-008"));
+	assert_eq!(err.exit_code(), 10);
+	assert!(err.to_string().contains("reforge library add"), "{err}");
+}
+
+#[test]
 fn analyze_reports_a_malformed_executable_as_an_elf_error() {
 	let env = env_with(&IsoBuilder::new().boot_bytes(vec![0x55; 4096]).build());
 	finish(env.core.library_add(&env.image).expect("add"));

@@ -105,6 +105,18 @@ pub(crate) fn resolve_entry(svc: &Services, game: &GameRef) -> Result<LibraryEnt
 	}
 }
 
+/// The path the library recorded for the image; an entry rebuilt from its identity file has
+/// none (`RF-LIB-008`). A recorded path whose file is gone is left to the disc layer.
+pub(crate) fn recorded_image_path(entry: &LibraryEntry) -> Result<PathBuf, CoreError> {
+	if entry.image_path.is_empty() {
+		return Err(CoreError::library(
+			ErrorCode::LIB_IMAGE_NOT_RECORDED,
+			"the library entry has no recorded image; add the image again with `reforge library add <image>`",
+		));
+	}
+	Ok(PathBuf::from(&entry.image_path))
+}
+
 /// Returns a game that is still `analysis-pending` to `imported` after its job ended without
 /// running to its own conclusion. Does nothing when the state was already settled.
 fn settle_analysis(svc: &Services, id: &GameId, err: &CoreError) {
@@ -152,7 +164,7 @@ fn run_analysis(
 
 fn analyze_once(svc: &Services, id: &GameId, ctx: &JobCtx<'_>) -> Result<Value, CoreError> {
 	let entry = svc.library.get(id)?;
-	let path = PathBuf::from(&entry.image_path);
+	let path = recorded_image_path(&entry)?;
 	let analysis_path = svc.layout.analysis_path(id);
 	// Checked first so a refusal costs no image read; checked again before the write.
 	refuse_newer_analysis(&analysis_path)?;

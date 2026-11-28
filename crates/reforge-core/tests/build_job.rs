@@ -444,6 +444,35 @@ fn a_second_build_reuses_the_private_copy() {
 }
 
 #[test]
+fn an_entry_without_a_recorded_image_is_refused_with_the_add_again_code() {
+	let env = env(true, None);
+	let data = env.core.layout().root().to_path_buf();
+	let index = env.core.layout().library_path();
+	let Env {
+		_dir, core, engine, ..
+	} = env;
+	drop(core);
+	fs::write(index, b"garbage").expect("corrupt index");
+	let _ = fs::remove_file(data.join("library.json.bak"));
+	let core = Core::open_with(
+		CoreOptions {
+			data_dir: data,
+			offline: false,
+		},
+		CoreDeps::default().with_engine(engine),
+	)
+	.expect("reopen rebuilds the index without paths");
+	let id = GameId::new(GAME).expect("id");
+	let err = core
+		.build(&GameRef::Id(id), None)
+		.expect("submit")
+		.wait_bounded()
+		.expect_err("refused");
+	assert_eq!(err.code(), Some("RF-LIB-008"));
+	assert_eq!(err.exit_code(), 10);
+}
+
+#[test]
 fn a_changed_image_is_refused_before_the_engine_is_called() {
 	let env = env(true, None);
 	let mut bytes = fs::read(&env.image).expect("read");

@@ -143,6 +143,11 @@ pub const ERROR_TABLE: &[ErrorInfo] = &[
 		"Image hash differs from the one recorded for the game (image changed on disk)",
 		1,
 	),
+	info(
+		"RF-LIB-008",
+		"The library entry has no recorded image (for example after an index rebuild); add the image again",
+		10,
+	),
 	info("RF-CFG-001", "Unknown configuration key", 2),
 	info("RF-CFG-002", "Invalid value for a configuration key", 2),
 	info(

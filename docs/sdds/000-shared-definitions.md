@@ -237,7 +237,7 @@ Additional flags are limited to those in the table (`--build`, `--game`, `--yes`
 | 0 | Success | |
 | 1 | Unspecified failure | `RF-LIB-*` not listed below |
 | 2 | Usage error (bad flag, missing argument, invalid configuration value) | `RF-CFG-001`, `RF-CFG-002`, `RF-CFG-004` |
-| 10 | Invalid or unreadable image (also a malformed boot executable) | `RF-DISC-001`, `RF-DISC-004`, `RF-DISC-005`, `RF-DISC-007`, `RF-ELF-*` |
+| 10 | Invalid or unreadable image (also a malformed boot executable) | `RF-DISC-001`, `RF-DISC-004`, `RF-DISC-005`, `RF-DISC-007`, `RF-ELF-*`, `RF-LIB-008` |
 | 11 | Unsupported image format | `RF-DISC-002` |
 | 12 | Not a PS2 disc | `RF-DISC-003`, `RF-DISC-006` |
 | 20 | Engine not prepared | `RF-ENGINE-001`, `RF-ENGINE-008` |
@@ -325,6 +325,7 @@ Format `RF-<AREA>-NNN`. Areas: `DISC`, `ELF`, `ENGINE`, `LIB`, `CFG`, `IO`, `NET
 | `RF-LIB-005` | Job not found | 1 |
 | `RF-LIB-006` | Invalid state transition or a conflicting job already runs for the game | 1 |
 | `RF-LIB-007` | Image hash differs from the one recorded for the game (image changed on disk) | 1 |
+| `RF-LIB-008` | The library entry has no recorded image (for example after an index rebuild); add the image again | 10 |
 | `RF-CFG-001` | Unknown configuration key | 2 |
 | `RF-CFG-002` | Invalid value for a configuration key | 2 |
 | `RF-CFG-003` | `config.toml` or `settings.toml` cannot be parsed | 1 |

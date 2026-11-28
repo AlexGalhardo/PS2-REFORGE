@@ -412,7 +412,7 @@ Codes are registered in SDD-000 section 8.1, which wins over the meanings below 
 | Code | Meaning | CLI exit |
 | --- | --- | --- |
 | RF-LIB-001 | Game not found in the library | 1 |
-| RF-LIB-002 | Image file missing or changed since import | 10 |
+| RF-LIB-008 | The library entry has no recorded image (for example after an index rebuild); add the image again | 10 |
 | RF-LIB-003 | Same serial already present with a different image | 1 |
 | RF-LIB-004 | Operation refused: a job or run is active for the game | 1 |
 | RF-LIB-005 | Hash mismatch on re-verification | 10 |

@@ -247,6 +247,27 @@ fn analyze_of_an_unknown_game_id_fails_with_the_library_code() {
 }
 
 #[test]
+fn analyze_of_a_rebuilt_entry_without_an_image_exits_10_with_a_hint() {
+	let rig = Rig::new();
+	let image = rig.image("game.iso", &iso::game_iso());
+	let add = rig.reforge(&["--json", "library", "add", path_str(&image)]);
+	assert_eq!(add.status.code(), Some(0), "{}", stderr(&add));
+	fs::write(rig.data().join("library.json"), b"garbage").expect("corrupt index");
+	let _ = fs::remove_file(rig.data().join("library.json.bak"));
+
+	let out = rig.reforge(&["--json", "analyze", GAME]);
+	assert_eq!(out.status.code(), Some(10), "{}", stderr(&out));
+	let last = lines(&out).pop().expect("events");
+	assert_eq!(last["event"], "job.failed");
+	assert_eq!(last["code"], "RF-LIB-008");
+	let human = rig.reforge(&["analyze", GAME]);
+	assert_eq!(human.status.code(), Some(10));
+	let text = stderr(&human);
+	assert!(text.contains("RF-LIB-008"), "{text}");
+	assert!(text.contains("reforge library add"), "{text}");
+}
+
+#[test]
 fn analyze_of_an_image_path_admits_it_to_the_library() {
 	let rig = Rig::new();
 	let image = rig.image("game.iso", &iso::game_iso());

@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::adapters::{from_disc, from_engine};
-use crate::analyze::GameRef;
+use crate::analyze::{GameRef, recorded_image_path};
 use crate::compat::CompatLevel;
 use crate::core::{Core, Services};
 use crate::engine_service::{JobSink, require_prepared};
@@ -142,7 +142,7 @@ pub(crate) fn private_disc(
 	entry: &LibraryEntry,
 	ctx: &JobCtx<'_>,
 ) -> Result<PrivateDisc, CoreError> {
-	let original = PathBuf::from(&entry.image_path);
+	let original = recorded_image_path(entry)?;
 	ctx.check_cancelled()?;
 	let image = DiscImage::open(&original, &DiscLimits::default()).map_err(|e| from_disc(&e))?;
 	let sha256 = image_sha256(&svc.layout, &image, &original, ctx)?;

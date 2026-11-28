@@ -20,6 +20,7 @@ impl ErrorCode {
 	pub const LIB_JOB_NOT_FOUND: Self = Self("RF-LIB-005");
 	pub const LIB_CONFLICT: Self = Self("RF-LIB-006");
 	pub const LIB_IMAGE_CHANGED: Self = Self("RF-LIB-007");
+	pub const LIB_IMAGE_NOT_RECORDED: Self = Self("RF-LIB-008");
 	pub const CFG_UNKNOWN_KEY: Self = Self("RF-CFG-001");
 	pub const CFG_INVALID_VALUE: Self = Self("RF-CFG-002");
 	pub const CFG_PARSE: Self = Self("RF-CFG-003");
@@ -226,7 +227,7 @@ mod tests {
 	#[test]
 	fn error_table_matches_sdd_registry() {
 		let sdd = registry_codes_from_sdd();
-		assert_eq!(sdd.len(), 42, "section 8.1 should list 42 codes");
+		assert_eq!(sdd.len(), 43, "section 8.1 should list 43 codes");
 		let table: Vec<&str> = ERROR_TABLE.iter().map(|e| e.code).collect();
 		assert_eq!(table, sdd.iter().map(String::as_str).collect::<Vec<_>>());
 	}
@@ -259,6 +260,7 @@ mod tests {
 		assert_eq!(exit_code_for("RF-NET-001"), Some(50));
 		assert_eq!(exit_code_for("RF-ELF-001"), Some(10));
 		assert_eq!(exit_code_for("RF-LIB-004"), Some(22));
+		assert_eq!(exit_code_for("RF-LIB-008"), Some(10));
 		assert_eq!(exit_code_for("RF-ENGINE-009"), Some(30));
 		assert_eq!(exit_code_for("RF-CFG-004"), Some(2));
 		assert_eq!(exit_code_for("RF-NOPE-001"), None);
@@ -274,6 +276,7 @@ mod tests {
 			ErrorCode::LIB_JOB_NOT_FOUND,
 			ErrorCode::LIB_CONFLICT,
 			ErrorCode::LIB_IMAGE_CHANGED,
+			ErrorCode::LIB_IMAGE_NOT_RECORDED,
 			ErrorCode::CFG_UNKNOWN_KEY,
 			ErrorCode::CFG_INVALID_VALUE,
 			ErrorCode::CFG_PARSE,

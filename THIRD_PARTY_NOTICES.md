@@ -9,9 +9,9 @@ No third-party source code, tables or assets are copied into the repository. The
 | Crate | Version | Licence | Used by |
 | --- | --- | --- | --- |
 | `chd` | 0.4.0 | BSD-3-Clause | `reforge-disc` (CHD reading) |
-| `sha2` | 0.11.2 | MIT OR Apache-2.0 | `reforge-disc`, `reforge-engine` |
-| `serde`, `serde_core`, `serde_derive` | 1.0.229 | MIT OR Apache-2.0 | `reforge-cli`, `reforge-core`, `reforge-engine` |
-| `serde_json` | 1.0.154 | MIT OR Apache-2.0 | `reforge-cli`, `reforge-core`, `reforge-engine` |
+| `sha2` | 0.11.2 | MIT OR Apache-2.0 | `reforge-disc`, `reforge-engine`, `reforge-analysis` |
+| `serde`, `serde_core`, `serde_derive` | 1.0.229 | MIT OR Apache-2.0 | `reforge-cli`, `reforge-core`, `reforge-engine`, `reforge-analysis` |
+| `serde_json` | 1.0.154 | MIT OR Apache-2.0 | `reforge-cli`, `reforge-core`, `reforge-engine`, `reforge-analysis` |
 | `toml` | 1.2.3 | MIT OR Apache-2.0 | `reforge-core` (configuration files), `reforge-engine` (pin files) |
 | `ulid` | 3.0.0 | MIT | `reforge-core` (job identifiers) |
 | `winnow` | 1.0.5 | MIT | through `toml` |

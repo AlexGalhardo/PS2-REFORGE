@@ -214,6 +214,7 @@ Path: `games/<GameId>/analysis.json`. Written by core with the atomic protocol i
       "elf_parsed": true,
       "has_executable_segment": true,
       "entry_in_executable_segment": true,
+      "executable_type": true,
       "statistics_computed": true
     },
     "satisfied": true
@@ -251,7 +252,9 @@ Slide an 8-byte-aligned window of 256 bytes over non-executable file regions; sc
 | RF-ELF-004 | A limit was exceeded | The report names the limit |
 | RF-ELF-005 | No executable segment | |
 | RF-ELF-006 | Cancelled | |
-| RF-ELF-W01 and following | Warnings carried in the report (entry outside executable segments, segment outside the main memory window, extended section count not followed, truncated module) | Do not fail the analysis; may leave `evidence.satisfied` false |
+| RF-ELF-W01 and following | Warnings carried in the report (entry outside executable segments or misaligned, segment outside the main memory window, extended section count not followed, truncated or skipped module, data in code, ELF type not executable); registered in SDD-000 section 8.3 | Do not fail the analysis; may leave `evidence.satisfied` false |
+
+As implemented (EPIC-003): `evidence.satisfied` requires all five criteria above, including `executable_type` (`e_type` is `ET_EXEC`); an entry point that is not 4-byte aligned counts as outside the executable segments; two executable segments whose file ranges intersect, or whose memory ranges intersect, are `RF-ELF-004`; section and module names are scanned for their terminator within the name cap only and stored truncated to it.
 
 The brief's exit-code table has no dedicated entry for ELF failures. This draft maps RF-ELF-001 to RF-ELF-005 to exit code 1 and RF-ELF-006 to 40, and asks SDD-000 to decide (open question O-4). Partial results are never written: on error no `analysis.json` is produced and an existing one is left untouched.
 

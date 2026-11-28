@@ -343,6 +343,19 @@ Format `RF-<AREA>-NNN`. Areas: `DISC`, `ELF`, `ENGINE`, `LIB`, `CFG`, `IO`, `NET
 3. The `detail` field of `job.failed` may carry structured data, but never game content.
 4. Cancellation is not an error and has no code; it is `job.finished` with state `cancelled` and exit code 40.
 
+### 8.3 Warning codes
+
+Warnings never fail an operation and have no exit code; they are carried in the stored record that produced them (for example the `warnings` block of `analysis.json`). Registered by the orchestrator when EPIC-003 was integrated (roadmap blocker B-8).
+
+| Code | Meaning |
+| --- | --- |
+| `RF-ELF-W01` | Entry point outside every executable segment, or not 4-byte aligned |
+| `RF-ELF-W02` | A loadable segment lies outside the 32 MiB main memory window (raw virtual address) |
+| `RF-ELF-W03` | Extended section count not followed |
+| `RF-ELF-W04` | An IOP module is truncated, malformed or skipped (a skipped module names the limit hit) |
+| `RF-ELF-W05` | Data appears mixed into executable segments |
+| `RF-ELF-W06` | The boot program's ELF type is not executable (`ET_EXEC`) |
+
 ## 9. Configuration
 
 File `config.toml` in the data directory (global) and `games/<GameId>/settings.toml` (per game). Unknown keys are rejected with `RF-CFG-001`. Precedence, highest first: command-line flag, environment variable, per-game setting, global setting, built-in default.

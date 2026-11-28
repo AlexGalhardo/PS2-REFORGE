@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `reforge-analysis` executable analysis (EPIC-003): bounded ELF32 parsing of the boot program with segment, overlap and size checks, R5900 instruction classification and statistics, syscall stub detection, IOP module inventory with SHA-256 fingerprints, VU microcode candidates, `analyze_boot_executable` with limits, cancellation and warnings, the SDD-020 `analysis.json` blocks with a privacy test that keeps code bytes out, and linear-time defences against hostile inputs (bounded name scans, executable segments sharing file bytes rejected, distinct call targets in bounded memory). Adds `sha2`, `serde` and `serde_json` to the crate (exact pins).
+- SDD-000 section 8.3 registers the analysis warning codes `RF-ELF-W01` to `RF-ELF-W06`.
+
 ## [0.1.0] - 2026-11-28
 
 ### Added

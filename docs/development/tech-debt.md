@@ -179,6 +179,14 @@ Each entry has these fields.
 - Payment condition: the B-6 decision for job objects; the first Linux CI run for the Unix path; the rest before the real engine pin (EPIC-016).
 - Owner: Senior C. Status: open.
 
+### TD-020: Executable analysis residual items after EPIC-003
+
+- Area: compiler, tests. Severity: LOW. Created: 2026-11-28.
+- Description: COP2 and MMI classification is wider than the ISA for some reserved function codes, and reserved fields are not checked (no independent decoder oracle, B-7); warning `RF-ELF-W02` compares raw virtual addresses and fires on RAM mirrors; syscall stubs accept `addiu` and `ori` but not `addi`, in a three-word window; VU microcode inside the text segment of section-less executables is not detected; the `e_ident` version byte is not validated (D-8); a section name with no NUL is accepted truncated at 64 bytes when the table tail is longer; hostile tests assert a fixed two-second wall clock; executable segments that share file bytes are rejected, which reviewers judge absent from legitimate PS2 executables (not verified on real files); the `.iopmod` layout is unverified against real modules; up to 4096 rejected embedded IOP candidates can each re-parse a shared table of 4096 section headers (about 3 s, bounded by constant caps, cancellable between candidates; a cumulative header budget per host would remove it).
+- Impact: small skews in statistics and warnings; a rare legitimate layout would be refused with `RF-ELF-004`.
+- Payment condition: when real executables are measured locally (aggregates only) or the decoder oracle (B-7) is decided.
+- Owner: Senior B. Status: open.
+
 ## How to use this register
 
 1. Add an entry when you leave a known gap; a task that creates debt is not done until the entry exists.

@@ -462,3 +462,80 @@ fn an_image_swapped_with_the_same_size_and_time_never_becomes_a_private_copy() {
 		"nothing was adopted or left behind: {left:?}"
 	);
 }
+
+/// The manifest `reforge-engine` writes (its golden file), read by core.
+#[test]
+fn core_reads_every_field_of_the_manifest_in_the_engines_own_shape() {
+	let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/build-manifest.json");
+	let manifest = reforge_core::BuildManifest::read(&path).expect("parses");
+	assert_eq!(manifest.schema_version, 1);
+	assert_eq!(manifest.build_id, "bld-20261128T140307Z-a1b2c3d4");
+	assert_eq!(manifest.game_id, "SCUS-97481");
+	assert_eq!(
+		manifest.image_sha256,
+		"cdb7a0b4819c405d4076dcecc01562e417f855fcbeed8de9fc92c022d6bdc351"
+	);
+	assert_eq!(manifest.engine.kind, "native-recomp");
+	assert_eq!(
+		manifest.engine.commit,
+		"a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
+	);
+	assert_eq!(
+		manifest.engine.toolchain_manifest_sha256,
+		"499d8e9e363589b022df7499486e44df0eb7705c68a2091dff9b4f481190d07b"
+	);
+	assert_eq!(manifest.engine_contract_version, 1);
+	assert_eq!(manifest.started_at, "2026-11-28T14:03:07Z");
+	assert_eq!(manifest.finished_at, "<finished>");
+	assert_eq!(manifest.duration_ms, 0);
+	let stages: Vec<_> = manifest
+		.stages
+		.iter()
+		.map(|s| (s.stage, s.name.as_str(), s.status.as_str(), s.duration_ms))
+		.collect();
+	assert_eq!(
+		stages,
+		[
+			(1, "disc", "ok", 0),
+			(2, "executable", "ok", 0),
+			(3, "translate", "ok", 0),
+			(4, "explore", "ok", 0),
+			(5, "vector-units", "ok", 0),
+			(6, "build", "ok", 0),
+		]
+	);
+	assert_eq!(manifest.fallback_kind, "none");
+	assert!(manifest.succeeded());
+	assert_eq!(manifest.error_code, None);
+
+	// What the engine adds beyond core's fields survives, so nothing is lost on a round trip.
+	let original: Value =
+		serde_json::from_slice(&fs::read(&path).expect("read")).expect("golden json");
+	assert_eq!(serde_json::to_value(&manifest).expect("value"), original);
+	for key in [
+		"host",
+		"options",
+		"exploration",
+		"artifacts",
+		"log",
+		"warnings",
+	] {
+		assert!(manifest.extra.contains_key(key), "{key} kept in extra");
+	}
+}
+
+#[test]
+fn a_build_by_the_emulator_fallback_does_not_raise_the_game_to_c3() {
+	let env = env(true, None);
+	env.engine.set_build(BuildScript::SucceedViaEmulator);
+	let (result, _) = run_build(&env);
+	let manifest = result.expect("build succeeds");
+	assert_eq!(manifest["fallback_kind"], "emulator");
+	assert_eq!(state(&env), GameState::Built);
+	let entry = env.core.library().get(&env.id).expect("entry");
+	assert!(
+		entry.compat_level.number() < 3,
+		"C3 needs a measured build, got C{}",
+		entry.compat_level.number()
+	);
+}

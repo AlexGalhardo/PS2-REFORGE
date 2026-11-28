@@ -25,6 +25,8 @@ pub const COMMIT: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BuildScript {
 	Succeed,
+	/// Succeeds, but the manifest says the emulator fallback built it (no measured C3).
+	SucceedViaEmulator,
 	FailAtStage(u8),
 	/// Waits for `open_gate`, then succeeds.
 	Gate,
@@ -131,6 +133,7 @@ impl FakeEngine {
 		req: &BuildRequest,
 		dirs: &EngineDirs,
 		failed_stage: Option<u8>,
+		fallback_kind: &str,
 	) -> std::path::PathBuf {
 		let dir = dirs.builds_root.join(req.build_id.as_str());
 		fs::create_dir_all(&dir).expect("build dir");
@@ -161,7 +164,7 @@ impl FakeEngine {
 			"stages": stages,
 			"exploration": {"rounds": 1, "new_entry_points": 0, "round_results": [], "halt_reason": null},
 			"vu_programs_translated": null,
-			"fallback_kind": "none",
+			"fallback_kind": fallback_kind,
 			"outcome": if ok { "succeeded" } else { "failed" },
 			"error_code": if ok { json!(null) } else { json!("RF-ENGINE-004") },
 			"failed_stage": failed_stage,
@@ -253,7 +256,7 @@ impl Engine for FakeEngine {
 			if fail_at == Some(name.number()) {
 				Self::stage(ctx, name, StageStatus::Started);
 				Self::stage(ctx, name, StageStatus::Failed);
-				Self::write_manifest(req, dirs, fail_at);
+				Self::write_manifest(req, dirs, fail_at, "none");
 				return Err(EngineError::BuildFailed {
 					stage: Some(name.number()),
 					detail: "scripted failure".into(),
@@ -263,7 +266,16 @@ impl Engine for FakeEngine {
 			Self::stage(ctx, name, StageStatus::Finished);
 		}
 		Ok(BuildOutcome {
-			manifest_path: Self::write_manifest(req, dirs, None),
+			manifest_path: Self::write_manifest(
+				req,
+				dirs,
+				None,
+				if script == BuildScript::SucceedViaEmulator {
+					"emulator"
+				} else {
+					"none"
+				},
+			),
 			warnings: Vec::new(),
 		})
 	}
@@ -289,11 +301,17 @@ impl Engine for FakeEngine {
 		}
 		match script {
 			RunScript::Fail | RunScript::Exit(1.. | ..=-1) => {
+				let code = match script {
+					RunScript::Exit(n) => n,
+					_ => 3,
+				};
 				ctx.sink.emit(EngineEvent::RunExited {
-					exit_code: Some(3),
+					exit_code: Some(code),
 					duration_ms: 5,
 				});
-				Err(EngineError::RunFailed("the runner exited with 3".into()))
+				Err(EngineError::RunFailed(format!(
+					"the runner exited with {code}"
+				)))
 			}
 			_ => {
 				ctx.sink.emit(EngineEvent::RunExited {

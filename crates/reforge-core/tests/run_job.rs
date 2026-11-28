@@ -615,3 +615,16 @@ fn a_game_that_is_not_pending_is_not_touched_by_the_recovery_of_its_analysis() {
 	assert_eq!(core.open_report().interrupted_jobs.len(), 1);
 	assert_eq!(core.library().get(&env.id).expect("entry"), before);
 }
+
+#[test]
+fn the_exit_status_the_engine_reports_reaches_the_events() {
+	let env = env(true);
+	env.engine.set_run(RunScript::Exit(7));
+	let (result, events) = run_once(&env);
+	assert_eq!(result.expect_err("run fails").code(), Some("RF-ENGINE-006"));
+	let exited = events
+		.iter()
+		.find(|e| e["event"] == "run.exited")
+		.expect("run.exited");
+	assert_eq!(exited["exit_status"], 7);
+}

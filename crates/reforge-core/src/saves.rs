@@ -3,7 +3,7 @@
 //! card. Every operation that changes the card holds the per-game lock and backs the card
 //! up first.
 
-mod card;
+pub(crate) mod card;
 #[cfg(feature = "test-support")]
 mod faults;
 mod manifest;
@@ -20,7 +20,7 @@ use crate::error::CoreError;
 use manifest::{BackupManifest, compare_dir};
 use scan::{ScannedFile, modified_of, scan_saves};
 
-pub use card::CardPolicy;
+pub use card::{CardCheck, CardPolicy};
 #[cfg(feature = "test-support")]
 pub(crate) use faults::HookedOps;
 #[cfg(feature = "test-support")]
@@ -319,6 +319,16 @@ impl SavesApi<'_> {
 		confirmed_name: &str,
 	) -> Result<DeleteSummary, CoreError> {
 		ops::delete(self.svc, game, name, confirmed_name)
+	}
+
+	/// Checks the memory card: present, a regular file within the cap and the accepted sizes.
+	/// Read-only and lock-free, so it also works while the game runs; no card is valid.
+	///
+	/// # Errors
+	/// `RF-LIB-001` for an unknown game; an `RF-IO-*` code when the card cannot be inspected.
+	pub fn check_card(&self, game: &GameId) -> Result<CardCheck, CoreError> {
+		self.svc.library.get(game)?;
+		card::check_card(self.svc, game)
 	}
 
 	/// Backs up every save file now, then applies the retention limit.

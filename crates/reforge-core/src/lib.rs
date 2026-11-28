@@ -89,8 +89,8 @@ pub use report::{
 #[cfg(feature = "test-support")]
 pub use saves::SavesFaults;
 pub use saves::{
-	BackupFile, BackupId, BackupInfo, BackupReason, BackupSummary, CARD_FILE, CardPolicy,
-	DeleteSummary, ExportSummary, ImportSummary, MAX_BACKUP_BYTES, MAX_BACKUP_FILES,
+	BackupFile, BackupId, BackupInfo, BackupReason, BackupSummary, CARD_FILE, CardCheck,
+	CardPolicy, DeleteSummary, ExportSummary, ImportSummary, MAX_BACKUP_BYTES, MAX_BACKUP_FILES,
 	MAX_MANIFEST_BYTES, MAX_SAVE_FILE_BYTES, MAX_SCANNED_ENTRIES, RestoreSummary, SaveEntry,
 	SaveKind, SavesApi, SavesListing,
 };

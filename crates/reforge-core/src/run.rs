@@ -28,6 +28,27 @@ use crate::scheduler::{JobCtx, JobHandle};
 use crate::state::{GameEvent, JobKind};
 use crate::time::utc_now;
 
+/// The pre-launch card check (FR-SAVE-007): an invalid card stops the run before the engine
+/// can touch it, and the error names the newest backup to restore from.
+fn refuse_a_bad_card(svc: &Services, game: &GameId) -> Result<(), CoreError> {
+	let card = crate::saves::card::check_card(svc, game)?;
+	if !card.present || card.valid {
+		return Ok(());
+	}
+	let reason = card
+		.reason
+		.unwrap_or_else(|| "the card failed validation".to_owned());
+	let hint = crate::saves::ops::newest_valid_backup(svc, game).map_or_else(
+		|| "no backup is available".to_owned(),
+		|id| format!("restore available: {id}"),
+	);
+	Err(CoreError::storage(
+		ErrorCode::IO_VALIDATION,
+		"the memory card failed validation; the game was not started",
+	)
+	.with_detail(format!("{reason}; {hint}")))
+}
+
 fn no_build() -> CoreError {
 	CoreError::library(ErrorCode::LIB_NO_BUILD, "no successful build to run")
 }
@@ -151,6 +172,7 @@ impl RunJob {
 			.lock_manager()
 			.acquire(&LockName::Game(self.id.clone()))?;
 		let entry = svc.library.get(&self.id)?;
+		refuse_a_bad_card(svc, &self.id)?;
 		let disc = private_disc(svc, &entry, ctx)?;
 		let saves = svc.layout.saves_dir(&self.id);
 		create_private_dir(&saves)

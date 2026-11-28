@@ -1,0 +1,132 @@
+name: Release
+
+# Started only by a tag vX.Y.Z (EPIC-017). Builds the portable Windows archive,
+# re-checks it and creates a DRAFT GitHub release. It never publishes, never
+# edits or overwrites a release and never marks one latest: the owner reads the
+# draft and publishes it. The tag is created by the orchestrator, annotated,
+# on a commit that is an ancestor of origin/main (check_version.py --git-checks).
+# No cache is restored here, so a cache written by another run cannot reach a
+# release binary.
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: build (windows-x64 portable)
+    runs-on: windows-2025
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ github.ref_name }}
+      RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Tag, version and changelog agreement, annotated tag on main
+        shell: bash
+        run: |
+          python -I tools/release/check_version.py --tag "$TAG" --git-checks
+          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup toolchain install --profile minimal
+      - name: Build the release binaries
+        shell: bash
+        run: |
+          packages="-p reforge-cli"
+          if [ -d crates/reforge-app ]; then packages="$packages -p reforge-app"; fi
+          cargo build --release --locked $packages
+      - name: Built binaries print the tagged version
+        shell: bash
+        run: |
+          app=""
+          if [ -f target/release/reforge-app.exe ]; then app="--app target/release/reforge-app.exe"; fi
+          python -I tools/release/check_version.py --tag "$TAG" --bin target/release/reforge.exe $app
+      - name: Statements, notices and repository tree
+        shell: bash
+        run: |
+          python -I tools/release/check_statements.py
+          python -I tools/release/check_notices.py
+          python -I tools/release/check_content.py . --kind tree
+      - name: SBOM
+        shell: bash
+        run: python -I tools/release/gen_sbom.py --out dist/SBOM.cdx.json
+      - name: Package the portable archive and check its content
+        shell: bash
+        run: |
+          python -I tools/release/package_windows.py --version "$VERSION" --target-dir target/release --out dist/
+          python -I tools/release/check_content.py "dist/ps2-reforge-$VERSION-windows-x64-portable.zip"
+      - name: Record the hashes of what the build produced
+        shell: bash
+        run: |
+          python -I tools/release/write_checksums.py "dist/ps2-reforge-$VERSION-windows-x64-portable.zip" dist/SBOM.cdx.json --out dist/build.sha256
+          python -I tools/release/verify_checksums.py dist/build.sha256
+      - name: Upload the build output for the later jobs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-build
+          path: dist/
+          retention-days: 7
+          if-no-files-found: error
+
+  publish:
+    name: publish (draft only)
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-build
+          path: dist
+      - name: Re-run the version and content checks
+        run: |
+          python -I tools/release/check_version.py --tag "$TAG" --git-checks
+          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+      - name: Verify what the build job produced
+        run: |
+          python -I tools/release/verify_checksums.py dist/build.sha256
+          python -I tools/release/check_content.py "dist/ps2-reforge-${TAG#v}-windows-x64-portable.zip"
+      - name: Release notes
+        run: python -I tools/release/notes.py --version "$VERSION" --dist dist/ --out dist/RELEASE_NOTES.md
+      - name: Checksums over the final files
+        run: |
+          python -I tools/release/write_checksums.py "dist/ps2-reforge-$VERSION-windows-x64-portable.zip" dist/SBOM.cdx.json dist/RELEASE_NOTES.md --out dist/SHA256SUMS
+          python -I tools/release/verify_checksums.py dist/SHA256SUMS
+          cd dist && sha256sum --check SHA256SUMS
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$TAG" --draft --verify-tag --title "$TAG" --notes-file dist/RELEASE_NOTES.md \
+            "dist/ps2-reforge-$VERSION-windows-x64-portable.zip" dist/SBOM.cdx.json dist/RELEASE_NOTES.md dist/SHA256SUMS
+      - name: The release is a draft with the expected files
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "$TAG" --json tagName,isDraft,assets > release-view.json
+          python -I tools/release/verify_draft.py release-view.json --tag "$TAG" \
+            --asset "ps2-reforge-$VERSION-windows-x64-portable.zip" --asset SBOM.cdx.json --asset RELEASE_NOTES.md --asset SHA256SUMS

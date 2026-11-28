@@ -52,7 +52,7 @@ jobs:
         run: python -I -m unittest discover -s tools/release/tests
       - name: Workflow lint
         shell: bash
-        run: python -I tools/release/check_workflows.py .github/workflows/release-check.yml
+        run: python -I tools/release/check_workflows.py .github/workflows/release-check.yml .github/workflows/release.yml
 
   package:
     name: package (windows-x64 portable)

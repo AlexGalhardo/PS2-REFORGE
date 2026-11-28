@@ -115,6 +115,67 @@ class Mutations(unittest.TestCase):
 		self.assertFlagged(self.good + "\n# gh release create v1 --verify-tag\n", "--draft")
 
 
+class ReleaseMutations(unittest.TestCase):
+	"""Mutations of the real release.yml (EPIC-017 D-11, D-13)."""
+
+	def setUp(self):
+		self.good = read("release.yml")
+
+	def flagged(self, text, needle):
+		findings = lint(text, "release.yml")
+		self.assertTrue(any(needle in f for f in findings), f"{needle!r} not in {findings}")
+
+	def mutate(self, old, new, count=1):
+		self.assertIn(old, self.good)
+		return self.good.replace(old, new, count)
+
+	def test_real_file_passes(self):
+		self.assertEqual(lint(self.good, "release.yml"), [])
+
+	def test_write_only_in_publish(self):
+		self.flagged(self.mutate("    timeout-minutes: 60\n    permissions:\n      contents: read\n", "    timeout-minutes: 60\n    permissions:\n      contents: write\n"), "write permission contents")
+		self.flagged(self.mutate("    timeout-minutes: 60\n    permissions:\n      contents: read\n", "    timeout-minutes: 60\n    permissions:\n      contents: write\n"), "build permissions must be exactly")
+
+	def test_publish_must_write_and_need_build(self):
+		self.flagged(self.mutate("    needs: build\n", ""), "publish must need build")
+		self.flagged(self.mutate("    permissions:\n      contents: write\n", "    permissions:\n      contents: read\n"), "publish needs contents: write")
+
+	def test_draft_and_verify_tag_are_required(self):
+		self.flagged(self.mutate("--draft --verify-tag", "--verify-tag"), "without --draft")
+		self.flagged(self.mutate("--draft --verify-tag", "--draft"), "without --verify-tag")
+
+	def test_edit_upload_delete_and_latest_are_refused(self):
+		for sub in ("edit", "upload", "delete"):
+			self.flagged(self.good + f"\n# gh release {sub} x\n", f"gh release {sub}")
+		self.flagged(self.mutate("--draft --verify-tag", "--draft --verify-tag --latest"), "--latest")
+
+	def test_triggers(self):
+		self.flagged(self.mutate("on:\n  push:\n    tags: [\"v*.*.*\"]\n", "on:\n  push:\n    tags: [\"v*.*.*\"]\n  workflow_dispatch:\n"), "only on push of tags")
+		self.flagged(self.mutate("on:\n  push:\n    tags: [\"v*.*.*\"]\n", "on:\n  push:\n    tags: [\"v*\"]\n"), "exactly v*.*.*")
+		self.flagged(self.mutate("on:\n  push:\n    tags: [\"v*.*.*\"]\n", "on:\n  push:\n    branches: [main]\n    tags: [\"v*.*.*\"]\n"), "only on push of tags")
+		self.flagged(self.mutate("on:\n  push:\n    tags: [\"v*.*.*\"]\n", "on:\n  pull_request:\n"), "only on push of tags")
+
+	def test_cache_is_refused(self):
+		step = "      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3\n"
+		self.flagged(self.mutate("      - name: Install toolchain from rust-toolchain.toml\n", step + "      - name: Install toolchain from rust-toolchain.toml\n"), "no cache")
+
+	def test_tag_name_only_through_env(self):
+		self.flagged(self.mutate('check_version.py --tag "$TAG" --git-checks\n          echo', 'check_version.py --tag "${{ github.ref_name }}" --git-checks\n          echo'), "expression inside run")
+
+	def test_token_only_github_token(self):
+		self.flagged(self.mutate("GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}", "GH_TOKEN: ${{ secrets.PAT }}"), "secret PAT")
+
+	def test_future_sign_job_may_use_minisign_secrets_only(self):
+		sign = (
+			"\n  sign:\n    name: sign\n    needs: build\n    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n"
+			"    permissions:\n      contents: read\n    steps:\n      - name: sign\n        env:\n          KEY: ${{ secrets.MINISIGN_SECRET_KEY }}\n        run: echo ok\n"
+		)
+		self.assertEqual(lint(self.good + sign, "release.yml"), [])
+		self.flagged(self.good + sign.replace("MINISIGN_SECRET_KEY", "OTHER_KEY"), "secret OTHER_KEY")
+		self.flagged(self.good + sign.replace("sign:\n    name: sign", "signx:\n    name: sign").replace("steps:\n      - name: sign", "steps:\n      - name: sign"), "secret MINISIGN_SECRET_KEY")
+		self.flagged(self.good + sign.replace("contents: read", "contents: write"), "write permission contents")
+
+
 class ParserCases(unittest.TestCase):
 	def test_unsupported_constructs_fail_closed(self):
 		for text in ("a: &x\n  b: 1\n", "a: {b: 1}\n", "a: *x\n", "a: 1\na: 2\n", "a:\n\tb: 1\n", "a: b\n  c\n"):

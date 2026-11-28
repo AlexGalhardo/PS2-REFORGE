@@ -290,7 +290,7 @@ Rules:
 
 ## 8. Error codes
 
-Format `RF-<AREA>-NNN`. Areas: `DISC`, `ELF`, `ENGINE`, `LIB`, `CFG`, `IO`, `NET`. Codes are stable strings; the message text may change, the code and its meaning never. A retired code is never reused.
+Format `RF-<AREA>-NNN`. Areas: `DISC`, `ELF`, `ENGINE`, `LIB`, `CFG`, `IO`, `NET`, `PATCH`. Codes are stable strings; the message text may change, the code and its meaning never. A retired code is never reused.
 
 ### 8.1 Initial registry
 
@@ -339,6 +339,12 @@ Format `RF-<AREA>-NNN`. Areas: `DISC`, `ELF`, `ENGINE`, `LIB`, `CFG`, `IO`, `NET
 | `RF-NET-001` | The operation needs the network but it is disabled (`--offline`, `REFORGE_OFFLINE` or configuration) | 50 |
 | `RF-NET-002` | Network request failed (DNS, connection, timeout, HTTP error) | 1 |
 | `RF-NET-003` | Server certificate or TLS validation failed | 1 |
+| `RF-PATCH-001` | A patch file was rejected by validation (size, line count, line length, encoding, control character, empty file); the detail names the file and the first offending line | 1 |
+| `RF-PATCH-002` | Patch not found in the game's patch store | 1 |
+| `RF-PATCH-003` | A patch with that name already exists in the index or as a file in the patch directory (registered or not), or its name collides with either when case is ignored, or a per-game limit is reached | 1 |
+| `RF-PATCH-004` | No patch provider is available in this build | 1 |
+| `RF-PATCH-005` | The export destination already exists or cannot be created without overwriting | 1 |
+| `RF-PATCH-006` | The patch cannot be enabled because it is incompatible with the game, changed on disk, or missing | 1 |
 
 ### 8.2 Rules
 

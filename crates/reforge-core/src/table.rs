@@ -189,6 +189,36 @@ pub const ERROR_TABLE: &[ErrorInfo] = &[
 		"Server certificate or TLS validation failed",
 		1,
 	),
+	info(
+		"RF-PATCH-001",
+		"A patch file was rejected by validation (size, line count, line length, encoding, control character, empty file); the detail names the file and the first offending line",
+		1,
+	),
+	info(
+		"RF-PATCH-002",
+		"Patch not found in the game's patch store",
+		1,
+	),
+	info(
+		"RF-PATCH-003",
+		"A patch with that name already exists in the index or as a file in the patch directory (registered or not), or its name collides with either when case is ignored, or a per-game limit is reached",
+		1,
+	),
+	info(
+		"RF-PATCH-004",
+		"No patch provider is available in this build",
+		1,
+	),
+	info(
+		"RF-PATCH-005",
+		"The export destination already exists or cannot be created without overwriting",
+		1,
+	),
+	info(
+		"RF-PATCH-006",
+		"The patch cannot be enabled because it is incompatible with the game, changed on disk, or missing",
+		1,
+	),
 ];
 
 /// Exit code for a cancelled job (SDD-000 section 6.3).

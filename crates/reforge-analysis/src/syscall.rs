@@ -1,9 +1,9 @@
 //! Kernel-call stub detection.
 //!
-//! A stub loads the call number into `$v1` with a single `addiu`, `addi` or
-//! `ori` from `$zero`, executes `syscall`, and returns through `$ra`. Two shapes are
-//! recognised, each as three adjacent words (the delay-slot word after the
-//! return is not inspected):
+//! A stub loads the call number into `$v1` with a single `addiu`, `addi`,
+//! `daddiu`, `daddi` or `ori` from `$zero`, executes `syscall`, and returns
+//! through `$ra`. Two shapes are recognised, each as three adjacent words (the
+//! delay-slot word after the return is not inspected):
 //!
 //! 1. `load; syscall; jr $ra`
 //! 2. `load; jr $ra; syscall` (the `syscall` sits in the delay slot)
@@ -17,6 +17,8 @@ use crate::classify::{InstructionClass, classify_word};
 const OP_ADDI: u32 = 0x08;
 const OP_ADDIU: u32 = 0x09;
 const OP_ORI: u32 = 0x0d;
+const OP_DADDI: u32 = 0x18;
+const OP_DADDIU: u32 = 0x19;
 const REG_V1: u32 = 3;
 const JR_RA: u32 = 0x03e0_0008;
 
@@ -25,7 +27,7 @@ const JR_RA: u32 = 0x03e0_0008;
 pub struct SyscallStub {
 	/// Address of the number-loading word.
 	pub address: u32,
-	/// Call number: `addiu` and `addi` sign-extended, `ori` zero-extended.
+	/// Call number: `addiu`, `addi`, `daddiu` and `daddi` sign-extended, `ori` zero-extended.
 	pub number: i32,
 }
 
@@ -51,9 +53,10 @@ fn load_number(word: u32) -> Option<i32> {
 	}
 	let imm = u16::try_from(word & 0xffff).unwrap_or(0);
 	match op {
-		// `addi` from `$zero` with a 16-bit immediate cannot overflow, so it
-		// loads the same value as `addiu`.
-		OP_ADDI | OP_ADDIU => Some(i32::from(imm.cast_signed())),
+		// `addi` and `daddi` from `$zero` with a 16-bit immediate cannot
+		// overflow, so they load the same value as `addiu` and `daddiu`; the
+		// 64-bit forms sign-extend to a value that fits `i32` for any immediate.
+		OP_ADDI | OP_ADDIU | OP_DADDI | OP_DADDIU => Some(i32::from(imm.cast_signed())),
 		OP_ORI => Some(i32::from(imm)),
 		_ => None,
 	}
@@ -182,6 +185,23 @@ mod tests {
 		// A non-zero base is not a constant load.
 		let based = (0x08 << 26) | (5 << 21) | (V1 << 16) | 1;
 		assert_eq!(detect(&[based, asm::syscall(), asm::jr(RA)]).0.len(), 0);
+	}
+
+	#[test]
+	fn daddi_and_daddiu_from_zero_load_the_call_number() {
+		for op in [0x18u32, 0x19] {
+			let load = |n: i16| (op << 26) | (V1 << 16) | u32::from(n.cast_unsigned());
+			let (f, _) = detect(&[load(0x3c), asm::syscall(), asm::jr(RA)]);
+			assert_eq!(f.first().map(|s| s.number), Some(0x3c), "op {op:#x}");
+			let (f, _) = detect(&[load(-2), asm::jr(RA), asm::syscall()]);
+			assert_eq!(f.first().map(|s| s.number), Some(-2), "op {op:#x}");
+			let (f, _) = detect(&[load(i16::MIN), asm::syscall(), asm::jr(RA)]);
+			assert_eq!(f.first().map(|s| s.number), Some(-0x8000), "op {op:#x}");
+			let based = (op << 26) | (5 << 21) | (V1 << 16) | 1;
+			assert_eq!(detect(&[based, asm::syscall(), asm::jr(RA)]).0.len(), 0);
+			let other = (op << 26) | (V0 << 16) | 1;
+			assert_eq!(detect(&[other, asm::syscall(), asm::jr(RA)]).0.len(), 0);
+		}
 	}
 
 	#[test]

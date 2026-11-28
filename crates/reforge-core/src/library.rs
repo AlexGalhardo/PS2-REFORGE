@@ -19,7 +19,7 @@ use crate::records::{
 	is_persisted_state,
 };
 use crate::schema::{read_versioned, write_versioned};
-use crate::state::GameState;
+use crate::state::{BUILD_FROM, GameEvent, GameState, next_state};
 use crate::time::utc_now;
 
 const REGIONS: &[&str] = &["NTSC-U", "PAL", "NTSC-J", "NTSC-K", "unknown"];
@@ -161,6 +161,78 @@ impl LibraryStore {
 			.into_iter()
 			.find(|e| e.game_id == id.as_str())
 			.ok_or_else(|| not_found(id))
+	}
+
+	/// Applies a game event to the stored state and returns the resulting state.
+	///
+	/// Transient results (`analyzing`, `building`, `running`) are validated and returned but
+	/// never written, so a crash cannot leave a game stuck in them. For events that end a
+	/// transient state, the stored state must be a legal predecessor of it.
+	///
+	/// # Errors
+	/// `RF-LIB-001` for an unknown game; `RF-LIB-006` for a transition SDD-000 section 3.2
+	/// does not list.
+	pub fn set_state(&self, id: &GameId, event: GameEvent) -> Result<GameState, CoreError> {
+		let _library = self.locks.acquire(&LockName::Library)?;
+		let _game = self.locks.acquire(&LockName::Game(id.clone()))?;
+		let mut index = self.load_index()?;
+		let entry = index
+			.games
+			.iter_mut()
+			.find(|e| e.game_id == id.as_str())
+			.ok_or_else(|| not_found(id))?;
+		let stored = entry.state;
+
+		let refuse = || {
+			CoreError::library(ErrorCode::LIB_CONFLICT, "invalid state transition")
+				.with_detail(format!("{stored} -> {event:?}"))
+		};
+		// The stored state is the state before the transient one that the event ends.
+		let (from, event) = match event {
+			GameEvent::AnalyzeSucceeded | GameEvent::AnalyzeFailed => {
+				if stored != GameState::AnalysisPending {
+					return Err(refuse());
+				}
+				(GameState::Analyzing, event)
+			}
+			GameEvent::BuildSucceeded => {
+				if !BUILD_FROM.contains(&stored) {
+					return Err(refuse());
+				}
+				(GameState::Building, event)
+			}
+			GameEvent::BuildFailed {
+				had_successful_build,
+				..
+			} => (
+				GameState::Building,
+				GameEvent::BuildFailed {
+					had_successful_build,
+					previous: stored,
+				},
+			),
+			GameEvent::BuildCancelled {
+				had_successful_build,
+				..
+			} => (
+				GameState::Building,
+				GameEvent::BuildCancelled {
+					had_successful_build,
+					previous: stored,
+				},
+			),
+			GameEvent::RunEnded { .. } => {
+				(GameState::Running, GameEvent::RunEnded { previous: stored })
+			}
+			other => (stored, other),
+		};
+		let next = next_state(from, event)?;
+		if is_persisted_state(next) && next != stored {
+			entry.state = next;
+			index.updated_at = utc_now();
+			self.save_index(&index)?;
+		}
+		Ok(next)
 	}
 
 	/// Removes a game from the library. The disc image is never touched.
@@ -434,6 +506,121 @@ mod tests {
 		] {
 			assert!(dir.is_dir(), "{}", dir.display());
 		}
+	}
+
+	#[test]
+	fn set_state_persists_only_stored_states() {
+		let (_dir, _layout, store) = store();
+		let g = id("SLUS-21672");
+		store
+			.add(&identity("SLUS-21672", SHA_A), "/x/a.iso")
+			.expect("add");
+		let stored = |store: &LibraryStore| store.get(&id("SLUS-21672")).expect("get").state;
+
+		assert_eq!(
+			store.set_state(&g, GameEvent::AnalyzeQueued),
+			Ok(GameState::AnalysisPending)
+		);
+		assert_eq!(stored(&store), GameState::AnalysisPending);
+		assert_eq!(
+			store.set_state(&g, GameEvent::AnalyzeStarted),
+			Ok(GameState::Analyzing)
+		);
+		assert_eq!(
+			stored(&store),
+			GameState::AnalysisPending,
+			"analyzing is never stored"
+		);
+		assert_eq!(
+			store.set_state(&g, GameEvent::AnalyzeSucceeded),
+			Ok(GameState::Imported)
+		);
+		assert_eq!(stored(&store), GameState::Imported);
+
+		assert_eq!(
+			store.set_state(&g, GameEvent::BuildStarted),
+			Ok(GameState::Building)
+		);
+		assert_eq!(
+			stored(&store),
+			GameState::Imported,
+			"building is never stored"
+		);
+		let failed = GameEvent::BuildFailed {
+			had_successful_build: false,
+			previous: GameState::Imported,
+		};
+		assert_eq!(store.set_state(&g, failed), Ok(GameState::BuildFailed));
+		assert_eq!(stored(&store), GameState::BuildFailed);
+		assert_eq!(
+			store.set_state(&g, GameEvent::BuildStarted),
+			Ok(GameState::Building)
+		);
+		assert_eq!(
+			store.set_state(&g, GameEvent::BuildSucceeded),
+			Ok(GameState::Built)
+		);
+		assert_eq!(stored(&store), GameState::Built);
+
+		assert_eq!(
+			store.set_state(&g, GameEvent::RunStarted),
+			Ok(GameState::Running)
+		);
+		assert_eq!(stored(&store), GameState::Built);
+		let ended = GameEvent::RunEnded {
+			previous: GameState::Imported,
+		};
+		assert_eq!(
+			store.set_state(&g, ended),
+			Ok(GameState::Built),
+			"previous comes from the store"
+		);
+		let level = CompatLevel::new(6).expect("level");
+		assert_eq!(
+			store.set_state(&g, GameEvent::ReportLevel(level)),
+			Ok(GameState::Playable)
+		);
+		assert_eq!(stored(&store), GameState::Playable);
+		let cancelled = GameEvent::BuildCancelled {
+			had_successful_build: true,
+			previous: GameState::Imported,
+		};
+		assert_eq!(store.set_state(&g, cancelled), Ok(GameState::Playable));
+		assert_eq!(
+			store.set_state(&g, GameEvent::EngineDrift),
+			Ok(GameState::UpdateAvailable)
+		);
+		assert_eq!(
+			stored(&store),
+			GameState::Playable,
+			"the overlay is never stored"
+		);
+	}
+
+	#[test]
+	fn set_state_rejects_invalid_transitions_and_unknown_games() {
+		let (_dir, _layout, store) = store();
+		let g = id("SLUS-21672");
+		store
+			.add(&identity("SLUS-21672", SHA_A), "/x/a.iso")
+			.expect("add");
+		for event in [
+			GameEvent::RunStarted,
+			GameEvent::AnalyzeStarted,
+			GameEvent::AnalyzeSucceeded,
+			GameEvent::ReportUnsupported,
+		] {
+			assert_eq!(
+				code(store.set_state(&g, event)),
+				Some("RF-LIB-006"),
+				"{event:?}"
+			);
+		}
+		assert_eq!(store.get(&g).expect("get").state, GameState::Imported);
+		assert_eq!(
+			code(store.set_state(&id("SLUS-00000"), GameEvent::AnalyzeQueued)),
+			Some("RF-LIB-001")
+		);
 	}
 
 	#[test]

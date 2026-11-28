@@ -29,6 +29,9 @@ pub use reforge_analysis as analysis;
 pub use reforge_disc::{GameId, GameIdError, SystemCnf, SystemCnfError};
 pub use reforge_engine as engine;
 pub use schema::{Extra, Migration, SchemaPolicy, read_version, read_versioned, write_versioned};
-pub use state::{GameState, JobState, ParseStateError};
+pub use state::{
+	GameEvent, GameState, JobKind, JobState, ParseStateError, derive_state, job_transition,
+	next_state,
+};
 pub use table::{ERROR_TABLE, EXIT_CANCELLED, ErrorInfo, exit_code_for, lookup};
 pub use time::{utc_from_unix, utc_now};

@@ -163,6 +163,14 @@ Each entry has these fields.
 - Payment condition: before CHD support is claimed beyond the uncompressed path; clamp limits in the pre-parse when the core sets them.
 - Owner: Senior A. Status: open.
 
+### TD-018: Core job and event loose ends after delivery 1
+
+- Area: architecture. Severity: MEDIUM. Created: 2026-11-28.
+- Description: heavy-job exclusivity is enforced per process only; across processes it relies on the `engine` lock that the build job takes in `TASK-113`. A cancel marker written for a job of a crashed process is never consumed (orphan recovery is `TASK-114`). The job event log is best effort and silently stops after the first write error, which also disables cross-process cancel for that job. `job.progress` rate limiting drops updates instead of keeping the latest, so a final progress value can be lost (EPIC-007 delivery 1 review).
+- Impact: two processes could run heavy jobs at once until `TASK-113`; stale markers and lost logs degrade cancellation silently.
+- Payment condition: EPIC-007 delivery 2 (`TASK-113`, `TASK-114`); the log and progress items before the GUI uses them.
+- Owner: Senior D. Status: scheduled (EPIC-007 delivery 2).
+
 ## How to use this register
 
 1. Add an entry when you leave a known gap; a task that creates debt is not done until the entry exists.

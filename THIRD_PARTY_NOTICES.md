@@ -10,8 +10,13 @@ No third-party source code, tables or assets are copied into the repository. The
 | --- | --- | --- | --- |
 | `chd` | 0.4.0 | BSD-3-Clause | `reforge-disc` (CHD reading) |
 | `sha2` | 0.11.2 | MIT OR Apache-2.0 | `reforge-disc` |
-| `serde`, `serde_core`, `serde_derive` | 1.0.229 | MIT OR Apache-2.0 | `reforge-cli` |
-| `serde_json` | 1.0.154 | MIT OR Apache-2.0 | `reforge-cli` |
+| `serde`, `serde_core`, `serde_derive` | 1.0.229 | MIT OR Apache-2.0 | `reforge-cli`, `reforge-core` |
+| `serde_json` | 1.0.154 | MIT OR Apache-2.0 | `reforge-cli`, `reforge-core` |
+| `toml` | 1.2.3 | MIT OR Apache-2.0 | `reforge-core` (configuration files) |
+| `ulid` | 3.0.0 | MIT | `reforge-core` (job identifiers) |
+| `winnow` | 1.0.5 | MIT | through `toml` |
+| `toml_parser`, `toml_datetime`, `toml_writer`, `serde_spanned` | 1.1.7, 1.1.3, 1.2.0, 1.1.3 | MIT OR Apache-2.0 | through `toml` |
+| `rand`, `rand_core`, `chacha20`, `getrandom` | 0.10.4, 0.10.1, 0.10.2, 0.4.3 | MIT OR Apache-2.0 | through `ulid` |
 | `zlib-rs` | 0.6.9 | Zlib | through `chd` |
 | `claxon` | 0.4.3 | Apache-2.0 | through `chd` |
 | `lzma-rust2` | 0.22.0 | Apache-2.0 | through `chd` |

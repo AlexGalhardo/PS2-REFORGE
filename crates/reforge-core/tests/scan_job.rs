@@ -18,6 +18,10 @@ mod fake_engine;
 #[path = "support/bounded.rs"]
 mod bounded;
 
+#[path = "support/links.rs"]
+#[allow(dead_code, reason = "shared with the other link tests")]
+mod links;
+
 #[path = "support/games.rs"]
 #[allow(dead_code, reason = "shared with the settings tests")]
 mod games;
@@ -276,24 +280,8 @@ fn a_library_directory_that_is_a_link_is_not_read() {
 	let real = folder(&g, "real");
 	put(&real, "a.iso", &iso_bytes(A));
 	let link = g.dir.path().join("linked");
-	#[cfg(unix)]
-	let made = std::os::unix::fs::symlink(&real, &link).map_err(|e| e.to_string());
-	#[cfg(windows)]
-	let made = std::process::Command::new("cmd")
-		.args(["/C", "mklink", "/J"])
-		.arg(&link)
-		.arg(&real)
-		.output()
-		.map_err(|e| e.to_string())
-		.and_then(|o| {
-			if o.status.success() {
-				Ok(())
-			} else {
-				Err("mklink failed".to_owned())
-			}
-		});
-	if let Err(why) = made {
-		eprintln!("skipped: a directory link could not be created here ({why:?})");
+	let made = links::try_dir_link(&real, &link);
+	if !links::link_made_or_skip(made) {
 		return;
 	}
 	set_dirs(&g, &[&link]);

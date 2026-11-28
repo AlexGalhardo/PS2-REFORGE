@@ -351,12 +351,8 @@ mod candidates {
 		let target = tmp.path().join("real.bin");
 		touch(tmp.path(), "real.bin");
 		let link = tmp.path().join("linked.iso");
-		#[cfg(unix)]
-		let made = std::os::unix::fs::symlink(&target, &link);
-		#[cfg(windows)]
-		let made = std::os::windows::fs::symlink_file(&target, &link);
-		if let Err(e) = made {
-			eprintln!("skipped: symbolic links are not available here ({e})");
+		let made = crate::test_links::try_file_symlink(&target, &link);
+		if !crate::test_links::link_made_or_skip(made) {
 			return;
 		}
 		let listing = scan_candidates(tmp.path(), 100).expect("list");
@@ -377,13 +373,8 @@ mod candidates {
 		let target = tmp.path().join("real");
 		fs::create_dir(&target).expect("target");
 		let junction = tmp.path().join("junction.iso");
-		let status = std::process::Command::new("cmd")
-			.args(["/C", "mklink", "/J"])
-			.arg(&junction)
-			.arg(&target)
-			.output();
-		if !status.is_ok_and(|o| o.status.success()) {
-			eprintln!("skipped: a junction could not be created here");
+		let made = crate::test_links::try_dir_link(&target, &junction);
+		if !crate::test_links::link_made_or_skip(made) {
 			return;
 		}
 		let listing = scan_candidates(tmp.path(), 100).expect("list");

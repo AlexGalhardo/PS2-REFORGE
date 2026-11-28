@@ -354,22 +354,10 @@ mod tests {
 		assert_eq!(mode & 0o077, 0);
 	}
 
-	/// Plants a link of the platform's kind at `link` pointing to `target`.
-	#[cfg(unix)]
-	fn plant_link(target: &Path, link: &Path) {
-		std::os::unix::fs::symlink(target, link).expect("symlink");
-	}
-
-	/// A junction needs no privilege, unlike a symbolic link; `std` has no API to make one.
-	#[cfg(windows)]
-	fn plant_link(target: &Path, link: &Path) {
-		let out = std::process::Command::new("cmd")
-			.args(["/C", "mklink", "/J"])
-			.arg(link)
-			.arg(target)
-			.output()
-			.expect("run cmd");
-		assert!(out.status.success(), "mklink /J failed: {out:?}");
+	/// Plants a link of the platform's kind at `link` pointing to `target`; false when it
+	/// cannot be made (printed, and a failure under `CI`).
+	fn plant_link(target: &Path, link: &Path) -> bool {
+		crate::test_links::link_made_or_skip(crate::test_links::try_dir_link(target, link))
 	}
 
 	#[cfg(any(unix, windows))]
@@ -390,7 +378,9 @@ mod tests {
 					fs::create_dir_all(&path).expect("parent");
 				}
 			}
-			plant_link(&outside, &path);
+			if !plant_link(&outside, &path) {
+				return;
+			}
 			let code = l.ensure_dirs().err().and_then(|e| e.code());
 			assert_eq!(code, Some("RF-IO-004"), "{parts:?}");
 			assert_eq!(
@@ -408,11 +398,45 @@ mod tests {
 		let real = dir.path().join("real");
 		fs::create_dir_all(&real).expect("real");
 		let link = dir.path().join("link");
-		plant_link(&real, &link);
+		if !plant_link(&real, &link) {
+			return;
+		}
 		DataDirLayout::new(&link)
 			.ensure_dirs()
 			.expect("root link allowed");
 		assert!(real.join("games").is_dir());
+	}
+
+	#[test]
+	fn cmd_metacharacters_in_a_path_are_detected() {
+		use crate::test_links::cmd_metacharacter;
+		for bad in [
+			"a&b", "a|b", "a^b", "a%b", "a<b", "a>b", "a(b", "a)b", "a\"b",
+		] {
+			assert!(cmd_metacharacter(Path::new(bad)).is_some(), "{bad}");
+		}
+		assert!(cmd_metacharacter(Path::new(r"Z:\Users\a b\x-1_2.tmp")).is_none());
+	}
+
+	#[test]
+	fn cmd_is_taken_from_the_system_directory_only() {
+		use crate::test_links::system_cmd_exe;
+		assert!(system_cmd_exe(None).is_err());
+		assert!(system_cmd_exe(Some("relative".into())).is_err());
+		let dir = tempfile::tempdir().expect("tempdir");
+		assert!(system_cmd_exe(Some(dir.path().as_os_str().to_owned())).is_err());
+		fs::create_dir_all(dir.path().join("System32")).expect("System32");
+		fs::write(dir.path().join("System32").join("cmd.exe"), b"").expect("cmd");
+		let cmd = system_cmd_exe(Some(dir.path().as_os_str().to_owned())).expect("found");
+		assert!(cmd.is_absolute() && cmd.ends_with("cmd.exe"));
+	}
+
+	#[test]
+	fn a_link_that_cannot_be_made_fails_under_ci_and_skips_elsewhere() {
+		use crate::test_links::{link_made_or_skip, link_skip_is_allowed};
+		assert!(link_skip_is_allowed(false));
+		assert!(!link_skip_is_allowed(true));
+		assert!(link_made_or_skip(Ok(())));
 	}
 
 	#[test]

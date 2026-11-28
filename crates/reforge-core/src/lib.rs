@@ -31,6 +31,11 @@ mod state;
 mod table;
 mod time;
 
+#[cfg(test)]
+#[path = "../tests/support/links.rs"]
+#[allow(dead_code, reason = "shared with the integration tests")]
+mod test_links;
+
 pub use adapters::{from_disc, from_elf, from_engine};
 pub use analyze::GameRef;
 pub use atomic::{

@@ -12,6 +12,10 @@ use reforge_core::{
 	HasErrorCode, IdentityRecord, ImageInfo, RecoveryOutcome, SettingsStore,
 };
 
+#[path = "support/links.rs"]
+#[allow(dead_code, reason = "shared with the other link tests")]
+mod links;
+
 const SHA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const GAME: &str = "SLUS-21672";
 
@@ -344,22 +348,6 @@ fn open_for_doctor_fails_when_a_fixed_directory_is_a_file() {
 	assert!(Core::open(options(tmp.path())).is_err());
 }
 
-#[cfg(windows)]
-fn plant_link(target: &Path, link: &Path) {
-	let out = std::process::Command::new("cmd")
-		.args(["/C", "mklink", "/J"])
-		.arg(link)
-		.arg(target)
-		.output()
-		.expect("run cmd");
-	assert!(out.status.success(), "mklink /J failed: {out:?}");
-}
-
-#[cfg(unix)]
-fn plant_link(target: &Path, link: &Path) {
-	std::os::unix::fs::symlink(target, link).expect("symlink");
-}
-
 #[cfg(any(unix, windows))]
 #[test]
 fn open_for_doctor_refuses_a_link_in_place_of_a_fixed_directory() {
@@ -368,7 +356,10 @@ fn open_for_doctor_refuses_a_link_in_place_of_a_fixed_directory() {
 	fs::create_dir(&outside).expect("outside");
 	let root = tmp.path().join("data");
 	fs::create_dir(&root).expect("root");
-	plant_link(&outside, &root.join("games"));
+	let made = links::try_dir_link(&outside, &root.join("games"));
+	if !links::link_made_or_skip(made) {
+		return;
+	}
 	let err = Core::open_for_doctor(options(&root)).err().expect("fails");
 	assert_eq!(err.code(), Some("RF-IO-004"));
 	assert_eq!(

@@ -1,0 +1,646 @@
+/*
+ * Landing page only (imported by src/pages/index.astro). Every colour is a design system B token.
+ * The system has no brand orange, so the forge accent borrows the compatibility C4 (orange) and C5 (amber)
+ * pairs: they are the token-backed oranges that pass WCAG AA as text on the page in both themes.
+ * Bands marked `.dark` take the dark token set in both themes (graphite, as in the brand).
+ */
+.lp,
+.lp .dark {
+	--forge: var(--compat-c4-fg);
+	--ember: var(--compat-c5-fg);
+	--ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lp {
+	--text-display: clamp(2.75rem, 6.6vw, 6rem);
+	--text-heading: clamp(1.875rem, 3.4vw, 2.75rem);
+	--text-body: 1.0625rem;
+	--text-sm: 0.875rem;
+	--overlap: clamp(4rem, 9vw, 7rem);
+	font-size: var(--text-body);
+	overflow-x: clip;
+}
+
+.lp .dark {
+	color: var(--text-primary);
+}
+
+/* ---------- Hero ---------- */
+.lp-hero {
+	padding-top: clamp(3.5rem, 9vh, 6.5rem);
+	padding-bottom: calc(var(--overlap) + 3rem);
+	text-align: center;
+}
+
+.lp-display {
+	max-width: 15ch;
+	margin-inline: auto;
+	font-size: var(--text-display);
+	font-weight: 600;
+	line-height: 0.95;
+	letter-spacing: -0.045em;
+	text-wrap: balance;
+}
+
+.lp-hot {
+	color: var(--forge);
+}
+
+@supports (background-clip: text) or (-webkit-background-clip: text) {
+	.lp-hot {
+		background-image: linear-gradient(100deg, var(--forge) 0 38%, var(--ember) 50%, var(--forge) 62% 100%);
+		background-size: 260% 100%;
+		background-position: 100% 0;
+		-webkit-background-clip: text;
+		background-clip: text;
+		color: transparent;
+	}
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.lp-hot {
+		animation: lp-glint 1.8s var(--ease-out) 0.3s both;
+	}
+	@keyframes lp-glint {
+		from {
+			background-position: 0 0;
+		}
+		to {
+			background-position: 100% 0;
+		}
+	}
+}
+
+.lp-lede {
+	max-width: 36rem;
+	margin: 1.75rem auto 0;
+	color: var(--text-secondary);
+	text-wrap: pretty;
+}
+
+.lp-actions {
+	margin-top: 2.25rem;
+}
+
+.lp-button {
+	display: inline-flex;
+	align-items: center;
+	min-height: 2.75rem;
+	padding-inline: 1.375rem;
+	border-radius: var(--radius-md);
+	background: var(--forge);
+	color: var(--text-on-accent);
+	font-weight: 600;
+	transition:
+		background-color var(--duration-base) var(--ease-out),
+		transform var(--duration-base) var(--ease-out);
+}
+.lp-button:hover {
+	background: color-mix(in oklab, var(--forge) 82%, var(--text-primary));
+}
+.lp-button:active {
+	transform: translateY(1px);
+}
+
+/* ---------- Workbench band ---------- */
+.lp-stage {
+	position: relative;
+	/* A new formatting context keeps the workbench's negative margin from collapsing through the band. */
+	display: flow-root;
+	padding-bottom: clamp(3rem, 6vw, 4.5rem);
+	background: var(--surface-sunken);
+}
+
+.lp-stage::before,
+.lp-close::before {
+	content: "";
+	position: absolute;
+	inset: 0 0 auto;
+	height: 2px;
+	background: linear-gradient(90deg, transparent, var(--forge) 30%, var(--ember) 50%, var(--forge) 70%, transparent);
+}
+
+.lp-traces {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	fill: none;
+	stroke-width: 1.5;
+}
+.lp-traces-cool {
+	stroke: var(--border-strong);
+}
+.lp-traces-cool rect {
+	fill: var(--border-strong);
+	stroke: none;
+}
+.lp-traces-hot {
+	stroke: url(#lp-heat);
+}
+.lp-traces-hot rect {
+	fill: var(--ember);
+	stroke: none;
+}
+
+.lp-stage-inner {
+	position: relative;
+	margin-top: calc(-1 * var(--overlap));
+}
+
+.lp-bench {
+	max-width: 60rem;
+	margin-inline: auto;
+}
+
+.lp-bench-set {
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	border: 1px solid var(--border-subtle);
+	border-radius: var(--radius-lg);
+	background: var(--bg-raised);
+	box-shadow:
+		inset 0 1px 0 color-mix(in oklab, var(--forge) 55%, transparent),
+		0 2rem 4rem -1.5rem rgb(0 0 0 / 0.45);
+}
+
+.lp-bench-bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.75rem;
+	padding: 0.625rem 0.75rem;
+	border-bottom: 1px solid var(--border-subtle);
+}
+
+.lp-seg {
+	display: inline-flex;
+	border: 1px solid var(--border-subtle);
+	border-radius: var(--radius-md);
+	background: var(--surface-sunken);
+	padding: 2px;
+}
+.lp-seg label {
+	display: inline-flex;
+	align-items: center;
+	min-height: 2.25rem;
+	padding-inline: 0.875rem;
+	border-radius: var(--radius-sm);
+	color: var(--text-secondary);
+	font-size: var(--text-sm);
+	font-weight: 500;
+	cursor: pointer;
+	transition:
+		background-color var(--duration-base) var(--ease-out),
+		color var(--duration-base) var(--ease-out),
+		box-shadow var(--duration-base) var(--ease-out);
+}
+.lp-seg label:hover {
+	color: var(--text-primary);
+}
+
+.lp-bench-note {
+	padding-inline: 0.25rem;
+	color: var(--text-muted);
+	font-size: var(--text-sm);
+}
+
+.lp-term {
+	display: none;
+	min-height: calc(10 * 1.7em + 2.5rem);
+	margin: 0;
+	padding: 1.25rem 1.5rem;
+	overflow-x: auto;
+	color: var(--text-secondary);
+	font-family: var(--font-mono);
+	font-size: var(--text-sm);
+	line-height: 1.7;
+	scrollbar-width: thin;
+}
+.lp-prompt {
+	color: var(--forge);
+}
+.lp-cmd {
+	color: var(--text-primary);
+	font-weight: 600;
+}
+
+/* The radio group switches the panels; the inputs are visually hidden, so their focus shows on the label. */
+#lp-identify:checked ~ .lp-bench-panels [data-panel="identify"],
+#lp-library:checked ~ .lp-bench-panels [data-panel="library"],
+#lp-analyze:checked ~ .lp-bench-panels [data-panel="analyze"] {
+	display: block;
+}
+#lp-identify:checked ~ .lp-bench-bar [data-for="identify"],
+#lp-library:checked ~ .lp-bench-bar [data-for="library"],
+#lp-analyze:checked ~ .lp-bench-bar [data-for="analyze"] {
+	background: var(--surface-hover);
+	color: var(--text-primary);
+	box-shadow: inset 0 -2px 0 var(--forge);
+}
+#lp-identify:focus-visible ~ .lp-bench-bar [data-for="identify"],
+#lp-library:focus-visible ~ .lp-bench-bar [data-for="library"],
+#lp-analyze:focus-visible ~ .lp-bench-bar [data-for="analyze"] {
+	outline: var(--size-focus-ring-width) solid var(--focus-ring);
+	outline-offset: var(--size-focus-ring-offset);
+}
+
+.lp-bench-caption {
+	margin-top: 1rem;
+	color: var(--text-muted);
+	font-size: var(--text-sm);
+	text-align: center;
+}
+
+/* ---------- Sections ---------- */
+.lp-section {
+	padding-top: clamp(5rem, 10vw, 8rem);
+}
+
+.lp-h2 {
+	max-width: 20ch;
+	font-size: var(--text-heading);
+	font-weight: 600;
+	line-height: 1.05;
+	letter-spacing: -0.03em;
+	text-wrap: balance;
+}
+
+.lp-head p,
+.lp-split-lead > p {
+	max-width: 60ch;
+	margin-top: 1.25rem;
+	color: var(--text-secondary);
+}
+
+.lp-more {
+	margin-top: 2.5rem;
+}
+.lp-more a {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.5rem;
+	color: var(--forge);
+	font-weight: 600;
+	text-decoration: underline;
+	text-decoration-thickness: 1px;
+	text-underline-offset: 5px;
+	text-decoration-color: color-mix(in oklab, var(--forge) 45%, transparent);
+	transition: text-decoration-color var(--duration-base) var(--ease-out);
+}
+.lp-more a::after {
+	content: "→" / "";
+	transition: transform var(--duration-base) var(--ease-out);
+}
+.lp-more a:hover {
+	text-decoration-color: var(--forge);
+}
+.lp-more a:hover::after {
+	transform: translateX(3px);
+}
+
+/* ---------- Four steps: a rail that heats from steel to molten ---------- */
+.lp-rail {
+	--node: 1.0625rem;
+	position: relative;
+	display: grid;
+	gap: 2.5rem;
+	margin-top: 3.5rem;
+	padding-left: 2.5rem;
+}
+.lp-rail::before {
+	content: "";
+	position: absolute;
+	top: 0.25rem;
+	bottom: 0.25rem;
+	left: calc(var(--node) / 2 - 1.5px);
+	width: 3px;
+	border-radius: var(--radius-pill);
+	background: linear-gradient(180deg, var(--border-strong) 0 30%, var(--forge) 65%, var(--ember));
+}
+
+.lp-station {
+	--tone: var(--border-strong);
+	position: relative;
+}
+.lp-station:nth-child(3) {
+	--tone: var(--forge);
+}
+.lp-station:nth-child(4) {
+	--tone: var(--ember);
+}
+
+.lp-node {
+	position: absolute;
+	top: 0.25rem;
+	left: -2.5rem;
+	width: var(--node);
+	height: var(--node);
+	border: 3px solid var(--tone);
+	border-radius: 50%;
+	background: var(--bg-base);
+}
+.lp-station[data-state="done"] .lp-node {
+	background: var(--tone);
+}
+.lp-station[data-state="wip"] .lp-node {
+	background: radial-gradient(circle, var(--tone) 0 35%, var(--bg-base) 40%);
+}
+
+.lp-station h3 {
+	font-weight: 600;
+	line-height: 1.3;
+}
+.lp-station code {
+	display: block;
+	margin-top: 0.25rem;
+	color: var(--text-primary);
+	font-family: var(--font-mono);
+	font-size: var(--text-sm);
+}
+.lp-station p {
+	max-width: 34ch;
+	margin-top: 0.75rem;
+	color: var(--text-secondary);
+}
+.lp-station .lp-status {
+	color: var(--text-muted);
+	font-size: var(--text-sm);
+	font-weight: 600;
+}
+.lp-station[data-state="done"] .lp-status {
+	color: var(--status-success);
+}
+.lp-station[data-state="wip"] .lp-status {
+	color: var(--forge);
+}
+.lp-status::before {
+	content: "○ " / "";
+}
+.lp-station[data-state="done"] .lp-status::before {
+	content: "✓ " / "";
+}
+.lp-station[data-state="wip"] .lp-status::before {
+	content: "◐ " / "";
+}
+
+@media (min-width: 56rem) {
+	.lp-rail {
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+		gap: 0;
+		padding-left: 0;
+		padding-top: 2.75rem;
+	}
+	.lp-rail::before {
+		top: calc(var(--node) / 2 - 1.5px);
+		bottom: auto;
+		left: 0;
+		right: 0;
+		width: auto;
+		height: 3px;
+		background: linear-gradient(90deg, var(--border-strong) 0 30%, var(--forge) 65%, var(--ember));
+	}
+	.lp-station {
+		padding-right: 2rem;
+	}
+	.lp-node {
+		top: -2.75rem;
+		left: 0;
+	}
+}
+
+/* ---------- Editorial splits ---------- */
+.lp-split {
+	display: grid;
+	gap: 2.5rem;
+}
+
+@media (min-width: 64rem) {
+	.lp-split {
+		grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+		gap: 5rem;
+		align-items: start;
+	}
+	.lp-split-wide {
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+		align-items: center;
+	}
+	.lp-split:not(.lp-split-wide) .lp-split-lead {
+		position: sticky;
+		top: calc(var(--header-h) + 2rem);
+	}
+}
+
+.lp-promises {
+	margin: 0;
+	border-top: 1px solid var(--border-subtle);
+}
+.lp-promises > div {
+	display: grid;
+	gap: 0.375rem;
+	padding-block: 1.5rem;
+	border-bottom: 1px solid var(--border-subtle);
+}
+.lp-promises dt,
+.lp-next-list dt {
+	color: var(--text-primary);
+	font-weight: 600;
+}
+.lp-promises dd,
+.lp-next-list dd {
+	max-width: 60ch;
+	margin: 0;
+	color: var(--text-secondary);
+}
+@media (min-width: 40rem) {
+	.lp-promises > div {
+		grid-template-columns: minmax(0, 13rem) minmax(0, 1fr);
+		gap: 2rem;
+	}
+}
+
+.lp-next-list {
+	display: grid;
+	gap: 1.25rem;
+	margin: 2rem 0 0;
+}
+.lp-next-list > div {
+	padding-left: 1rem;
+	border-left: 2px solid var(--forge);
+}
+
+/* ---------- Compatibility ladder: bars rise with the level ---------- */
+.lp-ladder {
+	margin-top: 3rem;
+}
+
+.lp-ladder-list {
+	display: grid;
+	gap: 0.875rem;
+}
+
+.lp-rung {
+	display: grid;
+	grid-template-columns: 4.5rem minmax(0, 1fr);
+	column-gap: 0.75rem;
+	row-gap: 0.375rem;
+	align-items: baseline;
+	font-size: var(--text-sm);
+}
+.lp-rung-bar {
+	grid-row: 2;
+	grid-column: 1 / -1;
+	width: calc(10% + var(--i) * 10%);
+	height: 0.5rem;
+	border-radius: var(--radius-sm);
+	background: var(--chip-fg);
+	opacity: 0.85;
+}
+.lp-rung-code {
+	color: var(--chip-fg);
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+.lp-rung-name {
+	color: var(--text-secondary);
+}
+.lp-rung-mark {
+	grid-column: 2;
+	color: var(--forge);
+	font-weight: 600;
+}
+.lp-rung[data-furthest] .lp-rung-bar {
+	box-shadow:
+		0 0 0 2px var(--bg-base),
+		0 0 0 4px var(--forge);
+}
+
+.lp-rung-c0 { --chip-fg: var(--compat-c0-fg); }
+.lp-rung-c1 { --chip-fg: var(--compat-c1-fg); }
+.lp-rung-c2 { --chip-fg: var(--compat-c2-fg); }
+.lp-rung-c3 { --chip-fg: var(--compat-c3-fg); }
+.lp-rung-c4 { --chip-fg: var(--compat-c4-fg); }
+.lp-rung-c5 { --chip-fg: var(--compat-c5-fg); }
+.lp-rung-c6 { --chip-fg: var(--compat-c6-fg); }
+.lp-rung-c7 { --chip-fg: var(--compat-c7-fg); }
+.lp-rung-c8 { --chip-fg: var(--compat-c8-fg); }
+.lp-rung-c9 { --chip-fg: var(--compat-c9-fg); }
+
+.lp-ladder-groups {
+	display: none;
+}
+
+@media (min-width: 56rem) {
+	.lp-ladder-list,
+	.lp-ladder-groups {
+		grid-template-columns: repeat(10, minmax(0, 1fr));
+		gap: 0.5rem;
+	}
+	.lp-rung {
+		grid-template-columns: none;
+		align-content: start;
+		grid-template-rows: 10.5rem auto auto auto;
+		align-items: start;
+	}
+	.lp-rung-bar {
+		grid-row: 1;
+		grid-column: 1;
+		align-self: end;
+		width: auto;
+		height: calc(1.25rem + var(--i) * 1rem);
+		margin-bottom: 0.5rem;
+		border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+	}
+	.lp-rung-mark {
+		grid-column: 1;
+	}
+	.lp-ladder-groups {
+		display: grid;
+		margin-top: 1.5rem;
+	}
+	.lp-ladder-groups li {
+		grid-column: var(--from) / var(--to);
+		padding-top: 0.5rem;
+		border-top: 1px solid var(--border-strong);
+		color: var(--text-muted);
+		font-size: var(--text-sm);
+		font-weight: 600;
+	}
+}
+
+/* ---------- F1 menu sketch (placeholder until a real capture exists) ---------- */
+.lp-sketch {
+	margin: 0;
+	padding: 1.25rem;
+	border: 1px dashed var(--border-strong);
+	border-radius: var(--radius-lg);
+	background: var(--surface-sunken);
+}
+.lp-sketch-ui {
+	display: grid;
+	grid-template-columns: minmax(0, 8.5rem) minmax(0, 1fr);
+	gap: 1.25rem;
+	padding: 1rem;
+	border-radius: var(--radius-md);
+	background: var(--overlay-panel);
+	font-size: var(--text-sm);
+}
+.lp-sketch-tabs li {
+	padding: 0.375rem 0.75rem;
+	border-radius: var(--radius-sm);
+	color: var(--text-secondary);
+}
+.lp-sketch-tabs li[data-on] {
+	background: var(--surface-hover);
+	color: var(--text-primary);
+	font-weight: 600;
+	box-shadow: inset 2px 0 0 var(--forge);
+}
+.lp-sketch-rows {
+	margin: 0;
+}
+.lp-sketch-rows > div {
+	display: flex;
+	justify-content: space-between;
+	gap: 1rem;
+	padding-block: 0.375rem 0.625rem;
+	border-bottom: 1px solid var(--border-subtle);
+}
+.lp-sketch-rows dt {
+	color: var(--text-secondary);
+}
+.lp-sketch-rows dd {
+	margin: 0;
+	color: var(--text-primary);
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+.lp-sketch figcaption {
+	margin-top: 1rem;
+	color: var(--text-muted);
+	font-size: var(--text-sm);
+}
+
+/* ---------- Closing band ---------- */
+.lp-close {
+	position: relative;
+	margin-top: clamp(5rem, 10vw, 8rem);
+	padding-block: clamp(4rem, 8vw, 6.5rem);
+	background: var(--surface-sunken);
+	text-align: center;
+}
+.lp-close .lp-h2 {
+	margin-inline: auto;
+}
+.lp-close p:not(.lp-actions) {
+	max-width: 52ch;
+	margin: 1.25rem auto 0;
+	color: var(--text-secondary);
+}
+
+/* The closing band meets the footer directly on this page only. */
+.lp + footer {
+	margin-top: 0;
+}

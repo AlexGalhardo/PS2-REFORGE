@@ -1,0 +1,29 @@
+---
+// Decorative circuit traces behind the workbench: cool on the way in (the disc image), molten on the way out
+// (the native program). The square pads echo the chip of the logo. Purely visual, hidden from assistive technology.
+const paths = [
+	"M0 70 H170 L210 110 H560",
+	"M0 128 H240 L262 150 H560",
+	"M0 190 H560",
+	"M0 252 H230 L262 220 H560",
+	"M0 310 H160 L214 256 H560",
+];
+const pads = [70, 128, 190, 252, 310];
+---
+
+<svg class="lp-traces" viewBox="0 0 1440 380" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
+	<defs>
+		<linearGradient id="lp-heat" x1="0" y1="0" x2="560" y2="0" gradientUnits="userSpaceOnUse">
+			<stop offset="0" stop-color="var(--ember)"></stop>
+			<stop offset="1" stop-color="var(--forge)"></stop>
+		</linearGradient>
+	</defs>
+	<g class="lp-traces-cool">
+		{paths.map((d) => <path d={d}></path>)}
+		{pads.map((y) => <rect x="0" y={y - 4} width="8" height="8"></rect>)}
+	</g>
+	<g class="lp-traces-hot" transform="matrix(-1 0 0 1 1440 0)">
+		{paths.map((d) => <path d={d}></path>)}
+		{pads.map((y) => <rect x="0" y={y - 4} width="8" height="8"></rect>)}
+	</g>
+</svg>

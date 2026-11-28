@@ -1,0 +1,32 @@
+---
+// The ten compatibility levels as one scale, grouped the way the compatibility page groups them.
+// Furthest result: C4, from spike S1 with a third-party engine (docs/compatibility/matrix.md).
+import { levels } from "@/lib/levels";
+
+const groups = [
+	{ name: "Build", from: 0, to: 3 },
+	{ name: "Experimental", from: 4, to: 5 },
+	{ name: "Playable", from: 6, to: 9 },
+];
+const furthest = "C4";
+---
+
+<div class="lp-ladder">
+	<ol class="lp-ladder-list" aria-label="Compatibility levels, lowest first">
+		{
+			levels.map((l, i) => (
+				<li class={`lp-rung lp-rung-${l.code.toLowerCase()}`} data-furthest={l.code === furthest ? "" : undefined} style={`--i:${i}`}>
+					<span class="lp-rung-bar" aria-hidden="true"></span>
+					<span class="lp-rung-code">
+						<span aria-hidden="true">{l.glyph}</span> {l.code}
+					</span>
+					<span class="lp-rung-name">{l.name}</span>
+					{l.code === furthest && <span class="lp-rung-mark">Furthest result so far</span>}
+				</li>
+			))
+		}
+	</ol>
+	<ul class="lp-ladder-groups" aria-hidden="true">
+		{groups.map((g) => <li style={`--from:${g.from + 1};--to:${g.to + 2}`}>{g.name}</li>)}
+	</ul>
+</div>

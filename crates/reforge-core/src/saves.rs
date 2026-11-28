@@ -128,6 +128,21 @@ pub struct ExportSummary {
 	pub sha256: String,
 }
 
+/// The result of [`SavesApi::import`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ImportSummary {
+	/// The file written, always the card name.
+	pub name: String,
+	/// Size in bytes.
+	pub size: u64,
+	/// Lower-case hexadecimal SHA-256 of the new card.
+	pub sha256: String,
+	/// The `pre-import` backup of the previous files; `None` when there was no card.
+	pub previous_backup: Option<BackupId>,
+	/// Older backups removed by the retention step that followed.
+	pub pruned: Vec<BackupId>,
+}
+
 /// The result of [`SavesApi::backup`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct BackupSummary {
@@ -226,6 +241,23 @@ impl SavesApi<'_> {
 		overwrite: bool,
 	) -> Result<ExportSummary, CoreError> {
 		ops::export(self.svc, game, name, destination, overwrite)
+	}
+
+	/// Replaces the card with the file at `source`, after backing up the current files.
+	///
+	/// The source is screened like an export destination, opened once through the bounded
+	/// open and must be a non-empty regular file within the card policy; a backup that fails
+	/// aborts the import. The source name is irrelevant: the card is always `card.ps2`.
+	///
+	/// # Errors
+	/// `RF-IO-004`, `RF-IO-007`, `RF-LIB-001`, `RF-LIB-006` (while the game is in use), the
+	/// `RF-IO-001` family for a missing source, `RF-IO-003` on a full disk.
+	pub fn import(
+		&self,
+		game: &GameId,
+		source: &std::path::Path,
+	) -> Result<ImportSummary, CoreError> {
+		ops::import(self.svc, game, source)
 	}
 
 	/// Backs up every save file now, then applies the retention limit.

@@ -155,6 +155,8 @@ pub struct TestFaults {
 	pub commits: AtomicUsize,
 	/// A path created just before the next commit, as a racing process would.
 	pub race_before_commit: Mutex<Option<PathBuf>>,
+	/// Every wrapped reader yields this many extra bytes at the end, as a growing file would.
+	pub extra_bytes: AtomicUsize,
 	/// Temporary files report a full disk after this many bytes.
 	pub disk_full_after: Mutex<Option<usize>>,
 	/// Age after which a manifest-less backup directory is stale.
@@ -195,6 +197,10 @@ impl SavesFaults for TestFaults {
 		let n = self.readers.fetch_add(1, Ordering::SeqCst) + 1;
 		if n == self.fail_read_at.load(Ordering::SeqCst) {
 			return Box::new(FailingReader);
+		}
+		let extra = self.extra_bytes.load(Ordering::SeqCst) as u64;
+		if extra > 0 {
+			return Box::new(reader.chain(io::repeat(7).take(extra)));
 		}
 		reader
 	}
@@ -299,4 +305,21 @@ impl Drop for LockHolder {
 			let _ = t.join();
 		}
 	}
+}
+
+/// `path` written relative to the working directory (with `..` hops), when both share a root.
+pub fn relative_from_cwd(path: &Path) -> Option<PathBuf> {
+	let cwd = std::env::current_dir().ok()?;
+	let parts: Vec<_> = path.components().collect();
+	if cwd.components().next() != parts.first().copied() {
+		return None;
+	}
+	let mut relative = PathBuf::new();
+	for _ in 1..cwd.components().count() {
+		relative.push("..");
+	}
+	for part in &parts[1..] {
+		relative.push(part.as_os_str());
+	}
+	Some(relative)
 }

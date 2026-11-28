@@ -14,8 +14,8 @@ use super::names::{BackupId, fold, plain_save_name};
 use super::paths::{bounded, invalid_file, is_inside, open_regular, require_local_disk, user_path};
 use super::scan::{ScannedFile, scan_saves};
 use super::{
-	BackupReason, BackupSummary, ExportSummary, MAX_BACKUP_BYTES, MAX_BACKUP_FILES,
-	MAX_MANIFEST_BYTES, MAX_SAVE_FILE_BYTES,
+	BackupReason, BackupSummary, CARD_FILE, ExportSummary, ImportSummary, MAX_BACKUP_BYTES,
+	MAX_BACKUP_FILES, MAX_MANIFEST_BYTES, MAX_SAVE_FILE_BYTES,
 };
 use crate::atomic::STALE_TEMP_AGE;
 use crate::atomic::copy::{
@@ -413,6 +413,88 @@ pub(crate) fn export(
 		size,
 		sha256,
 	})
+}
+
+/// Replaces the card with a file the user chose, after backing up the current one (D-7,
+/// D-23, D-24).
+///
+/// # Errors
+/// `RF-IO-004` for a refused path; `RF-IO-001` family when the source is missing;
+/// `RF-IO-007` for a source that is not a regular file, a link, empty, over the cap, or a
+/// size the card policy does not accept (nothing changes); `RF-LIB-001`, `RF-LIB-006`; the
+/// errors of the pre-import backup, which abort the import; `RF-IO-*` when the copy fails
+/// (the old card stays).
+pub(crate) fn import(
+	svc: &Services,
+	game: &GameId,
+	source: &Path,
+) -> Result<ImportSummary, CoreError> {
+	let src = user_path(source, PathUse::Read)?;
+	let policy = &svc.card_policy;
+	let (mut reader, len) = svc.saves_open(&src, CARD_FILE, policy.max_bytes)?;
+	check_card_size(policy, len, true)?;
+	let lock = lock_game(svc, game)?;
+
+	let saves = svc.layout.saves_dir(game);
+	let card = saves.join(CARD_FILE);
+	let backup = match fs::symlink_metadata(&card) {
+		Ok(m) if is_link(&m) || !m.is_file() => {
+			return Err(invalid_file("the current card is not a regular file"));
+		}
+		Ok(_) => Some(backup_locked(
+			svc,
+			game,
+			&lock,
+			BackupReason::PreImport,
+			None,
+			None,
+		)?),
+		Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+		Err(e) => return Err(CoreError::from_io(&e, "inspect the current card")),
+	};
+	create_private_dir(&saves).map_err(|e| CoreError::from_io(&e, "create the saves folder"))?;
+	let ops = svc.saves_ops();
+	let staged = copy_staged_with(ops, &mut reader, &saves, policy.max_bytes)?;
+	// The file may have changed since it was opened: the policy applies to what was copied.
+	check_card_size(policy, staged.size(), true)?;
+	let (size, sha256) = (staged.size(), staged.sha256().to_owned());
+	commit_staged_with(ops, staged, &card, CommitMode::Replace)?;
+
+	let previous_backup = backup.as_ref().map(|b| b.backup_id.clone());
+	let pruned = previous_backup.as_ref().map_or_else(Vec::new, |id| {
+		prune(svc, game, &lock, std::slice::from_ref(id)).removed
+	});
+	Ok(ImportSummary {
+		name: CARD_FILE.to_owned(),
+		size,
+		sha256,
+		previous_backup,
+		pruned,
+	})
+}
+
+/// The card policy applied to a size (D-7): not empty when `nonempty` is set, and one of the
+/// accepted sizes when the policy lists any.
+///
+/// # Errors
+/// `RF-IO-007`.
+pub(crate) fn check_card_size(
+	policy: &super::CardPolicy,
+	size: u64,
+	nonempty: bool,
+) -> Result<(), CoreError> {
+	if size > policy.max_bytes {
+		return Err(invalid_file("the file is over the size cap"));
+	}
+	if nonempty && size == 0 {
+		return Err(invalid_file("the file is empty"));
+	}
+	if let Some(accepted) = &policy.accepted_sizes
+		&& !accepted.contains(&size)
+	{
+		return Err(invalid_file("the size is not one the card policy accepts"));
+	}
+	Ok(())
 }
 
 /// What a prune step did.

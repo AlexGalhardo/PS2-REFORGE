@@ -88,9 +88,13 @@ pub fn validate_patch_text(text: &str, max_chars: usize) -> Result<(), PatchReje
 
 /// Lower-case hexadecimal SHA-256 of `bytes`.
 pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
-	let digest = Sha256::digest(bytes);
-	let mut out = String::with_capacity(64);
-	for byte in digest {
+	hex_lower(&Sha256::digest(bytes))
+}
+
+/// Lower-case hexadecimal text of `bytes`.
+pub(crate) fn hex_lower(bytes: &[u8]) -> String {
+	let mut out = String::with_capacity(bytes.len() * 2);
+	for byte in bytes {
 		out.push(char::from_digit(u32::from(byte >> 4), 16).unwrap_or('0'));
 		out.push(char::from_digit(u32::from(byte & 0xF), 16).unwrap_or('0'));
 	}

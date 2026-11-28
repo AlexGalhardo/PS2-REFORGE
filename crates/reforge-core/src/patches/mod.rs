@@ -10,6 +10,7 @@ mod index;
 mod limits;
 mod name;
 mod source;
+mod status;
 mod store;
 #[cfg(test)]
 mod testkit;
@@ -176,4 +177,18 @@ pub struct PatchView {
 /// The patch operations of one opened data directory, from [`crate::Core::patches`].
 pub struct PatchesApi<'a> {
 	pub(crate) services: &'a Services,
+}
+
+/// A game's patches and what its patch directory holds besides them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PatchListing {
+	pub game_id: String,
+	pub patches: Vec<PatchView>,
+	/// Valid-named files in the patch directory that no record accounts for.
+	pub unregistered: Vec<String>,
+	/// Other entries (the index and its backups, temporary files, invalid names): counted,
+	/// never named.
+	pub ignored: u32,
+	/// Hash of the enabled `ok` patches in order; none when the set is empty.
+	pub patch_set_sha256: Option<String>,
 }

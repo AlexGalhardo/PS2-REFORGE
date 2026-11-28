@@ -36,11 +36,18 @@ pub struct Games {
 
 impl Games {
 	pub fn new() -> Self {
+		Self::with_deps(|deps| deps)
+	}
+
+	/// Like [`Games::new`], with `adjust` applied to the collaborators of the core.
+	pub fn with_deps(adjust: impl FnOnce(CoreDeps) -> CoreDeps) -> Self {
 		let dir = tempfile::tempdir().expect("temp dir");
 		let engine = Arc::new(FakeEngine::new(true));
-		let deps = CoreDeps::default()
-			.with_engine(engine.clone())
-			.with_lock_timeout(Duration::from_millis(300));
+		let deps = adjust(
+			CoreDeps::default()
+				.with_engine(engine.clone())
+				.with_lock_timeout(Duration::from_millis(300)),
+		);
 		let core = Core::open_with(
 			CoreOptions {
 				data_dir: dir.path().join("data"),

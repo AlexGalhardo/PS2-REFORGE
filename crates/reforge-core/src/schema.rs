@@ -161,8 +161,9 @@ pub fn read_regular_capped(path: &Path, cap: u64) -> Result<Vec<u8>, CoreError> 
 }
 
 /// Like [`read_versioned`], but for a file that may be hostile: a bounded read of a regular
-/// file ([`read_regular_capped`], at most [`MAX_STORED_READ`] bytes), migrations applied in
-/// memory only, and nothing ever written, not even a backup.
+/// file ([`read_regular_capped`], at most `cap` bytes; callers with no tighter limit pass
+/// [`MAX_STORED_READ`]), migrations applied in memory only, and nothing ever written, not
+/// even a backup.
 ///
 /// # Errors
 /// As [`read_versioned`] without the write errors, plus the refusals of
@@ -170,8 +171,9 @@ pub fn read_regular_capped(path: &Path, cap: u64) -> Result<Vec<u8>, CoreError> 
 pub fn read_versioned_readonly<T: DeserializeOwned>(
 	path: &Path,
 	policy: &SchemaPolicy,
+	cap: u64,
 ) -> Result<T, CoreError> {
-	let bytes = read_regular_capped(path, MAX_STORED_READ)?;
+	let bytes = read_regular_capped(path, cap)?;
 	parse_versioned(&bytes, policy).map(|(typed, _)| typed)
 }
 
@@ -441,13 +443,26 @@ mod tests {
 	#[test]
 	fn the_readonly_read_migrates_in_memory_and_writes_nothing() {
 		let (dir, path) = put(r#"{"schema_version":0,"title":"old"}"#);
-		let record: Record = read_versioned_readonly(&path, &POLICY).expect("read");
+		let record: Record =
+			read_versioned_readonly(&path, &POLICY, MAX_STORED_READ).expect("read");
 		assert_eq!(record.name, "old");
 		assert_eq!(
 			fs::read_to_string(&path).expect("file"),
 			r#"{"schema_version":0,"title":"old"}"#
 		);
 		assert_eq!(fs::read_dir(dir.path()).expect("dir").count(), 1);
+	}
+
+	#[test]
+	fn the_readonly_read_takes_the_cap_of_its_caller() {
+		let text = r#"{"schema_version":1,"name":"x"}"#;
+		let (_dir, path) = put(text);
+		let len = text.len() as u64;
+		assert!(read_versioned_readonly::<Record>(&path, &POLICY, len).is_ok());
+		assert_eq!(
+			code(read_versioned_readonly::<Record>(&path, &POLICY, len - 1)),
+			Some("RF-LIB-003")
+		);
 	}
 
 	#[test]

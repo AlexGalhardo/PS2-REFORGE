@@ -87,8 +87,9 @@ pub use report::{
 	evaluate_levels, render_json, render_markdown,
 };
 pub use saves::{
-	BackupId, BackupReason, CARD_FILE, CardPolicy, MAX_BACKUP_BYTES, MAX_BACKUP_FILES,
-	MAX_MANIFEST_BYTES, MAX_SAVE_FILE_BYTES, MAX_SCANNED_ENTRIES, SaveKind, SavesApi,
+	BackupFile, BackupId, BackupInfo, BackupReason, CARD_FILE, CardPolicy, MAX_BACKUP_BYTES,
+	MAX_BACKUP_FILES, MAX_MANIFEST_BYTES, MAX_SAVE_FILE_BYTES, MAX_SCANNED_ENTRIES, SaveEntry,
+	SaveKind, SavesApi, SavesListing,
 };
 pub use scheduler::{JobCtx, JobHandle, JobResult, Scheduler};
 pub use schema::{Extra, Migration, SchemaPolicy, read_version, read_versioned, write_versioned};

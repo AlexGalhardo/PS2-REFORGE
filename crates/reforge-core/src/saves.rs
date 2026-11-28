@@ -4,13 +4,20 @@
 //! up first.
 
 mod card;
+mod manifest;
 mod names;
+mod scan;
 
+use reforge_disc::GameId;
 use serde::{Deserialize, Serialize};
 
 use crate::core::{Core, Services};
+use crate::error::CoreError;
+use manifest::{BackupManifest, compare_dir};
+use scan::{ScannedFile, modified_of, scan_saves};
 
 pub use card::CardPolicy;
+pub use manifest::BackupFile;
 pub use names::BackupId;
 
 /// File name of the memory card the engine uses, inside `games/<GameId>/saves/`.
@@ -54,10 +61,145 @@ pub enum SaveKind {
 	Backup,
 }
 
+/// One line of a listing: a save file or a backup.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SaveEntry {
+	/// What the entry is.
+	pub kind: SaveKind,
+	/// The top-level file name, or `backups/<BackupId>`.
+	pub name: String,
+	/// Size in bytes; for a backup, the sum of its files.
+	pub size: u64,
+	/// RFC 3339 UTC; `None` when the platform gives no modification time.
+	pub modified_at: Option<String>,
+	/// Set only for a backup.
+	pub backup: Option<BackupInfo>,
+	/// A backup whose manifest is missing, unreadable or does not match its directory.
+	pub damaged: bool,
+}
+
+/// What the manifest says about a backup.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BackupInfo {
+	/// The identifier (the directory name).
+	pub id: BackupId,
+	/// Why it was made; `None` for a damaged backup.
+	pub reason: Option<BackupReason>,
+	/// When it was made, from the manifest.
+	pub created_at: Option<String>,
+	/// The build id of a `pre-run` backup.
+	pub build_id: Option<String>,
+	/// Number of files in the manifest; 0 for a damaged backup.
+	pub files: u32,
+}
+
+/// The result of [`SavesApi::list`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SavesListing {
+	/// The game.
+	pub game_id: String,
+	/// Always `"unavailable"`: quick saves are not supported yet (B-S3).
+	pub quick_saves: &'static str,
+	/// Cards first, then other files by name, then backups newest first.
+	pub entries: Vec<SaveEntry>,
+	/// Entries that were left out: links, special files, other directories, temporary files
+	/// and reserved names.
+	pub skipped: u32,
+	/// The scan stopped at [`MAX_SCANNED_ENTRIES`].
+	pub truncated: bool,
+}
+
 /// The saves operations of one [`Core`], obtained with [`Core::saves`].
 pub struct SavesApi<'a> {
-	#[expect(dead_code, reason = "used by the operations added in the next tasks")]
 	svc: &'a Services,
+}
+
+fn save_entry(file: ScannedFile) -> SaveEntry {
+	let kind = if file.is_card() {
+		SaveKind::Card
+	} else {
+		SaveKind::Other
+	};
+	SaveEntry {
+		kind,
+		name: file.name,
+		size: file.size,
+		modified_at: file.modified_at,
+		backup: None,
+		damaged: false,
+	}
+}
+
+/// One backup directory as the listing shows it. Metadata only: no file is opened or hashed
+/// (D-20), and any failure marks the backup damaged instead of failing the call.
+fn backup_entry(game: &GameId, id: BackupId, dir: &std::path::Path) -> SaveEntry {
+	let checked = BackupManifest::read(dir, &id, game.as_str())
+		.ok()
+		.and_then(|m| compare_dir(dir, &m).ok().map(|size| (m, size)));
+	let modified_at = std::fs::symlink_metadata(dir)
+		.ok()
+		.and_then(|meta| modified_of(&meta));
+	match checked {
+		Some((manifest, size)) => SaveEntry {
+			kind: SaveKind::Backup,
+			name: format!("backups/{id}"),
+			size,
+			modified_at: Some(manifest.created_at.clone()).or(modified_at),
+			backup: Some(BackupInfo {
+				id,
+				reason: Some(manifest.reason),
+				created_at: Some(manifest.created_at),
+				build_id: manifest.build_id,
+				files: u32::try_from(manifest.files.len()).unwrap_or(u32::MAX),
+			}),
+			damaged: false,
+		},
+		None => SaveEntry {
+			kind: SaveKind::Backup,
+			name: format!("backups/{id}"),
+			size: 0,
+			modified_at,
+			backup: Some(BackupInfo {
+				id,
+				reason: None,
+				created_at: None,
+				build_id: None,
+				files: 0,
+			}),
+			damaged: true,
+		},
+	}
+}
+
+impl SavesApi<'_> {
+	/// Lists the card, the other save files and the backups of `game` with size and
+	/// modification time. Read-only metadata: it takes no lock and opens no save file, so it
+	/// also works while the game runs; a backup that is being written may show as damaged
+	/// until its manifest lands (D-20).
+	///
+	/// # Errors
+	/// `RF-LIB-001` when the game is unknown; `RF-IO-*` when `saves/` cannot be read.
+	pub fn list(&self, game: &GameId) -> Result<SavesListing, CoreError> {
+		self.svc.library.get(game)?;
+		let scan = scan_saves(&self.svc.layout.saves_dir(game))?;
+		let mut files = scan.files;
+		files.sort_by(|a, b| (!a.is_card(), &a.name).cmp(&(!b.is_card(), &b.name)));
+		let mut entries: Vec<SaveEntry> = files.into_iter().map(save_entry).collect();
+		let mut backups = scan.backups;
+		backups.sort_by(|a, b| b.0.cmp(&a.0));
+		entries.extend(
+			backups
+				.into_iter()
+				.map(|(id, dir)| backup_entry(game, id, &dir)),
+		);
+		Ok(SavesListing {
+			game_id: game.to_string(),
+			quick_saves: "unavailable",
+			entries,
+			skipped: scan.skipped,
+			truncated: scan.truncated,
+		})
+	}
 }
 
 impl Core {

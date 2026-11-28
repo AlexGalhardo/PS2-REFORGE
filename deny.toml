@@ -34,8 +34,9 @@ exceptions = [
 
 # Unmaintained notices only (`informational = "unmaintained"`, no patched version, no known
 # vulnerability). Each crate is reached only through Slint 1.19.1 under `reforge-app`; no other
-# workspace crate depends on it, and Slint 1.19.1 is the newest stable release. Approval by the
-# owner is pending (EPIC-008 security review, 2026-11-28). Review at every Slint update and
+# workspace crate depends on it, and Slint 1.19.1 is the newest stable release. Approved on
+# 2026-11-28 under the owner's standing instruction to follow the security review's recommendation
+# (EPIC-008). Review at every Slint update and
 # by 2027-05-31 at the latest; drop an entry as soon as `cargo deny` reports it unmatched.
 [advisories]
 ignore = [

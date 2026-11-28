@@ -6,6 +6,114 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-28
+
+### Added
+
+- **core:** Register the RF-PATCH error codes ([8afd3ab](https://github.com/AlexGalhardo/PS2-REFORGE/commit/8afd3ab7f040b551c0f9ddaf5353171802bd699d))
+- **core:** Add the patch limits and the canonical name rule ([b94ee80](https://github.com/AlexGalhardo/PS2-REFORGE/commit/b94ee800fa0506032f14e666423ae6a19c578f48))
+- **core:** Validate patch bytes and text fields ([d30a9fc](https://github.com/AlexGalhardo/PS2-REFORGE/commit/d30a9fc8ce5633424a09fccb48c42c1d8717e15a))
+- **core:** Add the screened bounded patch source reader ([2eb4a55](https://github.com/AlexGalhardo/PS2-REFORGE/commit/2eb4a557072b09d34bac64dc3008b9f6bd2e6885))
+- **core:** Add the patch index model and storage ([867e26a](https://github.com/AlexGalhardo/PS2-REFORGE/commit/867e26a605bbc42870c8b8706675e6a84b69871a))
+- **core:** Store a user patch with collision, limit and lock checks ([0ffb1f7](https://github.com/AlexGalhardo/PS2-REFORGE/commit/0ffb1f730269f016cf4ed8f170bdb8fd05545fa0))
+- **core:** List and show patches with status and directory scan ([b9ef985](https://github.com/AlexGalhardo/PS2-REFORGE/commit/b9ef985f0070ef48168b2960a22d60e290f8cca2))
+- **core:** Enable, disable and remove patches and build the enabled set ([32d8396](https://github.com/AlexGalhardo/PS2-REFORGE/commit/32d839657fc6e0d4ca57f695464285ae3b29e73e))
+- **core:** Export a stored patch to a new file with path screening ([d6f180d](https://github.com/AlexGalhardo/PS2-REFORGE/commit/d6f180d50b1e8cf8f7f6e97eccc13bc34b82b30d))
+- **core:** Add the patch lookup gate, provider interface and candidate storage ([7bbd23c](https://github.com/AlexGalhardo/PS2-REFORGE/commit/7bbd23ca888bf1cd0bd0fff19418ef8c7cd7d179))
+- **cli:** Add the patch operations to the backend ([d48108c](https://github.com/AlexGalhardo/PS2-REFORGE/commit/d48108cd8ba488060e2bae310a09f5c138fa825f))
+- **cli:** Add the patch command group, handlers and goldens ([026e65d](https://github.com/AlexGalhardo/PS2-REFORGE/commit/026e65d21591d88096c5614352cd05cf1d1d9d41))
+- **core:** Freeze the patch contract with docs and a surface test ([027cd81](https://github.com/AlexGalhardo/PS2-REFORGE/commit/027cd81165584ff362cb2ebc1197611558c0e645))
+- **site:** Scaffold the Astro static site with pinned dependencies ([30c305f](https://github.com/AlexGalhardo/PS2-REFORGE/commit/30c305f2d38c48d185cf6e18d3365e81aff25cf1))
+- **site:** Generate CSS variables from design system B tokens ([e328562](https://github.com/AlexGalhardo/PS2-REFORGE/commit/e328562120e39d6539c8a2a4be43a4d2518e8591))
+- **site:** Add the base layout, theme without flash, 404, robots and sitemap ([c2b32fc](https://github.com/AlexGalhardo/PS2-REFORGE/commit/c2b32fc35db5054f638ae9be7b52934e504b9fe6))
+- **site:** Reuse the Stuarty navbar, theme toggle and mobile drawer ([11beb90](https://github.com/AlexGalhardo/PS2-REFORGE/commit/11beb903cd96a869f39775d5ddd1e58f56dc73b2))
+- **site:** Add the landing page ([98b4bc9](https://github.com/AlexGalhardo/PS2-REFORGE/commit/98b4bc981a42b612dcaaeb03f92745691e61c52a))
+- **site:** Add the documentation layout with sidebar, table of contents and pager ([98179d2](https://github.com/AlexGalhardo/PS2-REFORGE/commit/98179d2eafa46761e5b48cc4fe60f2fafc728ad7))
+- **site:** Add the search dialog and its build-time index ([804536d](https://github.com/AlexGalhardo/PS2-REFORGE/commit/804536d7e917fc7a913fef778075d8fc175294c6))
+- **site:** Use the project logo in the navbar ([83456ae](https://github.com/AlexGalhardo/PS2-REFORGE/commit/83456aeb0fcb206d4d2b72646497fa85654503d2))
+- **site:** Use the chip and anvil icon as favicon and touch icon ([443a826](https://github.com/AlexGalhardo/PS2-REFORGE/commit/443a826e120f2bca7b3926e5c9c7f4a4e9570a48))
+- **site:** Redesign the landing page around the forge and the real CLI ([3b771db](https://github.com/AlexGalhardo/PS2-REFORGE/commit/3b771db6e01092ad79436be2092107c181a9f362))
+
+### Changed
+
+- **changelog:** Keep only the linked commits in the released sections ([56db989](https://github.com/AlexGalhardo/PS2-REFORGE/commit/56db98964e071427baf446c3bb7b6a5c86f5812e))
+- **design:** Add the launcher reference study, three design systems and three launcher models ([62f2d07](https://github.com/AlexGalhardo/PS2-REFORGE/commit/62f2d0741f55a2cfffc4a4b5844b170ea24be799))
+- **plans:** Detail EPIC-011 ([978c46a](https://github.com/AlexGalhardo/PS2-REFORGE/commit/978c46a82b072db582e5caeaf7b2014fd9b7f512))
+- **plans:** Revise EPIC-011 after plan review ([449a53c](https://github.com/AlexGalhardo/PS2-REFORGE/commit/449a53ca9adf55a16f567ebf72a8df30add946ca))
+- **plans:** Revise EPIC-011 after the second plan review ([be25106](https://github.com/AlexGalhardo/PS2-REFORGE/commit/be2510647ae42fc3cecdc3dbe9230e705fe1a676))
+- **plans:** Close the NT path bypass in the EPIC-011 plan ([ab42b60](https://github.com/AlexGalhardo/PS2-REFORGE/commit/ab42b6062cfa85f4c9c775eff48d46a948941a0b))
+- **plans:** Restore the EPIC-011 path corpus and refuse stream names ([9e73af3](https://github.com/AlexGalhardo/PS2-REFORGE/commit/9e73af32fbdb7dbc2cee27df1fffbe2c592988fa))
+- **plans:** Integrate the approved EPIC-011 plan ([426a551](https://github.com/AlexGalhardo/PS2-REFORGE/commit/426a551dbcd7643f3b8e4ea44775eafa5033a0c4))
+- Enable overflow checks in the release profile ([dba9d8c](https://github.com/AlexGalhardo/PS2-REFORGE/commit/dba9d8c5d5175cde9627d5841378c8046ccf0724))
+- **disc:** Stop allocating large files for sparse-image tests ([4f9c1bb](https://github.com/AlexGalhardo/PS2-REFORGE/commit/4f9c1bb2798a16b90544c303a61c1addf783f94d))
+- **oracle:** Split the oversized snapshot case and remove its file promptly ([cd22260](https://github.com/AlexGalhardo/PS2-REFORGE/commit/cd222602ecf4bf7e873ac7667fd8fb5f2cd877d7))
+- **plans:** Integrate TD-031 ([b567209](https://github.com/AlexGalhardo/PS2-REFORGE/commit/b567209ef2c2adb8b4d98b80bf979281b071c317))
+- **design:** Add three in-game F1 menu designs and the overlay tokens ([1285ba8](https://github.com/AlexGalhardo/PS2-REFORGE/commit/1285ba88665bdee04e3a28bd24c0dfc72bde91e2))
+- **plans:** Detail EPIC-010 ([56c645e](https://github.com/AlexGalhardo/PS2-REFORGE/commit/56c645e08930073e3a4868de81c71b339ed56a1a))
+- **plans:** Revise EPIC-010 after plan review ([e2bd232](https://github.com/AlexGalhardo/PS2-REFORGE/commit/e2bd23217766c267a4d6e2687b31fe80b504cc56))
+- **plans:** Revise EPIC-010 after the second plan review ([07b26d7](https://github.com/AlexGalhardo/PS2-REFORGE/commit/07b26d79bd25522276ff0adaeee7a6fbe7e1486b))
+- **plans:** Screen raw paths first in the EPIC-010 plan ([a73dfe0](https://github.com/AlexGalhardo/PS2-REFORGE/commit/a73dfe0f0dabeb8b5d17600a6a423194b513d272))
+- **plans:** Bound the EPIC-010 manifest reads and tighten path screening ([39037b9](https://github.com/AlexGalhardo/PS2-REFORGE/commit/39037b992245e236e9fa64eea1b65d0e29cf7077))
+- **plans:** Resolve the last EPIC-010 review notes ([0360df2](https://github.com/AlexGalhardo/PS2-REFORGE/commit/0360df2fafa91ffc192ebc5441531bf34d031e1e))
+- **plans:** Integrate the approved EPIC-010 plan ([03b2994](https://github.com/AlexGalhardo/PS2-REFORGE/commit/03b2994c556a45c5a1ad43431558837758431abc))
+- **plans:** Plan the in-game menu (EPIC-021) ([50f6323](https://github.com/AlexGalhardo/PS2-REFORGE/commit/50f6323fa4724885f1b82302eb7a1f35899846b0))
+- **plans:** Authenticate the overlay channel and fix pacing semantics in EPIC-021 ([38d5afc](https://github.com/AlexGalhardo/PS2-REFORGE/commit/38d5afc95aff30d9d962cfc84ec6f9514019bcc2))
+- **plans:** Bound prefixed overlay lines and the token file in EPIC-021 ([781e90a](https://github.com/AlexGalhardo/PS2-REFORGE/commit/781e90a3f0a9336f299a84957808e4abe056ab54))
+- **design:** Record the owner's choice of the in-game menu layout ([16eadbe](https://github.com/AlexGalhardo/PS2-REFORGE/commit/16eadbe89c8110ac81e1758533309163db8ddc92))
+- **plans:** Build the EPIC-021 menu on the runtime's existing quick menu ([83d5ef0](https://github.com/AlexGalhardo/PS2-REFORGE/commit/83d5ef04bc975fd137327bc2b3ec48ebcf5175d7))
+- Keep the owner's logo prompts out of git ([0f400d3](https://github.com/AlexGalhardo/PS2-REFORGE/commit/0f400d325c4ba65f3aad670a6a22073333196c28))
+- **plans:** Detail EPIC-008 for the chosen launcher design ([f1b6bb7](https://github.com/AlexGalhardo/PS2-REFORGE/commit/f1b6bb7be9518316b57a14c0629c4bacaa6f5d38))
+- **plans:** Resolve the EPIC-008 review and propose ADR-0010 ([adf098b](https://github.com/AlexGalhardo/PS2-REFORGE/commit/adf098bc970b1616b343356ba121d0e7daecb189))
+- **adrs:** Accept ADR-0010 for the Slint application crate ([3da307a](https://github.com/AlexGalhardo/PS2-REFORGE/commit/3da307a33e36d298536a4e3a5d6dfb510f5d74de))
+- **agents:** Let reviewing specialists fix and finalize their findings ([14dff42](https://github.com/AlexGalhardo/PS2-REFORGE/commit/14dff422f58f045c97caf17bd99550c551720b15))
+- **plans:** Detail EPIC-013 ([6b39a37](https://github.com/AlexGalhardo/PS2-REFORGE/commit/6b39a37f6ed6fdd5ec4b7bb38c83dc5ffc39dc1a))
+- **plans:** Review and finalize EPIC-013 ([a16ba33](https://github.com/AlexGalhardo/PS2-REFORGE/commit/a16ba33449b36e128c09e1fcd27f99468dda4af7))
+- **plans:** Detail EPIC-018 ([c0a8dbe](https://github.com/AlexGalhardo/PS2-REFORGE/commit/c0a8dbeb0d24c976dbab9d57cb720bf55f4e7a76))
+- **plans:** Review and finalize EPIC-018 ([d20a111](https://github.com/AlexGalhardo/PS2-REFORGE/commit/d20a1115319b4db3fef19cb7f15d9b4508b1d245))
+- **plans:** Detail EPIC-019 ([6b98680](https://github.com/AlexGalhardo/PS2-REFORGE/commit/6b986803f91dc7d623e9eab6dc89ca424938b9da))
+- **plans:** Review and finalize EPIC-019 ([9c472b5](https://github.com/AlexGalhardo/PS2-REFORGE/commit/9c472b5304bad0f875e05ffd0505a2924eef4289))
+- **plans:** Detail EPIC-012 ([7a81085](https://github.com/AlexGalhardo/PS2-REFORGE/commit/7a810858bc3500d601357d099f8a1803bd3c8974))
+- **plans:** Review and finalize EPIC-012 ([d1f587d](https://github.com/AlexGalhardo/PS2-REFORGE/commit/d1f587d4d7dcf1475994ff1b65add895ad28684f))
+- **plans:** Update the roadmap task blocks for 010, 011 and 020 ([7e1210e](https://github.com/AlexGalhardo/PS2-REFORGE/commit/7e1210e43a1bf55af744e205bfa75d11daea6162))
+- **plans:** Use a synthetic user name in the EPIC-019 redaction corpus ([7029431](https://github.com/AlexGalhardo/PS2-REFORGE/commit/70294318af3a867d463dce7f78c28999fd23a905))
+- **core:** Cover patches with library removal, reports and the bundle ([be68b26](https://github.com/AlexGalhardo/PS2-REFORGE/commit/be68b262dcf5c8ed50e32a274c9b5e9edf2cdeff))
+- **core:** Move the path screening into one shared user_path module ([7887d9a](https://github.com/AlexGalhardo/PS2-REFORGE/commit/7887d9a98c448cc2ad5d04f8034238231959772a))
+- **cli:** Cover the patch exit codes, the lookup gates and output privacy ([1724464](https://github.com/AlexGalhardo/PS2-REFORGE/commit/17244642d70663dbffc1864f018d9917a4fb8ad6))
+- **core:** Add the hostile-input corpus over the patch API ([60efba3](https://github.com/AlexGalhardo/PS2-REFORGE/commit/60efba306a867ee5ecf54989bf82470dd0a9d06b))
+- **plans:** Plan the project website (EPIC-022) ([01d2526](https://github.com/AlexGalhardo/PS2-REFORGE/commit/01d2526508d3f4698ec9a9645c075e8cb6f37bf0))
+- **site:** Add the first documentation pages ([dc90c8f](https://github.com/AlexGalhardo/PS2-REFORGE/commit/dc90c8fd575bdcaab48888fb1a1433d79155b3ac))
+- **site:** Add the GitHub Pages deployment workflow ([f56b4a2](https://github.com/AlexGalhardo/PS2-REFORGE/commit/f56b4a208837f1ada2269fcba95a936bc49cea35))
+- **site:** Check pull requests and verify the built output and links ([f43904e](https://github.com/AlexGalhardo/PS2-REFORGE/commit/f43904ecdb923db4d93b7ca8355ee3c18da777d5))
+- **plans:** Record the Lighthouse results of the first site delivery ([44241fb](https://github.com/AlexGalhardo/PS2-REFORGE/commit/44241fb70694d533c9f8587b6933ab39fd0264d0))
+- Point repository links at AlexGalhardo/PS2-REFORGE ([5ee058c](https://github.com/AlexGalhardo/PS2-REFORGE/commit/5ee058c05160b2a6b14e35a2aabfd76e6c49c917))
+- Rewrite the README in English with logo, badges and alert blocks ([9471ba0](https://github.com/AlexGalhardo/PS2-REFORGE/commit/9471ba0bd1eae0d77b563294ad89fa98b63c87c5))
+- **plans:** Record the logo, favicon and base-path note in EPIC-022 ([5e5e994](https://github.com/AlexGalhardo/PS2-REFORGE/commit/5e5e9943e099f1aefe329b37aa57830da2635270))
+- **app:** Prepare the repository for the reforge-app crate ([1d43e48](https://github.com/AlexGalhardo/PS2-REFORGE/commit/1d43e489074ca197c8f014feedc2738ed6fccfe6))
+- **readme:** Trim the README and add the project footer sections ([0b32d32](https://github.com/AlexGalhardo/PS2-REFORGE/commit/0b32d3209cd79c259bc70934ec34bc84e1bf0925))
+- **plans:** Detail EPIC-016 from the fork build findings ([c2187bc](https://github.com/AlexGalhardo/PS2-REFORGE/commit/c2187bc08c175a5482271727af51133a42879def))
+- **plans:** Review and finalize EPIC-016 ([595e44d](https://github.com/AlexGalhardo/PS2-REFORGE/commit/595e44d4f2654477f5b05a9a192c287bd138ffdb))
+- Adopt the Rust 1.100 rustfmt and clippy suggestions ([6357229](https://github.com/AlexGalhardo/PS2-REFORGE/commit/6357229db3e0b818f7638273ce66ab427862e3c0))
+- **toolchain:** Update Rust to 1.100.1 ([ee09a08](https://github.com/AlexGalhardo/PS2-REFORGE/commit/ee09a087f9cb6f0317123db8b8bf11fac606b0f0))
+- **plans:** Detail EPIC-017 ([293fda7](https://github.com/AlexGalhardo/PS2-REFORGE/commit/293fda7ba1e150d07cf65feec6508fba27f73199))
+- **plans:** Review and finalize EPIC-017 ([17ada16](https://github.com/AlexGalhardo/PS2-REFORGE/commit/17ada164056a52fa8b14f628c882858b9ee925f1))
+- **plans:** Detail EPIC-015 ([3c8e57a](https://github.com/AlexGalhardo/PS2-REFORGE/commit/3c8e57ad2fa1854bc3eb127d81766bd978a6d633))
+- **plans:** Review and finalize EPIC-015 ([21cb38f](https://github.com/AlexGalhardo/PS2-REFORGE/commit/21cb38f1f3e165799e8b1d37fc7bd4f3d5e190ca))
+- **oracle:** Name the current RFSNAP2 snapshot format in the crate docs ([9bd1ad3](https://github.com/AlexGalhardo/PS2-REFORGE/commit/9bd1ad350d6ae0b7b53e8a33cd847217b0070ca5))
+- **plans:** Detail EPIC-020 ([db1eebd](https://github.com/AlexGalhardo/PS2-REFORGE/commit/db1eebdf4d207d0cd7315e10f5bda69d44871d6c))
+- **plans:** Review and finalize EPIC-020 ([f9477e0](https://github.com/AlexGalhardo/PS2-REFORGE/commit/f9477e001fb7da9fcc7a13486faf1497a342ca3d))
+- **plans:** Point EPIC-019 at the public path-screening entry point ([82cd527](https://github.com/AlexGalhardo/PS2-REFORGE/commit/82cd527ea0c1cd639a3680e11731dadadb154c64))
+
+### Fixed
+
+- **core:** Review and finalize EPIC-011 ([749c790](https://github.com/AlexGalhardo/PS2-REFORGE/commit/749c790ac8765d198c6226d12b4c82fc51b16ccc))
+- **site:** Typecheck the check scripts and derive allowed hosts and og:url from the site config ([05ac996](https://github.com/AlexGalhardo/PS2-REFORGE/commit/05ac996cc4bc671ed13086b1f94f07cb1ef35403))
+- **site:** Stop preloading the hidden logo and typecheck scripts in CI ([953e820](https://github.com/AlexGalhardo/PS2-REFORGE/commit/953e820c8e8f828794f33e75e4a7ef99829a8f86))
+- **site:** Serve the site under /PS2-REFORGE, the repository name ([942588f](https://github.com/AlexGalhardo/PS2-REFORGE/commit/942588f2616101f2ccc417208cdbd7d7932f1015))
+- **site:** Center the footer ([c6e6971](https://github.com/AlexGalhardo/PS2-REFORGE/commit/c6e6971d5c9b7a2ab51ab9698fedcabc4b9f3a34))
+- **site:** Harden landing accessibility and drop the nested sketch card ([6232a4e](https://github.com/AlexGalhardo/PS2-REFORGE/commit/6232a4edac7fb3f341575037e64f7c6fd29f3947))
+- **site:** Show the footer only on the landing page ([1a726c8](https://github.com/AlexGalhardo/PS2-REFORGE/commit/1a726c830715cd45683bcbb4838abdcf2b67f7e8))
+- **core:** Build and test cleanly on Linux ([a449e15](https://github.com/AlexGalhardo/PS2-REFORGE/commit/a449e153cd846dda0b698cf5f00c3a41d257dcfb))
+
 ## [0.3.0] - 2026-11-28
 
 ### Added
@@ -352,7 +460,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **engine:** Refuse a helper tool with no trusted location ([30dac87](https://github.com/AlexGalhardo/ps2-reforge/commit/30dac8714aac47f46be38b07d55efd7dbf593b41))
 - **engine:** Keep the error when the kill utility cannot be located ([38564c4](https://github.com/AlexGalhardo/ps2-reforge/commit/38564c4e44e7ffde19833b2d53eeb02c03707c9a))
 
-[Unreleased]: https://github.com/AlexGalhardo/ps2-reforge/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/AlexGalhardo/PS2-REFORGE/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/AlexGalhardo/PS2-REFORGE/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/AlexGalhardo/ps2-reforge/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/AlexGalhardo/ps2-reforge/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/AlexGalhardo/ps2-reforge/releases/tag/v0.1.0

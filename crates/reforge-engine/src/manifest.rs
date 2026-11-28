@@ -470,15 +470,60 @@ mod tests {
 		assert!(is_dir_or_refuse(kind(dir.path()), Path::new("d")).unwrap());
 	}
 
-	/// Creates a symlink, or returns false when the platform or the privileges forbid it.
-	fn try_symlink(target: &Path, link: &Path) -> bool {
+	/// Outcome of a link attempt: `Err` carries the reason the link could not be made.
+	type LinkResult = Result<(), String>;
+
+	/// Decides what a test does when it cannot make a link: skip with a printed reason, or
+	/// fail when running under CI (where a skipped link test would hide a regression).
+	fn link_skip_is_allowed(ci: bool) -> bool {
+		!ci
+	}
+
+	/// Prints why a link test is skipped and returns false; panics under `CI`.
+	fn link_made_or_skip(result: LinkResult) -> bool {
+		match result {
+			Ok(()) => true,
+			Err(why) => {
+				eprintln!("skipped: cannot create a link here: {why}");
+				assert!(
+					link_skip_is_allowed(std::env::var_os("CI").is_some()),
+					"link test cannot run under CI: {why}"
+				);
+				false
+			}
+		}
+	}
+
+	/// Creates a symlink; `Err` holds the reason when the platform or privileges forbid it.
+	fn try_symlink(target: &Path, link: &Path) -> LinkResult {
 		#[cfg(windows)]
 		let made = std::os::windows::fs::symlink_file(target, link);
 		#[cfg(unix)]
 		let made = std::os::unix::fs::symlink(target, link);
 		#[cfg(not(any(windows, unix)))]
 		let made: std::io::Result<()> = Err(std::io::Error::other("no symlinks"));
-		made.is_ok()
+		made.map_err(|e| format!("symlink failed: {e}"))
+	}
+
+	/// `cmd` reinterprets these in a command line, so a path holding one is not passed on.
+	fn cmd_metacharacter(path: &Path) -> Option<char> {
+		path.to_string_lossy()
+			.chars()
+			.find(|c| "&|^%<>()\"".contains(*c))
+	}
+
+	/// Absolute `cmd.exe` of the Windows system directory (never a search-path lookup).
+	fn system_cmd_exe(system_root: Option<std::ffi::OsString>) -> Result<PathBuf, String> {
+		let root = system_root
+			.map(PathBuf::from)
+			.filter(|p| p.is_absolute())
+			.ok_or_else(|| "SystemRoot and windir are not absolute paths".to_owned())?;
+		let cmd = root.join("System32").join("cmd.exe");
+		if cmd.is_file() {
+			Ok(cmd)
+		} else {
+			Err(format!("{} is not present", cmd.display()))
+		}
 	}
 
 	#[test]
@@ -490,28 +535,69 @@ mod tests {
 	}
 
 	/// Creates a directory link: a junction on Windows (needs no privilege), a symlink
-	/// elsewhere. Returns false when it cannot be made.
-	fn try_dir_link(target: &Path, link: &Path) -> bool {
+	/// elsewhere. `Err` holds the reason when it cannot be made.
+	fn try_dir_link(target: &Path, link: &Path) -> LinkResult {
 		#[cfg(windows)]
 		{
-			std::process::Command::new("cmd")
+			for p in [target, link] {
+				if let Some(c) = cmd_metacharacter(p) {
+					return Err(format!("a path holds the cmd metacharacter {c:?}"));
+				}
+			}
+			let root = std::env::var_os("SystemRoot").or_else(|| std::env::var_os("windir"));
+			let cmd = system_cmd_exe(root)?;
+			let status = std::process::Command::new(cmd)
 				.args(["/C", "mklink", "/J"])
 				.arg(link)
 				.arg(target)
 				.stdout(std::process::Stdio::null())
 				.stderr(std::process::Stdio::null())
 				.status()
-				.is_ok_and(|s| s.success())
+				.map_err(|e| format!("cmd.exe did not start: {e}"))?;
+			if status.success() {
+				Ok(())
+			} else {
+				Err(format!("mklink /J exited with {:?}", status.code()))
+			}
 		}
 		#[cfg(unix)]
 		{
-			std::os::unix::fs::symlink(target, link).is_ok()
+			std::os::unix::fs::symlink(target, link).map_err(|e| format!("symlink failed: {e}"))
 		}
 		#[cfg(not(any(windows, unix)))]
 		{
 			let _ = (target, link);
-			false
+			Err("no directory links on this platform".to_owned())
 		}
+	}
+
+	#[test]
+	fn cmd_metacharacters_in_a_path_are_detected() {
+		for bad in [
+			"a&b", "a|b", "a^b", "a%b", "a<b", "a>b", "a(b", "a)b", "a\"b",
+		] {
+			assert!(cmd_metacharacter(Path::new(bad)).is_some(), "{bad}");
+		}
+		assert!(cmd_metacharacter(Path::new(r"C:\Users\a b\x-1_2.tmp")).is_none());
+	}
+
+	#[test]
+	fn cmd_is_taken_from_the_system_directory_only() {
+		assert!(system_cmd_exe(None).is_err());
+		assert!(system_cmd_exe(Some("relative".into())).is_err());
+		let dir = tempfile::tempdir().unwrap();
+		assert!(system_cmd_exe(Some(dir.path().as_os_str().to_owned())).is_err());
+		fs::create_dir_all(dir.path().join("System32")).unwrap();
+		fs::write(dir.path().join("System32").join("cmd.exe"), b"").unwrap();
+		let cmd = system_cmd_exe(Some(dir.path().as_os_str().to_owned())).unwrap();
+		assert!(cmd.is_absolute() && cmd.ends_with("cmd.exe"));
+	}
+
+	#[test]
+	fn a_link_that_cannot_be_made_fails_under_ci_and_skips_elsewhere() {
+		assert!(link_skip_is_allowed(false));
+		assert!(!link_skip_is_allowed(true));
+		assert!(link_made_or_skip(Ok(())));
 	}
 
 	#[test]
@@ -521,7 +607,7 @@ mod tests {
 		fs::create_dir_all(&outside).unwrap();
 		let src = dir.path().join("src");
 		fs::create_dir_all(src.join("sub")).unwrap();
-		if !try_dir_link(&outside, &src.join("sub").join("jlink")) {
+		if !link_made_or_skip(try_dir_link(&outside, &src.join("sub").join("jlink"))) {
 			return;
 		}
 		let dst = dir.path().join("dst");
@@ -539,9 +625,7 @@ mod tests {
 		fs::write(&secret, b"outside").unwrap();
 		let src = dir.path().join("src");
 		fs::create_dir_all(&src).unwrap();
-		if !try_symlink(&secret, &src.join("link")) {
-			// Creating a symlink needs a privilege here; the classification test above
-			// covers the decision itself.
+		if !link_made_or_skip(try_symlink(&secret, &src.join("link"))) {
 			return;
 		}
 		let dst = dir.path().join("dst");

@@ -54,10 +54,10 @@ pub use reforge_analysis as analysis;
 pub use reforge_disc::{GameId, GameIdError, SystemCnf, SystemCnfError};
 pub use reforge_engine as engine;
 pub use report::{
-	AnalysisSummary, BuildSummary, CompatReport, DiscInfo, Environment, EvidenceKind, EvidenceRead,
-	EvidenceRecord, EvidenceStore, FirstFailing, FrameTime, KnownIssue, LevelRecord,
-	MAX_EVIDENCE_LINE, MAX_EVIDENCE_RECORDS, Method, NewEvidence, REPORT_SCHEMA_VERSION,
-	RunSummary,
+	AnalysisFacts, AnalysisSummary, BuildSummary, CompatReport, DiscInfo, Environment,
+	EvidenceKind, EvidenceRead, EvidenceRecord, EvidenceStore, FirstFailing, FrameTime, KnownIssue,
+	LevelEvaluation, LevelRecord, MAX_EVIDENCE_LINE, MAX_EVIDENCE_RECORDS, Method, NewEvidence,
+	REPORT_SCHEMA_VERSION, ReportInput, RunSummary, evaluate_levels,
 };
 pub use scheduler::{JobCtx, JobHandle, JobResult, Scheduler};
 pub use schema::{Extra, Migration, SchemaPolicy, read_version, read_versioned, write_versioned};

@@ -3,11 +3,6 @@
 //! Each function either grants the level with its record or gives the reason it is not
 //! granted. Nothing here reads a file; the job gathers the inputs.
 
-#![cfg_attr(
-	not(test),
-	expect(dead_code, reason = "used by the cumulative evaluator in TASK-094")
-)]
-
 use serde_json::json;
 
 use super::types::{AnalysisSummary, LevelRecord, Method};

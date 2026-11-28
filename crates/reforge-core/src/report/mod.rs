@@ -6,14 +6,17 @@
 //! metadata only (SDD-040 section 10).
 
 mod attest;
+mod cumulative;
 mod evidence;
 mod levels;
 mod types;
 
+pub use cumulative::{LevelEvaluation, ReportInput, evaluate_levels};
 pub use evidence::{
 	EvidenceKind, EvidenceRead, EvidenceRecord, EvidenceStore, MAX_EVIDENCE_LINE,
 	MAX_EVIDENCE_RECORDS, NewEvidence,
 };
+pub use levels::AnalysisFacts;
 pub use types::{
 	AnalysisSummary, BuildSummary, CompatReport, DiscInfo, Environment, FirstFailing, FrameTime,
 	KnownIssue, LevelRecord, Method, REPORT_SCHEMA_VERSION, RunSummary,

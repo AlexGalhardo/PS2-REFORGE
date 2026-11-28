@@ -53,6 +53,7 @@
 | Disc image | SHA-256 of the image file | Streaming hash over the file as stored. Format `iso` or `chd`. For CHD the hash is of the `.chd` file, not of the decompressed data |
 | Engine | `EngineRef` | `{ kind, commit, toolchain_manifest_sha256 }`. `kind` is `native-recomp` for the first engine. `commit` is the full 40-character commit of the project's fork. `toolchain_manifest_sha256` is the SHA-256 of the toolchain manifest that lists every pinned archive and its hash |
 | Build | `BuildId` | `bld-<yyyymmddThhmmssZ>-<8 hex>`; the timestamp is UTC at build start, the hex is the first 8 characters of the engine commit. Example `bld-20261128T140307Z-a1b2c3d4`. One directory per build under `builds/<GameId>/` |
+| Backup | `BackupId` | `YYYYMMDDTHHMMSSZ`, the UTC creation time, with an optional suffix `-N` (`N` from 2 to 999) when the same second was taken; ordered by time and then by `N` as a number. Names the directory `games/<GameId>/saves/backups/<BackupId>/` |
 | Job | `JobId` | `job-<ULID>` (26-character Crockford base32, time-sortable). Kinds: `identify`, `analyze`, `engine-prepare`, `build`, `run`, `report`, `scan` |
 | Requirement | `FR-<AREA>-NNN`, `NFR-<AREA>-NNN` | Areas: VISION, LIB, IMPORT, RECOMP, RUN, COMPAT, SET, SAVE, INPUT, MOD, CHEAT, PLUGIN, GH, CLI, MCP, DIST, UPD, A11Y, PERF, SEC, PRIV, COMM. Numbers are never reused |
 | Architecture decision record | `ADR-NNNN` | Four digits, file `docs/adrs/NNNN-<slug>.md` |
@@ -216,7 +217,7 @@ The desktop application `reforge-app` (EPIC-008) takes no subcommand and accepts
 | `reforge library add <image>` | Identify and add a game; copy nothing, store the image path | `identify` | The library entry |
 | `reforge library list` | List games with state and compatibility level | none | Array of entries |
 | `reforge library show <GameId>` | Show one entry with the latest build and report | none | Entry plus summaries |
-| `reforge library remove <GameId>` | Remove the game from the library. Never touches the disc image. Asks for confirmation unless `--json` or `--quiet` is given together with an explicit `--yes` | none | `{ "removed": "<GameId>" }` |
+| `reforge library remove <GameId> [--everything]` | Remove the game from the library. Never touches the disc image. Asks for confirmation unless `--json` or `--quiet` is given together with an explicit `--yes`. Saves are kept; with `--everything` it also deletes the game's saves, patches, mods, settings and reports (needs `--yes`) | none | `{ "removed": "<GameId>", "everything": <bool> }` |
 | `reforge library scan` | Scan the directories listed in `paths.library_dirs` (not recursive) and add the disc images found; never writes into those directories | `scan` | `{ added: [{ game_id, file }], skipped: [{ file, reason, code }], missing_directories: [string], link_directories: [string], truncated: boolean, counts: { directories, examined, added, skipped, not_examined } }` |
 | `reforge engine status` | Show the pinned engine, whether it is present, and toolchain state | none | `{ engine_ref, prepared, toolchain_ok }` |
 | `reforge engine prepare` | Download and verify the pinned snapshot and toolchain, unpack inside `engine/<commit>/` | `engine-prepare` | `{ engine_ref, prepared }` |
@@ -236,16 +237,22 @@ The desktop application `reforge-app` (EPIC-008) takes no subcommand and accepts
 | `reforge patch disable <GameId> <name>` | Disable a patch for the game | none | The patch object |
 | `reforge patch remove <GameId> <name> --yes` | Delete a stored patch and its record | none | `{ game_id, removed }` |
 | `reforge patch export <GameId> <name> <destination>` | Copy the stored patch to a new file; never overwrites | none | `{ game_id, name, bytes }` |
+| `reforge saves list <GameId>` | List the card, other save files and backups with size and modification time | none | `{ game_id, quick_saves, entries, skipped, truncated }` |
+| `reforge saves backup <GameId>` | Back up every save file now | none | `{ backup_id, reason, created_at, files, pruned }` |
+| `reforge saves export <GameId> <name> <destination> [--overwrite]` | Copy one save file out to a path the user chose | none | `{ name, destination, size, sha256 }` |
+| `reforge saves import <GameId> <source>` | Replace the card with a file the user chose, after backing up the current files | none | `{ name, size, sha256, previous_backup, pruned }` |
+| `reforge saves restore <GameId> <BackupId> --yes` | Restore a backup over the current files, after backing up the current files; files not in the backup are kept | none | `{ backup_id, restored, kept, previous_backup, pruned }` |
+| `reforge saves delete <GameId> <name> --yes` | Delete one save file (backed up first) or one backup (`backups/<BackupId>`) | none | `{ deleted, backup }` |
 | `reforge patch lookup <GameId> --yes` | Ask the configured patch provider for candidates; needs the global opt-in, the explicit per-game opt-in and a network | none | `{ game_id, stored, rejected }` |
 
-Additional flags are limited to those in the table (`--build`, `--game`, `--yes`, `--description`, `--author`). The `--yes` help text is per command: for `patch remove` "confirm deleting the stored patch"; for `patch lookup` "confirm sending the game serial and executable CRC to the provider named in the disclosure". A new command or flag is added to this table before it is implemented.
+Additional flags are limited to those in the table (`--build`, `--game`, `--yes`, `--description`, `--author`, `--overwrite`, `--everything`). `--overwrite` is valid only for `saves export` and `--everything` only for `library remove`; `--yes` also confirms `saves restore` ("confirm the restore; the current files are backed up first") and `saves delete` ("confirm deleting the save file or backup; a save file is backed up first"). The `--yes` help text is per command: for `patch remove` "confirm deleting the stored patch"; for `patch lookup` "confirm sending the game serial and executable CRC to the provider named in the disclosure". A new command or flag is added to this table before it is implemented.
 
 ### 6.3 Exit codes
 
 | Code | Meaning | Typical error codes |
 | --- | --- | --- |
 | 0 | Success | |
-| 1 | Unspecified failure | `RF-LIB-*` not listed below, `RF-PATCH-*` |
+| 1 | Unspecified failure | `RF-LIB-*` not listed below, `RF-PATCH-*`, `RF-SAVE-*` |
 | 2 | Usage error (bad flag, missing argument, invalid configuration value) | `RF-CFG-001`, `RF-CFG-002`, `RF-CFG-004` |
 | 10 | Invalid or unreadable image (also a malformed boot executable) | `RF-DISC-001`, `RF-DISC-004`, `RF-DISC-005`, `RF-DISC-007`, `RF-ELF-*`, `RF-LIB-008` |
 | 11 | Unsupported image format | `RF-DISC-002` |
@@ -399,6 +406,8 @@ File `config.toml` in the data directory (global) and `games/<GameId>/settings.t
 | `run.fullscreen` | boolean | `false` | global and per game | Start the game full screen. The engine contract defines no option for this key yet; `config list` marks it `not applied` and the value is not passed to the engine |
 | `ui.language` | string (BCP 47 tag) | `"en"` | global | Interface language |
 | `ui.theme` | enum `system`, `light`, `dark`, `high-contrast` | `"system"` | global | Interface theme |
+| `saves.backup_retention` | integer, 1 to 100 | `5` | global and per game | Number of save backups kept per game; older ones are deleted after a new backup |
+| `saves.auto_backup` | boolean | `true` | global and per game | Back up the card before the first launch after the build changes |
 
 `reforge config unset` removes a stored value; the `scan` of `paths.library_dirs` runs only on an explicit `reforge library scan` or from the GUI, never as a side effect of another command.
 
@@ -436,6 +445,7 @@ Offline rule: `--offline` or `REFORGE_OFFLINE` wins over `network.allow_toolchai
 | `build-manifest.json` | 1 |
 | `compat-report.json` | 1 |
 | `patches/index.json` | 1 |
+| `backup-manifest.json` | 1 |
 | Event envelope | 1 |
 | `config.toml` / `settings.toml` | not versioned; unknown keys rejected, new keys have defaults |
 
@@ -462,6 +472,7 @@ games/<GameId>/identity.json      what `identify` found
 games/<GameId>/analysis.json      what `analyze` found (metadata only)
 games/<GameId>/settings.toml      per-game settings
 games/<GameId>/saves/             memory cards and quick saves
+games/<GameId>/saves/backups/<BackupId>/  copied save files and backup-manifest.json
 games/<GameId>/patches/           user-supplied patch files
 games/<GameId>/patches/index.json patch records of the game (schema_version)
 games/<GameId>/mods/              user-supplied mods
@@ -605,6 +616,20 @@ Entry fields:
 | `patches[].disc_version` | string or null | `disc_version` of the game's `identity.json` at add time |
 | `patches[].declared_crc` | string or null | Eight hexadecimal digits taken from a `_<crc>` suffix of the file name, informational only |
 
+### 11.9 `backup-manifest.json`
+
+Written last into `games/<GameId>/saves/backups/<BackupId>/`; a backup directory without a valid manifest is incomplete. It holds no path and no content.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `schema_version` | integer | 1 |
+| `backup_id` | string | The `BackupId`, equal to the directory name |
+| `created_at` | string | RFC 3339 UTC |
+| `reason` | string | `manual`, `pre-import`, `pre-restore`, `pre-delete` or `pre-run` |
+| `game_id` | string | The `GameId` |
+| `build_id` | string or null | The `BuildId` for reason `pre-run`, otherwise `null` |
+| `files` | array | `{ name, size, sha256 }` per file: a plain file name, its size in bytes and its lower-case hexadecimal SHA-256; at most 64 files of 64 MiB, 256 MiB in total |
+
 ## 12. Process and trust rules referenced by the contracts
 
 - The user's disc image is opened read-only and never modified, renamed or moved.
@@ -716,6 +741,8 @@ pub struct JobHandle<T> { pub fn id(&self) -> &JobId; pub fn cancel(&self); pub 
 pub enum GameRef { Id(GameId), Path(PathBuf) }
 pub struct LibraryEntry { /* fields of section 11.7 */ }
 ```
+
+`Core::saves() -> SavesApi` lists, backs up, exports, imports, restores and deletes the save files and backups of a game (`list`, `backup`, `export`, `import`, `restore`, `delete`, `check_card`).
 
 `reforge-core` owns the state machines (sections 3.2 and 3.3), the storage layout and the atomic writes, the per-game job lock and the compatibility level logic. Saves, patch, mod and cheat management are added here by later epics and are not part of the foundation interface. The CLI and the GUI call only these functions; neither contains business logic.
 

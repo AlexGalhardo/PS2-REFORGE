@@ -152,6 +152,8 @@ export global ActiveDevice {
 	in property <string> name;
 	in property <string> note;
 	in property <[Prompt]> prompts;
+	// True while the controller sends a key on behalf of a pad.
+	in property <bool> from-pad;
 	// Raised for every key that reaches the window; the controller ignores the synthetic keys
 	// it sent for a pad.
 	callback key-used();

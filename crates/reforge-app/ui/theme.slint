@@ -15,4 +15,9 @@ export global Focus {
 	in-out property <int> changes;
 	// False while the window is not the active window (a focused item reports the change).
 	in-out property <bool> window-active: true;
+	// Where the item that took the focus last is, in window coordinates, so a scrolling screen
+	// can bring it into view.
+	in-out property <length> focus-x;
+	in-out property <length> focus-y;
+	in-out property <length> focus-height;
 }

@@ -37,13 +37,22 @@ pub fn rig(games: u32) -> Rig {
 impl Rig {
 	/// Waits until the polling thread took every pushed event, then applies them.
 	pub fn deliver(&self) {
-		let deadline = Instant::now() + Duration::from_secs(5);
+		// The deadline only ends a test that would otherwise hang; the waits are on conditions.
+		let deadline = Instant::now() + Duration::from_secs(30);
 		while self.pad.pending() > 0 && Instant::now() < deadline {
-			std::thread::sleep(Duration::from_millis(5));
+			std::thread::sleep(Duration::from_millis(2));
 		}
 		assert_eq!(self.pad.pending(), 0, "the polling thread took the events");
-		// One more poll interval so the queue holds them, then apply.
-		std::thread::sleep(Duration::from_millis(30));
+		// The poll that took them may still be pushing them into the queue; every poll that
+		// finishes after this point has them in. One finished poll is therefore enough.
+		let seen = self.app.ctl.pad_polls();
+		while self.app.ctl.pad_polls() <= seen && Instant::now() < deadline {
+			std::thread::sleep(Duration::from_millis(2));
+		}
+		assert!(
+			self.app.ctl.pad_polls() > seen,
+			"a poll finished after the events"
+		);
 		self.app.settle();
 		self.app.settle();
 	}

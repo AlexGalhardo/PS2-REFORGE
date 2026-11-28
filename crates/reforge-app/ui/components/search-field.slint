@@ -1,4 +1,4 @@
-import { Palette, Metrics, Type, Focus } from "../theme.slint";
+import { Palette, Metrics, Type, Focus, Motion } from "../theme.slint";
 import { FocusRing } from "focus-ring.slint";
 
 export component SearchField inherits Rectangle {
@@ -18,6 +18,19 @@ export component SearchField inherits Rectangle {
 		input.focus();
 	}
 	out property <bool> has-focus: input.has-focus;
+	// A text input cannot report why it lost the focus. When it loses it and no other item has
+	// taken it one tick later (the one that took it names itself in `Focus.current`), the window
+	// went to the background: the pad must not act (EPIC-013 D-6).
+	lost-check := Timer {
+		running: false;
+		interval: Motion.duration-instant;
+		triggered => {
+			self.running = false;
+			if (Focus.current == root.placeholder && !input.has-focus) {
+				Focus.window-active = false;
+			}
+		}
+	}
 	height: Metrics.size-control-height;
 	background: root.enabled ? Palette.surface-default : Palette.surface-sunken;
 	border-radius: Metrics.radius-md;
@@ -55,7 +68,14 @@ export component SearchField inherits Rectangle {
 				changed has-focus => {
 					if (self.has-focus) {
 						Focus.current = root.placeholder;
+						// A focused item means the window is the active one.
+						Focus.window-active = true;
+						Focus.focus-x = root.absolute-position.x;
+						Focus.focus-y = root.absolute-position.y;
+						Focus.focus-height = root.height;
 						Focus.changes += 1;
+					} else {
+						lost-check.running = true;
 					}
 				}
 				key-pressed(event) => {

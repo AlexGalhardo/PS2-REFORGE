@@ -81,6 +81,11 @@ export component Toggle inherits Rectangle {
 		changed has-focus => {
 			if (self.has-focus) {
 				Focus.current = root.text;
+				// A focused item means the window is the active one.
+				Focus.window-active = true;
+				Focus.focus-x = root.absolute-position.x;
+				Focus.focus-y = root.absolute-position.y;
+				Focus.focus-height = root.height;
 				Focus.changes += 1;
 			}
 		}

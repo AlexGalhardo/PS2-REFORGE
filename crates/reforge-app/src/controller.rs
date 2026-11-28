@@ -346,6 +346,16 @@ impl Controller {
 			.is_some_and(|p| p.thread.is_running())
 	}
 
+	/// How many polls of the pad have finished (see `PadThread::polls`).
+	#[must_use]
+	pub fn pad_polls(&self) -> usize {
+		self.inner
+			.pad
+			.borrow()
+			.as_ref()
+			.map_or(0, |p| p.thread.polls())
+	}
+
 	/// A flag that turns false when the pad thread has ended.
 	#[must_use]
 	pub fn pad_alive_flag(&self) -> Option<std::sync::Arc<std::sync::atomic::AtomicBool>> {
@@ -441,7 +451,11 @@ impl Inner {
 			match output {
 				PadOutput::Action(action) => {
 					self.synthetic.set(true);
-					self.with_window(|w| dispatch_action(w.window(), action));
+					self.with_window(|w| {
+						w.global::<ActiveDevice>().set_from_pad(true);
+						dispatch_action(w.window(), action);
+						w.global::<ActiveDevice>().set_from_pad(false);
+					});
 					self.synthetic.set(false);
 				}
 				PadOutput::Used(id) => {
@@ -541,6 +555,9 @@ impl Inner {
 		if self.synthetic.get() {
 			return;
 		}
+		// The operating system delivers keys to the active window only: a real key heals a
+		// "window inactive" guess that a text field could not confirm.
+		self.with_window(|w| w.global::<Focus>().set_window_active(true));
 		let changed = self.device.borrow().last() != DeviceKind::Keyboard;
 		self.device.borrow_mut().key_used();
 		if changed {

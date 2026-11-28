@@ -73,6 +73,11 @@ export component AppWindow inherits Window {
 			Ui.focus-tray += 1;
 		}
 	}
+	function open-search() {
+		Ui.navigate(Route.library);
+		Ui.region = 1;
+		Ui.focus-toolbar += 1;
+	}
 	function section-index() -> int {
 		Ui.route == Route.jobs ? 1 : Ui.route == Route.engine ? 2 : Ui.route == Route.settings ? 3 : 0
 	}
@@ -92,6 +97,19 @@ export component AppWindow inherits Window {
 		focus-on-click: false;
 		capture-key-pressed(event) => {
 			ActiveDevice.key-used();
+			// A pad has no characters: its Search and Grid-or-list actions arrive as "/" and "g".
+			// They are taken here, before a focused text field can type them (a keyboard's own
+			// "/" and "g" still reach the field).
+			if (ActiveDevice.from-pad && (event.text == "/" || event.text == "g")) {
+				if (!Ui.modal-open) {
+					if (event.text == "/") {
+						root.open-search();
+					} else if (Ui.route == Route.library) {
+						Ui.view-toggled();
+					}
+				}
+				return accept;
+			}
 			return reject;
 		}
 		key-pressed(event) => {
@@ -115,9 +133,7 @@ export component AppWindow inherits Window {
 			} else if (event.modifiers.control && (event.text == Key.Backtab || (event.text == Key.Tab && event.modifiers.shift))) {
 				root.go-section(root.section-index() - 1);
 			} else if (event.text == "/" || (event.modifiers.control && event.text == "f")) {
-				Ui.navigate(Route.library);
-				Ui.region = 1;
-				Ui.focus-toolbar += 1;
+				root.open-search();
 			} else if (event.text == "g" && Ui.route == Route.library) {
 				Ui.view-toggled();
 			} else if (event.text == Key.F5 && Ui.route == Route.detail && Ui.can-build) {

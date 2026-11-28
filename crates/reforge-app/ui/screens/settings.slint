@@ -13,6 +13,25 @@ export component SettingsScreen inherits Rectangle {
 	property <int> content-request: Ui.focus-content;
 	property <bool> modal: Ui.modal-open;
 	in-out property <length> scroll-y;
+	// The control that took the focus must stay on screen: Tab, the arrows and the pad move the
+	// focus without scrolling, so the screen scrolls to it.
+	property <int> focus-seen: Focus.changes;
+	changed focus-seen => {
+		root.reveal-focus();
+	}
+	function reveal-focus() {
+		// The sidebar and the tray are outside this screen.
+		if (Focus.focus-x < root.absolute-position.x) {
+			return;
+		}
+		let top = Focus.focus-y - root.absolute-position.y;
+		let bottom = top + Focus.focus-height;
+		if (top < Metrics.space-0) {
+			root.scroll-y = min(Metrics.space-0, root.scroll-y - top + Metrics.space-4);
+		} else if (bottom > root.height) {
+			root.scroll-y = root.scroll-y - (bottom - root.height) - Metrics.space-4;
+		}
+	}
 	changed content-request => {
 		root.focus-initial();
 	}
@@ -33,6 +52,9 @@ export component SettingsScreen inherits Rectangle {
 		changed has-focus => {
 			if (self.has-focus) {
 				Focus.current = @tr("Settings");
+				// A focused item means the window is the active one.
+				Focus.window-active = true;
+				Focus.focus-x = Metrics.space-0;
 				Focus.changes += 1;
 			}
 		}

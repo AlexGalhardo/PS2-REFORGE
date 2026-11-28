@@ -238,6 +238,8 @@ export component LibraryScreen inherits Rectangle {
 				changed has-focus => {
 					if (self.has-focus) {
 						Focus.current = @tr("Game library");
+						// A focused item means the window is the active one.
+						Focus.window-active = true;
 						Focus.changes += 1;
 					}
 				}

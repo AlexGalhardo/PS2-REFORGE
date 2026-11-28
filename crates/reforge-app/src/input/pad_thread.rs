@@ -52,6 +52,8 @@ impl EventQueue {
 pub struct PadThread {
 	stop: Arc<AtomicBool>,
 	alive: Arc<AtomicBool>,
+	/// Completed polls: the events of a poll are in the queue before this grows.
+	polls: Arc<AtomicUsize>,
 	queue: Arc<EventQueue>,
 	thread: Option<JoinHandle<()>>,
 }
@@ -63,13 +65,20 @@ impl PadThread {
 		let stop = Arc::new(AtomicBool::new(false));
 		let alive = Arc::new(AtomicBool::new(true));
 		let queue = Arc::new(EventQueue::default());
+		let polls = Arc::new(AtomicUsize::new(0));
 		let thread = {
-			let (stop, alive, queue) = (Arc::clone(&stop), Arc::clone(&alive), Arc::clone(&queue));
+			let (stop, alive, queue, polls) = (
+				Arc::clone(&stop),
+				Arc::clone(&alive),
+				Arc::clone(&queue),
+				Arc::clone(&polls),
+			);
 			thread::spawn(move || {
 				while !stop.load(Ordering::SeqCst) {
 					for event in pad.poll() {
 						queue.push(event);
 					}
+					polls.fetch_add(1, Ordering::SeqCst);
 					thread::sleep(POLL_INTERVAL);
 				}
 				alive.store(false, Ordering::SeqCst);
@@ -78,6 +87,7 @@ impl PadThread {
 		Self {
 			stop,
 			alive,
+			polls,
 			queue,
 			thread: Some(thread),
 		}
@@ -98,6 +108,13 @@ impl PadThread {
 	#[must_use]
 	pub fn is_running(&self) -> bool {
 		self.alive.load(Ordering::SeqCst)
+	}
+
+	/// How many polls have finished. A test that pushed events into the pad waits for this to
+	/// grow, which is exact where a sleep would only be a guess on a slow machine.
+	#[must_use]
+	pub fn polls(&self) -> usize {
+		self.polls.load(Ordering::SeqCst)
 	}
 
 	/// A flag that turns false when the thread ends, for tests that outlive the thread.

@@ -13,7 +13,7 @@
   <a href="https://github.com/AlexGalhardo/PS2-REFORGE/releases/tag/v0.3.0"><img src="https://img.shields.io/badge/release-v0.3.0-blue" alt="Release: v0.3.0"></a>
   <img src="https://img.shields.io/badge/target-Windows%2010%2F11%20x64-informational" alt="Target platform: Windows 10/11 x64">
   <a href="LICENSE.md"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-green" alt="License: MIT OR Apache-2.0"></a>
-  <img src="https://img.shields.io/badge/rust-1.99.0-b7410e" alt="Rust toolchain 1.99.0">
+  <img src="https://img.shields.io/badge/rust-1.100.1-b7410e" alt="Rust toolchain 1.100.1">
 </p>
 
 <p align="center"><a href="https://alexgalhardo.github.io/PS2-REFORGE/">Website and documentation</a></p>

@@ -139,7 +139,7 @@ Observed on 2026-11-28 from the crates.io registry and a throwaway resolution ou
 
 | Crate | Version | Source and date | Notes |
 | --- | --- | --- | --- |
-| `slint` | `=1.19.1` | crates.io `max_stable_version` 1.19.1, published 2026-11-24; the previous stable releases are 1.19.0 (2026-11-16) and 1.18.1 (2026-09-21); no pre-release is used | Declared minimum Rust 1.95; the workspace sets 1.99.0 |
+| `slint` | `=1.19.1` | crates.io `max_stable_version` 1.19.1, published 2026-11-24; the previous stable releases are 1.19.0 (2026-11-16) and 1.18.1 (2026-09-21); no pre-release is used | Declared minimum Rust 1.95; the workspace sets 1.100.1 |
 | `slint-build` | `=1.19.1` | crates.io, published 2026-11-24 | Build dependency, compiles the `.slint` files in `build.rs` |
 | `i-slint-backend-testing` | `=1.19.1` (dev only) | crates.io, published 2026-11-24 | The headless testing backend of section 9. Q-7 closed by the owner on 2026-11-28: it is part of the approved Slint family and allowed as a dev-dependency of `reforge-app` only |
 

@@ -205,6 +205,7 @@ mod tests {
 			Err(BackendError::usage("unused: doctor", None))
 		}
 		crate::backend::unused_documents!();
+		crate::backend::unused_saves!();
 		crate::backend::unused_jobs!();
 	}
 

@@ -144,6 +144,21 @@ pub trait Backend {
 	/// The patch lookup: the gates first, then the provider, then the confirmation `yes`.
 	fn patch_lookup(&self, game: &str, yes: bool) -> Result<Value, BackendError>;
 
+	fn saves_list(&self, game: &str) -> Result<Value, BackendError>;
+	fn saves_backup(&self, game: &str) -> Result<Value, BackendError>;
+	/// Copies one save file to `destination`; with `overwrite` an existing file is replaced.
+	fn saves_export(
+		&self,
+		game: &str,
+		name: &str,
+		destination: &str,
+		overwrite: bool,
+	) -> Result<Value, BackendError>;
+	fn saves_import(&self, game: &str, source: &str) -> Result<Value, BackendError>;
+	fn saves_restore(&self, game: &str, backup: &str) -> Result<Value, BackendError>;
+	/// Deletes one save file or `backups/<BackupId>`; the confirmation was the parser's `--yes`.
+	fn saves_delete(&self, game: &str, name: &str) -> Result<Value, BackendError>;
+
 	fn identify(&self, image: &str, sink: &mut dyn EventSink) -> Result<(), BackendError>;
 	fn analyze(&self, target: &str, sink: &mut dyn EventSink) -> Result<(), BackendError>;
 	fn library_add(&self, image: &str, sink: &mut dyn EventSink) -> Result<(), BackendError>;
@@ -269,6 +284,69 @@ macro_rules! unused_documents {
 }
 
 #[cfg(test)]
+macro_rules! unused_saves {
+	() => {
+		fn saves_list(&self, _: &str) -> Result<serde_json::Value, $crate::backend::BackendError> {
+			Err($crate::backend::BackendError::usage(
+				"unused: saves list",
+				None,
+			))
+		}
+		fn saves_backup(
+			&self,
+			_: &str,
+		) -> Result<serde_json::Value, $crate::backend::BackendError> {
+			Err($crate::backend::BackendError::usage(
+				"unused: saves backup",
+				None,
+			))
+		}
+		fn saves_export(
+			&self,
+			_: &str,
+			_: &str,
+			_: &str,
+			_: bool,
+		) -> Result<serde_json::Value, $crate::backend::BackendError> {
+			Err($crate::backend::BackendError::usage(
+				"unused: saves export",
+				None,
+			))
+		}
+		fn saves_import(
+			&self,
+			_: &str,
+			_: &str,
+		) -> Result<serde_json::Value, $crate::backend::BackendError> {
+			Err($crate::backend::BackendError::usage(
+				"unused: saves import",
+				None,
+			))
+		}
+		fn saves_restore(
+			&self,
+			_: &str,
+			_: &str,
+		) -> Result<serde_json::Value, $crate::backend::BackendError> {
+			Err($crate::backend::BackendError::usage(
+				"unused: saves restore",
+				None,
+			))
+		}
+		fn saves_delete(
+			&self,
+			_: &str,
+			_: &str,
+		) -> Result<serde_json::Value, $crate::backend::BackendError> {
+			Err($crate::backend::BackendError::usage(
+				"unused: saves delete",
+				None,
+			))
+		}
+	};
+}
+
+#[cfg(test)]
 macro_rules! unused_jobs {
 	() => {
 		fn identify(
@@ -354,7 +432,7 @@ macro_rules! unused_jobs {
 }
 
 #[cfg(test)]
-pub(crate) use {unused_documents, unused_jobs};
+pub(crate) use {unused_documents, unused_jobs, unused_saves};
 
 #[cfg(test)]
 mod tests {

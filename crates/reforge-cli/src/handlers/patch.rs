@@ -290,6 +290,7 @@ mod tests {
 				kind: ErrorKind::Failed,
 			})
 		}
+		crate::backend::unused_saves!();
 		crate::backend::unused_jobs!();
 	}
 

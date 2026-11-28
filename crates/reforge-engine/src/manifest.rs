@@ -27,15 +27,30 @@ pub(crate) struct Artifacts {
 	pub(crate) warnings: Vec<String>,
 }
 
+/// Whether an entry is a directory; anything that is neither a regular file nor a
+/// directory (a symlink, junction, device) is refused, because build outputs come from a
+/// process that could plant links to files outside the tree.
+fn is_dir_or_refuse(kind: fs::FileType, path: &Path) -> std::io::Result<bool> {
+	if kind.is_symlink() || !(kind.is_file() || kind.is_dir()) {
+		return Err(std::io::Error::other(format!(
+			"build output is not a regular file or directory: {}",
+			path.display()
+		)));
+	}
+	Ok(kind.is_dir())
+}
+
 fn copy_tree(src: &Path, dst: &Path) -> std::io::Result<()> {
 	fs::create_dir_all(dst)?;
 	for entry in fs::read_dir(src)? {
 		let entry = entry?;
 		let to = dst.join(entry.file_name());
-		if entry.file_type()?.is_dir() {
-			copy_tree(&entry.path(), &to)?;
+		let path = entry.path();
+		// `DirEntry::file_type` does not follow links.
+		if is_dir_or_refuse(entry.file_type()?, &path)? {
+			copy_tree(&path, &to)?;
 		} else {
-			fs::copy(entry.path(), &to)?;
+			fs::copy(&path, &to)?;
 		}
 	}
 	Ok(())
@@ -55,10 +70,16 @@ fn trees_match(a: &Path, b: &Path) -> std::io::Result<bool> {
 	}
 	for name in names_a {
 		let (pa, pb) = (a.join(&name), b.join(&name));
-		let ok = if pa.is_dir() {
-			pb.is_dir() && trees_match(&pa, &pb)?
+		let ka = fs::symlink_metadata(&pa)?.file_type();
+		let kb = fs::symlink_metadata(&pb)?.file_type();
+		let dir_a = is_dir_or_refuse(ka, &pa)?;
+		if dir_a != is_dir_or_refuse(kb, &pb)? {
+			return Ok(false);
+		}
+		let ok = if dir_a {
+			trees_match(&pa, &pb)?
 		} else {
-			pb.is_file() && sha256_file(&pa)? == sha256_file(&pb)?
+			sha256_file(&pa)? == sha256_file(&pb)?
 		};
 		if !ok {
 			return Ok(false);
@@ -103,7 +124,7 @@ pub(crate) fn finalize_outputs(
 	let runner_name = Path::new(&runner_rel).file_name().unwrap_or_default();
 	let native_src = engine_root.join("build").join(format!("native-{game}"));
 	let runner_src = native_src.join(runner_name);
-	if !runner_src.is_file() {
+	if !fs::symlink_metadata(&runner_src).is_ok_and(|m| m.file_type().is_file()) {
 		return Err(EngineError::UnexpectedOutput(
 			"the runner executable is missing".into(),
 		));
@@ -428,6 +449,46 @@ mod tests {
 	#[test]
 	fn started_at_reformats_the_build_stamp() {
 		assert_eq!(started_at("20261128T140307Z"), "2026-11-28T14:03:07Z");
+	}
+
+	#[test]
+	fn only_regular_files_and_directories_are_accepted() {
+		let dir = tempfile::tempdir().unwrap();
+		let file = dir.path().join("f");
+		fs::write(&file, b"x").unwrap();
+		let kind = |p: &Path| fs::symlink_metadata(p).unwrap().file_type();
+		assert!(!is_dir_or_refuse(kind(&file), &file).unwrap());
+		assert!(is_dir_or_refuse(kind(dir.path()), dir.path()).unwrap());
+	}
+
+	/// Creates a symlink, or returns false when the platform or the privileges forbid it.
+	fn try_symlink(target: &Path, link: &Path) -> bool {
+		#[cfg(windows)]
+		let made = std::os::windows::fs::symlink_file(target, link);
+		#[cfg(unix)]
+		let made = std::os::unix::fs::symlink(target, link);
+		#[cfg(not(any(windows, unix)))]
+		let made: std::io::Result<()> = Err(std::io::Error::other("no symlinks"));
+		made.is_ok()
+	}
+
+	#[test]
+	fn a_link_in_the_outputs_is_refused_when_links_can_be_made() {
+		let dir = tempfile::tempdir().unwrap();
+		let secret = dir.path().join("secret");
+		fs::write(&secret, b"outside").unwrap();
+		let src = dir.path().join("src");
+		fs::create_dir_all(&src).unwrap();
+		if !try_symlink(&secret, &src.join("link")) {
+			// Creating a symlink needs a privilege here; the classification test above
+			// covers the decision itself.
+			return;
+		}
+		let dst = dir.path().join("dst");
+		let err = relocate_dir(&src, &dst, true).unwrap_err();
+		assert!(err.to_string().contains("not a regular file"), "{err}");
+		assert!(!dst.exists());
+		assert!(fs::symlink_metadata(src.join("link")).is_ok());
 	}
 
 	#[test]

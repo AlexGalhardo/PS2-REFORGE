@@ -1,7 +1,7 @@
 """Release notes generator (EPIC-017 D-10, D-16).
 
 notes.py --version X.Y.Z --dist dist/ [--engine-status FILE] [--signing FILE]
-         [--changelog CHANGELOG.md] [--records docs/release/test-records]
+         [--provenance none|verified] [--changelog CHANGELOG.md] [--records docs/release/test-records]
          [--tag-url-base URL] --out dist/RELEASE_NOTES.md
 
 The notes are generated, never typed: the CHANGELOG.md section of the version
@@ -146,7 +146,15 @@ def table(header, rows):
 	return "\n".join(out)
 
 
+PROVENANCE_TEXT = {
+	"none": "none",
+	"verified": "verified with `gh attestation verify` (build provenance, not a signature)",
+}
+
+
 def build_notes(version, changelog_text, dist, engine_status=None, signing=None, records=None, allowlist=None, provenance="none", tag_url_base=None, run_check=True):
+	if provenance not in PROVENANCE_TEXT:
+		raise NotesError(f"provenance {provenance!r} is not one of {sorted(PROVENANCE_TEXT)}")
 	if not VERSION_RE.match(version):
 		raise NotesError(f"version {version!r} is not X.Y.Z")
 	section = changelog_section(changelog_text, version)
@@ -164,7 +172,7 @@ def build_notes(version, changelog_text, dist, engine_status=None, signing=None,
 	parts += ["## Artefacts", "", table(["File", "Size (bytes)", "SHA-256", "Signing"], rows)]
 	if any(r[3] == "unsigned" for r in rows):
 		parts += ["", UNSIGNED_NOTE]
-	parts += ["", "## Provenance", "", table(["Attestation"], [(provenance,)]), ""]
+	parts += ["", "## Provenance", "", table(["Attestation"], [(PROVENANCE_TEXT[provenance],)]), ""]
 	parts += ["## Platforms", "", table(["Platform", "Test record"], platform_rows(version, records, tag_url_base)), ""]
 	parts += ["## Content check", "", f"Passed. Allow-list SHA-256 `{sha256_file(allowlist)}`. {NO_GAME_DATA}", ""]
 	return "\n".join(parts)
@@ -179,6 +187,7 @@ def main(argv=None):
 	parser.add_argument("--signing", type=pathlib.Path, help="JSON of verified signing results per file name")
 	parser.add_argument("--changelog", type=pathlib.Path, default=REPO / "CHANGELOG.md")
 	parser.add_argument("--records", type=pathlib.Path, default=REPO / "docs" / "release" / "test-records")
+	parser.add_argument("--provenance", default="none", choices=sorted(PROVENANCE_TEXT), help="result of gh attestation verify")
 	parser.add_argument("--tag-url-base")
 	try:
 		args = parser.parse_args(argv)
@@ -188,7 +197,7 @@ def main(argv=None):
 		signing = json.loads(args.signing.read_text(encoding="utf-8")) if args.signing else None
 		text = build_notes(
 			args.version, args.changelog.read_text(encoding="utf-8"), args.dist, args.engine_status, signing,
-			args.records, tag_url_base=args.tag_url_base,
+			args.records, provenance=args.provenance, tag_url_base=args.tag_url_base,
 		)
 		args.out.parent.mkdir(parents=True, exist_ok=True)
 		with open(args.out, "w", encoding="utf-8", newline="\n") as fh:

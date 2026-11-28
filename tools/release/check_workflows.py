@@ -389,6 +389,10 @@ def lint_release(wf, jobs, text, add):
 					add(f"{scope}: write appears outside attest", name)
 	attest = jobs.get("attest")
 	if isinstance(attest, dict):
+		if "attest" not in as_list((publish or {}).get("needs")):
+			add("publish must need attest", "publish")
+		if "gh attestation verify" not in text:
+			add("publish must verify the attestation with gh attestation verify", "publish")
 		perms = attest.get("permissions") or {}
 		if perms != {"contents": "read", "id-token": "write", "attestations": "write"}:
 			add("attest permissions must be exactly contents: read, id-token: write, attestations: write", "attest")
@@ -396,6 +400,9 @@ def lint_release(wf, jobs, text, add):
 			add("attest must need build", "attest")
 	for name, job in jobs.items():
 		for step in as_list(job.get("steps")) if isinstance(job, dict) else []:
+			uses = step.get("uses") if isinstance(step, dict) else None
+			if isinstance(uses, str) and uses.startswith("actions/attest-build-provenance@") and name != "attest":
+				add("actions/attest-build-provenance is allowed in the attest job only", name)
 			uses = step.get("uses") if isinstance(step, dict) else None
 			if isinstance(uses, str) and uses.split("@")[0] in ("Swatinem/rust-cache", "actions/cache"):
 				add("no cache may be restored in a release workflow", name)

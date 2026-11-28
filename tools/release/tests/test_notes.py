@@ -186,7 +186,14 @@ class Tables(NotesCase):
 
 	def test_provenance_defaults_to_none(self):
 		self.assertIn("| none |", self.notes())
-		self.assertIn("| verified |", self.notes(provenance="verified"))
+		out = self.notes(provenance="verified")
+		self.assertIn("| verified with `gh attestation verify` (build provenance, not a signature) |", out)
+		self.assertNotIn("| none |", out)
+		for bad in ("signed", "VERIFIED", ""):
+			with self.assertRaises(nt.NotesError):
+				self.notes(provenance=bad)
+		for row in [ln for ln in out.splitlines() if ln.startswith("| `")]:
+			self.assertTrue(row.endswith("| unsigned |"), row)
 
 	def test_content_check_line_and_no_game_data_statement(self):
 		out = self.notes()

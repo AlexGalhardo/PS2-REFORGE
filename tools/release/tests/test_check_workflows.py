@@ -137,7 +137,9 @@ class ReleaseMutations(unittest.TestCase):
 		self.flagged(self.mutate("    timeout-minutes: 60\n    permissions:\n      contents: read\n", "    timeout-minutes: 60\n    permissions:\n      contents: write\n"), "build permissions must be exactly")
 
 	def test_publish_must_write_and_need_build(self):
-		self.flagged(self.mutate("    needs: build\n", ""), "publish must need build")
+		self.flagged(self.mutate("    needs: [build, attest]\n", "    needs: attest\n"), "publish must need build")
+		self.flagged(self.mutate("    needs: [build, attest]\n", "    needs: build\n"), "publish must need attest")
+		self.flagged(self.mutate("    needs: [build, attest]\n", ""), "publish must need build")
 		self.flagged(self.mutate("    permissions:\n      contents: write\n", "    permissions:\n      contents: read\n"), "publish needs contents: write")
 
 	def test_draft_and_verify_tag_are_required(self):
@@ -154,6 +156,24 @@ class ReleaseMutations(unittest.TestCase):
 		self.flagged(self.mutate("on:\n  push:\n    tags: [\"v*.*.*\"]\n", "on:\n  push:\n    tags: [\"v*\"]\n"), "exactly v*.*.*")
 		self.flagged(self.mutate("on:\n  push:\n    tags: [\"v*.*.*\"]\n", "on:\n  push:\n    branches: [main]\n    tags: [\"v*.*.*\"]\n"), "only on push of tags")
 		self.flagged(self.mutate("on:\n  push:\n    tags: [\"v*.*.*\"]\n", "on:\n  pull_request:\n"), "only on push of tags")
+
+	def test_attest_permissions_are_exact_and_only_there(self):
+		both = "      id-token: write\n      attestations: write\n"
+		self.flagged(self.mutate(both, both + "      packages: write\n"), "write permission packages")
+		self.flagged(self.mutate(both, "      id-token: write\n"), "attest permissions must be exactly")
+		self.flagged(self.mutate(both, "      attestations: write\n"), "attest permissions must be exactly")
+		self.flagged(self.mutate("    needs: build\n    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n", "    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n"), "attest must need build")
+		publish_perms = "    timeout-minutes: 20\n    permissions:\n      contents: write\n"
+		self.flagged(self.mutate(publish_perms, publish_perms + "      id-token: write\n"), "id-token: write appears outside attest")
+		self.flagged(self.mutate(publish_perms, publish_perms + "      attestations: write\n"), "attestations: write appears outside attest")
+
+	def test_attest_action_only_in_the_attest_job(self):
+		step = "      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2\n        with:\n          subject-path: x\n"
+		marker = "      - name: Verify the provenance attestation of the archive\n"
+		self.flagged(self.mutate(marker, step + marker), "attest job only")
+
+	def test_publish_must_verify_the_attestation(self):
+		self.flagged(self.good.replace("gh attestation verify", "gh attestation show"), "must verify the attestation")
 
 	def test_cache_is_refused(self):
 		step = "      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3\n"

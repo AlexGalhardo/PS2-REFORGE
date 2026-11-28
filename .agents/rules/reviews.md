@@ -8,4 +8,4 @@
 - Approval is for one specific commit hash. Any new commit requires a new review of the delta at least.
 - Check list: criteria met with evidence, tests meaningful and not weakened, no stubs or silenced errors, no new `unsafe` or dependency without approval, no game data or local paths, docs and changelog updated, provenance respected.
 - The orchestrator fixes the last small bugs itself; large findings go back to the senior.
-- Reviewers do not edit code; they report.
+- The reviewing specialist fixes what it finds on the reviewed branch and finalizes the task (owner decision D-043); findings are never handed back to the senior. Fix commits carry `Reviewed-and-fixed-by: specialist-<name>`, and the orchestrator still checks the diff and the gates before integrating.

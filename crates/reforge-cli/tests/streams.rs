@@ -321,6 +321,40 @@ fn the_flag_wins_over_a_valid_offline_environment_value() {
 	assert!(body.contains("flag"), "the source must be the flag: {body}");
 }
 
+fn offline_source(args: &[&str], env: &[(&str, &str)]) -> (String, String) {
+	let work = tempfile::tempdir().unwrap();
+	let mut full = vec!["--json"];
+	full.extend_from_slice(args);
+	full.extend([
+		"--data-dir",
+		"d",
+		"config",
+		"get",
+		"network.allow_toolchain_download",
+	]);
+	let out = reforge_in(work.path(), &full, env);
+	assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+	let doc = &json_lines(&out.stdout)[0];
+	let data = &doc["data"];
+	(
+		data["value"].to_string(),
+		data["source"].as_str().unwrap().to_owned(),
+	)
+}
+
+#[test]
+fn the_offline_source_is_env_flag_or_flag_when_both_are_set() {
+	let env_only = offline_source(&[], &[("REFORGE_OFFLINE", "1")]);
+	assert_eq!(env_only, ("false".to_owned(), "env".to_owned()));
+	let flag_only = offline_source(&["--offline"], &[]);
+	assert_eq!(flag_only, ("false".to_owned(), "flag".to_owned()));
+	let both = offline_source(&["--offline"], &[("REFORGE_OFFLINE", "1")]);
+	assert_eq!(both, ("false".to_owned(), "flag".to_owned()));
+	let empty = offline_source(&[], &[("REFORGE_OFFLINE", "")]);
+	assert_ne!(empty.1, "env");
+	assert_ne!(empty.1, "flag");
+}
+
 #[test]
 fn help_lists_every_global_flag_and_exit_code() {
 	let out = reforge(&["--help"]);

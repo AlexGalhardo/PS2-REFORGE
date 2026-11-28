@@ -164,6 +164,8 @@ impl LogFilter {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Resolved {
 	pub data_dir: PathBuf,
+	/// Only the `--offline` flag; the core reads `REFORGE_OFFLINE` itself so it can report the
+	/// source (`flag` or `env`).
 	pub offline: bool,
 	pub log: LogFilter,
 }
@@ -213,14 +215,13 @@ pub fn data_dir(
 	})
 }
 
-/// Offline mode: `--offline` wins; otherwise `REFORGE_OFFLINE` (`1`, `true`, `0`, `false`).
+/// Checks `REFORGE_OFFLINE` (`1`, `true`, `0`, `false`; empty counts as unset) and returns whether
+/// it asks for offline mode. The value is validated even when `--offline` is given (SDD-050
+/// D-14), so an invalid one is rejected before the data directory is touched.
 ///
 /// # Errors
 /// [`EnvError`] (`RF-CFG-002`) when `REFORGE_OFFLINE` is not a boolean word.
-pub fn offline(flag: bool, env: &Environment) -> Result<bool, EnvError> {
-	if flag {
-		return Ok(true);
-	}
+pub fn offline_from_env(env: &Environment) -> Result<bool, EnvError> {
 	match env.get("REFORGE_OFFLINE") {
 		None | Some("0" | "false") => Ok(false),
 		Some("1" | "true") => Ok(true),
@@ -259,7 +260,10 @@ pub fn resolve(
 ) -> Result<Resolved, EnvError> {
 	Ok(Resolved {
 		data_dir: data_dir(flags.data_dir.as_ref(), env, platform)?,
-		offline: offline(flags.offline, env)?,
+		offline: {
+			offline_from_env(env)?;
+			flags.offline
+		},
 		log: log_filter(flags.verbose, env)?,
 	})
 }
@@ -341,21 +345,42 @@ mod tests {
 	}
 
 	#[test]
-	fn offline_precedence_and_values() {
+	fn offline_environment_values() {
 		for (value, want) in [("1", true), ("true", true), ("0", false), ("false", false)] {
 			let e = env(&[("REFORGE_OFFLINE", value)]);
-			assert_eq!(offline(false, &e), Ok(want), "{value}");
+			assert_eq!(offline_from_env(&e), Ok(want), "{value}");
 		}
-		let e = env(&[("REFORGE_OFFLINE", "0")]);
-		assert_eq!(offline(true, &e), Ok(true));
-		assert_eq!(offline(false, &Environment::default()), Ok(false));
-		assert_eq!(offline(false, &env(&[("REFORGE_OFFLINE", "")])), Ok(false));
+		assert_eq!(offline_from_env(&Environment::default()), Ok(false));
+		assert_eq!(
+			offline_from_env(&env(&[("REFORGE_OFFLINE", "")])),
+			Ok(false)
+		);
+	}
+
+	#[test]
+	fn resolve_passes_only_the_flag_and_still_validates_the_environment() {
+		let flags = |offline| GlobalFlags {
+			offline,
+			..GlobalFlags::default()
+		};
+		let on = env(&[("REFORGE_OFFLINE", "1"), ("REFORGE_DATA_DIR", "d")]);
+		assert!(
+			!resolve(&flags(false), &on, Platform::Linux)
+				.unwrap()
+				.offline
+		);
+		assert!(resolve(&flags(true), &on, Platform::Linux).unwrap().offline);
+		let bad = env(&[("REFORGE_OFFLINE", "maybe"), ("REFORGE_DATA_DIR", "d")]);
+		for f in [false, true] {
+			let err = resolve(&flags(f), &bad, Platform::Linux).unwrap_err();
+			assert_eq!(err.code, "RF-CFG-002");
+		}
 	}
 
 	#[test]
 	fn offline_rejects_other_values() {
 		for value in ["yes", "TRUE", "2", " 1", "on"] {
-			let err = offline(false, &env(&[("REFORGE_OFFLINE", value)])).unwrap_err();
+			let err = offline_from_env(&env(&[("REFORGE_OFFLINE", value)])).unwrap_err();
 			assert_eq!(err.code, "RF-CFG-002", "{value}");
 		}
 	}

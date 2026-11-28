@@ -9,6 +9,7 @@
 mod index;
 mod limits;
 mod name;
+mod set;
 mod source;
 mod status;
 mod store;
@@ -191,4 +192,23 @@ pub struct PatchListing {
 	pub ignored: u32,
 	/// Hash of the enabled `ok` patches in order; none when the set is empty.
 	pub patch_set_sha256: Option<String>,
+}
+
+/// One enabled patch file: where it is and the SHA-256 verified when the set was built.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EnabledFile {
+	/// Absolute path inside the data directory.
+	pub path: std::path::PathBuf,
+	pub sha256: String,
+}
+
+/// The ordered enabled `ok` patches of a game, as the adapter shall receive them.
+///
+/// A snapshot: a file can change after the set is returned, so the consumer shall revalidate
+/// each hash or stage a copy before use.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EnabledSet {
+	pub files: Vec<EnabledFile>,
+	/// `patch_set_sha256`; none for an empty set, like the `null` of SDD-030.
+	pub sha256: Option<String>,
 }

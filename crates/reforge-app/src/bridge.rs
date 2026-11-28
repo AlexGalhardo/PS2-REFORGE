@@ -4,16 +4,22 @@
 //!
 //! Deviation from D-9: the hand-over uses a channel drained on the UI thread instead of
 //! `upgrade_in_event_loop`, so the same code runs under the headless test backend.
+//!
+//! The channel is bounded: when the UI thread falls behind, the pump stops reading, the core's
+//! bounded subscription fills and the bus marks it lagging, so a noisy job can never grow the
+//! application's memory without limit.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use reforge_core::{Event, Subscription};
 
 const POLL: Duration = Duration::from_millis(25);
+/// Messages held between the pump and the UI thread; four times the bus's default capacity.
+pub const CHANNEL_CAPACITY: usize = 1024;
 
 /// What the UI thread receives.
 #[derive(Debug, Clone, PartialEq)]
@@ -40,7 +46,7 @@ impl Bridge {
 	{
 		let stop = Arc::new(AtomicBool::new(false));
 		let done = Arc::new(AtomicBool::new(false));
-		let (tx, rx) = channel();
+		let (tx, rx) = sync_channel(CHANNEL_CAPACITY);
 		let thread = {
 			let (stop, done) = (Arc::clone(&stop), Arc::clone(&done));
 			thread::spawn(move || {
@@ -87,12 +93,12 @@ impl Drop for Bridge {
 fn pump<F: Fn() -> Subscription>(
 	mut subscription: Subscription,
 	resubscribe: &F,
-	tx: &Sender<Msg>,
+	tx: &SyncSender<Msg>,
 	stop: &AtomicBool,
 ) {
 	while !stop.load(Ordering::SeqCst) {
 		if let Some(event) = subscription.recv_timeout(POLL) {
-			if tx.send(Msg::Event(event)).is_err() {
+			if !forward(tx, Msg::Event(event), stop) {
 				return;
 			}
 			continue;
@@ -101,13 +107,31 @@ fn pump<F: Fn() -> Subscription>(
 			// Queued events first, so lifecycle order is kept; then a fresh subscription and a
 			// request to read the library again.
 			while let Some(event) = subscription.try_recv() {
-				if tx.send(Msg::Event(event)).is_err() {
+				if !forward(tx, Msg::Event(event), stop) {
 					return;
 				}
 			}
 			subscription = resubscribe();
-			if tx.send(Msg::Lagged).is_err() {
+			if !forward(tx, Msg::Lagged, stop) {
 				return;
+			}
+		}
+	}
+}
+
+/// Waits for room in the channel, checking `stop` so a shutdown never hangs on a full channel.
+/// False when the pump must end.
+fn forward(tx: &SyncSender<Msg>, mut msg: Msg, stop: &AtomicBool) -> bool {
+	loop {
+		match tx.try_send(msg) {
+			Ok(()) => return true,
+			Err(TrySendError::Disconnected(_)) => return false,
+			Err(TrySendError::Full(back)) => {
+				if stop.load(Ordering::SeqCst) {
+					return false;
+				}
+				msg = back;
+				thread::sleep(POLL);
 			}
 		}
 	}

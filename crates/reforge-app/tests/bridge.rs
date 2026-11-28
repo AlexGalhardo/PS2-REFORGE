@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use common::TempDir;
 use reforge_app::backend::{Backend, CoreBackend};
-use reforge_app::bridge::{Bridge, Msg};
+use reforge_app::bridge::{Bridge, CHANNEL_CAPACITY, Msg};
 use reforge_app::view::jobs::Session;
 use reforge_core::{
 	Core, CoreOptions, Event, EventBody, EventBus, FinishState, JobKind, JobState, LogLevel,
@@ -27,7 +27,8 @@ fn ev(job: &str, body: EventBody) -> Event {
 
 fn collect(bridge: &Bridge, want: usize) -> Vec<Msg> {
 	let mut out = Vec::new();
-	let deadline = Instant::now() + Duration::from_secs(5);
+	// Returns as soon as `want` messages arrived; the long deadline only absorbs a slow runner.
+	let deadline = Instant::now() + Duration::from_secs(60);
 	while out.len() < want && Instant::now() < deadline {
 		out.extend(bridge.drain());
 		std::thread::sleep(Duration::from_millis(5));
@@ -172,6 +173,43 @@ fn the_pump_ends_with_the_bridge() {
 	assert!(!bridge.is_running(), "the thread was joined");
 	// The bus drops the dead subscriber without trouble.
 	bus.publish(&lifecycle("j")[0]);
+}
+
+#[test]
+fn a_ui_thread_that_falls_behind_bounds_the_queue_and_still_shuts_down() {
+	// Security review of EPIC-008: the hand-over must not grow without limit when the UI thread
+	// does not drain; the core's bounded subscription takes the overflow and is marked lagging.
+	let bus = EventBus::with_limits(Duration::from_millis(1), Duration::from_millis(100));
+	let mut bridge = Bridge::start(bus.subscribe(), {
+		let bus = bus.clone();
+		move || bus.subscribe()
+	});
+	let total = CHANNEL_CAPACITY * 4;
+	for i in 0..total {
+		bus.publish(&ev(
+			"flood",
+			EventBody::JobLog {
+				level: LogLevel::Info,
+				message: format!("line {i}"),
+				source: LogSource::Engine,
+			},
+		));
+	}
+	std::thread::sleep(Duration::from_millis(200));
+	let started = Instant::now();
+	bridge.shutdown();
+	assert!(
+		started.elapsed() < Duration::from_secs(5),
+		"a full channel must not block the shutdown"
+	);
+	assert!(!bridge.is_running());
+	let held = bridge.drain();
+	assert!(
+		held.len() <= CHANNEL_CAPACITY,
+		"{} messages were queued for the UI thread",
+		held.len()
+	);
+	assert!(held.len() < total, "the overflow stayed with the bus");
 }
 
 #[test]

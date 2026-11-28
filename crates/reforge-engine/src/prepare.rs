@@ -136,7 +136,13 @@ impl CurlSource {
 /// `--output` path and its working directory, so every occurrence of a known host path is
 /// replaced by its last component (SDD-000 section 7: no host paths in messages).
 fn curl_failure_detail(exit_code: Option<i32>, stderr: &[String], host_paths: &[&Path]) -> String {
-	let mut text = stderr.join(" | ");
+	let mut text = stderr
+		.iter()
+		.take(DETAIL_MAX_LINES)
+		.cloned()
+		.collect::<Vec<_>>()
+		.join(" | ");
+	let mut truncated = stderr.len() > DETAIL_MAX_LINES;
 	let mut paths: Vec<&Path> = host_paths.to_vec();
 	// Longest first, so a path is not partly rewritten through its own parent.
 	paths.sort_by_key(|p| std::cmp::Reverse(p.as_os_str().len()));
@@ -157,7 +163,60 @@ fn curl_failure_detail(exit_code: Option<i32>, stderr: &[String], host_paths: &[
 		};
 		text = text.replace(&alt, &name);
 	}
+	// Safety net for paths no known value matched (for example one printed in another
+	// code page): drop every remaining absolute path token.
+	text = scrub_absolute_paths(&text);
+	if text.len() > DETAIL_MAX_BYTES {
+		let mut cut = DETAIL_MAX_BYTES;
+		while !text.is_char_boundary(cut) {
+			cut -= 1;
+		}
+		text.truncate(cut);
+		truncated = true;
+	}
+	if truncated {
+		text.push_str(" ... [truncated]");
+	}
 	format!("curl exited with {exit_code:?}: {text}")
+}
+
+const DETAIL_MAX_LINES: usize = 8;
+const DETAIL_MAX_BYTES: usize = 2048;
+
+/// Replaces every absolute path token (`X:\`, `X:/`, `\\?\`, `\\server`, or `/` followed by a
+/// path component) with `<path>`. A token starts at the beginning of the text or after
+/// whitespace, a quote or a bracket, so `https://host/x` and `and/or` are left alone. It
+/// runs to the next quote or `: ` (profile names may hold spaces) or the end of the text.
+fn scrub_absolute_paths(text: &str) -> String {
+	let chars: Vec<char> = text.chars().collect();
+	let mut out = String::with_capacity(text.len());
+	let mut i = 0;
+	while i < chars.len() {
+		let at_start = i == 0 || chars[i - 1].is_whitespace() || "'\"([<=,;".contains(chars[i - 1]);
+		if at_start && starts_absolute_path(&chars[i..]) {
+			while i < chars.len() {
+				let c = chars[i];
+				if c == '\'' || c == '"' || (c == ':' && chars.get(i + 1) == Some(&' ')) {
+					break;
+				}
+				i += 1;
+			}
+			out.push_str("<path>");
+		} else {
+			out.push(chars[i]);
+			i += 1;
+		}
+	}
+	out
+}
+
+fn starts_absolute_path(s: &[char]) -> bool {
+	match s {
+		[d, ':', '\\' | '/', ..] if d.is_ascii_alphabetic() => true,
+		['\\', '\\', ..] => true,
+		['/', c, ..] => c.is_alphanumeric() || matches!(c, '.' | '_' | '-' | '~'),
+		_ => false,
+	}
 }
 
 impl ArtifactSource for CurlSource {
@@ -492,6 +551,54 @@ mod tests {
 		assert!(text.contains("curl exited with Some(23)"), "{text}");
 		assert!(text.contains("Failure writing output"), "{text}");
 		assert!(text.contains("fork.tar.part"), "{text}");
+	}
+
+	#[test]
+	fn curl_failure_detail_scrubs_unknown_absolute_paths() {
+		let stderr = vec![
+			r"curl: (23) cannot write C:\Users\Jos{FFFD}\AppData\x.part: Permission denied"
+				.replace("{FFFD}", "\u{fffd}"),
+			r"retry C:/Users/someone/dl and 'D:\other dir\f' failed".to_owned(),
+			r"unc \\?\C:\a\b and \\server\share\f here".to_owned(),
+			"open /home/someone/.cache/f.part: No such file".to_owned(),
+			"see https://example.org/path and and/or".to_owned(),
+		];
+		let text = curl_failure_detail(Some(23), &stderr, &[]);
+		for leak in [
+			"Users",
+			"Jos",
+			"AppData",
+			"someone",
+			"other dir",
+			"server",
+			"share",
+			"home",
+			".cache",
+		] {
+			assert!(!text.contains(leak), "{leak}: {text}");
+		}
+		assert!(text.contains("Permission denied"), "{text}");
+		assert!(text.contains("No such file"), "{text}");
+		assert!(text.contains("https://example.org/path"), "{text}");
+		assert!(text.contains("and/or"), "{text}");
+	}
+
+	#[test]
+	fn curl_failure_detail_is_capped() {
+		let lines: Vec<String> = (0..50)
+			.map(|i| format!("line {i} {}", "x".repeat(900)))
+			.collect();
+		let text = curl_failure_detail(Some(1), &lines, &[]);
+		assert!(text.len() <= 2048 + 64, "{}", text.len());
+		assert!(text.ends_with("[truncated]"), "{text}");
+		assert!(text.contains("line 0"), "{text}");
+		assert!(!text.contains("line 20 "), "{text}");
+		let few = curl_failure_detail(Some(1), &["short".to_owned()], &[]);
+		assert!(!few.contains("truncated"), "{few}");
+		let many: Vec<String> = (0..9).map(|i| format!("l{i}")).collect();
+		let text = curl_failure_detail(Some(1), &many, &[]);
+		assert!(text.contains("l7") && !text.contains("l8"), "{text}");
+		assert!(text.ends_with("[truncated]"), "{text}");
 	}
 
 	#[test]

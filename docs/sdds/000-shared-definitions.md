@@ -203,6 +203,8 @@ Binary: `reforge`. Planned.
 | `--quiet` | Only errors on stderr; no progress rendering. Does not suppress `--json` output |
 | `--version`, `--help` | Standard; `--version` prints the application version and, with `--json`, the schema versions it reads and writes |
 
+The desktop application `reforge-app` (EPIC-008) takes no subcommand and accepts only three options: `--data-dir <path>` and `--offline`, with the same meaning and precedence as above, and `--reduced-motion`, which turns off non-essential animation (also set by `REFORGE_REDUCED_MOTION`, section 9.2). Any other argument is a usage error.
+
 `--verbose` and `--quiet` together are a usage error (`RF-CFG-004`, exit code 2). Without `--json`, output is for humans and is not a stable contract; with `--json` the shapes in this document are stable within a `schema_version`.
 
 ### 6.2 Commands
@@ -404,6 +406,7 @@ Planned extensions (not keys yet): audio, input mapping, mods, cheats. Each is a
 | --- | --- | --- | --- |
 | `REFORGE_DATA_DIR` | path | Data directory | `--data-dir` |
 | `REFORGE_OFFLINE` | `1`, `true`, `0`, `false` | Forbid network access | `--offline` |
+| `REFORGE_REDUCED_MOTION` | any value; empty or `0` means off | Reduced motion in `reforge-app` | `--reduced-motion` (`reforge-app` only) |
 | `REFORGE_LOG` | filter string (`error`, `warn`, `info`, `debug`, `trace`, or per-target directives) | Log verbosity and targets on stderr and in `logs/` | `--verbose` raises it to `debug` |
 
 The engine adapter sets, for child processes only, `PS2APP_NO_UPDATE_CHECK=1`. That variable belongs to the engine, is not a project setting, and is never read from the user's environment.

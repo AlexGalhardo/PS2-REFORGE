@@ -17,10 +17,19 @@ Every dependency is pinned to an exact stable version and recorded in `Cargo.loc
 
 Dev-only: `proptest`, `tempfile`.
 
+## Approved for one crate only
+
+| Crate | Pin | Allowed in | Use |
+| --- | --- | --- | --- |
+| `slint`, `slint-build` | `=1.19.1` | `reforge-app` | Desktop launcher UI (EPIC-008) |
+| `i-slint-backend-testing` (dev) | `=1.19.1` | `reforge-app` | Headless UI tests |
+
+Slint is GPL-3.0 here. ADR-0001 rule 2 is the only exception to the copyleft rule below: it covers `reforge-app` and Slint's own crates, which makes `reforge-app` GPL-3.0-only. No other crate may depend on them, and `deny.toml` grants the exception per crate, never globally.
+
 ## Everything else
 
 - Any other crate, build tool, system library or toolchain component is a blocker that needs maintainer approval before it is added. Record the request with: purpose, alternatives, licence, maintenance status, size, and `unsafe`/build-script use.
-- Licences must be compatible with ADR-0001; no GPL, LGPL or AGPL code linked. `cargo-deny` enforces the allow-list once configured.
+- Licences must be compatible with ADR-0001; no GPL, LGPL or AGPL code linked, except the one-crate Slint exception above. `cargo-deny` enforces the allow-list once configured.
 - Do not enable features beyond what is needed; prefer `default-features = false` where practical.
 - Dependency updates are separate commits with a reviewed changelog and a green test run.
 - Docker images and tool downloads are also pinned (fixed tag or digest, SHA-256 verified); never `latest`.

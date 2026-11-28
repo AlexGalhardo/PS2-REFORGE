@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - The human output of `identify`, `analyze`, `library list` and `library add` follows the layouts of SDD-050 sections 6.1 to 6.3 (rows, a summary block and a table) instead of aligned JSON values; JSON output is unchanged.
+- The human output of `library show` and `library remove` follows SDD-050 section 6.3 (rows and one summary line); JSON output is unchanged.
 - `reforge --json --help` prints one JSON document; an empty image argument or a directory given as an image is `RF-DISC-001` (exit 10) with a clear message instead of an I/O error (exit 30).
 - Library updates made inside jobs honour the configured lock timeout instead of always waiting 10 seconds.
 - Executable analysis also accepts `daddi` and `daddiu` from `$zero` as a syscall number load, and reports an unterminated section-name table once, at the table's index.

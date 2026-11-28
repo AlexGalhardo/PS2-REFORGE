@@ -142,6 +142,25 @@ pub(crate) fn check_extent(extent: Extent, total_sectors: u64) -> Result<(), Dis
 	Ok(())
 }
 
+/// True for the Windows device names (`CON`, `PRN`, `AUX`, `NUL`, `COM0`-`COM9`, `LPT0`-`LPT9`,
+/// including the superscript digits Windows also treats as devices), which Windows resolves to
+/// a device whatever the extension and whatever trailing dots or spaces follow the stem.
+fn is_reserved_device_name(name: &str) -> bool {
+	let stem = name.split('.').next().unwrap_or("");
+	let stem = stem.trim_end_matches([' ', '.']);
+	let upper = stem.to_uppercase();
+	if matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL") {
+		return true;
+	}
+	let mut chars = upper.chars();
+	let prefix: String = chars.by_ref().take(3).collect();
+	matches!(prefix.as_str(), "COM" | "LPT")
+		&& matches!(
+			chars.next(),
+			Some('0'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}')
+		) && chars.next().is_none()
+}
+
 /// Names that are unsafe as a host path component are skipped, not reported as corruption: the
 /// epic maps them to "not returned" (TASK-014), so one hostile name cannot fail a whole listing.
 fn entry_name(raw: &[u8]) -> Option<String> {
@@ -158,7 +177,11 @@ fn entry_name(raw: &[u8]) -> Option<String> {
 	{
 		return None;
 	}
-	Some(String::from_utf8_lossy(base).into_owned())
+	let name = String::from_utf8_lossy(base).into_owned();
+	if is_reserved_device_name(&name) {
+		return None;
+	}
+	Some(name)
 }
 
 /// Reads every record of one directory under the entry and size bounds.
@@ -380,6 +403,58 @@ mod dir {
 		assert_eq!(entry_name(b"SLUS_216.72;1").as_deref(), Some("SLUS_216.72"));
 		assert_eq!(entry_name(b"...").as_deref(), Some("..."));
 		assert_eq!(entry_name(b"A.B.C").as_deref(), Some("A.B.C"));
+	}
+
+	#[test]
+	fn windows_reserved_device_names_are_not_entries() {
+		for raw in [
+			&b"CON"[..],
+			b"con;1",
+			b"PRN.TXT",
+			b"Aux.tar.gz;1",
+			b"NUL",
+			b"COM0",
+			b"COM9.BIN",
+			b"LPT1",
+			b"lpt9.txt",
+			b"CON .TXT",
+			b"CON. ",
+			b"NUL..",
+			b"CON  ",
+		] {
+			assert_eq!(entry_name(raw), None, "{raw:?}");
+		}
+		for name in ["COM\u{b9}", "LPT\u{b2}.TXT", "COM\u{b3}"] {
+			assert!(is_reserved_device_name(name), "{name:?}");
+		}
+		for raw in [
+			&b"CONSOLE"[..],
+			b"COM10",
+			b"COM",
+			b"LPT",
+			b"NULL.TXT",
+			b"A.CON",
+			b"PRNT",
+			b"AUXILIARY",
+		] {
+			assert!(entry_name(raw).is_some(), "{raw:?}");
+		}
+	}
+
+	#[test]
+	fn reserved_device_names_in_a_listing_are_skipped_not_corrupt() {
+		let b = IsoBuilder::new()
+			.file("CON", vec![1])
+			.file("NUL.TXT", vec![1])
+			.file("COM1", vec![1]);
+		let (mut src, pvd) = setup(&b);
+		let mut budget = u32::MAX;
+		let names: Vec<String> = read_dir(&mut src, pvd.root, &DiscLimits::default(), &mut budget)
+			.unwrap()
+			.into_iter()
+			.map(|e| e.name)
+			.collect();
+		assert_eq!(names.len(), 2, "SYSTEM.CNF and the boot file: {names:?}");
 	}
 
 	#[test]

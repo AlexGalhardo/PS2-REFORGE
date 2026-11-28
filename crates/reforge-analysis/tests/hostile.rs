@@ -422,14 +422,27 @@ fn section_name_scans_are_bounded_by_the_name_cap() {
 	assert_eq!(info.sections[1].name.len(), 64);
 }
 
+/// Guards two things, not a name-scan bound. On the hostile side all
+/// `IOP_CANDIDATES` candidates declare a module far larger than
+/// `max_module_bytes`, so each is refused by the size limit before its name
+/// is read: rejected candidates cost no payload work. On the baseline side
+/// the first candidate is accepted and the others are skipped because an
+/// accepted module consumes its extent. The two sides therefore do different
+/// amounts of per-candidate work; the comparison only shows that the
+/// hostile side stays within the bound of one linear magic scan.
 #[test]
-fn iop_module_name_scans_are_bounded_across_planted_candidates() {
+fn rejected_iop_candidates_cost_no_payload_work() {
 	const HOST_TAIL: usize = 32 * 1024 * 1024;
 	let host = host_with_candidates(IOP_CANDIDATES, HOST_TAIL, HOST_TAIL);
 	// Same host length, so that the one linear magic scan costs the same on
 	// both sides; only the section each candidate declares differs.
 	let small = host_with_candidates(IOP_CANDIDATES, HOST_TAIL, 1024);
-	let (_, baseline) = best_of_three(|| run(&small).unwrap());
+	let (base, baseline) = best_of_three(|| run(&small).unwrap());
+	assert_eq!(
+		base.iop_modules.len(),
+		1,
+		"baseline: first accepted, rest consumed"
+	);
 	let (a, took) = best_of_three(|| run(&host).unwrap());
 	assert_bounded("analyze_boot_executable", took, baseline);
 	assert_eq!(a.iop_modules.len(), 0);
@@ -441,7 +454,10 @@ const IOP_CANDIDATES: usize = 256;
 
 /// A host with `candidates` planted IOP candidates followed by `tail` bytes
 /// whose only NUL is the last one; every candidate declares one module
-/// information section of `section_len` bytes at the start of the tail.
+/// information section of `section_len` bytes at the start of the tail. With
+/// a large `section_len` every candidate exceeds `max_module_bytes` and is
+/// refused; with a small one the first candidate is accepted and its extent
+/// covers the others, which are skipped.
 fn host_with_candidates(candidates: usize, tail: usize, section_len: usize) -> Vec<u8> {
 	const STRIDE: usize = 52 + 2 * SHDR;
 	let mut host = ElfBuilder::new()

@@ -25,6 +25,7 @@ VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+\Z")
 BULLET_RE = re.compile(r"^- .+ \(\[[0-9a-f]{7,40}\]\(https://github\.com/[^)\s]+/commit/[0-9a-f]{7,40}\)\)$")
 GROUP_RE = re.compile(r"^### (Added|Changed|Fixed|Removed|Deprecated|Security)$")
 NOT_PINNED = "engine not pinned in this release"
+NOT_RECORDED = "engine reference not recorded in these notes"
 UNSIGNED_NOTE = "Unsigned artefacts may trigger a Windows SmartScreen or security software warning."
 NO_GAME_DATA = "No game, BIOS, firmware or generated code is included."
 
@@ -66,7 +67,8 @@ def check_section_shape(section):
 
 def engine_block(status_path):
 	if status_path is None:
-		return [("Reference", NOT_PINNED)]
+		# No status file says nothing about the pin, which may be built in (EPIC-016).
+		return [("Reference", NOT_RECORDED)]
 	try:
 		data = json.loads(pathlib.Path(status_path).read_text(encoding="utf-8"))
 	except (OSError, json.JSONDecodeError) as err:

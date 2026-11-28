@@ -109,7 +109,7 @@ class Changelog(NotesCase):
 
 class Engine(NotesCase):
 	def test_without_status_file(self):
-		self.assertIn("engine not pinned in this release", self.notes())
+		self.assertIn("engine reference not recorded in these notes", self.notes())
 
 	def test_with_status_file(self):
 		path = self.status({"state": "prepared", "engine": {"kind": "fork", "commit": COMMIT, "toolchain_manifest_sha256": MANIFEST}})

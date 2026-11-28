@@ -131,13 +131,15 @@ export function shippedPackages(chunks: Map<string, BundleItem>, distDir: string
 			for (const src of item.originalFileNames ?? []) add(join(SITE_ROOT, src), out);
 		}
 		// Output that carries a package without going through a module: the minified CSS of Tailwind (its
-		// own `--tw-` variables and preflight), the island runtime of Astro inlined into pages, and the colours of
-		// the Shiki themes inlined into code blocks.
+		// own `--tw-` variables and preflight), the island runtime of Astro inlined into pages, the colours of
+		// the Shiki themes inlined into code blocks, and Lucide icons inlined as SVG.
 		if (out.endsWith(".css") && /--tw-|tailwindcss/.test(readFileSync(path, "utf8"))) addNamed("tailwindcss", out);
 		if (out.endsWith(".html")) {
 			const html = readFileSync(path, "utf8");
 			if (html.includes("<astro-island")) addNamed("astro", out);
 			if (html.includes('class="astro-code')) addNamed("@shikijs/themes", out);
+			// Icons drawn as static SVG at build time carry Lucide's class even when no script imports it.
+			if (/class="lucide[ "]/.test(html)) addNamed("lucide-react", out);
 		}
 	}
 	return [...found.values()];

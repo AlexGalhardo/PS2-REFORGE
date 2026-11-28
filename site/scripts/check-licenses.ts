@@ -93,6 +93,7 @@ if (existsSync(file) && existsSync(manifestFile)) {
 		{ find: /--tw-/, ext: /\.css$/, pkg: "tailwindcss" },
 		{ find: /<astro-island/, ext: /\.html$/, pkg: "astro" },
 		{ find: /class="astro-code/, ext: /\.html$/, pkg: "@shikijs/themes" },
+		{ find: /class="lucide[ "]/, ext: /\.html$/, pkg: "lucide-react" },
 	];
 	test("dist: every package that leaves a signature in the output is covered", () => {
 		const names = new Set(shipped.map((p) => p.name));

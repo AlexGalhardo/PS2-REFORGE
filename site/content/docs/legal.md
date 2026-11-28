@@ -26,7 +26,7 @@ PS2-REFORGE is not affiliated with, endorsed by or sponsored by Sony Interactive
 
 ## Privacy
 
-The program has no telemetry. This site has no analytics, no cookies and no third-party scripts, fonts or embeds. Your choice of theme is stored in your browser only.
+The program has no telemetry. This site has no analytics, no cookies, no third-party scripts or embeds, and loads no font from another server (its Inter font files are served by this site, see below). Your choice of theme is stored in your browser only.
 
 ## Third-party licences of this website
 

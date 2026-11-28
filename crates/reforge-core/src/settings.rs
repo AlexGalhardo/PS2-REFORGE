@@ -103,10 +103,38 @@ enum Kind {
 	Text(&'static str),
 	Commit,
 	Language,
-	Int { min: i64, max: i64 },
+	Int {
+		min: i64,
+		max: i64,
+	},
 	Bool,
 	Choice(&'static [&'static str]),
+	/// `""` or up to three [`CHORD_BUTTONS`] joined by `+`.
+	Chord,
 }
+
+/// Gamepad button names a chord may use (`overlay.gamepad_chord`).
+const CHORD_BUTTONS: &[&str] = &[
+	"select", "start", "l1", "l2", "l3", "r1", "r2", "r3", "cross", "circle", "square", "triangle",
+	"up", "down", "left", "right",
+];
+const OVERLAY_HOTKEYS: &[&str] = &[
+	"F1",
+	"F2",
+	"F3",
+	"F4",
+	"F5",
+	"F6",
+	"F7",
+	"F8",
+	"F9",
+	"F10",
+	"F11",
+	"F12",
+	"Tab",
+	"Backquote",
+];
+const CHORD_MAX_BUTTONS: usize = 3;
 
 #[derive(Clone, Copy)]
 enum Default {
@@ -123,6 +151,17 @@ struct KeyDef {
 	default: Default,
 	per_game: bool,
 	not_applied: bool,
+}
+
+/// A key whose engine option is not in question: applied, with the given scope.
+const fn key(name: &'static str, kind: Kind, default: Default, per_game: bool) -> KeyDef {
+	KeyDef {
+		name,
+		kind,
+		default,
+		per_game,
+		not_applied: false,
+	}
 }
 
 const KEYS: &[KeyDef] = &[
@@ -224,6 +263,62 @@ const KEYS: &[KeyDef] = &[
 		per_game: true,
 		not_applied: false,
 	},
+	// In-game menu (EPIC-021, SDD-000 section 9.1).
+	key("overlay.enabled", Kind::Bool, Default::Bool(true), true),
+	key(
+		"overlay.hotkey",
+		Kind::Choice(OVERLAY_HOTKEYS),
+		Default::Text("F1"),
+		false,
+	),
+	key(
+		"overlay.gamepad_chord",
+		Kind::Chord,
+		Default::Text("select+start"),
+		false,
+	),
+	key(
+		"overlay.pause_on_open",
+		Kind::Bool,
+		Default::Bool(true),
+		true,
+	),
+	key(
+		"overlay.hud",
+		Kind::Choice(&["off", "fps", "compact", "full"]),
+		Default::Text("off"),
+		true,
+	),
+	key(
+		"overlay.hud_position",
+		Kind::Choice(&["top-left", "top-right", "bottom-left", "bottom-right"]),
+		Default::Text("top-left"),
+		false,
+	),
+	key(
+		"overlay.scale",
+		Kind::Int { min: 50, max: 300 },
+		Default::Int(100),
+		false,
+	),
+	key(
+		"overlay.opacity",
+		Kind::Int { min: 30, max: 100 },
+		Default::Int(80),
+		false,
+	),
+	key(
+		"overlay.reduced_motion",
+		Kind::Bool,
+		Default::Bool(false),
+		false,
+	),
+	key(
+		"overlay.high_contrast",
+		Kind::Bool,
+		Default::Bool(false),
+		false,
+	),
 ];
 
 /// What a caller needs to know about one settings key (SDD-000 section 9.1).
@@ -260,7 +355,7 @@ impl KeyDef {
 		let (value_type, minimum, maximum, choices): (_, _, _, &'static [&'static str]) =
 			match self.kind {
 				Kind::PathList => ("path-list", None, None, &[]),
-				Kind::Text(_) => ("text", None, None, &[]),
+				Kind::Text(_) | Kind::Chord => ("text", None, None, &[]),
 				Kind::Commit => ("commit", None, None, &[]),
 				Kind::Language => ("language", None, None, &[]),
 				Kind::Int { min, max } => ("int", Some(min), Some(max), &[]),
@@ -347,6 +442,10 @@ impl KeyDef {
 				Some(s) if is_language_tag(s) => Ok(json!(s)),
 				_ => Err(self.invalid("expected a BCP 47 language tag")),
 			},
+			Kind::Chord => match value.as_str() {
+				Some(s) if is_chord(s) => Ok(json!(s)),
+				_ => Err(self.invalid("expected up to three gamepad buttons joined by +")),
+			},
 			Kind::PathList => {
 				let items = value
 					.as_array()
@@ -385,6 +484,19 @@ impl KeyDef {
 			_ => Ok(json!(raw)),
 		}
 	}
+}
+
+fn is_chord(s: &str) -> bool {
+	if s.is_empty() {
+		return true;
+	}
+	let parts: Vec<&str> = s.split('+').collect();
+	parts.len() <= CHORD_MAX_BUTTONS
+		&& parts.iter().all(|p| CHORD_BUTTONS.contains(p))
+		&& parts
+			.iter()
+			.enumerate()
+			.all(|(i, p)| !parts[..i].contains(p))
 }
 
 /// `language[-subtag]...`: a 2 to 3 letter primary subtag, then 1 to 8 alphanumeric ones.
@@ -830,7 +942,7 @@ mod registry {
 	}
 
 	#[test]
-	fn has_the_thirteen_keys_in_list_order() {
+	fn has_every_key_in_list_order() {
 		let names: Vec<&str> = registry().iter().map(|k| k.name).collect();
 		assert_eq!(
 			names,
@@ -848,6 +960,16 @@ mod registry {
 				"ui.theme",
 				"saves.backup_retention",
 				"saves.auto_backup",
+				"overlay.enabled",
+				"overlay.hotkey",
+				"overlay.gamepad_chord",
+				"overlay.pause_on_open",
+				"overlay.hud",
+				"overlay.hud_position",
+				"overlay.scale",
+				"overlay.opacity",
+				"overlay.reduced_motion",
+				"overlay.high_contrast",
 			]
 		);
 		let dir = tempfile::tempdir().expect("tempdir");
@@ -1074,7 +1196,7 @@ mod tests {
 	fn defaults_follow_the_registry() {
 		let rig = rig();
 		let all = store(&rig).list(None).expect("list");
-		assert_eq!(all.len(), 13);
+		assert_eq!(all.len(), 23);
 		assert!(all.iter().all(|r| r.source == Source::Default));
 		let by_key = |k: &str| all.iter().find(|r| r.key == k).expect("key").value.clone();
 		assert_eq!(by_key("paths.library_dirs"), json!([]));

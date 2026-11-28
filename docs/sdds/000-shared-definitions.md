@@ -408,6 +408,16 @@ File `config.toml` in the data directory (global) and `games/<GameId>/settings.t
 | `ui.theme` | enum `system`, `light`, `dark`, `high-contrast` | `"system"` | global | Interface theme |
 | `saves.backup_retention` | integer, 1 to 100 | `5` | global and per game | Number of save backups kept per game; older ones are deleted after a new backup |
 | `saves.auto_backup` | boolean | `true` | global and per game | Back up the card before the first launch after the build changes |
+| `overlay.enabled` | boolean | `true` | global and per game | The in-game menu can be opened |
+| `overlay.hotkey` | enum `F1`, `F2`, `F3`, `F4`, `F5`, `F6`, `F7`, `F8`, `F9`, `F10`, `F11`, `F12`, `Tab`, `Backquote` | `"F1"` | global | Extra keyboard key that opens and closes the in-game menu; F1 itself stays reserved so that the menu can always be opened |
+| `overlay.gamepad_chord` | string | `"select+start"` | global | Gamepad chord that opens the menu: up to three buttons (`select`, `start`, `l1`, `l2`, `l3`, `r1`, `r2`, `r3`, `cross`, `circle`, `square`, `triangle`, `up`, `down`, `left`, `right`) joined by `+`, without repeats; the first is held, then the last is pressed. Empty disables it |
+| `overlay.pause_on_open` | boolean | `true` | global and per game | Pause the guest while the menu is open (when the runtime can) |
+| `overlay.hud` | enum `off`, `fps`, `compact`, `full` | `"off"` | global and per game | Always-on performance readout |
+| `overlay.hud_position` | enum `top-left`, `top-right`, `bottom-left`, `bottom-right` | `"top-left"` | global | Readout corner |
+| `overlay.scale` | integer, 50 to 300 | `100` | global | Menu and readout size, percent |
+| `overlay.opacity` | integer, 30 to 100 | `80` | global | Panel opacity, percent |
+| `overlay.reduced_motion` | boolean | `false` | global | No animated transitions or smoothing in the graph |
+| `overlay.high_contrast` | boolean | `false` | global | Opaque panel, strong borders and focus ring |
 
 `reforge config unset` removes a stored value; the `scan` of `paths.library_dirs` runs only on an explicit `reforge library scan` or from the GUI, never as a side effect of another command.
 

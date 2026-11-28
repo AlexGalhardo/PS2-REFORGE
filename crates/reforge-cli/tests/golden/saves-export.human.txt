@@ -1,0 +1,5 @@
+$ reforge saves export SLUS-21672 card.ps2 <TMP>/user-patches/exported-card.ps2
+exit: 0
+--- stdout ---
+Exported card.ps2 (214 B) to <TMP>/user-patches/exported-card.ps2
+--- stderr ---

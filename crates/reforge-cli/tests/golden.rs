@@ -86,6 +86,71 @@ const PATCH_STEPS: &[(&str, &[&str])] = &[
 	),
 ];
 
+/// Saves steps run after the patch steps, while the game is still in the library. A name that
+/// starts with `!` is not a command but an action on the data directory: `!card-N` writes the
+/// synthetic card number N, `!pause` waits until the next second so that two backups never share
+/// one (their identifiers then carry no suffix, and the aligned table is the same on every run).
+/// `@backup` is the oldest backup of the game, `@backup-name` the same as `backups/<id>`.
+const SAVES_STEPS: &[(&str, &[&str])] = &[
+	("!card-1", &[]),
+	("saves-list-card", &["saves", "list", GAME]),
+	("saves-backup", &["saves", "backup", GAME]),
+	("!card-2", &[]),
+	(
+		"saves-export",
+		&["saves", "export", GAME, "card.ps2", "@export-card"],
+	),
+	("!pause", &[]),
+	("saves-import", &["saves", "import", GAME, "@export-card"]),
+	("saves-list", &["saves", "list", GAME]),
+	(
+		"saves-restore",
+		&["saves", "restore", GAME, "@backup", "--yes"],
+	),
+	(
+		"saves-delete",
+		&["saves", "delete", GAME, "card.ps2", "--yes"],
+	),
+	(
+		"saves-delete-backup",
+		&["saves", "delete", GAME, "@backup-name", "--yes"],
+	),
+];
+
+/// The synthetic card of the saves steps: a repeating pattern, never a real memory card.
+fn synthetic_card(seed: u8) -> Vec<u8> {
+	(0..214_u8).map(|i| i.wrapping_add(seed)).collect()
+}
+
+fn oldest_backup(rig: &Rig) -> String {
+	let dir = rig
+		.data()
+		.join("games")
+		.join(GAME)
+		.join("saves")
+		.join("backups");
+	let mut names: Vec<String> = fs::read_dir(dir)
+		.expect("backups")
+		.flatten()
+		.map(|e| e.file_name().to_string_lossy().into_owned())
+		.collect();
+	names.sort();
+	names.into_iter().next().expect("a backup")
+}
+
+fn saves_action(rig: &Rig, action: &str) {
+	match action {
+		"card-1" | "card-2" => {
+			let seed = if action == "card-1" { 1 } else { 2 };
+			let dir = rig.data().join("games").join(GAME).join("saves");
+			fs::create_dir_all(&dir).expect("saves dir");
+			fs::write(dir.join("card.ps2"), synthetic_card(seed)).expect("card");
+		}
+		"pause" => std::thread::sleep(std::time::Duration::from_millis(1100)),
+		other => panic!("unknown action {other}"),
+	}
+}
+
 fn golden_dir() -> PathBuf {
 	PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 		.join("tests")
@@ -108,13 +173,19 @@ synthetic-line-2
 	)
 	.expect("patch file");
 	let export_file = patch_dir.join("exported.pnach");
+	let export_card = patch_dir.join("exported-card.ps2");
 	let steps: Vec<&(&str, &[&str])> = STEPS
 		.iter()
 		.take_while(|(n, _)| *n != "library-remove")
 		.chain(PATCH_STEPS)
+		.chain(SAVES_STEPS)
 		.chain(STEPS.iter().skip_while(|(n, _)| *n != "library-remove"))
 		.collect();
 	for (name, args) in steps {
+		if let Some(action) = name.strip_prefix('!') {
+			saves_action(&rig, action);
+			continue;
+		}
 		let mut words: Vec<String> = Vec::new();
 		if json {
 			words.push("--json".to_owned());
@@ -126,6 +197,12 @@ synthetic-line-2
 				patch_file.to_str().expect("utf-8 path").to_owned()
 			} else if *a == "@export" {
 				export_file.to_str().expect("utf-8 path").to_owned()
+			} else if *a == "@export-card" {
+				export_card.to_str().expect("utf-8 path").to_owned()
+			} else if *a == "@backup" {
+				oldest_backup(&rig)
+			} else if *a == "@backup-name" {
+				format!("backups/{}", oldest_backup(&rig))
 			} else if *a == "@dir" {
 				rig.dir.path().to_str().expect("utf-8 path").to_owned()
 			} else {
@@ -310,11 +387,19 @@ fn no_output_holds_a_host_path_a_foreign_hash_or_a_disc_file_name() {
 			if name == "patch-export" {
 				typed.push(export.to_str().expect("utf-8 path"));
 			}
+			let export_card = rig
+				.dir
+				.path()
+				.join("user-patches")
+				.join("exported-card.ps2");
+			if name == "saves-export" || name == "saves-import" {
+				typed.push(export_card.to_str().expect("utf-8 path"));
+			}
 			if name == "config-set-library-dirs" {
 				typed.push(rig.dir.path().to_str().expect("utf-8 path"));
 			}
 			let mut allowed = vec![image_hash.clone()];
-			if name.starts_with("patch-") {
+			if name.starts_with("patch-") || name.starts_with("saves-") {
 				allowed.extend(patch_hashes(run, json));
 			}
 			let found = privacy::violation(rig.dir.path(), &typed, &allowed, run);

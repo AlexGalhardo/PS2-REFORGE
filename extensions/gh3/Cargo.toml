@@ -1,0 +1,40 @@
+# Own workspace: the root workspace has `members = ["crates/*"]`, so this directory is not a
+# member and the root manifests never name it (EPIC-020 D-2).
+[workspace]
+
+[package]
+name = "reforge-gh3"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100.1"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/AlexGalhardo/PS2-REFORGE"
+description = "Rhythm-title extension for SLUS-21672: song pack validation and library (not affiliated with the owners of the game)"
+publish = false
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+
+[features]
+# Test-only neutral writer; never enabled in a release build (D-6).
+test-support = []
+
+[dependencies]
+reforge-core = { path = "../../crates/reforge-core" }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.154"
+toml = { version = "=1.2.3", default-features = false, features = ["std", "parse", "serde"] }
+
+[dev-dependencies]
+proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
+tempfile = "=3.27.0"
+
+[profile.release]
+overflow-checks = true

@@ -1,4 +1,3 @@
-use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::classify::{InstructionClass, classify_word};
@@ -102,13 +101,61 @@ pub struct SweepResult {
 	pub limits_hit: Vec<&'static str>,
 }
 
-fn in_ranges(ranges: &[ExecutableRange], addr: u32) -> bool {
-	ranges
-		.iter()
-		.any(|r| addr >= r.vaddr && u64::from(addr) < u64::from(r.vaddr) + u64::from(r.len))
+/// Distinct word-aligned call targets inside the executable ranges, as one bit
+/// per executable word: memory is the executable bytes divided by 32, however
+/// many `jal` words there are. Targets outside every range are ignored.
+struct TargetSet {
+	/// `(vaddr, words, first bit)` sorted by address.
+	spans: Vec<(u32, u32, usize)>,
+	bits: Vec<u64>,
 }
 
-fn record(stats: &mut InstructionStats, targets: &mut HashSet<u32>, word: u32, pc: u32) {
+impl TargetSet {
+	fn new(ranges: &[ExecutableRange]) -> Self {
+		let mut spans = Vec::with_capacity(ranges.len());
+		let mut total = 0usize;
+		for r in ranges {
+			let words = r.len / 4;
+			spans.push((r.vaddr, words, total));
+			total = total.saturating_add(words as usize);
+		}
+		spans.sort_unstable();
+		Self {
+			spans,
+			bits: vec![0; total.div_ceil(64)],
+		}
+	}
+
+	fn insert(&mut self, target: u32) {
+		if target & 3 != 0 {
+			return;
+		}
+		let after = self.spans.partition_point(|s| s.0 <= target);
+		let Some(&(vaddr, words, first)) = after.checked_sub(1).and_then(|i| self.spans.get(i))
+		else {
+			return;
+		};
+		let word = (target - vaddr) / 4;
+		if word >= words {
+			return;
+		}
+		let bit = first + word as usize;
+		if let Some(slot) = self.bits.get_mut(bit / 64) {
+			*slot |= 1 << (bit % 64);
+		}
+	}
+
+	fn count(&self) -> u64 {
+		self.bits.iter().map(|w| u64::from(w.count_ones())).sum()
+	}
+
+	#[cfg(test)]
+	fn heap_bytes(&self) -> usize {
+		self.bits.len() * 8
+	}
+}
+
+fn record(stats: &mut InstructionStats, targets: &mut TargetSet, word: u32, pc: u32) {
 	let class = classify_word(word);
 	stats.words_swept += 1;
 	if let Some(slot) = stats.by_class.get_mut(class.index()) {
@@ -143,7 +190,7 @@ fn sweep_inner(
 	checkpoint: &mut dyn FnMut(),
 ) -> Result<SweepResult, ElfError> {
 	let mut stats = InstructionStats::default();
-	let mut targets = HashSet::new();
+	let mut targets = TargetSet::new(ranges);
 	let mut detector = StubDetector::default();
 	let mut collector = StubCollector::new(limits.max_syscall_stubs);
 	for range in ranges {
@@ -177,10 +224,7 @@ fn sweep_inner(
 			}
 		}
 	}
-	stats.distinct_call_targets = targets
-		.iter()
-		.filter(|&&t| t.is_multiple_of(4) && in_ranges(ranges, t))
-		.count() as u64;
+	stats.distinct_call_targets = targets.count();
 	let limits_hit = if collector.capped {
 		vec!["max_syscall_stubs"]
 	} else {
@@ -489,5 +533,58 @@ mod tests {
 		.unwrap();
 		assert_eq!(r.stubs.count, 0);
 		assert_eq!(r.stubs.unmatched_syscall_words, 1);
+	}
+}
+
+#[cfg(test)]
+mod target_set_tests {
+	use super::*;
+	use crate::limits::AnalysisLimits;
+	use crate::parse_elf;
+	use crate::test_support::{ElfBuilder, asm};
+
+	#[test]
+	fn set_memory_is_one_bit_per_executable_word() {
+		let ranges = [
+			ExecutableRange {
+				vaddr: 0x0010_0000,
+				file_offset: 0,
+				len: 1 << 20,
+			},
+			ExecutableRange {
+				vaddr: 0x0200_0000,
+				file_offset: 0,
+				len: 64,
+			},
+		];
+		let mut set = TargetSet::new(&ranges);
+		assert_eq!(set.heap_bytes(), ((1usize << 18) + 16).div_ceil(64) * 8);
+		set.insert(0x0010_0000);
+		set.insert(0x0010_0000);
+		set.insert(0x0010_0004);
+		set.insert(0x0010_0000 + (1 << 20) - 4);
+		set.insert(0x0010_0000 + (1 << 20));
+		set.insert(0x0200_003c);
+		set.insert(0x0200_0040);
+		set.insert(0x0010_0002);
+		set.insert(0x0000_0000);
+		assert_eq!(set.count(), 4);
+	}
+
+	#[test]
+	fn distinct_targets_over_a_whole_range_stay_in_bounded_memory() {
+		let base = 0x0010_0000u32;
+		let words: Vec<u32> = (0..262_144u32).map(|i| asm::jal(base + i * 4)).collect();
+		let bytes = ElfBuilder::new().exec_segment(base, &words).build();
+		let elf = parse_elf(&bytes, &AnalysisLimits::default()).unwrap();
+		let r = sweep_executable_ranges(
+			&bytes,
+			&elf,
+			&AnalysisLimits::default(),
+			&AtomicBool::new(false),
+		)
+		.unwrap();
+		assert_eq!(r.stats.jump_link_words, 262_144);
+		assert_eq!(r.stats.distinct_call_targets, 262_144);
 	}
 }

@@ -22,7 +22,7 @@ pub struct PinnedArchive {
 	pub url: Option<String>,
 	/// SHA-256, 64 lowercase hex digits.
 	pub sha256: String,
-	/// Expected size; 0 means unknown.
+	/// Expected size; required (non-zero) when `url` is set, since it bounds the download.
 	#[serde(default)]
 	pub size_bytes: u64,
 }
@@ -72,6 +72,12 @@ impl PinnedArchive {
 		if !is_lower_hex(&self.sha256, 64) {
 			return Err(EngineError::UnknownEngine(format!(
 				"{what}: sha256 of {} must be 64 lowercase hex digits",
+				self.name
+			)));
+		}
+		if self.url.is_some() && self.size_bytes == 0 {
+			return Err(EngineError::UnknownEngine(format!(
+				"{what}: {} has a download location but no size_bytes",
 				self.name
 			)));
 		}
@@ -317,6 +323,24 @@ size_bytes = 5
 			let e = PinSet::from_toml(&text).unwrap_err();
 			assert_eq!(e.code(), Some("RF-ENGINE-008"), "{text}");
 		}
+	}
+
+	#[test]
+	fn a_downloadable_pin_needs_a_size_bound() {
+		let with_url = |size: &str| {
+			doc(H2).replace(
+				"size_bytes = 5",
+				&format!(
+					"size_bytes = {size}
+url = \"https://example.invalid/c.zip\""
+				),
+			)
+		};
+		PinSet::from_toml(&with_url("5")).unwrap();
+		let e = PinSet::from_toml(&with_url("0")).unwrap_err();
+		assert_eq!(e.code(), Some("RF-ENGINE-008"));
+		// Local-only artifacts keep an unknown size.
+		PinSet::from_toml(&doc(H2).replace("size_bytes = 5", "size_bytes = 0")).unwrap();
 	}
 
 	#[test]

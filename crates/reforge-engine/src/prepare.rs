@@ -89,7 +89,7 @@ impl CurlSource {
 	///
 	/// # Errors
 	///
-	/// Returns [`EngineError::Transfer`] when the pin has no HTTPS URL.
+	/// Returns [`EngineError::Transfer`] when the pin has no HTTPS URL or no size bound.
 	pub fn command_args(item: &PinnedArchive, dest: &Path) -> Result<Vec<OsString>, EngineError> {
 		let url = item
 			.url
@@ -98,7 +98,15 @@ impl CurlSource {
 			.ok_or_else(|| {
 				EngineError::Transfer(format!("{} has no https:// location pinned", item.name))
 			})?;
+		if item.size_bytes == 0 {
+			return Err(EngineError::Transfer(format!(
+				"{} has no pinned size; a download needs a size bound",
+				item.name
+			)));
+		}
 		let mut args: Vec<OsString> = [
+			// `-q` must come first to take effect: no curlrc from the user's home.
+			"-q",
 			"--fail",
 			"--silent",
 			"--show-error",
@@ -113,9 +121,7 @@ impl CurlSource {
 		.iter()
 		.map(Into::into)
 		.collect();
-		if item.size_bytes > 0 {
-			args.extend(["--max-filesize".into(), item.size_bytes.to_string().into()]);
-		}
+		args.extend(["--max-filesize".into(), item.size_bytes.to_string().into()]);
 		args.extend([
 			"--output".into(),
 			dest.as_os_str().to_owned(),
@@ -425,6 +431,7 @@ mod tests {
 		assert_eq!(
 			text,
 			[
+				"-q",
 				"--fail",
 				"--silent",
 				"--show-error",
@@ -443,9 +450,10 @@ mod tests {
 				"https://example.invalid/fork.tar",
 			]
 		);
-		let no_size =
-			CurlSource::command_args(&item(Some("https://example.invalid/x"), 0), dest).unwrap();
-		assert!(!no_size.iter().any(|a| a == "--max-filesize"));
+		// An unbounded download is never started.
+		let e = CurlSource::command_args(&item(Some("https://example.invalid/x"), 0), dest)
+			.unwrap_err();
+		assert_eq!(e.code(), Some("RF-NET-002"));
 	}
 
 	#[test]

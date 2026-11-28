@@ -10,7 +10,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- `reforge-oracle` (EPIC-014, developer tooling, never shipped): a read-only PINE client with bounded replies and timeouts, checkpoint files with caps, memory snapshot files, a byte-level diff with masks and bounded runs, and a harness that steps two state sources to each checkpoint and reports the first divergence as metadata only. Tested against an in-process fake PINE server, including hostile replies. Uses `serde`, `serde_json` and `toml` (exact pins).
 - **oracle:** Create the reforge-oracle crate with OracleError ([13ba179](https://github.com/AlexGalhardo/ps2-reforge/commit/13ba17910b6baa35424b2c1be3f36f639d149f21))
 - **oracle:** Add the PINE wire codec with documented opcode table ([f1dc323](https://github.com/AlexGalhardo/ps2-reforge/commit/f1dc323577ff1bdd3e4b9eb1c151c5880215409a))
 - **oracle:** Add loopback transports and endpoint resolution ([87c5148](https://github.com/AlexGalhardo/ps2-reforge/commit/87c51480456df5b8a15a2c702385d813e5ea62c8))
@@ -39,21 +38,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- The human output of `identify`, `analyze`, `library list` and `library add` follows the layouts of SDD-050 sections 6.1 to 6.3 (rows, a summary block and a table) instead of aligned JSON values; JSON output is unchanged.
-- Human output writes every escaped character as `\u{hex}` (a real line feed shows as `\u{a}`) and doubles a run of backslashes before `u{` or before an escaped character, so typed text can no longer pass for an escaped character; more invisible characters are escaped.
-- Human output escapes bidirectional controls, zero-width and other invisible format characters (including the byte order mark and the soft hyphen) in the same `\u{..}` form as control characters, so a hostile title or path cannot reorder a row; column widths count the escaped text.
-- The human output of `library show` and `library remove` follows SDD-050 section 6.3 (rows and one summary line); JSON output is unchanged.
-- `reforge --json --help` prints one JSON document; an empty image argument or a directory given as an image is `RF-DISC-001` (exit 10) with a clear message instead of an I/O error (exit 30).
-- Library updates made inside jobs honour the configured lock timeout instead of always waiting 10 seconds; so does the index recovery when a data directory is opened.
-- `RF-LIB-008` (exit 10): `analyze` and `build` of a library entry with no recorded image, for example after an index rebuild, ask to add the image again with `reforge library add <image>` instead of failing with `RF-DISC-001`; SDD-000 section 8.1 registers the code.
-- The library index, its backup, process records and report inputs are read only as regular files of at most 8 MiB, without following links or reparse points; a linked or oversized `library.json` is moved aside and the index restored or rebuilt; an oversized report input is refused instead of truncated.
-- Executable analysis treats a `SHT_NOBITS` section-name table as empty instead of reading file bytes for it.
-- The index rebuild reads each game's identity and analysis files only as regular files of at most 8 MiB and never writes a migration back; a refused identity is skipped and counted, a refused analysis gives no level C2.
-- A library index rebuilt from the per-game files keeps level C2 for a game whose analysis matches the recorded image and has satisfied evidence.
-- Tests: the oracle privacy guard's source walk has unit tests for its error paths, bounds and links; the analysis tests state what the rejected IOP candidate test guards and pin the cut of an unterminated module name; the fake engine replaces its heartbeat marker atomically, which removes an intermittent failure of the cancellation test.
-- Executable analysis also accepts `daddi` and `daddiu` from `$zero` as a syscall number load, and reports an unterminated section-name table once, at the table's index.
-- `reforge_core::CoreError` is `#[non_exhaustive]`; code outside the crate must match it with a wildcard arm.
-- Settings of a game that is not in the library are refused with `RF-LIB-001` instead of showing global values; `RF-CFG-003` names the settings file relative to the data directory; `config set` accepts a negative number as its value.
 - **oracle:** Add the in-process fake PINE server with scripted faults ([0bac705](https://github.com/AlexGalhardo/ps2-reforge/commit/0bac705aba92ab9f4972ad8609e9ac04d5666b1e))
 - **oracle:** Add property tests for the codec, diff and parsers ([eaf4556](https://github.com/AlexGalhardo/ps2-reforge/commit/eaf455615a11042960bdbc375812a7ee64f47b67))
 - **oracle:** Freeze the public contract with an end-to-end test ([321b0bd](https://github.com/AlexGalhardo/ps2-reforge/commit/321b0bd66bc241ce15d8b3afb741e44403c0e2cc))
@@ -118,15 +102,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Settings (EPIC-009, library and CLI parts): `reforge config unset` resets a stored value, `reforge library scan` adds the disc images found in `paths.library_dirs` as a job of kind `scan` (bounded, never relocates an existing entry, refuses links and network or NT-namespace paths), the public key registry (`KeyInfo`, `registry()`) is checked against the shared definitions, `ui.theme` accepts `high-contrast`, and `run` refuses a graphics backend the platform cannot use with `RF-CFG-002`.
-- TD-027 (oracle): snapshot files use the `RFSNAP2` format, which records the checkpoint name and is checked against the requested checkpoint; `RFSNAP1` files are refused with a message asking for regeneration.
-- The engine's curl failure scrubber also ends a URL before a path after `*`, a backtick, `!` and an unopened `]` or `}`, removes a UNC path inside a URL and `\Users/alice/x` and `\Data$\alice` forms; a failure to create its scratch directory is reported as an I/O error (`RF-IO-003` on a full disk) instead of a transfer error.
-- The oracle privacy guard's source walk refuses any Windows reparse point.
-- The engine's curl failure scrubber also removes root-relative Windows paths (`\Data\x`) and paths joined to a URL by a closing bracket, `<`, `>`, `+`, `:` or `@`, bounds its own input per line, and the curl scratch directory is created exclusively under a unique name.
-- The engine's curl failure scrubber also removes paths glued to punctuation, bracketed path components and paths in URL queries, works per line within 2 KiB, and the tar scratch directory is created exclusively; `reforge-disc` and `reforge-engine` share one list of Windows device names.
-- TD-019 and TD-026 (engine): archive members named like Windows devices with superscript digits or padded stems are refused, the tar scratch directory no longer sits inside the extraction destination, and curl failure messages drop any remaining absolute path and are capped at 8 lines and 2 KiB.
-- TD-020: `reforge-analysis` rejects a section-name table that does not end with NUL (`RF-ELF-004`) and accepts `addi` from `$zero` as a syscall number load; the hostile-input tests no longer depend on a fixed wall-clock limit.
-- TD-017: `reforge-disc` clamps caller-supplied byte-size limits to hard ceilings before parsing, and skips Windows reserved device names (`CON`, `NUL`, `COM1` and similar) in directory listings on every platform.
 - **oracle:** Issue naturally aligned reads in read_block ([4e361b7](https://github.com/AlexGalhardo/ps2-reforge/commit/4e361b7064135569b25d817488c08c7d24dd4562))
 - **oracle:** Keep raw protocol writes out of the public API ([a775c98](https://github.com/AlexGalhardo/ps2-reforge/commit/a775c98d4e36bf6e87e0a7ffe9a16165d835d778))
 - **oracle:** Report runs omitted by the diff cap ([9239852](https://github.com/AlexGalhardo/ps2-reforge/commit/9239852c846fd3e037b4e9b3a456801f9a13d4db))
@@ -172,12 +147,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- `reforge-analysis` executable analysis (EPIC-003): bounded ELF32 parsing of the boot program with segment, overlap and size checks, R5900 instruction classification and statistics, syscall stub detection, IOP module inventory with SHA-256 fingerprints, VU microcode candidates, `analyze_boot_executable` with limits, cancellation and warnings, the SDD-020 `analysis.json` blocks with a privacy test that keeps code bytes out, and linear-time defences against hostile inputs (bounded name scans, executable segments sharing file bytes rejected, distinct call targets in bounded memory). Adds `sha2`, `serde` and `serde_json` to the crate (exact pins).
-- `reforge-core` orchestration (EPIC-007 delivery 2): `identify`, `library_add` and `analyze` over the disc and analysis crates with a hash cache and `analysis.json`; the engine service (`engine_status`, `engine_prepare`, `engine_verify`) and the `build` job with a private read-only disc copy verified against the recorded image hash from the exported bytes, the per-game and engine locks, and the build manifest read back; the `run` job with `runs.jsonl`; start-up recovery of interrupted jobs (game state restored, stale presence and cancel markers cleared, survivors terminated on Linux only when their boot-scoped start token matches). Lower-crate error codes pass through unchanged as `CoreError::Lower`.
-- `reforge` commands wired to the core (EPIC-005 delivery 2, first part): `identify`, `analyze` (admitting an image path first), `library add|list|show|remove`, `engine status|prepare|verify`, `build`, `run`, `config` and `doctor` stream the core's events as JSON Lines or human text and exit with the codes of the shared definitions; usage errors are reported before the data directory is created. `report` still answers with the interim `RF-CLI-001` marker.
-- `reforge-core` compatibility report (EPIC-006): levels C1 to C9 as evidence-backed records (C1 to C3 measured from identity, analysis and build; C4 to C9 only from attested evidence validated against the level table), cumulative evaluation that names the first failing level, `Core::report` and `Core::attest`, `compat-report.json` with a deterministic Markdown rendering built from an allow-list (no host paths, hashes or names of the user or machine), and the game-state transitions a report causes. An emulator fallback never counts as a static recompilation.
-- `reforge report` wired to the core and the interim not-wired backend removed (EPIC-005 delivery 2): every command now reaches the core. The command line is covered by an exit-code matrix cross-checked against the SDD-000 registry, an end-to-end slice on the fake engine, golden outputs in both modes and a privacy scan of every output.
-- SDD-000 section 8.3 registers the analysis warning codes `RF-ELF-W01` to `RF-ELF-W06`.
 - **analysis:** Add error codes, limits and bounds-checked reader ([4ee9290](https://github.com/AlexGalhardo/ps2-reforge/commit/4ee929032beb93dcfebc474f93039ee0e74b0165))
 - **analysis:** Parse ELF segments and sections with bounds checks ([ece567a](https://github.com/AlexGalhardo/ps2-reforge/commit/ece567a26ff8049d4ef0906e2e1aff7adfeb5fd9))
 - **analysis:** Classify R5900 instruction words into coarse classes ([ff5083e](https://github.com/AlexGalhardo/ps2-reforge/commit/ff5083e087d3d0da54839d6728e9168886a2a062))
@@ -206,7 +175,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- `engine verify` with a hash mismatch now fails the job with `RF-ENGINE-002` and exit 20 instead of finishing as succeeded with `ok: false`.
 - **analysis:** Add test-support ElfBuilder and instruction encoders ([e1014d7](https://github.com/AlexGalhardo/ps2-reforge/commit/e1014d7b34addb2a4b27503f5c177d429ef73dea))
 - **analysis:** Add schema privacy test for the serialised output ([a6230a5](https://github.com/AlexGalhardo/ps2-reforge/commit/a6230a5a0a5468fc9efdc2ab6d363a7cd0756ec9))
 - **analysis:** Add hostile-input matrix and limit boundary tests ([f9713d6](https://github.com/AlexGalhardo/ps2-reforge/commit/f9713d6abd619f3f916f0e3980f463887f730d24))
@@ -251,19 +219,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- BUG-003: `network.allow_toolchain_download = false` now blocks engine downloads with `RF-NET-001` (exit 50); before, only `--offline` and `REFORGE_OFFLINE` did. A corrupt configuration file now also fails `engine prepare`, `engine verify`, `build` and `run`.
-- BUG-004: a symlink or junction planted in place of a fixed data-directory subdirectory is refused with `RF-IO-004` instead of being followed out of the tree; the data-directory root itself may still be a link.
-- BUG-005: engine error messages no longer carry absolute host paths (build output refusals, curl failures, process start and termination errors).
-- BUG-007: the test-only `lock_holder` helper is built only with the `test-support` feature, so release builds and `cargo install` no longer produce it.
-- BUG-013: `SYSTEM.CNF` `VER` is kept only as short printable ASCII and `VMODE` only as `NTSC` or `PAL`; other values are recorded as absent instead of being stored raw.
-- BUG-006: a command-line argument that is not valid Unicode is a usage error (`RF-CFG-004`, exit 2) instead of a panic.
-- BUG-008: an empty `--data-dir` value is a usage error instead of turning the working directory into the data directory.
-- BUG-009: for `analyze`, an existing file named like a `GameId` now wins over the library game, and the output says which reading was used.
-- BUG-010: `doctor` now checks per-game `settings.toml` files and the `analysis.json` version, and runs on a readable but unwritable data directory, reporting `data-dir-writable` as failed (exit 1) instead of aborting with exit 30. A layout problem in the data directory (a link or a file in place of a fixed directory) keeps its own code instead of `RF-IO-006`.
-- BUG-011: `analyze` refuses to replace a newer `analysis.json` (`RF-LIB-003`) and leaves it untouched; the version check and the write now happen under the game lock.
-- BUG-012: an empty `REFORGE_OFFLINE` counts as unset, and offline mode from the variable is reported with source `env`.
-- The CHD private copy is bounded to the size seen when the image was opened and refuses a file that grows, shrinks or is not a regular file (`RF-LIB-007`).
-- BUG-002: a `reforge-core` stress test could turn a failure into an endless hang under heavy load; every wait in the core tests now has a deadline that fails with context, and the test-only shortened presence-lock wait is gone.
 - **analysis:** Reject overlapping loadable segments ([e563a27](https://github.com/AlexGalhardo/ps2-reforge/commit/e563a272268b4b3f5135e805a2369648889828cb))
 - **analysis:** Name the exceeded limit for skipped IOP modules ([0b573ca](https://github.com/AlexGalhardo/ps2-reforge/commit/0b573cae84c575854da422d8b87dabfbf0ec8981))
 - **analysis:** Require an executable ELF type for boot evidence ([09ba5cd](https://github.com/AlexGalhardo/ps2-reforge/commit/09ba5cd7a1f54e433fd9d9d1f9aea842bd412f11))
@@ -305,22 +260,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Stage 1 research documents in `docs/research/`: feasibility verdict and comparison of compilation back-ends, state of existing PS2 recompilers and emulators, hardware subsystems, game compatibility and initial test titles, reverse-engineering tooling, licensing, testing, Rust ecosystem, C++ interop, cross-platform tooling, Slint, FigCraft, security, release engineering and the Guitar Hero III ecosystem.
-- `docs/research/spike-s1.md`: results of running an existing MIT-licensed recompiler on three test titles.
-- `docs/references.md`: inventory of reference projects with licence, commit, restrictions and integration decision, plus the reuse policy.
-- `docs/adrs/0001-project-license.md`: project licence (`MIT OR Apache-2.0` crates, GPL-3.0 application) and code provenance rule.
-- `THIRD_PARTY_NOTICES.md`.
-- Specification documents: shared definitions and SDDs for the disc, analysis, engine-adapter, core and CLI crates (`docs/sdds/`); architecture overview with diagrams (`docs/architecture/`); ADRs 0002–0009 (`docs/adrs/`); product requirements with stable IDs and a traceability table (`docs/prds/`); compatibility matrix and one page per test title (`docs/compatibility/`); test strategy and benchmark protocol (`docs/testing/`); threat model (`docs/security/`); policies, definitions of ready and done, agent protocol and technical-debt register (`docs/development/`); glossary.
-- Roadmap, epic template and one plan per epic (`docs/plans/`).
-- Rust workspace skeleton with five crates (`reforge-disc`, `reforge-analysis`, `reforge-engine`, `reforge-core`, `reforge-cli`), no third-party dependencies, pinned toolchain, strict lints and 28 tests. The `reforge` binary answers `--version` and `--help`; every other command reports `RF-CLI-001: command not implemented yet`.
-- Agent engineering infrastructure: `AGENTS.md`, `CLAUDE.md`, rules in `.agents/rules/`, skills in `.agents/skills/`, agent definitions in `.claude/agents/`.
-- Governance and CI: `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `REVIEW.md`, `CODE_OF_CONDUCT.md`, licence files, issue and pull-request templates, Dependabot configuration, Git hooks, and workflows for formatting, linting, tests on Linux and Windows, Markdown lint, dependency checks and pull-request titles, with actions pinned by commit.
-- `.gitignore` excluding local-only content (disc images, BIOS dumps, private notes, reference clones, build output).
-- `reforge-cli` infrastructure (EPIC-005 delivery 1): help and parsing derived from a command table covering every command and flag of the shared definitions, data directory, offline mode and `REFORGE_LOG` resolution, JSON document and JSON Lines event writers, human renderer, typed exit status, a `Backend` seam with `config` and `doctor` handlers proven against a fake backend. Commands are not wired to the core yet and still report `RF-CLI-001`; usage errors now report `RF-CFG-004`. Adds `serde` and `serde_json` (exact pins).
-- `reforge-disc` disc identification (EPIC-002): read-only opening of ISO and CHD images (DVD-style and single-track CD-style, uncompressed codec verified), bounded ISO 9660 directory walking, capped `SYSTEM.CNF` parsing into `Identity` (`GameId`, region, disc version, media), streaming SHA-256 with progress and cancellation, bounded ISO export for the engine's private copy, configurable `DiscLimits`, stable `RF-DISC-001` to `RF-DISC-008` codes, CHD header and map validation before the `chd` crate allocates, and a `test-support` feature with synthetic `IsoBuilder` and `ChdWriter` fixtures. Adds `chd` and `sha2` (exact pins).
-- `THIRD_PARTY_NOTICES.md` lists the compiled-in third-party crates and their licences.
-- `reforge-core` foundation (EPIC-007 delivery 1): the error registry and code-to-exit table, the data directory layout with path confinement, crash-safe atomic writes with recovery, versioned JSON files, ordered advisory locks safe across processes, the library store with index recovery, the game state machine of the shared definitions, events with a JSON Lines log and an event bus, a job scheduler with classes, exclusion and cancellation, the settings store and resolver (`config.toml`, per-game settings, precedence), `Core::open` and `doctor` with a directory diagnostic bundle that holds no paths or user text. Adds `toml` and `ulid` (exact pins).
-- `reforge-engine` adapter (EPIC-004): the `Engine` contract of SDD-030 with typed errors and stage events, engine pins and toolchain manifest hashing, supervised child processes (absolute program paths from trusted locations only, scrubbed environment, no shell, output and wall-clock budgets, cancellation and process-tree termination), the private read-only disc copy and its invariants, the port-script launcher, build and run through the launcher with `build-manifest.json`, and `status`, `verify` and `prepare` from verified local artifacts (SHA-256 before use, archive members checked for links, special files, unsafe and Windows device names). Tested end to end against a fake engine binary built only with `test-support`; no real engine pin exists yet. Adds `sha2`, `serde`, `serde_json` and `toml` to the crate (exact pins).
 - **cli:** Derive help and parsing from a command table ([848d778](https://github.com/AlexGalhardo/ps2-reforge/commit/848d7786f86076470b7926f24a6976f116bccf82))
 - **cli:** Complete the argument parser ([210989a](https://github.com/AlexGalhardo/ps2-reforge/commit/210989a11d3df0d75138cb45e639ed256e3ef115))
 - **cli:** Resolve data directory, offline mode and log filter ([8e51455](https://github.com/AlexGalhardo/ps2-reforge/commit/8e51455138d01b242aea302b90bb1b84f0547aaf))
@@ -369,7 +308,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- SDD-010 section 7 now lists the SDD-000 disc error codes the implementation raises.
 - **plans:** Record the Wave A assignment as dispatched ([d513fcd](https://github.com/AlexGalhardo/ps2-reforge/commit/d513fcd93074f351074b05d5badd2d346fc41b67))
 - **cli:** Add real-binary stream and environment tests ([01ec224](https://github.com/AlexGalhardo/ps2-reforge/commit/01ec22426aa794b7ad1ecf04a7e3a4ba5795ecf4))
 - **plans:** Integrate EPIC-005 delivery 1 ([ee5bffb](https://github.com/AlexGalhardo/ps2-reforge/commit/ee5bffb0195fa4d91ebb2a2fbd229d2529aaa3af))
@@ -392,7 +330,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- BUG-001: a crafted CHD whose map has a self-compressed hunk pointing to itself, forwards or through a chain no longer overflows the stack inside the `chd` crate; such images are rejected with `RF-DISC-005`.
 - **disc:** Validate CHD header and map sizes before opening ([99fabc1](https://github.com/AlexGalhardo/ps2-reforge/commit/99fabc1a441a1e07a799086f6e3d282bee824fae))
 - **disc:** Reject dot and drive-like names in directory records ([d6695a6](https://github.com/AlexGalhardo/ps2-reforge/commit/d6695a6e09aa4906801ea677cc2e1836baf07184))
 - **disc:** Parse SYSTEM.CNF once and use the validated boot entry ([c784cb5](https://github.com/AlexGalhardo/ps2-reforge/commit/c784cb52899600ceaaaa285aa344ae2003dfa401))

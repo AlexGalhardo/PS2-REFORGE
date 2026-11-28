@@ -1,0 +1,202 @@
+//! The error registry of SDD-000 section 8.1 with exit codes (section 6.3).
+
+/// One registered error code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ErrorInfo {
+	/// Stable code, `RF-<AREA>-NNN`.
+	pub code: &'static str,
+	/// What the code means.
+	pub meaning: &'static str,
+	/// Process exit code the command line reports for it.
+	pub exit_code: i32,
+}
+
+const fn info(code: &'static str, meaning: &'static str, exit_code: i32) -> ErrorInfo {
+	ErrorInfo {
+		code,
+		meaning,
+		exit_code,
+	}
+}
+
+/// Every code of SDD-000 section 8.1. `RF-ENGINE-007` is listed with exit 21;
+/// the run path of the same code maps to 22 where the caller knows the context.
+pub const ERROR_TABLE: &[ErrorInfo] = &[
+	info("RF-DISC-001", "Image cannot be opened or read", 10),
+	info(
+		"RF-DISC-002",
+		"Image format not supported (neither ISO nor CHD, or an unsupported CHD codec)",
+		11,
+	),
+	info(
+		"RF-DISC-003",
+		"Image has no ISO 9660 volume or no SYSTEM.CNF: not a PS2 disc",
+		12,
+	),
+	info(
+		"RF-DISC-004",
+		"ISO 9660 structure malformed (bad descriptor, extent out of range, directory loop)",
+		10,
+	),
+	info(
+		"RF-DISC-005",
+		"CHD decoding failed (corrupt hunk, parent file missing, checksum mismatch)",
+		10,
+	),
+	info(
+		"RF-DISC-006",
+		"SYSTEM.CNF found but the boot entry does not yield a valid serial",
+		12,
+	),
+	info(
+		"RF-DISC-007",
+		"Image exceeds the configured size or hunk limits (resource-exhaustion guard)",
+		10,
+	),
+	info(
+		"RF-DISC-008",
+		"Image hash could not be computed (read error during streaming)",
+		10,
+	),
+	info("RF-ELF-001", "Boot executable is not a valid ELF", 10),
+	info(
+		"RF-ELF-002",
+		"ELF class, endianness or machine is not MIPS R5900 little-endian",
+		10,
+	),
+	info(
+		"RF-ELF-003",
+		"ELF header or program header table is truncated",
+		10,
+	),
+	info(
+		"RF-ELF-004",
+		"A segment or section lies outside the file or overlaps illegally",
+		10,
+	),
+	info(
+		"RF-ELF-005",
+		"IOP module list could not be read (module directory missing or malformed)",
+		10,
+	),
+	info(
+		"RF-ENGINE-001",
+		"Engine is not prepared (snapshot or toolchain missing)",
+		20,
+	),
+	info(
+		"RF-ENGINE-002",
+		"A downloaded archive failed its SHA-256 check",
+		20,
+	),
+	info("RF-ENGINE-003", "Unpacking a toolchain archive failed", 20),
+	info("RF-ENGINE-004", "The engine build exited with an error", 21),
+	info(
+		"RF-ENGINE-005",
+		"Engine build output could not be parsed (unknown stage line or missing stage)",
+		21,
+	),
+	info(
+		"RF-ENGINE-006",
+		"The built game exited abnormally or could not be started",
+		22,
+	),
+	info(
+		"RF-ENGINE-007",
+		"A child process exceeded a time, memory or disk limit and was terminated",
+		21,
+	),
+	info(
+		"RF-ENGINE-008",
+		"The pinned engine commit is missing from the snapshot or does not match engine.commit",
+		20,
+	),
+	info(
+		"RF-ENGINE-009",
+		"The disc image could not be staged safely for the engine (copy failed; a hard link to the original is never allowed)",
+		30,
+	),
+	info("RF-LIB-001", "Game not found in the library", 1),
+	info(
+		"RF-LIB-002",
+		"Game already in the library (same GameId and image hash)",
+		1,
+	),
+	info(
+		"RF-LIB-003",
+		"A stored file has a schema_version newer than this application supports, or is corrupt",
+		1,
+	),
+	info(
+		"RF-LIB-004",
+		"Build not found, or no successful build to run",
+		22,
+	),
+	info("RF-LIB-005", "Job not found", 1),
+	info(
+		"RF-LIB-006",
+		"Invalid state transition or a conflicting job already runs for the game",
+		1,
+	),
+	info(
+		"RF-LIB-007",
+		"Image hash differs from the one recorded for the game (image changed on disk)",
+		1,
+	),
+	info("RF-CFG-001", "Unknown configuration key", 2),
+	info("RF-CFG-002", "Invalid value for a configuration key", 2),
+	info(
+		"RF-CFG-003",
+		"config.toml or settings.toml cannot be parsed",
+		1,
+	),
+	info(
+		"RF-CFG-004",
+		"Invalid command-line usage (conflicting or missing flags or arguments)",
+		2,
+	),
+	info("RF-IO-001", "Generic I/O error", 30),
+	info("RF-IO-002", "Permission denied", 30),
+	info("RF-IO-003", "No space left on device", 30),
+	info(
+		"RF-IO-004",
+		"A path escapes the data directory (path traversal or symlink out of the tree)",
+		30,
+	),
+	info("RF-IO-005", "Atomic write of a data file failed", 30),
+	info(
+		"RF-IO-006",
+		"Data directory missing and cannot be created, or not writable",
+		30,
+	),
+	info(
+		"RF-NET-001",
+		"The operation needs the network but it is disabled (--offline, REFORGE_OFFLINE or configuration)",
+		50,
+	),
+	info(
+		"RF-NET-002",
+		"Network request failed (DNS, connection, timeout, HTTP error)",
+		1,
+	),
+	info(
+		"RF-NET-003",
+		"Server certificate or TLS validation failed",
+		1,
+	),
+];
+
+/// Exit code for a cancelled job (SDD-000 section 6.3).
+pub const EXIT_CANCELLED: i32 = 40;
+
+/// Looks up a code in [`ERROR_TABLE`].
+#[must_use]
+pub fn lookup(code: &str) -> Option<&'static ErrorInfo> {
+	ERROR_TABLE.iter().find(|e| e.code == code)
+}
+
+/// The exit code registered for `code`, or `None` when the code is unknown.
+#[must_use]
+pub fn exit_code_for(code: &str) -> Option<i32> {
+	lookup(code).map(|e| e.exit_code)
+}

@@ -72,7 +72,7 @@ export component NavItem inherits Rectangle {
 			}
 		}
 		key-pressed(event) => {
-			if (root.enabled && (event.text == Key.Return || event.text == " ")) {
+			if (root.enabled && !event.modifiers.control && (event.text == Key.Return || event.text == " ")) {
 				root.clicked();
 				return accept;
 			}

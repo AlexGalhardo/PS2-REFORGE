@@ -73,6 +73,21 @@ export component AppWindow inherits Window {
 			Ui.focus-tray += 1;
 		}
 	}
+	function section-index() -> int {
+		Ui.route == Route.jobs ? 1 : Ui.route == Route.engine ? 2 : Ui.route == Route.settings ? 3 : 0
+	}
+	function go-section(index: int) {
+		let i = mod(index + 4, 4);
+		if (i == 0) {
+			Ui.navigate(Route.library);
+		} else if (i == 1) {
+			Ui.navigate(Route.jobs);
+		} else if (i == 2) {
+			Ui.navigate(Route.engine);
+		} else {
+			Ui.navigate(Route.settings);
+		}
+	}
 	FocusScope {
 		focus-on-click: false;
 		key-pressed(event) => {
@@ -91,8 +106,13 @@ export component AppWindow inherits Window {
 				Ui.navigate(Route.engine);
 			} else if (event.modifiers.control && event.text == "4") {
 				Ui.navigate(Route.settings);
+			} else if (event.modifiers.control && event.text == Key.Tab && !event.modifiers.shift) {
+				root.go-section(root.section-index() + 1);
+			} else if (event.modifiers.control && (event.text == Key.Backtab || (event.text == Key.Tab && event.modifiers.shift))) {
+				root.go-section(root.section-index() - 1);
 			} else if (event.text == "/" || (event.modifiers.control && event.text == "f")) {
 				Ui.navigate(Route.library);
+				Ui.region = 1;
 				Ui.focus-toolbar += 1;
 			} else if (event.text == "g" && Ui.route == Route.library) {
 				Ui.view-toggled();

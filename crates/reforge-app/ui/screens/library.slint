@@ -44,6 +44,11 @@ export component LibraryScreen inherits Rectangle {
 	function clamp-cursor(next: int) -> int {
 		return max(0, min(next, Ui.visible-count - 1));
 	}
+	// One page: the rows that fit, times the columns of the grid (one column in the list).
+	function page-step() -> int {
+		let rows = Ui.grid-view ? Math.max(1, Math.floor(grid-focus.height / root.tile-row-height)) : Math.max(1, Math.floor(grid-focus.height / root.list-row-height));
+		return rows * (Ui.grid-view ? Ui.columns : 1);
+	}
 	function reveal() {
 		if (Ui.grid-view) {
 			let top = Math.floor(Ui.cursor / Ui.columns) * root.tile-row-height;
@@ -234,6 +239,10 @@ export component LibraryScreen inherits Rectangle {
 						Ui.cursor = root.clamp-cursor(Ui.cursor + step);
 					} else if (event.text == Key.UpArrow) {
 						Ui.cursor = root.clamp-cursor(Ui.cursor - step);
+					} else if (event.text == Key.PageDown) {
+						Ui.cursor = root.clamp-cursor(Ui.cursor + root.page-step());
+					} else if (event.text == Key.PageUp) {
+						Ui.cursor = root.clamp-cursor(Ui.cursor - root.page-step());
 					} else if (event.text == Key.Home) {
 						Ui.cursor = 0;
 					} else if (event.text == Key.End) {

@@ -2,5 +2,6 @@
 //! events both produce. Everything here except `dispatch` is plain Rust without Slint types.
 
 pub mod action;
+pub mod dispatch;
 pub mod keyboard;
 pub mod repeat;

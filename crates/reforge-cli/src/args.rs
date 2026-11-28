@@ -90,6 +90,12 @@ fn split_inline(arg: &str) -> (&str, Option<&str>) {
 	(arg, None)
 }
 
+/// `-` followed by digits only: a negative number, not a flag.
+fn is_negative_number(arg: &str) -> bool {
+	arg.strip_prefix('-')
+		.is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// Value of a flag that takes one: the inline value or the next argument.
 fn take_value<'a>(
 	flag: &str,
@@ -120,6 +126,8 @@ pub fn parse(argv: &[String]) -> Result<Action, UsageError> {
 	let mut flags = GlobalFlags::default();
 	let mut given = Given::default();
 	let mut positional: Vec<&str> = Vec::new();
+	// Positions in `positional` of words like `-1`, kept only as the value of `config set`.
+	let mut negatives: Vec<usize> = Vec::new();
 	let mut it = argv.iter();
 	while let Some(arg) = it.next() {
 		if arg == "--" {
@@ -157,6 +165,10 @@ pub fn parse(argv: &[String]) -> Result<Action, UsageError> {
 				given.build = Some(v.to_owned());
 			}
 			"--game" => given.game = Some(take_value(flag, inline, &mut it)?.to_owned()),
+			other if is_negative_number(other) => {
+				negatives.push(positional.len());
+				positional.push(arg);
+			}
 			other if other.starts_with('-') && other.len() > 1 => {
 				return usage(format!("unknown flag: {other}"));
 			}
@@ -177,6 +189,14 @@ pub fn parse(argv: &[String]) -> Result<Action, UsageError> {
 		Shape::Leaf(leaf) => (name.to_owned(), leaf, rest),
 		Shape::Group(subs) => subcommand(name, rest, subs)?,
 	};
+	// `config set <key> <value>`: the value is the fourth word, after `config` and `set`.
+	let value_position = if path == "config set" { Some(3) } else { None };
+	if let Some(&bad) = negatives.iter().find(|&&i| Some(i) != value_position) {
+		return usage(format!(
+			"unknown flag: {}",
+			positional.get(bad).copied().unwrap_or("-")
+		));
+	}
 	check_flags_allowed(&path, &leaf, &given)?;
 	check_arity(&path, cmd_args, leaf.args.len())?;
 	// FR-CLI-006: the CLI never prompts, so removal needs its explicit flag. Checked here, before

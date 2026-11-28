@@ -18,6 +18,7 @@ mod ids;
 mod layout;
 mod library;
 mod locks;
+mod patches;
 mod process;
 mod records;
 mod recovery;
@@ -61,6 +62,11 @@ pub use ids::JobId;
 pub use layout::DataDirLayout;
 pub use library::{AddOutcome, LibraryStore, RemoveReport, RemoveScope};
 pub use locks::{DEFAULT_LOCK_TIMEOUT, LockGuard, LockManager, LockName};
+pub use patches::{
+	MAX_CANDIDATES, MAX_INDEX_BYTES, MAX_LINE_BYTES, MAX_LOOKUP_BYTES, MAX_PATCH_BYTES,
+	MAX_PATCH_LINES, MAX_PATCHES_PER_GAME, MAX_STORED_BYTES, PatchRejection, RejectReason,
+	validate_patch_name,
+};
 pub use process::{ProcessOps, SystemProcessOps};
 pub use records::{BootExecutable, IdentityRecord, ImageInfo, LibraryEntry, LibraryFile};
 pub use recovery::{InterruptedJob, RecoveryOutcome};

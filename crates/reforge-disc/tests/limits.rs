@@ -7,7 +7,7 @@ mod suite {
 	use std::sync::atomic::AtomicBool;
 	use std::time::{Duration, Instant};
 
-	use reforge_disc::test_support::{ChdWriter, Corruption, IsoBuilder};
+	use reforge_disc::test_support::{ChdCorruption, ChdWriter, Corruption, IsoBuilder};
 	use reforge_disc::{DiscError, DiscImage, DiscLimits};
 
 	struct Fixture {
@@ -242,5 +242,34 @@ mod suite {
 			start.elapsed()
 		);
 		assert_eq!(identity.image_size_bytes, 2 * 1024 * 1024 * 1024);
+	}
+
+	fn everything_maxed() -> DiscLimits {
+		DiscLimits {
+			max_logical_bytes: u64::MAX,
+			max_dir_depth: u8::MAX,
+			max_dir_extent_bytes: u32::MAX,
+			max_entries_per_dir: u32::MAX,
+			max_entries_visited: u32::MAX,
+			max_volume_descriptors: u8::MAX,
+			max_system_cnf_bytes: u32::MAX,
+			max_read_file_bytes: u64::MAX,
+			max_chd_hunk_bytes: u32::MAX,
+			chd_cache_bytes: u64::MAX,
+		}
+	}
+
+	#[test]
+	fn limits_set_to_the_maximum_are_clamped_to_a_hard_ceiling() {
+		let f = fixture(
+			&ChdWriter::new(IsoBuilder::new().build())
+				.corrupt(ChdCorruption::HugeLogicalBytes)
+				.build(),
+		);
+		assert_eq!(code(open(&f, &everything_maxed())), Some("RF-DISC-007"));
+
+		let ok = fixture(&ChdWriter::new(IsoBuilder::new().build()).build());
+		let image = open(&ok, &everything_maxed()).unwrap();
+		assert!(image.identify().is_ok());
 	}
 }

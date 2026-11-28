@@ -101,8 +101,10 @@ impl DiscImage {
 	/// # Errors
 	///
 	/// `RF-DISC-001` if the file cannot be read, `RF-DISC-002` for unsupported content,
-	/// `RF-DISC-007` if the image exceeds `limits.max_logical_bytes`.
+	/// `RF-DISC-007` if the image exceeds `limits.max_logical_bytes`. Byte-size limits are first
+	/// lowered to their hard ceilings (see [`DiscLimits::clamped`]).
 	pub fn open(path: &Path, limits: &DiscLimits) -> Result<Self, DiscError> {
+		let limits = &limits.clamped();
 		let mut file = open_read_only(path)?;
 		let meta = file
 			.metadata()

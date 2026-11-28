@@ -31,5 +31,5 @@ pub use game_id::{GameId, GameIdError};
 pub use hash::{Sha256Hex, Sha256ParseError};
 pub use identity::{BootExecutable, Identity, Media, Region};
 pub use image::{DirEntry, DiscImage, ExportReport, ImageFormat};
-pub use limits::DiscLimits;
+pub use limits::{DiscLimits, ceiling};
 pub use system_cnf::{SystemCnf, SystemCnfError, parse_system_cnf};

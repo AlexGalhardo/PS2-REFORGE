@@ -55,6 +55,10 @@ impl App {
 		Self::custom(false, false, false, false)
 	}
 
+	#[allow(
+		clippy::fn_params_excessive_bools,
+		reason = "four independent switches of a test fixture"
+	)]
 	pub fn custom(prepared: bool, reduced: bool, offline: bool, with_engine: bool) -> Self {
 		super::init();
 		let dir = TempDir::new("app");

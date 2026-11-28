@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::time::SystemTime;
 
+use crate::chd::ChdSource;
 use crate::error::DiscError;
 use crate::error::NotPs2Reason;
 use crate::hash::{BUFFER_BYTES, Sha256Hex, hash_reader, pump};
@@ -111,11 +112,7 @@ impl DiscImage {
 					}
 					(ImageFormat::Iso, Box::new(IsoSource::new(file, file_size)))
 				}
-				Detected::Chd => {
-					return Err(DiscError::UnsupportedFormat(
-						"CHD images are not supported yet",
-					));
-				}
+				Detected::Chd => (ImageFormat::Chd, Box::new(ChdSource::open(file, limits)?)),
 			};
 		let pvd = read_pvd(source.as_mut(), limits)?;
 		Ok(Self {
@@ -354,12 +351,15 @@ mod tests {
 	}
 
 	#[test]
-	fn open_chd_named_iso_is_detected_as_chd() {
+	fn open_chd_named_iso_is_read_as_chd() {
 		let dir = tempfile::tempdir().unwrap();
 		let p = write(dir.path(), "disc.iso", b"MComprHD\0\0\0\0\0\0\0\0");
 		let e = DiscImage::open(&p, &DiscLimits::default()).err().unwrap();
-		assert_eq!(e.code(), Some("RF-DISC-002"));
-		assert!(e.to_string().contains("CHD"));
+		assert_eq!(
+			e.code(),
+			Some("RF-DISC-005"),
+			"a truncated CHD, not a plain ISO error"
+		);
 	}
 
 	#[test]
@@ -528,12 +528,16 @@ mod tests {
 
 	#[test]
 	fn identify_media_follows_sector_count() {
-		let b = IsoBuilder::new().sector_count(360_001);
-		let (_d, d) = open_built(&b, "big.iso");
-		assert_eq!(d.identify().unwrap().media, Media::Dvd);
-		let b = IsoBuilder::new().sector_count(360_000);
-		let (_d, d) = open_built(&b, "cd.iso");
-		assert_eq!(d.identify().unwrap().media, Media::Cd);
+		let dir = tempfile::tempdir().unwrap();
+		let img = IsoBuilder::new().build();
+		for (sectors, media) in [(360_001u64, Media::Dvd), (360_000, Media::Cd)] {
+			let p = write(dir.path(), "m.iso", &img);
+			let f = OpenOptions::new().write(true).open(&p).unwrap();
+			f.set_len(sectors * 2048).unwrap();
+			drop(f);
+			let d = DiscImage::open(&p, &DiscLimits::default()).unwrap();
+			assert_eq!(d.identify().unwrap().media, media);
+		}
 	}
 
 	#[test]

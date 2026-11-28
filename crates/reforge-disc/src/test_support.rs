@@ -495,6 +495,213 @@ fn apply(img: &mut [u8], c: Corruption) {
 	}
 }
 
+/// Ways to damage a CHD built by [`ChdWriter`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChdCorruption {
+	/// The header declares a hunk of 16 MiB.
+	OversizeHunk,
+	/// The map entry of the hunk holding sector 16 points far beyond the end of the file.
+	ImpossibleMap,
+	/// The header declares a parent CHD.
+	Parent,
+	/// The file ends in the middle of the last hunk.
+	TruncatedHunks,
+}
+
+/// Track layout of a CD-style CHD.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CdTrack {
+	/// Mode 1, 2352-byte sectors: data at offset 16.
+	Mode1Raw,
+	/// Mode 2 form 1, 2352-byte sectors: data at offset 24.
+	Mode2Raw,
+}
+
+/// Wraps an ISO image in a minimal CHD version 5 with uncompressed hunks and no parent.
+///
+/// Uncompressed hunks carry no checksum, so the file needs none beyond the header fields.
+#[derive(Debug, Clone)]
+pub struct ChdWriter {
+	iso: Vec<u8>,
+	units_per_hunk: usize,
+	cd: Option<CdTrack>,
+	corruptions: Vec<ChdCorruption>,
+}
+
+const CHD_HEADER_BYTES: usize = 124;
+const CD_FRAME_BYTES: usize = 2448;
+
+impl ChdWriter {
+	/// DVD-style by default: 2048-byte units, two per hunk.
+	#[must_use]
+	pub fn new(iso: Vec<u8>) -> Self {
+		Self {
+			iso,
+			units_per_hunk: 2,
+			cd: None,
+			corruptions: Vec::new(),
+		}
+	}
+
+	/// Units (sectors or frames) per hunk.
+	#[must_use]
+	pub fn units_per_hunk(mut self, n: usize) -> Self {
+		self.units_per_hunk = n.max(1);
+		self
+	}
+
+	/// CD-style: 2448-byte frames (2352 data plus 96 subcode) and track metadata.
+	#[must_use]
+	pub fn cd_style(mut self, track: CdTrack) -> Self {
+		self.cd = Some(track);
+		if self.units_per_hunk == 2 {
+			self.units_per_hunk = 8;
+		}
+		self
+	}
+
+	/// Applies a corruption; may be called repeatedly.
+	#[must_use]
+	pub fn corrupt(mut self, kind: ChdCorruption) -> Self {
+		self.corruptions.push(kind);
+		self
+	}
+
+	fn units(&self) -> Vec<Vec<u8>> {
+		self.iso
+			.chunks(SECTOR)
+			.enumerate()
+			.map(|(i, chunk)| {
+				let mut sector = chunk.to_vec();
+				sector.resize(SECTOR, 0);
+				let Some(track) = self.cd else {
+					return sector;
+				};
+				let mut frame = vec![0u8; CD_FRAME_BYTES];
+				put(&mut frame, 1, &[0xff; 10]);
+				let lba = u8::try_from(i % 75).unwrap_or(0);
+				put(&mut frame, 14, &[lba]);
+				let offset = match track {
+					CdTrack::Mode1Raw => {
+						put(&mut frame, 15, &[1]);
+						16
+					}
+					CdTrack::Mode2Raw => {
+						put(&mut frame, 15, &[2]);
+						put(&mut frame, 16, &[0, 0, 8, 0, 0, 0, 8, 0]);
+						24
+					}
+				};
+				put(&mut frame, offset, &sector);
+				frame
+			})
+			.collect()
+	}
+
+	/// Produces the CHD bytes.
+	#[must_use]
+	pub fn build(&self) -> Vec<u8> {
+		let units = self.units();
+		let unit_bytes = if self.cd.is_some() {
+			CD_FRAME_BYTES
+		} else {
+			SECTOR
+		};
+		let hunk_bytes = self.units_per_hunk * unit_bytes;
+		let hunk_count = units.len().div_ceil(self.units_per_hunk).max(1);
+		let meta = self.cd.map(|track| {
+			let kind = match track {
+				CdTrack::Mode1Raw => "MODE1_RAW",
+				CdTrack::Mode2Raw => "MODE2_RAW",
+			};
+			let text = format!(
+				"TRACK:1 TYPE:{kind} SUBTYPE:NONE FRAMES:{} PREGAP:0 PGTYPE:MODE1 PGSUB:NONE POSTGAP:0\0",
+				units.len()
+			);
+			let mut entry = vec![0u8; 16];
+			put(&mut entry, 0, b"CHT2");
+			put(
+				&mut entry,
+				5,
+				&u32::try_from(text.len()).unwrap_or(0).to_be_bytes()[1..],
+			);
+			entry.extend_from_slice(text.as_bytes());
+			entry
+		});
+		let map_offset = CHD_HEADER_BYTES;
+		let meta_offset = map_offset + hunk_count * 4;
+		let meta_len = meta.as_ref().map_or(0, Vec::len);
+		let data_start = (meta_offset + meta_len).div_ceil(hunk_bytes) * hunk_bytes;
+
+		let mut header = vec![0u8; CHD_HEADER_BYTES];
+		put(&mut header, 0, b"MComprHD");
+		put(&mut header, 8, &124u32.to_be_bytes());
+		put(&mut header, 12, &5u32.to_be_bytes());
+		put(
+			&mut header,
+			32,
+			&((units.len() * unit_bytes) as u64).to_be_bytes(),
+		);
+		put(&mut header, 40, &(map_offset as u64).to_be_bytes());
+		let meta_at = if meta.is_some() {
+			meta_offset as u64
+		} else {
+			0
+		};
+		put(&mut header, 48, &meta_at.to_be_bytes());
+		let declared_hunk = if self.corruptions.contains(&ChdCorruption::OversizeHunk) {
+			16 * 1024 * 1024
+		} else {
+			hunk_bytes
+		};
+		put(&mut header, 56, &u32_of(declared_hunk).to_be_bytes());
+		put(&mut header, 60, &u32_of(unit_bytes).to_be_bytes());
+		if self.corruptions.contains(&ChdCorruption::Parent) {
+			put(&mut header, 104, &[1; 20]);
+		}
+
+		let first = u32_of(data_start / hunk_bytes);
+		let mut out = header;
+		for i in 0..hunk_count {
+			let entry = if i == 16 / self.units_per_hunk
+				&& self.corruptions.contains(&ChdCorruption::ImpossibleMap)
+			{
+				u32::MAX
+			} else {
+				first + u32_of(i)
+			};
+			out.extend_from_slice(&entry.to_be_bytes());
+		}
+		if let Some(entry) = meta {
+			out.extend_from_slice(&entry);
+		}
+		out.resize(data_start, 0);
+		for hunk in 0..hunk_count {
+			let mut bytes = Vec::with_capacity(hunk_bytes);
+			for u in 0..self.units_per_hunk {
+				match units.get(hunk * self.units_per_hunk + u) {
+					Some(unit) => bytes.extend_from_slice(unit),
+					None => bytes.resize(bytes.len() + unit_bytes, 0),
+				}
+			}
+			out.extend_from_slice(&bytes);
+		}
+		if self.corruptions.contains(&ChdCorruption::TruncatedHunks) {
+			out.truncate(out.len() - hunk_bytes / 2);
+		}
+		out
+	}
+
+	/// Builds the CHD and writes it to `path`.
+	///
+	/// # Errors
+	///
+	/// Returns the I/O error of the write.
+	pub fn write_to(&self, path: &Path) -> io::Result<()> {
+		std::fs::write(path, self.build())
+	}
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;

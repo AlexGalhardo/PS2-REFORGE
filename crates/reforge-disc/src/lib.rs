@@ -1,5 +1,6 @@
 //! Disc identification: `SYSTEM.CNF` parsing and game identifiers.
 
+mod chd;
 mod error;
 mod game_id;
 mod hash;

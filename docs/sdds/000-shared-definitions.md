@@ -237,13 +237,13 @@ The desktop application `reforge-app` (EPIC-008) takes no subcommand and accepts
 | `reforge patch disable <GameId> <name>` | Disable a patch for the game | none | The patch object |
 | `reforge patch remove <GameId> <name> --yes` | Delete a stored patch and its record | none | `{ game_id, removed }` |
 | `reforge patch export <GameId> <name> <destination>` | Copy the stored patch to a new file; never overwrites | none | `{ game_id, name, bytes }` |
+| `reforge patch lookup <GameId> --yes` | Ask the configured patch provider for candidates; needs the global opt-in, the explicit per-game opt-in and a network | none | `{ game_id, stored, rejected }` |
 | `reforge saves list <GameId>` | List the card, other save files and backups with size and modification time | none | `{ game_id, quick_saves, entries, skipped, truncated }` |
 | `reforge saves backup <GameId>` | Back up every save file now | none | `{ backup_id, reason, created_at, files, pruned }` |
 | `reforge saves export <GameId> <name> <destination> [--overwrite]` | Copy one save file out to a path the user chose | none | `{ name, destination, size, sha256 }` |
 | `reforge saves import <GameId> <source>` | Replace the card with a file the user chose, after backing up the current files | none | `{ name, size, sha256, previous_backup, pruned }` |
 | `reforge saves restore <GameId> <BackupId> --yes` | Restore a backup over the current files, after backing up the current files; files not in the backup are kept | none | `{ backup_id, restored, kept, previous_backup, pruned }` |
 | `reforge saves delete <GameId> <name> --yes` | Delete one save file (backed up first) or one backup (`backups/<BackupId>`) | none | `{ deleted, backup }` |
-| `reforge patch lookup <GameId> --yes` | Ask the configured patch provider for candidates; needs the global opt-in, the explicit per-game opt-in and a network | none | `{ game_id, stored, rejected }` |
 
 Additional flags are limited to those in the table (`--build`, `--game`, `--yes`, `--description`, `--author`, `--overwrite`, `--everything`). `--overwrite` is valid only for `saves export` and `--everything` only for `library remove`; `--yes` also confirms `saves restore` ("confirm the restore; the current files are backed up first") and `saves delete` ("confirm deleting the save file or backup; a save file is backed up first"). The `--yes` help text is per command: for `patch remove` "confirm deleting the stored patch"; for `patch lookup` "confirm sending the game serial and executable CRC to the provider named in the disclosure". A new command or flag is added to this table before it is implemented.
 

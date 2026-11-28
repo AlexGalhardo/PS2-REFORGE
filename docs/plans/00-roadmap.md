@@ -72,7 +72,7 @@ Owner roles follow the senior profiles of the agent workflow. Sizes: S up to one
 | [EPIC-015](015-gh3-runtime-investigation.md) | Guitar Hero III runtime investigation | 3 | none | P2 | L | Runtime | 004, 006, 014, 016 | engine fork, core | TODO (not scheduled) | not assigned |
 | [EPIC-016](016-engine-fork-maintenance-and-attribution.md) | Engine fork maintenance and attribution | 1 and 3 | M1a (pin) | P1 | M | Platform, C++ | maintainer decisions | fork repository, notices | BLOCKED (maintainer decisions) | before the v0.1.0 smoke check |
 | [EPIC-017](017-distribution-and-installer.md) | Distribution and installer | 9 (parts earlier) | M2, phase 9 | P3 | L | Platform | 008, 016, offline-installer decision | packaging | TODO (not scheduled) | v0.3.0 onward |
-| [EPIC-018](018-accessibility-and-localisation.md) | Accessibility and localisation | 2 | M2 | P2 | L | Slint UI and UX | 008 delivery 1, 009, 013; linked 021, 020 | `reforge-app`, core (three keys) | TODO (detailed plan; startable after EPIC-008 delivery 1, EPIC-013 `TASK-255` and the SDD-000 additions) | v0.5.0 (planned) |
+| [EPIC-018](018-accessibility-and-localisation.md) | Accessibility and localisation | 2 | M2 | P2 | L | Slint UI and UX | 008 delivery 1, 009, 013; linked 021, 020 | `reforge-app`, core (three keys) | TODO (detailed plan, reviewed by specialist-ui; startable after EPIC-008 delivery 1, EPIC-013 `TASK-255` and the SDD-000 additions; owner questions Q-2 and Q-3 open, only for the `.po` reader and the extraction tool) | v0.5.0 (planned) |
 | [EPIC-019](019-mcp-server.md) | MCP server | 6 | phase 6 | P3 | M | Rust systems | 005, 007, dependency decision | `reforge-mcp` (new) | TODO (not scheduled) | not assigned |
 | [EPIC-020](020-gh3-extension.md) | Guitar Hero III extension | 7 | phase 7 | P3 | L | Runtime, UI | 015, 012, 008 | extension | TODO (not scheduled) | not assigned |
 | [EPIC-021](021-in-game-menu.md) | In-game menu (F1 overlay) | 2 and 5 | after M2 | P2 | L | Rust systems (launcher half), runtime and C++ (runtime half) | 009, 004, 005, 007; runtime half 016 (B-1); linked 013, 018, 008 | core, engine (request, fake engine), cli tests; fork repository (runtime half) | TODO (launcher half startable after the SDD-000 additions; runtime half BLOCKED on B-1) | v0.5.0 (launcher half, planned); runtime half not assigned |
@@ -101,12 +101,11 @@ Task identifiers are globally unique and never reused.
 | 015 | `TASK-270` to `TASK-289` | 0 | assigned, not yet detailed |
 | 016 | `TASK-290` to `TASK-309` | 0 | assigned, not yet detailed |
 | 017 | `TASK-310` to `TASK-329` | 0 | assigned, not yet detailed |
-| 018 | `TASK-330` to `TASK-349` | 0 | assigned, not yet detailed |
 | 019 | `TASK-350` to `TASK-369` | 0 | assigned, not yet detailed |
 | 020 | `TASK-390` to `TASK-409` | 0 | assigned on 2026-11-28 after 021 took `TASK-370` to `TASK-389`; not yet detailed |
 | 021 | `TASK-370` to `TASK-389` | 20 (all) | `370` to `384` launcher half; `385` to `389` runtime half, BLOCKED on B-1 |
 | 013 | `TASK-250` to `TASK-269` | 20 (all) | `250` to `260`, `262`, `264`, `265`, `267`, `268`, `269` (CLI commands) startable; `261` waits for EPIC-021; `263`, `266` wait for the gamepad crate decision (Q-1); the real-hardware checklist has no task id |
-| 018 | `TASK-330` to `TASK-349` | 18 (`330` to `347`); `348` and `349` reserved | `330` to `343` and `345` startable; `344` waits for EPIC-021; `346` and `347` are manual sessions on Windows 11 |
+| 018 | `TASK-330` to `TASK-349` | 19 (`330` to `348`); `349` reserved | `330` to `343`, `345` and `348` startable; `344` waits for EPIC-021; `346` and `347` are manual sessions on Windows 11 |
 
 ## 6. Dependencies, critical path and parallelism
 

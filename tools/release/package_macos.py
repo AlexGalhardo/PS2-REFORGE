@@ -5,7 +5,7 @@ package_macos.py --version X.Y.Z --target-dir target/release --out dist/
                  [--commit HASH] [--icon PNG] [--adhoc-sign]
 
 Stages ps2-reforge-X.Y.Z/ in a private temporary directory:
-PS2-REFORGE.app (launcher bundle), the `reforge` command line, the licences,
+REFORGEON.app (launcher bundle), the `reforge` command line, the licences,
 the notices, the third-party licence texts, the SBOM, a README and a
 MANIFEST.json. Writes a deterministic zip
 `ps2-reforge-X.Y.Z-macos-arm64-portable.zip` (or `-macos-x64-portable.zip` for Intel) in --out
@@ -40,11 +40,11 @@ import zipfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parent.parent
-REPO_URL = "https://github.com/AlexGalhardo/PS2-REFORGE"
+REPO_URL = "https://github.com/AlexGalhardo/reforgeon"
 VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+\Z")
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}\Z")
 BUNDLE_ID = "io.github.alexgalhardo.ps2-reforge"
-APP_NAME = "PS2-REFORGE.app"
+APP_NAME = "REFORGEON.app"
 LICENCE_FILES = ["LICENSE.md", "LICENSE-MIT", "LICENSE-APACHE", "LICENSE-GPL-3.0", "THIRD_PARTY_NOTICES.md"]
 ZIP_MIN_EPOCH = 315532800  # 1980-01-01, the earliest time a zip can hold
 EXEC_MODE = 0o755

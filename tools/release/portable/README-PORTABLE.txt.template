@@ -1,4 +1,4 @@
-PS2-REFORGE ${version} - portable Windows ${cpu_text} archive
+REFORGEON ${version} - portable Windows ${cpu_text} archive
 =============================================================
 
 Status: EXPERIMENTAL, UNTESTED ON REAL HARDWARE

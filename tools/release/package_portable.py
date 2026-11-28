@@ -36,7 +36,7 @@ import zipfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parent.parent
-REPO_URL = "https://github.com/AlexGalhardo/PS2-REFORGE"
+REPO_URL = "https://github.com/AlexGalhardo/reforgeon"
 VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+\Z")
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}\Z")
 LICENCE_FILES = ["LICENSE.md", "LICENSE-MIT", "LICENSE-APACHE", "LICENSE-GPL-3.0", "THIRD_PARTY_NOTICES.md"]

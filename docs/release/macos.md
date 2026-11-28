@@ -1,4 +1,4 @@
-# PS2-REFORGE on macOS
+# REFORGEON on macOS
 
 Status: **experimental, untested on real hardware.** A GitHub-hosted Apple Silicon runner builds and checks these programs. Nobody has used them on a real Mac yet, so nothing here is a promise. macOS is not listed as a supported platform until the owner's session on an M1 Mac passes (`docs/release/macos-test-checklist.md`).
 
@@ -6,7 +6,7 @@ Two things are separate and must not be confused. This page is about the **proje
 
 ## 1. What you get
 
-The archive `ps2-reforge-X.Y.Z-macos-arm64-portable.zip` (Apple Silicon) contains one folder with `PS2-REFORGE.app` (the launcher), the `reforge` command line, the licences, the third-party notices and licence texts, a software bill of materials (`SBOM.cdx.json`), a `MANIFEST.json` with the SHA-256 of every file, and a `README-MACOS.txt`. The programs need macOS 11 Big Sur or newer (the file `tools/release/macos-deployment-target.txt` holds the number; it is what the programs are built for, not what has been tested). An Intel Mac archive (`ps2-reforge-X.Y.Z-macos-x64-portable.zip`) is built the same way; every system is listed in `docs/release/platforms.md`.
+The archive `ps2-reforge-X.Y.Z-macos-arm64-portable.zip` (Apple Silicon) contains one folder with `REFORGEON.app` (the launcher), the `reforge` command line, the licences, the third-party notices and licence texts, a software bill of materials (`SBOM.cdx.json`), a `MANIFEST.json` with the SHA-256 of every file, and a `README-MACOS.txt`. The programs need macOS 11 Big Sur or newer (the file `tools/release/macos-deployment-target.txt` holds the number; it is what the programs are built for, not what has been tested). An Intel Mac archive (`ps2-reforge-X.Y.Z-macos-x64-portable.zip`) is built the same way; every system is listed in `docs/release/platforms.md`.
 
 ## 2. Signed ad hoc, not notarised
 
@@ -16,7 +16,7 @@ The programs carry an **ad-hoc** code signature. The Rust linker adds it on Appl
 
 Apple's page "Safely open apps on your Mac" (`https://support.apple.com/en-us/102445`, dated 2026-05-27, read 2026-11-28) describes the supported way to open an app that is not notarised. In short:
 
-1. Try to open `PS2-REFORGE.app` (double-click). macOS shows a warning and does not open it. Close the warning.
+1. Try to open `REFORGEON.app` (double-click). macOS shows a warning and does not open it. Close the warning.
 2. Open Apple menu, System Settings, Privacy & Security.
 3. Scroll down to the message about the app and click **Open Anyway**.
 4. Confirm with Open (and your password or Touch ID if macOS asks).
@@ -40,8 +40,8 @@ The two numbers must be identical. If they are not, delete the file and download
 You need the Xcode Command Line Tools (`xcode-select --install`), `git`, and `rustup` from `https://rustup.rs`. The exact compiler is chosen by the repository's `rust-toolchain.toml`.
 
 ```text
-git clone https://github.com/AlexGalhardo/PS2-REFORGE.git
-cd PS2-REFORGE
+git clone https://github.com/AlexGalhardo/reforgeon.git
+cd reforgeon
 git checkout vX.Y.Z
 export MACOSX_DEPLOYMENT_TARGET="$(cat tools/release/macos-deployment-target.txt)"
 cargo build --release --locked -p reforge-cli -p reforge-app
@@ -61,4 +61,4 @@ Quit the app, drag the extracted folder to the Bin, then, if you also want your 
 
 ## 8. What this build does not do
 
-It does not recompile games on macOS. It contains no game, disc image, BIOS or key, and never will. It is not an official Sony product: PS2-REFORGE is not affiliated with, endorsed by or sponsored by Sony Interactive Entertainment, any game publisher, or the owner of any console, game or emulator, and it uses no product name or mark as its own.
+It does not recompile games on macOS. It contains no game, disc image, BIOS or key, and never will. It is not an official Sony product: REFORGEON is not affiliated with, endorsed by or sponsored by Sony Interactive Entertainment, any game publisher, or the owner of any console, game or emulator, and it uses no product name or mark as its own.

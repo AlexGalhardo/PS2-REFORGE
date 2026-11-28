@@ -19,7 +19,7 @@ ccm = load("check_content_macos")
 
 VERSION = pm.workspace_version()
 ROOT = f"ps2-reforge-{VERSION}"
-APP = f"{ROOT}/PS2-REFORGE.app/Contents"
+APP = f"{ROOT}/REFORGEON.app/Contents"
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 ICON = REPO_ROOT / "docs" / "assets" / "brand" / "icon-512.png"
 DATE = (2026, 11, 28, 0, 0, 0)

@@ -2,10 +2,10 @@
 
 ## Summary
 
-PS2-REFORGE was made with the help of many open source projects. This file names each one that the project used, studied or built on, says who wrote it, where it lives, under which licence it is published, and how this project used it.
+REFORGEON was made with the help of many open source projects. This file names each one that the project used, studied or built on, says who wrote it, where it lives, under which licence it is published, and how this project used it.
 
 - Credits are added to the required notices, never in place of them. The legal notices and licence texts that must travel with the software stay in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md), in [`LICENSE.md`](LICENSE.md) and in the licence files next to the code. Nothing here weakens, shortens or replaces them.
-- Listing a project here does not mean that its authors know about, support or endorse PS2-REFORGE.
+- Listing a project here does not mean that its authors know about, support or endorse REFORGEON.
 - A statement about how a project was used is made only when a file in this repository, or in the engine fork, records it. The "Record" column names that file. Where no file says how a project was used, the entry says "use not recorded".
 - Licence identifiers follow [SPDX](https://spdx.org/licenses/). The authors column repeats the copyright line of the project's own licence or source headers. Where a licence names no holder, the entry says so.
 - This is not legal advice. Compatibility statements are engineering notes, as in [`docs/references.md`](docs/references.md).

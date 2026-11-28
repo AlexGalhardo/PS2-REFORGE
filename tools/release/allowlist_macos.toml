@@ -23,48 +23,48 @@ readme_forbidden = ["master-disable", "xattr -"]
 # kind: dir or file. mode: exact Unix mode. role: macho (an executable), plist, icns, seal or text.
 # seal entries exist only when the bundle was signed (--require-seal makes them mandatory).
 [[macos.entries]]
-path = "PS2-REFORGE.app"
+path = "REFORGEON.app"
 kind = "dir"
 mode = 0o755
 [[macos.entries]]
-path = "PS2-REFORGE.app/Contents"
+path = "REFORGEON.app/Contents"
 kind = "dir"
 mode = 0o755
 [[macos.entries]]
-path = "PS2-REFORGE.app/Contents/MacOS"
+path = "REFORGEON.app/Contents/MacOS"
 kind = "dir"
 mode = 0o755
 [[macos.entries]]
-path = "PS2-REFORGE.app/Contents/MacOS/reforge-app"
+path = "REFORGEON.app/Contents/MacOS/reforge-app"
 kind = "file"
 mode = 0o755
 role = "macho"
 [[macos.entries]]
-path = "PS2-REFORGE.app/Contents/Resources"
+path = "REFORGEON.app/Contents/Resources"
 kind = "dir"
 mode = 0o755
 [[macos.entries]]
-path = "PS2-REFORGE.app/Contents/Resources/AppIcon.icns"
+path = "REFORGEON.app/Contents/Resources/AppIcon.icns"
 kind = "file"
 mode = 0o644
 role = "icns"
 [[macos.entries]]
-path = "PS2-REFORGE.app/Contents/Resources/LICENSE-GPL-3.0"
+path = "REFORGEON.app/Contents/Resources/LICENSE-GPL-3.0"
 kind = "file"
 mode = 0o644
 role = "text"
 [[macos.entries]]
-path = "PS2-REFORGE.app/Contents/Info.plist"
+path = "REFORGEON.app/Contents/Info.plist"
 kind = "file"
 mode = 0o644
 role = "plist"
 [[macos.entries]]
-path = "PS2-REFORGE.app/Contents/_CodeSignature"
+path = "REFORGEON.app/Contents/_CodeSignature"
 kind = "dir"
 mode = 0o755
 role = "seal"
 [[macos.entries]]
-path = "PS2-REFORGE.app/Contents/_CodeSignature/CodeResources"
+path = "REFORGEON.app/Contents/_CodeSignature/CodeResources"
 kind = "file"
 mode = 0o644
 role = "seal"

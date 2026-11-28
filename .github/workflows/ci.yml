@@ -233,7 +233,7 @@ jobs:
         run: |
           mkdir unpacked
           ditto -x -k "dist/ps2-reforge-$WS_VERSION-macos-arm64-portable.zip" unpacked
-          app="unpacked/ps2-reforge-$WS_VERSION/PS2-REFORGE.app"
+          app="unpacked/ps2-reforge-$WS_VERSION/REFORGEON.app"
           test -x "$app/Contents/MacOS/reforge-app"
           test -x "unpacked/ps2-reforge-$WS_VERSION/reforge"
           codesign --verify --deep --strict --verbose=2 "$app"
@@ -481,7 +481,7 @@ jobs:
         run: |
           mkdir unpacked
           ditto -x -k "dist/ps2-reforge-$WS_VERSION-macos-x64-portable.zip" unpacked
-          app="unpacked/ps2-reforge-$WS_VERSION/PS2-REFORGE.app"
+          app="unpacked/ps2-reforge-$WS_VERSION/REFORGEON.app"
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign --verify --strict --verbose=2 "unpacked/ps2-reforge-$WS_VERSION/reforge"
           codesign -dv "$app" 2>&1 | tee bundle-sig.txt

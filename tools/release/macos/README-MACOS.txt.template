@@ -1,4 +1,4 @@
-PS2-REFORGE ${version} - macOS, Apple Silicon (arm64)
+REFORGEON ${version} - macOS, Apple Silicon (arm64)
 =====================================================
 
 Status: EXPERIMENTAL, UNTESTED ON REAL HARDWARE
@@ -7,7 +7,7 @@ Status: EXPERIMENTAL, UNTESTED ON REAL HARDWARE
   Expect problems and report them.
 
 What is in this folder
-  PS2-REFORGE.app   the desktop launcher (an app bundle, GPL-3.0-only).
+  REFORGEON.app   the desktop launcher (an app bundle, GPL-3.0-only).
   reforge           the command line. Run "./reforge --help" in a terminal
                     opened in this folder.
   Documents         LICENSE files, THIRD_PARTY_NOTICES.md,
@@ -18,9 +18,9 @@ Signed ad hoc, NOT notarised: macOS will block the first start
   accidental damage; it does not identify a developer, and Apple has not
   notarised this software. When you first open it, macOS tells you that it
   cannot verify the app. Apple's supported way to open it anyway:
-    1. Try to open PS2-REFORGE.app once (double-click). Close the warning.
+    1. Try to open REFORGEON.app once (double-click). Close the warning.
     2. Open Apple menu > System Settings > Privacy & Security.
-    3. Scroll down to the message about PS2-REFORGE and click "Open Anyway".
+    3. Scroll down to the message about REFORGEON and click "Open Anyway".
     4. Confirm with "Open" (and your password or Touch ID if asked).
   The same applies once to the "reforge" program if you start it from the
   terminal and macOS blocks it. Source: Apple, "Safely open apps on your Mac"

@@ -1,4 +1,4 @@
-PS2-REFORGE ${version} - Linux ${cpu_text} archive
+REFORGEON ${version} - Linux ${cpu_text} archive
 ================================================
 
 Status: EXPERIMENTAL, UNTESTED ON REAL HARDWARE

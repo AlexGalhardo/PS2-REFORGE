@@ -18,14 +18,14 @@ Replace `X.Y.Z` with the version under test. Status of the build under test: exp
 | --- | --- | --- |
 | 1.1 | From the release page download `ps2-reforge-X.Y.Z-macos-arm64-portable.zip` and `SHA256SUMS` | both files are there |
 | 1.2 | Terminal: `cd ~/Downloads`, then `shasum -a 256 ps2-reforge-X.Y.Z-macos-arm64-portable.zip` | the number equals the line for this file in `SHA256SUMS` |
-| 1.3 | Double-click the zip (Archive Utility) | a folder `ps2-reforge-X.Y.Z` appears with `PS2-REFORGE.app`, `reforge` and the documents |
+| 1.3 | Double-click the zip (Archive Utility) | a folder `ps2-reforge-X.Y.Z` appears with `REFORGEON.app`, `reforge` and the documents |
 | 1.4 | Open `README-MACOS.txt` | it says experimental, untested on real hardware, ad hoc, not notarised |
 
 ## 2. First open (Gatekeeper)
 
 | Step | Action | Pass when |
 | --- | --- | --- |
-| 2.1 | Double-click `PS2-REFORGE.app` | macOS warns that it cannot verify the app and does not open it (record yes or no; a warning is the expected result) |
+| 2.1 | Double-click `REFORGEON.app` | macOS warns that it cannot verify the app and does not open it (record yes or no; a warning is the expected result) |
 | 2.2 | Apple menu, System Settings, Privacy & Security, scroll down, **Open Anyway**, confirm | the app opens; record whether the button was there, and whether a password was asked |
 | 2.3 | Quit the app (menu or Command-Q) and open it again by double-click | it opens without a warning |
 
@@ -47,7 +47,7 @@ Open Terminal in the extracted folder (`cd ~/Downloads/ps2-reforge-X.Y.Z`).
 
 | Step | Action | Pass when |
 | --- | --- | --- |
-| 4.1 | Open `PS2-REFORGE.app` | a window opens and draws its content (record: opens yes or no; blank window yes or no) |
+| 4.1 | Open `REFORGEON.app` | a window opens and draws its content (record: opens yes or no; blank window yes or no) |
 | 4.2 | Resize the window, move it to a second display if you have one | the content follows the size without artefacts |
 | 4.3 | System Settings, Appearance: switch between Light and Dark; in the app Settings switch the theme setting | the app follows the choice you made in its Settings (record whether it also follows the system) |
 | 4.4 | Keyboard shortcuts. On macOS the project's Control shortcuts are expected on **Command**: Command-1 Library, Command-2 Jobs, Command-3 Engine, Command-4 Settings, Command-F or `/` focus the search, Escape back to the Library. `F5` (build) and `F6` (next region) need the Fn key on a laptop | record pass or fail for each of: Command-1 to Command-4, Command-F, `/`, Escape, Tab to move the focus, F6 with Fn |

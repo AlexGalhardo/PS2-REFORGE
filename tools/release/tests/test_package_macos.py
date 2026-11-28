@@ -19,7 +19,7 @@ VERSION = pm.workspace_version()
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 EPOCH = "1795887025"
 ROOT = f"ps2-reforge-{VERSION}"
-APP = "PS2-REFORGE.app"
+APP = "REFORGEON.app"
 ICON = REPO_ROOT / "docs" / "assets" / "brand" / "icon-512.png"
 EXPECTED = sorted([
 	f"{ROOT}/",

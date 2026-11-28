@@ -147,10 +147,11 @@ pub fn job_transition(from: Option<JobState>, to: JobState) -> Result<JobState, 
 			| (
 				Some(JobState::Queued),
 				JobState::Running | JobState::Cancelled
-			) | (
-			Some(JobState::Running),
-			JobState::Succeeded | JobState::Failed | JobState::Cancelled
-		)
+			)
+			| (
+				Some(JobState::Running),
+				JobState::Succeeded | JobState::Failed | JobState::Cancelled
+			)
 	);
 	if allowed {
 		Ok(to)

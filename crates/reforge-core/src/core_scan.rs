@@ -124,12 +124,11 @@ impl Core {
 			.get("paths.library_dirs", None)?
 			.value
 			.as_array()
-			.map(|a| {
+			.map_or_default(|a| {
 				a.iter()
 					.filter_map(|v| v.as_str().map(str::to_owned))
 					.collect()
-			})
-			.unwrap_or_default();
+			});
 		let svc = Arc::clone(&self.services);
 		self.scheduler()
 			.submit_with_args(JobKind::Scan, None, json!({}), move |ctx| {

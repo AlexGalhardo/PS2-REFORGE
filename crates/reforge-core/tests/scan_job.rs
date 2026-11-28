@@ -178,8 +178,7 @@ fn three_images_and_two_other_files_then_a_second_scan() {
 			} else {
 				let ext = p
 					.extension()
-					.map(|x| x.to_string_lossy().to_lowercase())
-					.unwrap_or_default();
+					.map_or_default(|x| x.to_string_lossy().to_lowercase());
 				assert!(ext != "iso" && ext != "chd", "{p:?}");
 			}
 		}

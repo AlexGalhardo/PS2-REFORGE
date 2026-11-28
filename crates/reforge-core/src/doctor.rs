@@ -351,19 +351,17 @@ impl Core {
 			.filter(|r| BUNDLE_SETTINGS.contains(&r.key.as_str()))
 			.map(|r| json!({ "key": r.key, "value": r.value, "source": r.source.as_str() }))
 			.collect();
-		let games: Vec<Value> = entries
-			.map(|list| {
-				list.iter()
-					.map(|e| {
-						json!({
-							"game_id": e.game_id,
-							"state": e.state.as_str(),
-							"compat_level": e.compat_level.to_string(),
-						})
+		let games: Vec<Value> = entries.map_or_default(|list| {
+			list.iter()
+				.map(|e| {
+					json!({
+						"game_id": e.game_id,
+						"state": e.state.as_str(),
+						"compat_level": e.compat_level.to_string(),
 					})
-					.collect()
-			})
-			.unwrap_or_default();
+				})
+				.collect()
+		});
 		let checks: Vec<Value> = report
 			.checks
 			.iter()

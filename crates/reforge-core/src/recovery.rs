@@ -186,8 +186,7 @@ fn move_aside(path: &Path) -> Result<PathBuf, CoreError> {
 		.collect();
 	let name = path
 		.file_name()
-		.map(|n| n.to_string_lossy().into_owned())
-		.unwrap_or_default();
+		.map_or_default(|n| n.to_string_lossy().into_owned());
 	let mut target = path.with_file_name(format!("{name}.corrupt-{stamp}"));
 	let mut n = 1;
 	while target.exists() {

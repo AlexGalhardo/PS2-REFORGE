@@ -91,8 +91,7 @@ impl NativeRecompEngine {
 			"engine-{}.lock",
 			dirs.engine_root
 				.file_name()
-				.map(|n| n.to_string_lossy().into_owned())
-				.unwrap_or_default()
+				.map_or_default(|n| n.to_string_lossy().into_owned())
 		)))
 		.map_err(|e| EngineError::io("creating the engine lock", &e))?;
 		lock.try_lock().map_err(|e| match e {

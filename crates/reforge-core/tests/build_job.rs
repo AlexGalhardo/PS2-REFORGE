@@ -617,9 +617,8 @@ fn an_image_swapped_with_the_same_size_and_time_never_becomes_a_private_copy() {
 	assert_eq!(env.engine.builds_started.load(Ordering::SeqCst), 0);
 	assert_eq!(state(&env), GameState::Imported);
 	let cache_disc = env.core.layout().cache_dir().join("disc");
-	let left: Vec<_> = fs::read_dir(&cache_disc)
-		.map(|d| d.flatten().map(|e| e.file_name()).collect())
-		.unwrap_or_default();
+	let left: Vec<_> =
+		fs::read_dir(&cache_disc).map_or_default(|d| d.flatten().map(|e| e.file_name()).collect());
 	assert!(
 		left.is_empty(),
 		"nothing was adopted or left behind: {left:?}"
@@ -628,9 +627,7 @@ fn an_image_swapped_with_the_same_size_and_time_never_becomes_a_private_copy() {
 
 fn cache_disc_files(env: &Env) -> Vec<PathBuf> {
 	let cache_disc = env.core.layout().cache_dir().join("disc");
-	fs::read_dir(&cache_disc)
-		.map(|d| d.flatten().map(|e| e.path()).collect())
-		.unwrap_or_default()
+	fs::read_dir(&cache_disc).map_or_default(|d| d.flatten().map(|e| e.path()).collect())
 }
 
 #[test]

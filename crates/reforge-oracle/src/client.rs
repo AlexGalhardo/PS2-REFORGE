@@ -527,8 +527,7 @@ mod tests {
 		for path in paths {
 			let name = path
 				.file_name()
-				.map(|n| n.to_string_lossy().into_owned())
-				.unwrap_or_default();
+				.map_or_default(|n| n.to_string_lossy().into_owned());
 			let meta = fs.stat(&path).map_err(|e| format!("stat {name}: {e}"))?;
 			if meta.symlink {
 				return Err(format!("{prefix}{name} is a symlink"));

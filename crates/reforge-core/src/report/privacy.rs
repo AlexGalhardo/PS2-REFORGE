@@ -148,8 +148,7 @@ pub fn build_report(input: &ReportInput, meta: &ReportMeta) -> Result<CompatRepo
 
 	let next_steps = first_failing
 		.as_ref()
-		.map(|f| vec![next_step(f.level.number()).to_owned()])
-		.unwrap_or_default();
+		.map_or_default(|f| vec![next_step(f.level.number()).to_owned()]);
 	let skip = input.runs.len().saturating_sub(MAX_RUN_SUMMARIES);
 	let run_summaries: Vec<RunSummary> = input
 		.runs

@@ -71,9 +71,7 @@ fn cache_path(layout: &DataDirLayout) -> PathBuf {
 
 fn read_cache(layout: &DataDirLayout) -> Vec<CacheEntry> {
 	// A cache that cannot be read is only a cache miss; it is rewritten on the next hash.
-	read_versioned::<CacheFile>(&cache_path(layout), &CACHE_POLICY)
-		.map(|f| f.entries)
-		.unwrap_or_default()
+	read_versioned::<CacheFile>(&cache_path(layout), &CACHE_POLICY).map_or_default(|f| f.entries)
 }
 
 fn cached_hash(layout: &DataDirLayout, key: &str, stamp: FileStamp) -> Option<String> {

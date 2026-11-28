@@ -200,17 +200,15 @@ fn write_marker(locks: &Path, job: &str) {
 
 /// The ids of the job logs in `logs`.
 fn job_logs(logs: &Path) -> Vec<String> {
-	fs::read_dir(logs)
-		.map(|entries| {
-			entries
-				.filter_map(Result::ok)
-				.filter_map(|e| {
-					let name = e.file_name().into_string().ok()?;
-					name.strip_suffix(".jsonl").map(str::to_owned)
-				})
-				.collect()
-		})
-		.unwrap_or_default()
+	fs::read_dir(logs).map_or_default(|entries| {
+		entries
+			.filter_map(Result::ok)
+			.filter_map(|e| {
+				let name = e.file_name().into_string().ok()?;
+				name.strip_suffix(".jsonl").map(str::to_owned)
+			})
+			.collect()
+	})
 }
 
 /// Runs the real binary with closed input and a clean `REFORGE_*` environment. With `data` the

@@ -163,7 +163,8 @@ fn is_reserved_device_name(name: &str) -> bool {
 		&& matches!(
 			chars.next(),
 			Some('0'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}')
-		) && chars.next().is_none()
+		)
+		&& chars.next().is_none()
 }
 
 /// Names that are unsafe as a host path component are skipped, not reported as corruption: the

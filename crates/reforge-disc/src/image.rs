@@ -3,10 +3,12 @@
 use std::cell::RefCell;
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::time::SystemTime;
 
 use crate::error::DiscError;
 use crate::error::NotPs2Reason;
+use crate::hash::{BUFFER_BYTES, Sha256Hex, hash_reader};
 use crate::identity::{BootExecutable, CD_MAX_SECTORS, Identity, Media, Region};
 use crate::iso9660::{Pvd, RawEntry, check_extent, read_dir, read_pvd, resolve};
 use crate::limits::DiscLimits;
@@ -33,6 +35,13 @@ pub struct DirEntry {
 	pub size_bytes: u64,
 }
 
+fn changed() -> DiscError {
+	DiscError::Io {
+		kind: std::io::ErrorKind::Other,
+		context: "reading an image that changed in the meantime",
+	}
+}
+
 fn not_found() -> DiscError {
 	DiscError::Io {
 		kind: std::io::ErrorKind::NotFound,
@@ -42,12 +51,10 @@ fn not_found() -> DiscError {
 
 /// A disc image opened read-only.
 pub struct DiscImage {
-	#[expect(dead_code, reason = "used by hashing and export in later tasks")]
 	path: PathBuf,
 	limits: DiscLimits,
 	format: ImageFormat,
 	file_size: u64,
-	#[expect(dead_code, reason = "used by export in a later task")]
 	modified: Option<SystemTime>,
 	pvd: Pvd,
 	source: RefCell<Box<dyn SectorSource>>,
@@ -230,6 +237,38 @@ impl DiscImage {
 			image_format: self.format,
 			image_size_bytes: self.file_size,
 		})
+	}
+
+	/// SHA-256 of the image file bytes (for CHD, of the CHD file), streamed through a
+	/// 4 MiB buffer with progress and cancellation.
+	///
+	/// # Errors
+	///
+	/// `RF-DISC-008` on a read error, `RF-DISC-001` if the file changed while hashing,
+	/// [`DiscError::Cancelled`] when `cancel` is set.
+	pub fn sha256(
+		&self,
+		progress: &mut dyn FnMut(u64, u64),
+		cancel: &AtomicBool,
+	) -> Result<Sha256Hex, DiscError> {
+		let mut file = open_read_only(&self.path)?;
+		self.ensure_unchanged(&file)?;
+		let (hex, done) = hash_reader(&mut file, self.file_size, BUFFER_BYTES, progress, cancel)?;
+		if done != self.file_size {
+			return Err(changed());
+		}
+		self.ensure_unchanged(&file)?;
+		Ok(hex)
+	}
+
+	fn ensure_unchanged(&self, file: &File) -> Result<(), DiscError> {
+		let meta = file
+			.metadata()
+			.map_err(|e| DiscError::io(&e, "checking that the image is unchanged"))?;
+		if meta.len() != self.file_size || meta.modified().ok() != self.modified {
+			return Err(changed());
+		}
+		Ok(())
 	}
 }
 
@@ -447,5 +486,46 @@ mod tests {
 		let b = IsoBuilder::new().sector_count(360_000);
 		let (_d, d) = open_built(&b, "cd.iso");
 		assert_eq!(d.identify().unwrap().media, Media::Cd);
+	}
+
+	#[test]
+	fn hash_of_image_matches_independent_digest_and_reports_progress() {
+		use sha2::{Digest, Sha256};
+		let dir = tempfile::tempdir().unwrap();
+		let img = IsoBuilder::new()
+			.boot_bytes(crate::test_support::deterministic_bytes(7, 3 * 1024 * 1024))
+			.build();
+		let p = write(dir.path(), "h.iso", &img);
+		let d = DiscImage::open(&p, &DiscLimits::default()).unwrap();
+		let mut last = (0, 0);
+		let got = d
+			.sha256(&mut |a, b| last = (a, b), &AtomicBool::new(false))
+			.unwrap();
+		let mut reference = Sha256::new();
+		for chunk in img.chunks(1000) {
+			reference.update(chunk);
+		}
+		assert_eq!(got, Sha256Hex::from_digest(&reference.finalize()));
+		assert_eq!(last, (img.len() as u64, img.len() as u64));
+		let cancelled = d.sha256(&mut |_, _| {}, &AtomicBool::new(true));
+		assert_eq!(cancelled.unwrap_err(), DiscError::Cancelled);
+	}
+
+	#[test]
+	fn hash_detects_a_changed_image() {
+		let dir = tempfile::tempdir().unwrap();
+		let p = write(dir.path(), "c.iso", &IsoBuilder::new().build());
+		let d = DiscImage::open(&p, &DiscLimits::default()).unwrap();
+		let writer = OpenOptions::new().append(true).open(&p);
+		let Ok(mut writer) = writer else {
+			// Windows denies writers while the image is open: the guarantee holds by construction.
+			return;
+		};
+		writer.write_all(&[0; 16]).unwrap();
+		drop(writer);
+		let e = d
+			.sha256(&mut |_, _| {}, &AtomicBool::new(false))
+			.unwrap_err();
+		assert_eq!(e.code(), Some("RF-DISC-001"));
 	}
 }

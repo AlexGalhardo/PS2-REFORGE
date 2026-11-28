@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `reforge-oracle` (EPIC-014, developer tooling, never shipped): a read-only PINE client with bounded replies and timeouts, checkpoint files with caps, memory snapshot files, a byte-level diff with masks and bounded runs, and a harness that steps two state sources to each checkpoint and reports the first divergence as metadata only. Tested against an in-process fake PINE server, including hostile replies. Uses `serde`, `serde_json` and `toml` (exact pins).
 
+### Fixed
+
+- TD-017: `reforge-disc` clamps caller-supplied byte-size limits to hard ceilings before parsing, and skips Windows reserved device names (`CON`, `NUL`, `COM1` and similar) in directory listings on every platform.
+
 ## [0.2.0] - 2026-11-28
 
 ### Added

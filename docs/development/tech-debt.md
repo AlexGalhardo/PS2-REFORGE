@@ -161,7 +161,7 @@ Each entry has these fields.
 - Description: compressed CHD codecs and multi-track CD CHDs are not verified (only the uncompressed path and track 1); `chd 0.4.0` allocates up to 16 MiB per metadata entry from its length field, bounded by its entry cap; `DiscLimits` fields are public, so a caller that sets `max_logical_bytes` near `u64::MAX` reopens an overflow inside the `chd` crate; Windows reserved device names (`CON`, `NUL`) are returned as directory entry names; the Windows "modified during copy" test accepts either outcome because the deny-writer share mode blocks the concurrent writer.
 - Impact: hostile or unusual images may reach untested code; consumers must never use entry names as host paths.
 - Payment condition: before CHD support is claimed beyond the uncompressed path; clamp limits in the pre-parse when the core sets them.
-- Owner: Senior A. Status: open.
+- Owner: Senior A. Status: partly resolved: byte-size limits are clamped to hard ceilings in `DiscImage::open` (`b50b8a4`); Windows reserved device names are skipped as unsafe names on every platform (`dba98cd`), which also makes a file with such a name unreadable through `read_file` (accepted; no commercial disc relies on it; homebrew or an IRX with such a stem would be hidden); the modified-during-copy test is deterministic per platform (`11cec98`). Open: compressed CHD codecs and multi-track CD CHDs (need real images), the `chd` crate's own 16 MiB metadata allocation per entry, `CONIN$`, `CONOUT$` and `CLOCK$` (already excluded by the ISO 9660 character set), and a shared device-name rule with the engine's archive member check.
 
 ### TD-018: Core job and event loose ends after delivery 1
 

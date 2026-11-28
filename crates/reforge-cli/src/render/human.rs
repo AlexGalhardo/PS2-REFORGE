@@ -49,32 +49,58 @@ impl Style {
 	}
 }
 
-/// Makes text safe for a terminal: control characters (escape sequences, carriage returns, NUL)
-/// are written in their escaped form, so hostile text cannot move the cursor or recolour output.
+/// Characters that are not `char::is_control` but still change how text is laid out or read
+/// without being visible: they could reorder or hide parts of a title or path and so spoof a
+/// row. These are the Unicode format (Cf) characters that matter here, plus the line and
+/// paragraph separators.
+fn is_invisible_format(c: char) -> bool {
+	matches!(
+		c,
+		'\u{00AD}'
+			| '\u{0600}'..='\u{0605}'
+			| '\u{061C}'
+			| '\u{06DD}'
+			| '\u{070F}'
+			| '\u{08E2}'
+			| '\u{180E}'
+			| '\u{200B}'..='\u{200F}'
+			| '\u{2028}'..='\u{202E}'
+			| '\u{2060}'..='\u{206F}'
+			| '\u{FEFF}'
+			| '\u{FFF9}'..='\u{FFFB}'
+			| '\u{110BD}'
+			| '\u{110CD}'
+			| '\u{1BCA0}'..='\u{1BCA3}'
+			| '\u{1D173}'..='\u{1D17A}'
+			| '\u{E0001}'
+			| '\u{E0020}'..='\u{E007F}'
+	)
+}
+
+/// Makes text safe for a terminal: control characters (escape sequences, carriage returns, NUL),
+/// bidirectional controls, zero-width and other invisible format characters are written in their
+/// escaped form (`\u{202e}`), so hostile text cannot move the cursor, recolour output or spoof a
+/// row. The result is plain visible text, so its `chars().count()` is its displayed width.
 #[must_use]
 pub fn sanitize(text: &str) -> String {
-	text.chars()
-		.flat_map(|c| {
-			let escaped: Box<dyn Iterator<Item = char>> = if c.is_control() {
-				Box::new(c.escape_default())
-			} else {
-				Box::new(std::iter::once(c))
-			};
-			escaped
-		})
-		.collect()
+	let mut out = String::with_capacity(text.len());
+	for c in text.chars() {
+		if c.is_control() || is_invisible_format(c) {
+			out.extend(c.escape_default());
+		} else {
+			out.push(c);
+		}
+	}
+	out
 }
 
 /// Aligned `key  value` lines; keys are padded to the longest key.
 #[must_use]
 pub fn key_value_block(pairs: &[(&str, String)]) -> String {
-	let width = pairs
-		.iter()
-		.map(|(k, _)| k.chars().count())
-		.max()
-		.unwrap_or(0);
+	let keys: Vec<String> = pairs.iter().map(|(k, _)| sanitize(k)).collect();
+	let width = keys.iter().map(|k| k.chars().count()).max().unwrap_or(0);
 	let mut out = String::new();
-	for (key, value) in pairs {
+	for (key, (_, value)) in keys.iter().zip(pairs) {
 		let _ = writeln!(out, "{key:<width$}  {}", sanitize(value));
 	}
 	out
@@ -84,10 +110,9 @@ pub fn key_value_block(pairs: &[(&str, String)]) -> String {
 /// trimmed.
 #[must_use]
 pub fn table(headers: &[&str], rows: &[Vec<String>]) -> String {
-	let cells: Vec<Vec<String>> =
-		std::iter::once(headers.iter().map(|h| (*h).to_owned()).collect())
-			.chain(rows.iter().map(|r| r.iter().map(|c| sanitize(c)).collect()))
-			.collect();
+	let cells: Vec<Vec<String>> = std::iter::once(headers.iter().map(|h| sanitize(h)).collect())
+		.chain(rows.iter().map(|r| r.iter().map(|c| sanitize(c)).collect()))
+		.collect();
 	let columns = headers.len();
 	let widths: Vec<usize> = (0..columns)
 		.map(|i| {
@@ -583,6 +608,51 @@ mod tests {
 
 	use super::*;
 	use serde_json::json;
+
+	#[test]
+	fn sanitize_escapes_bidi_controls_in_a_title() {
+		let out = sanitize("Game \u{202E}draH\u{202C} \u{2066}x\u{2069} \u{200F}\u{061C}");
+		assert_eq!(
+			out,
+			r"Game \u{202e}draH\u{202c} \u{2066}x\u{2069} \u{200f}\u{61c}"
+		);
+	}
+
+	#[test]
+	fn sanitize_escapes_zero_width_characters_in_a_path() {
+		let out = sanitize("a\u{200B}b\u{200D}c\u{2060}d\u{00AD}e/f\u{2028}g");
+		assert_eq!(out, r"a\u{200b}b\u{200d}c\u{2060}d\u{ad}e/f\u{2028}g");
+	}
+
+	#[test]
+	fn sanitize_escapes_a_byte_order_mark() {
+		assert_eq!(sanitize("\u{FEFF}name"), r"\u{feff}name");
+	}
+
+	#[test]
+	fn sanitize_keeps_ordinary_text_and_other_scripts() {
+		let text = "Okami \u{30B2}\u{30FC}\u{30E0} caf\u{e9} \u{5E9}\u{5DC}\u{5D5}\u{5DD}";
+		assert_eq!(sanitize(text), text);
+	}
+
+	#[test]
+	fn table_widths_count_the_escaped_text() {
+		let rows = vec![
+			vec!["a\u{202E}b".to_owned(), "x".to_owned()],
+			vec!["abcdefgh".to_owned(), "y".to_owned()],
+		];
+		let out = table(&["K", "V"], &rows);
+		let lines: Vec<&str> = out.lines().collect();
+		assert_eq!(lines[1], r"a\u{202e}b  x");
+		assert_eq!(lines[2], "abcdefgh    y");
+	}
+
+	#[test]
+	fn key_value_block_escapes_values() {
+		let out = key_value_block(&[("k", "v\u{200B}".to_owned())]);
+		assert_eq!(out, "k  v\\u{200b}\n");
+	}
+
 	#[test]
 	fn analyze_text_summarises_the_record_and_groups_thousands() {
 		let result = json!({

@@ -122,6 +122,27 @@ class Verify(unittest.TestCase):
 		self.assertEqual((self.data / "library.db").read_text(encoding="utf-8"), "user data")
 		self.assertFalse((self.data / "installer-test-sentinel.txt").exists())
 
+	def test_waits_for_the_uninstaller_to_delete_itself(self):
+		self.data.mkdir()
+		machine = FakeMachine(self.payload, self.data)
+		late = self.work / "installed" / "unins000.exe"
+		sleeps = []
+
+		def run(cmd, **kw):
+			res = machine.run(cmd, **kw)
+			if len(machine.calls) == 2:
+				late.parent.mkdir(exist_ok=True)
+				late.write_bytes(b"late")
+			return res
+
+		def sleep(seconds):
+			sleeps.append(seconds)
+			late.unlink(missing_ok=True)
+
+		findings = vi.verify(self.dir / "setup.exe", self.payload, self.work, self.data, APP_ID, run=run, registry=machine.registry, sleep=sleep, env=GITHUB, wait_seconds=30)
+		self.assertEqual(findings, [])
+		self.assertEqual(sleeps, [1])
+
 	def test_each_fault_is_reported(self):
 		cases = {
 			"tamper": "reforge.exe: differs from the payload",

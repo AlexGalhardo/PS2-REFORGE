@@ -142,8 +142,8 @@ def verify(setup, payload, work, data_dir, app_id, run=subprocess.run, registry=
 		if res.returncode != 0:
 			findings.append(f"the uninstaller exited with code {res.returncode}")
 		deadline = time.monotonic() + wait_seconds
-		# the Inno uninstaller hands over to a temporary copy and returns early
-		while time.monotonic() < deadline and install_dir.exists() and any((install_dir / n).exists() for n in expected):
+		# the Inno uninstaller hands over to a temporary copy, returns early and deletes its own files last
+		while time.monotonic() < deadline and any((install_dir / n).exists() for n in installed):
 			sleep(1)
 		findings += remaining_after_uninstall(installed, install_dir)
 		per_user_after, _ = registry(app_id)

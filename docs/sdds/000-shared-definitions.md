@@ -300,7 +300,7 @@ Rules:
 
 ## 8. Error codes
 
-Format `RF-<AREA>-NNN`. Areas: `DISC`, `ELF`, `ENGINE`, `LIB`, `CFG`, `IO`, `NET`, `PATCH`. Codes are stable strings; the message text may change, the code and its meaning never. A retired code is never reused.
+Format `RF-<AREA>-NNN`. Areas: `DISC`, `ELF`, `ENGINE`, `LIB`, `SAVE`, `CFG`, `IO`, `NET`, `PATCH`. Codes are stable strings; the message text may change, the code and its meaning never. A retired code is never reused.
 
 ### 8.1 Initial registry
 
@@ -336,6 +336,9 @@ Format `RF-<AREA>-NNN`. Areas: `DISC`, `ELF`, `ENGINE`, `LIB`, `CFG`, `IO`, `NET
 | `RF-LIB-006` | Invalid state transition or a conflicting job already runs for the game | 1 |
 | `RF-LIB-007` | Image hash differs from the one recorded for the game (image changed on disk) | 1 |
 | `RF-LIB-008` | The library entry has no recorded image (for example after an index rebuild); add the image again | 10 |
+| `RF-SAVE-001` | Save file or backup not found (no card to back up, unknown name, unknown backup identifier) | 1 |
+| `RF-SAVE-002` | Export destination exists and overwriting was not confirmed | 1 |
+| `RF-SAVE-003` | A backup does not match its manifest (a listed file is missing, or its size or SHA-256 differs) | 1 |
 | `RF-CFG-001` | Unknown configuration key | 2 |
 | `RF-CFG-002` | Invalid value for a configuration key | 2 |
 | `RF-CFG-003` | `config.toml` or `settings.toml` cannot be parsed | 1 |
@@ -346,6 +349,7 @@ Format `RF-<AREA>-NNN`. Areas: `DISC`, `ELF`, `ENGINE`, `LIB`, `CFG`, `IO`, `NET
 | `RF-IO-004` | A path escapes the data directory (path traversal or symlink out of the tree) | 30 |
 | `RF-IO-005` | Atomic write of a data file failed | 30 |
 | `RF-IO-006` | Data directory missing and cannot be created, or not writable | 30 |
+| `RF-IO-007` | A save or memory-card file failed validation (not a regular file, a link or special file, over the size cap, empty on import, or a size the card policy does not accept) | 30 |
 | `RF-NET-001` | The operation needs the network but it is disabled (`--offline`, `REFORGE_OFFLINE` or configuration) | 50 |
 | `RF-NET-002` | Network request failed (DNS, connection, timeout, HTTP error) | 1 |
 | `RF-NET-003` | Server certificate or TLS validation failed | 1 |

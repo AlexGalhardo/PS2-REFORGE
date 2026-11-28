@@ -148,6 +148,21 @@ pub const ERROR_TABLE: &[ErrorInfo] = &[
 		"The library entry has no recorded image (for example after an index rebuild); add the image again",
 		10,
 	),
+	info(
+		"RF-SAVE-001",
+		"Save file or backup not found (no card to back up, unknown name, unknown backup identifier)",
+		1,
+	),
+	info(
+		"RF-SAVE-002",
+		"Export destination exists and overwriting was not confirmed",
+		1,
+	),
+	info(
+		"RF-SAVE-003",
+		"A backup does not match its manifest (a listed file is missing, or its size or SHA-256 differs)",
+		1,
+	),
 	info("RF-CFG-001", "Unknown configuration key", 2),
 	info("RF-CFG-002", "Invalid value for a configuration key", 2),
 	info(
@@ -172,6 +187,11 @@ pub const ERROR_TABLE: &[ErrorInfo] = &[
 	info(
 		"RF-IO-006",
 		"Data directory missing and cannot be created, or not writable",
+		30,
+	),
+	info(
+		"RF-IO-007",
+		"A save or memory-card file failed validation (not a regular file, a link or special file, over the size cap, empty on import, or a size the card policy does not accept)",
 		30,
 	),
 	info(

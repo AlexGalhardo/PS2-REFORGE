@@ -26,7 +26,8 @@ use crate::error::{CoreError, ErrorCode};
 
 /// What the screened path is for; a path to create gets one extra rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PathUse {
+#[non_exhaustive]
+pub enum PathUse {
 	/// A file that is read.
 	Read,
 	/// A file that is created.
@@ -34,9 +35,12 @@ pub(crate) enum PathUse {
 }
 
 /// Why a path was refused. Fixed sentences: they never repeat the path.
-/// Only `Unresolvable` exists off Windows; the other rules are Windows path forms.
+/// Only `Unresolvable` exists off Windows; the other variants are Windows path forms and are
+/// compiled only there, so callers must not match them by name in portable code (the enum is
+/// `non_exhaustive`: use a wildcard arm and [`PathRefusal::as_str`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PathRefusal {
+#[non_exhaustive]
+pub enum PathRefusal {
 	#[cfg(windows)]
 	/// An NT namespace form (`\??\...`) that std does not parse as a prefix.
 	NtNamespace,
@@ -63,7 +67,9 @@ pub(crate) enum PathRefusal {
 }
 
 impl PathRefusal {
-	pub(crate) fn as_str(self) -> &'static str {
+	/// The fixed sentence for this refusal; it never repeats the path.
+	#[must_use]
+	pub fn as_str(self) -> &'static str {
 		match self {
 			#[cfg(windows)]
 			Self::NtNamespace => "an NT namespace path is not accepted",
@@ -109,6 +115,39 @@ pub(crate) fn check(raw: &Path, usage: PathUse) -> Result<PathBuf, PathRefusal> 
 		let _ = usage;
 		std::path::absolute(raw).map_err(|_| PathRefusal::Unresolvable)
 	}
+}
+
+/// Public entry point for the features that open or create a file named by the user (the
+/// patches, saves and mods of the core, and the MCP server and extensions outside it). It is
+/// [`check`] with no change of behaviour: same rules, same order, and the caller uses the
+/// returned absolute path, and only it, for every later call.
+///
+/// # Errors
+/// The [`PathRefusal`] that applies; its [`as_str`](PathRefusal::as_str) never repeats the path.
+///
+/// # Examples
+/// ```
+/// use reforge_core::{PathUse, screen_user_path};
+/// let path = screen_user_path(std::path::Path::new("notes.txt"), PathUse::Read)
+///     .expect("a relative file name is made absolute");
+/// assert!(path.is_absolute());
+/// ```
+pub fn screen_user_path(raw: &Path, usage: PathUse) -> Result<PathBuf, PathRefusal> {
+	check(raw, usage)
+}
+
+/// True when `name` is a Windows device name (`CON`, `NUL`, `COM1`, ...), whatever the
+/// extension or trailing dots and spaces. It is the single device-name table of the core,
+/// shared instead of copied.
+///
+/// # Examples
+/// ```
+/// assert!(reforge_core::is_reserved_device_name("nul.txt"));
+/// assert!(!reforge_core::is_reserved_device_name("console.txt"));
+/// ```
+#[must_use]
+pub fn is_reserved_device_name(name: &str) -> bool {
+	is_device_name(name)
 }
 
 #[cfg(windows)]
@@ -440,6 +479,28 @@ mod tests {
 	fn a_verbatim_path_may_hold_a_device_looking_name() {
 		// Verbatim paths bypass the device lookup, so only the non-verbatim form is refused.
 		assert!(check(&bs("~~?~C:~dir~CON"), PathUse::Read).is_ok());
+	}
+
+	#[test]
+	fn the_public_names_call_the_same_code() {
+		for name in ["CON", "nul.txt", "console", "COM10", ""] {
+			assert_eq!(
+				is_reserved_device_name(name),
+				is_device_name(name),
+				"{name:?}"
+			);
+		}
+		for raw in ["x", "dir/file.txt", "NUL"] {
+			for usage in [PathUse::Read, PathUse::Create] {
+				assert_eq!(
+					crate::screen_user_path(Path::new(raw), usage),
+					check(Path::new(raw), usage),
+					"{raw}"
+				);
+			}
+		}
+		assert_ne!(PathRefusal::Unresolvable.as_str(), "");
+		assert!(crate::is_reserved_device_name("AUX"));
 	}
 
 	#[test]

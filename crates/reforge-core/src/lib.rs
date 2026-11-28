@@ -94,3 +94,4 @@ pub use state::{
 };
 pub use table::{ERROR_TABLE, EXIT_CANCELLED, ErrorInfo, exit_code_for, lookup};
 pub use time::{utc_from_unix, utc_from_unix_millis, utc_now, utc_now_millis};
+pub use user_path::{PathRefusal, PathUse, is_reserved_device_name, screen_user_path};

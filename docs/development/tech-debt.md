@@ -131,6 +131,22 @@ Each entry has these fields.
 - Payment condition: before the public platform phase.
 - Owner: Orchestrator with the maintainers. Status: open.
 
+### TD-014: Crate-wide dead-code expectation in the CLI binary
+
+- Area: architecture. Severity: MEDIUM. Created: 2026-11-28.
+- Description: `crates/reforge-cli/src/main.rs` carries a crate-wide `#![expect(dead_code)]` while commands are served by the not-wired backend; it hides whether a module is genuinely unused in the shipped binary (EPIC-005 delivery 1 review).
+- Impact: unused code can survive delivery 2 unnoticed.
+- Payment condition: EPIC-005 delivery 2 (`TASK-082`), together with the removal of `RF-CLI-001`.
+- Owner: Senior E. Status: scheduled (EPIC-005 delivery 2).
+
+### TD-015: Standard-input guard test is forward-looking and slow to fail
+
+- Area: tests. Severity: LOW. Created: 2026-11-28.
+- Description: `tests/streams.rs::no_command_waits_for_standard_input` cannot fail while no command is wired, and detects a regression only through a 20 s kill timeout per case.
+- Impact: a regression in delivery 2 would stall CI before failing.
+- Payment condition: EPIC-005 delivery 2, when commands read real input; shorten the timeout then.
+- Owner: Senior E. Status: scheduled (EPIC-005 delivery 2).
+
 ## How to use this register
 
 1. Add an entry when you leave a known gap; a task that creates debt is not done until the entry exists.

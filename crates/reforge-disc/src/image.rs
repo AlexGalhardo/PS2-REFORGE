@@ -730,11 +730,18 @@ mod tests {
 			write_open_allowed: None,
 		};
 		let result = d.export_iso(&mut tamper, &mut |_, _| {}, &AtomicBool::new(false));
-		match tamper.write_open_allowed {
-			// Windows denies writers while the image is open, so the copy completes untouched.
-			Some(false) => assert!(result.is_ok()),
-			Some(true) => assert_eq!(result.unwrap_err().code(), Some("RF-DISC-001")),
-			None => panic!("the sink was never written"),
+		// The platform fixes the outcome: Windows denies writers while the image is open (the
+		// share mode set by `open_read_only`), so the copy completes untouched; elsewhere the
+		// write succeeds and the end-of-copy check must report it.
+		assert_eq!(
+			tamper.write_open_allowed,
+			Some(!cfg!(windows)),
+			"the sink was never written, or the writer policy changed"
+		);
+		if cfg!(windows) {
+			assert!(result.is_ok());
+		} else {
+			assert_eq!(result.unwrap_err().code(), Some("RF-DISC-001"));
 		}
 	}
 }

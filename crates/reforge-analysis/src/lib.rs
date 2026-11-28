@@ -10,6 +10,7 @@ mod limits;
 mod reader;
 mod sweep;
 mod syscall;
+mod vu;
 mod warning;
 
 pub use classify::{InstructionClass, classify_word};
@@ -21,6 +22,7 @@ pub use sweep::{
 	ExecutableRange, InstructionStats, SweepResult, executable_ranges, sweep_executable_ranges,
 };
 pub use syscall::{SyscallStub, SyscallStubs};
+pub use vu::{VuCandidate, VuConfidence, VuScan, find_vu_candidates};
 pub use warning::{
 	AnalysisWarning, W01_ENTRY_OUTSIDE_EXECUTABLE, W02_SEGMENT_OUTSIDE_MEMORY,
 	W03_EXTENDED_SECTION_COUNT, W04_IOP_MODULE_MALFORMED, W05_DATA_IN_CODE,

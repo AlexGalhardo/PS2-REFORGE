@@ -485,7 +485,7 @@ impl BuildJob {
 		let mut run = RunCtx {
 			sink: &sink,
 			cancel: ctx.cancel_flag(),
-			offline: svc.settings.is_offline(),
+			offline: svc.settings.toolchain_download_blocked()?,
 		};
 		*started = true;
 		let outcome = self

@@ -256,6 +256,37 @@ fn an_engine_that_is_not_prepared_gives_exit_20_and_changes_nothing() {
 }
 
 #[test]
+fn a_disabled_toolchain_download_setting_refuses_prepare_with_rf_net_001() {
+	let env = env(false, None);
+	env.engine.needs_network.store(true, Ordering::SeqCst);
+	env.core
+		.settings()
+		.set("network.allow_toolchain_download", "false", None)
+		.expect("set");
+	let err = env
+		.core
+		.engine_prepare()
+		.expect("submit")
+		.wait_bounded()
+		.expect_err("refused");
+	assert_eq!(err.code(), Some("RF-NET-001"));
+	assert_eq!(err.exit_code(), 50);
+	assert_eq!(env.engine.fetches.load(Ordering::SeqCst), 0);
+
+	// Re-enabling the key lets the same preparation fetch.
+	env.core
+		.settings()
+		.set("network.allow_toolchain_download", "true", None)
+		.expect("set");
+	env.core
+		.engine_prepare()
+		.expect("submit")
+		.wait_bounded()
+		.expect("prepared");
+	assert_eq!(env.engine.fetches.load(Ordering::SeqCst), 1);
+}
+
+#[test]
 fn verify_is_a_job_with_a_result_and_verify_events() {
 	let env = env(true, None);
 	let sub = env.core.subscribe();

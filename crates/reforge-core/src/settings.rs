@@ -541,6 +541,19 @@ impl SettingsStore {
 		self.offline.is_some()
 	}
 
+	/// True when the engine must not use the network to fetch the toolchain: `--offline`,
+	/// `REFORGE_OFFLINE`, or `network.allow_toolchain_download` resolving to false.
+	///
+	/// # Errors
+	/// `RF-CFG-003` or `RF-CFG-001`/`-002` when the configuration file is bad.
+	pub fn toolchain_download_blocked(&self) -> Result<bool, CoreError> {
+		if self.is_offline() {
+			return Ok(true);
+		}
+		let r = self.get("network.allow_toolchain_download", None)?;
+		Ok(r.value != json!(true))
+	}
+
 	fn game_values(&self, game: Option<&GameId>) -> Result<Option<Values>, CoreError> {
 		game.map(|g| read_values(&self.layout.settings_path(g), true))
 			.transpose()

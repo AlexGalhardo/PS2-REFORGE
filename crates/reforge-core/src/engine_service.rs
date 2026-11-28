@@ -262,7 +262,7 @@ impl Core {
 			.submit(JobKind::EnginePrepare, None, move |ctx| {
 				let _engine_lock = svc.lock_manager().acquire(&LockName::Engine)?;
 				let sink = JobSink::new(ctx);
-				let offline = svc.settings.is_offline();
+				let offline = svc.settings.toolchain_download_blocked()?;
 				let mut run = RunCtx {
 					sink: &sink,
 					cancel: ctx.cancel_flag(),
@@ -291,7 +291,7 @@ impl Core {
 				let mut run = RunCtx {
 					sink: &sink,
 					cancel: ctx.cancel_flag(),
-					offline: svc.settings.is_offline(),
+					offline: svc.settings.toolchain_download_blocked()?,
 				};
 				let report = engine
 					.verify(&dirs, &mut run)

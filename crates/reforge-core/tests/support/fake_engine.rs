@@ -57,6 +57,10 @@ pub struct FakeEngine {
 	pub in_operation: AtomicBool,
 	/// `verify` reports a mismatch of the item `fork`.
 	pub verify_fails: AtomicBool,
+	/// The artifact source needs the network: `prepare` refuses when offline, else fetches.
+	pub needs_network: AtomicBool,
+	/// Number of fetches `prepare` performed.
+	pub fetches: AtomicUsize,
 	gate: AtomicBool,
 }
 
@@ -73,6 +77,8 @@ impl FakeEngine {
 			runs_started: AtomicUsize::new(0),
 			in_operation: AtomicBool::new(false),
 			verify_fails: AtomicBool::new(false),
+			needs_network: AtomicBool::new(false),
+			fetches: AtomicUsize::new(0),
 			gate: AtomicBool::new(false),
 		}
 	}
@@ -201,10 +207,16 @@ impl Engine for FakeEngine {
 
 	fn prepare(
 		&self,
-		_req: &PrepareRequest,
+		req: &PrepareRequest,
 		dirs: &EngineDirs,
 		ctx: &mut RunCtx<'_>,
 	) -> Result<EngineStatus, EngineError> {
+		if self.needs_network.load(Ordering::SeqCst) {
+			if req.offline || ctx.offline {
+				return Err(EngineError::Offline("fork".into()));
+			}
+			self.fetches.fetch_add(1, Ordering::SeqCst);
+		}
 		ctx.sink.emit(EngineEvent::DownloadProgress {
 			item: "fork".into(),
 			bytes_done: 10,

@@ -75,22 +75,26 @@ fn trusted_candidates(name: &str) -> Vec<PathBuf> {
 }
 
 /// First existing candidate, else the first one (absolute, so a missing tool is a clear
-/// start failure and never a search); an absolute last resort when nothing is known.
-fn resolve_in(candidates: &[PathBuf], name: &str) -> PathBuf {
+/// start failure and never a search). `None` when no trusted location is known: inventing
+/// a path would point at a folder another local account may be able to create.
+fn resolve_in(candidates: &[PathBuf]) -> Option<PathBuf> {
 	candidates
 		.iter()
 		.find(|c| c.is_file())
 		.or_else(|| candidates.first())
 		.cloned()
-		.unwrap_or_else(|| {
-			let root = if cfg!(windows) { "C:/" } else { "/" };
-			Path::new(root).join("reforge-missing-tool").join(name)
-		})
 }
 
 /// Absolute path of a helper program (`curl`, `tar`, `bash`) from the trusted locations.
-pub(crate) fn trusted_program(name: &str) -> PathBuf {
-	resolve_in(&trusted_candidates(name), name)
+///
+/// # Errors
+///
+/// Returns [`EngineError::NotPrepared`] when no trusted location is known (for example
+/// `SystemRoot` or `ProgramFiles` is unset or relative).
+pub(crate) fn trusted_program(name: &str) -> Result<PathBuf, EngineError> {
+	resolve_in(&trusted_candidates(name)).ok_or_else(|| {
+		EngineError::NotPrepared(format!("no trusted location is known for the {name} tool"))
+	})
 }
 
 impl NativeRecompEngine {
@@ -99,13 +103,14 @@ impl NativeRecompEngine {
 	///
 	/// # Errors
 	///
-	/// Returns [`EngineError::UnknownEngine`] when the pin is invalid.
+	/// Returns [`EngineError::UnknownEngine`] when the pin is invalid, and
+	/// [`EngineError::NotPrepared`] when no trusted location is known for `curl` or `tar`.
 	pub fn new(pin: EnginePin, launcher: Box<dyn Launcher>) -> Result<Self, EngineError> {
 		Self::with_parts(
 			pin,
 			launcher,
-			Box::new(CurlSource::new(trusted_program("curl"))),
-			Box::new(SystemTarExtractor::new(trusted_program("tar"))),
+			Box::new(CurlSource::new(trusted_program("curl")?)),
+			Box::new(SystemTarExtractor::new(trusted_program("tar")?)),
 		)
 	}
 
@@ -571,7 +576,7 @@ pub fn engine_for(kind: &str, commit: &str, pins: &PinSet) -> Result<Box<dyn Eng
 	// The bash location comes from the toolchain once the fork exists (roadmap B-1).
 	Ok(Box::new(NativeRecompEngine::new(
 		pin,
-		Box::new(PortScriptLauncher::new(trusted_program("bash"))),
+		Box::new(PortScriptLauncher::new(trusted_program("bash")?)),
 	)?))
 }
 
@@ -631,7 +636,7 @@ mod tests {
 	#[test]
 	fn helper_programs_resolve_to_absolute_paths() {
 		for name in ["curl", "tar", "bash"] {
-			let p = trusted_program(name);
+			let p = trusted_program(name).unwrap();
 			assert!(p.is_absolute(), "{name}: {}", p.display());
 		}
 	}
@@ -649,16 +654,16 @@ mod tests {
 	}
 
 	#[test]
-	fn resolution_prefers_an_existing_file_and_falls_back_to_an_absolute_path() {
+	fn resolution_prefers_an_existing_file_and_never_invents_a_path() {
 		let dir = tempfile::tempdir().unwrap();
 		let missing = dir.path().join("missing");
 		let present = dir.path().join("present");
 		fs::write(&present, "").unwrap();
 		assert_eq!(
-			resolve_in(&[missing.clone(), present.clone()], "x"),
-			present
+			resolve_in(&[missing.clone(), present.clone()]),
+			Some(present)
 		);
-		assert_eq!(resolve_in(std::slice::from_ref(&missing), "x"), missing);
-		assert!(resolve_in(&[], "x").is_absolute());
+		assert_eq!(resolve_in(std::slice::from_ref(&missing)), Some(missing));
+		assert_eq!(resolve_in(&[]), None);
 	}
 }

@@ -29,10 +29,7 @@ use crate::time::utc_now;
 
 /// How long announcing or recovering waits for the presence lock; it is held for a few file
 /// operations only.
-#[cfg(not(test))]
 pub(crate) const REGISTRY_WAIT: Duration = Duration::from_secs(5);
-#[cfg(test)]
-pub(crate) const REGISTRY_WAIT: Duration = Duration::from_millis(250);
 const REGISTRY_POLL: Duration = Duration::from_millis(2);
 
 /// Schema of the pid record.

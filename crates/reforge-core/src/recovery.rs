@@ -670,6 +670,15 @@ mod tests {
 		use std::sync::Arc;
 		use std::sync::atomic::{AtomicBool, Ordering};
 
+		// Set on every exit of the scope body, panics included: the thread scope joins the
+		// recovering thread, which would otherwise spin forever after a failed assertion.
+		struct Stop<'a>(&'a AtomicBool);
+		impl Drop for Stop<'_> {
+			fn drop(&mut self) {
+				self.0.store(true, Ordering::SeqCst);
+			}
+		}
+
 		let (_dir, layout, store) = setup();
 		let done = AtomicBool::new(false);
 		let ops: Arc<dyn ProcessOps> = Arc::new(CountingOps::default());
@@ -677,8 +686,12 @@ mod tests {
 			scope.spawn(|| {
 				while !done.load(Ordering::SeqCst) {
 					let _ = recover_jobs(&layout, ops.as_ref(), &store);
+					// Without a pause the recovering thread re-takes the presence lock faster
+					// than an announcing thread polls for it.
+					std::thread::sleep(Duration::from_millis(1));
 				}
 			});
+			let _stop = Stop(&done);
 			for _ in 0..60 {
 				let job = JobId::new();
 				let presence =

@@ -163,8 +163,16 @@ fn curl_failure_detail(exit_code: Option<i32>, stderr: &[String], host_paths: &[
 				line = line.replace(&alt, &name);
 			}
 			// Safety net for paths no known value matched (for example one printed in
-			// another code page): drop every remaining absolute path token.
-			scrub_absolute_paths(&line)
+			// another code page): drop every remaining absolute path token. The line is cut
+			// first, so the scrubbing cost does not grow with a hostile line.
+			let mut cut = line.len().min(DETAIL_MAX_BYTES);
+			while !line.is_char_boundary(cut) {
+				cut -= 1;
+			}
+			if cut < line.len() {
+				truncated = true;
+			}
+			scrub_absolute_paths(&line[..cut])
 		})
 		.collect();
 	let mut text = lines.join(" | ");
@@ -189,13 +197,14 @@ const DETAIL_MAX_BYTES: usize = 2048;
 /// followed by a path component) with `<path>`, one line at a time. A token starts at the
 /// beginning of the line or after any character that is not a letter or digit (`error:/x`,
 /// a backtick, `{C:\x}`), except inside an `http://` or `https://` URL, which is left alone.
-/// It ends at a quote, `)`, `]`, `>`, `}`, a `: ` or the end of the line; a Unix path also
+/// Inside such a URL a path after `?`, `=`, `&` or `#` is scrubbed too, and a `|`, `,` or `;`
+/// followed by a path start ends the URL.
+/// It ends at a quote, a closing bracket without an opener inside the token, a `: ` or the
+/// end of the line; a Unix path also
 /// ends at whitespace unless the next word still holds a separator (a name with a space).
 fn scrub_absolute_paths(text: &str) -> String {
 	text.lines().map(scrub_line).collect::<Vec<_>>().join("\n")
 }
-
-const TOKEN_END: &str = "'\")]>}";
 
 fn scrub_line(line: &str) -> String {
 	let chars: Vec<char> = line.chars().collect();
@@ -207,8 +216,18 @@ fn scrub_line(line: &str) -> String {
 			&& (starts_with_ci(&chars[i..], "http://") || starts_with_ci(&chars[i..], "https://"))
 		{
 			while i < chars.len() && !chars[i].is_whitespace() && !"'\"".contains(chars[i]) {
-				out.push(chars[i]);
+				let c = chars[i];
+				if matches!(c, '|' | ',' | ';') && path_kind(&chars[i + 1..]).is_some() {
+					break;
+				}
+				out.push(c);
 				i += 1;
+				if matches!(c, '?' | '=' | '&' | '#')
+					&& let Some(kind) = path_kind(&chars[i..])
+				{
+					i = token_end(&chars, i, kind);
+					out.push_str("<path>");
+				}
 			}
 			continue;
 		}
@@ -239,9 +258,19 @@ enum PathKind {
 
 fn token_end(chars: &[char], start: usize, kind: PathKind) -> usize {
 	let mut i = start;
+	// Openers seen inside the token: a closer matching one of them belongs to the path
+	// (`Program Files (x86)`), only an unmatched closer ends it.
+	let mut open = 0usize;
 	while i < chars.len() {
 		let c = chars[i];
-		if TOKEN_END.contains(c) || (c == ':' && chars.get(i + 1) == Some(&' ')) {
+		if matches!(c, '(' | '[' | '{' | '<') {
+			open += 1;
+		} else if matches!(c, ')' | ']' | '}' | '>') {
+			if open == 0 {
+				break;
+			}
+			open -= 1;
+		} else if c == '\'' || c == '"' || (c == ':' && chars.get(i + 1) == Some(&' ')) {
 			break;
 		}
 		if c.is_whitespace() && kind == PathKind::Unix && !next_word_has_separator(chars, i) {
@@ -256,7 +285,7 @@ fn next_word_has_separator(chars: &[char], from: usize) -> bool {
 	chars[from..]
 		.iter()
 		.skip_while(|c| c.is_whitespace())
-		.take_while(|c| !c.is_whitespace() && !TOKEN_END.contains(**c))
+		.take_while(|c| !c.is_whitespace() && !matches!(**c, '\'' | '"'))
 		.any(|c| matches!(c, '/' | '\\'))
 }
 
@@ -718,6 +747,57 @@ mod tests {
 		let text = curl_failure_detail(Some(1), &stderr, &[]);
 		assert!(text.contains("second line kept"), "{text}");
 		assert!(!text.contains("alice"), "{text}");
+	}
+
+	#[test]
+	fn scrubber_keeps_brackets_inside_a_path() {
+		let cases = [
+			(
+				r"Z:\Program Files (x86)\alice\x.part: denied",
+				"<path>: denied",
+			),
+			(r"Z:\Users\alice (work)\secret\x", "<path>"),
+			(r"D:\Games [PS2]\alice\x", "<path>"),
+			(r"Z:\Users\alice\{tmp}\x", "<path>"),
+			("/home/alice/dir (1)/secret/x", "<path>"),
+			(r"(Z:\x) denied", "(<path>) denied"),
+		];
+		for (input, expected) in cases {
+			assert_eq!(scrub_absolute_paths(input), expected, "{input}");
+		}
+	}
+
+	#[test]
+	fn scrubber_reaches_paths_inside_urls() {
+		let cases = [
+			("https://h/?f=/home/alice/x", "https://h/?f=<path>"),
+			("https://h/x,/home/alice/x", "https://h/x,<path>"),
+			("https://h/x|/home/alice/x", "https://h/x|<path>"),
+			("https://h/x;/home/alice/x", "https://h/x;<path>"),
+			("https://h/?a=1&f=/home/alice/x", "https://h/?a=1&f=<path>"),
+			("https://h/#/home/alice/x", "https://h/#<path>"),
+			("https://h/a,b;c|d/e", "https://h/a,b;c|d/e"),
+		];
+		for (input, expected) in cases {
+			assert_eq!(scrub_absolute_paths(input), expected, "{input}");
+		}
+	}
+
+	#[test]
+	fn long_hostile_line_is_bounded() {
+		let time = |n: usize| {
+			let line = format!("/a{}x/", " ".repeat(n));
+			let start = std::time::Instant::now();
+			let text = curl_failure_detail(Some(1), &[line], &[]);
+			assert!(text.len() <= 2048 + 64, "{}", text.len());
+			start.elapsed()
+		};
+		let small = time(4096);
+		let big = time(200_000);
+		assert!(
+			big < small * 20 + std::time::Duration::from_millis(100),
+			"small {small:?}, big {big:?}"
+		);
 	}
 
 	#[test]

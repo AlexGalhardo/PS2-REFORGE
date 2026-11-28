@@ -18,7 +18,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{self, File, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -506,13 +506,35 @@ fn cancel(shared: &Arc<Shared>, id: &JobId) -> Result<(), CoreError> {
 	Err(not_found())
 }
 
+/// Most bytes of a log's end that are looked at: the terminal event is the last line.
+const LOG_TAIL: u64 = 64 * 1024;
+
+/// The last [`LOG_TAIL`] bytes of `path` as text, from the start of a whole line, and whether
+/// the file holds anything at all.
+fn read_log_tail(path: &std::path::Path) -> Option<(String, bool)> {
+	let mut file = File::open(path).ok()?;
+	let len = file.metadata().ok()?.len();
+	let start = len.saturating_sub(LOG_TAIL);
+	file.seek(SeekFrom::Start(start)).ok()?;
+	let mut bytes = Vec::new();
+	file.take(LOG_TAIL).read_to_end(&mut bytes).ok()?;
+	let mut text = String::from_utf8_lossy(&bytes).into_owned();
+	if start > 0 {
+		// The first line is probably cut; drop it.
+		text = text
+			.split_once('\n')
+			.map_or_else(String::new, |(_, rest)| rest.to_owned());
+	}
+	Some((text, len > 0))
+}
+
 /// True when the job's log exists and holds no terminal event.
 pub(crate) fn log_is_unfinished(layout: &DataDirLayout, id: &JobId) -> bool {
 	let path = layout.logs_dir().join(format!("{}.jsonl", id.as_str()));
-	let Ok(text) = fs::read_to_string(path) else {
+	let Some((text, non_empty)) = read_log_tail(&path) else {
 		return false;
 	};
-	let mut any = false;
+	let mut any = non_empty;
 	for line in text.lines() {
 		any = true;
 		let ended = serde_json::from_str::<Value>(line).is_ok_and(|v| {
@@ -1351,5 +1373,34 @@ mod tests {
 				.join(format!("{}.alive", id.as_str()))
 				.exists()
 		);
+	}
+
+	#[test]
+	fn only_the_end_of_a_long_log_is_read_to_find_its_terminal_event() {
+		let rig = rig();
+		let id = JobId::new();
+		let path = rig.layout.logs_dir().join(format!("{}.jsonl", id.as_str()));
+		fs::create_dir_all(rig.layout.logs_dir()).expect("logs");
+		let filler = format!(
+			"{{\"event\":\"job.progress\",\"pad\":\"{}\"}}
+",
+			"x".repeat(200)
+		);
+		let mut text = String::from(
+			"{\"event\":\"job.started\"}
+",
+		);
+		for _ in 0..2000 {
+			text.push_str(&filler);
+		}
+		assert!(text.len() > 300_000);
+		fs::write(&path, &text).expect("log");
+		assert!(log_is_unfinished(&rig.layout, &id));
+		text.push_str(
+			"{\"event\":\"job.finished\"}
+",
+		);
+		fs::write(&path, &text).expect("log");
+		assert!(!log_is_unfinished(&rig.layout, &id));
 	}
 }

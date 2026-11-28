@@ -539,3 +539,22 @@ fn a_build_by_the_emulator_fallback_does_not_raise_the_game_to_c3() {
 		entry.compat_level.number()
 	);
 }
+
+#[test]
+fn a_failed_or_cancelled_rebuild_of_a_built_game_leaves_it_built() {
+	let env = env(true, None);
+	run_build(&env).0.expect("first build");
+	assert_eq!(state(&env), GameState::Built);
+
+	env.engine.set_build(BuildScript::FailAtStage(3));
+	let (result, _) = run_build(&env);
+	result.expect_err("the rebuild fails");
+	assert_eq!(state(&env), GameState::Built, "not build-failed");
+
+	env.engine.set_build(BuildScript::WaitForCancel);
+	let handle = env.core.build(&game(&env), None).expect("submit");
+	env.engine.wait_in_operation();
+	handle.cancel().expect("cancel");
+	handle.wait().expect_err("cancelled");
+	assert_eq!(state(&env), GameState::Built);
+}

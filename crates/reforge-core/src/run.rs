@@ -20,7 +20,8 @@ use crate::analyze::GameRef;
 use crate::build::{BuildManifest, private_disc};
 use crate::core::{Core, Services};
 use crate::engine_service::{JobSink, require_prepared};
-use crate::error::{CoreError, ErrorCode};
+use crate::error::{CoreError, ErrorCode, HasErrorCode};
+use crate::events::LogLevel;
 use crate::layout::create_private_dir;
 use crate::locks::LockName;
 use crate::scheduler::{JobCtx, JobHandle};
@@ -188,8 +189,17 @@ impl RunJob {
 
 		// The line is written while the game lock is held, in one call (SDD-040 section 10).
 		let exit_code = outcome.as_ref().ok().and_then(|o| o.exit_code);
-		if !matches!(outcome, Err(EngineError::Cancelled)) {
-			self.append_run_record(&began, duration_ms, exit_code)?;
+		if !matches!(outcome, Err(EngineError::Cancelled))
+			&& let Err(e) = self.append_run_record(&began, duration_ms, exit_code)
+		{
+			// The engine's outcome is what the caller needs; a lost history line is not.
+			ctx.log(
+				LogLevel::Warn,
+				format!(
+					"the run could not be recorded: {}",
+					e.code().unwrap_or("RF-IO-001")
+				),
+			);
 		}
 		let outcome = outcome.map_err(|e| from_engine(&e))?;
 		Ok(json!({

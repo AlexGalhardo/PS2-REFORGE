@@ -109,8 +109,13 @@ fn io_error(err: &std::io::Error, context: &str) -> CoreError {
 	CoreError::from_io(err, context)
 }
 
+/// Removes a sealed copy. Only a regular file is touched: a link or folder planted under the
+/// copy's name is refused, never followed.
 fn remove_sealed(path: &Path) -> std::io::Result<()> {
-	if let Ok(meta) = fs::metadata(path) {
+	if let Ok(meta) = fs::symlink_metadata(path) {
+		if !meta.is_file() {
+			return Err(std::io::Error::other("not a regular file"));
+		}
 		let mut perms = meta.permissions();
 		#[expect(
 			clippy::permissions_set_readonly_false,
@@ -309,6 +314,7 @@ impl Core {
 			build_id,
 			options,
 			had_successful_build: entry.latest_build_id.is_some(),
+			previous: entry.state,
 		};
 		self.scheduler()
 			.submit_with_args(JobKind::Build, Some(id), args, move |ctx| job.run(ctx))
@@ -323,6 +329,8 @@ struct BuildJob {
 	build_id: BuildId,
 	options: BuildOptions,
 	had_successful_build: bool,
+	/// The stored state when the build was queued, which a failed or cancelled build returns to.
+	previous: GameState,
 }
 
 impl BuildJob {
@@ -360,7 +368,7 @@ impl BuildJob {
 					&self.id,
 					GameEvent::BuildCancelled {
 						had_successful_build: self.had_successful_build,
-						previous: GameState::Imported,
+						previous: self.previous,
 					},
 				)?;
 				Err(CoreError::Cancelled)
@@ -370,7 +378,7 @@ impl BuildJob {
 					&self.id,
 					GameEvent::BuildFailed {
 						had_successful_build: self.had_successful_build,
-						previous: GameState::Imported,
+						previous: self.previous,
 					},
 				)?;
 				let code = err.code().map(str::to_owned);
@@ -418,7 +426,7 @@ impl BuildJob {
 		for warning in &outcome.warnings {
 			ctx.log(crate::events::LogLevel::Warn, warning.clone());
 		}
-		if !outcome.manifest_path.starts_with(&self.dirs.builds_root) {
+		if !is_inside(&self.dirs.builds_root, &outcome.manifest_path) {
 			return Err(from_engine(&reforge_engine::EngineError::UnexpectedOutput(
 				"the manifest lies outside the builds folder".into(),
 			)));
@@ -436,6 +444,46 @@ impl BuildJob {
 	}
 }
 
+/// Whether `path` lies under `root` by plain components: no `..`, no root or prefix after it.
+fn is_inside(root: &Path, path: &Path) -> bool {
+	path.strip_prefix(root).is_ok_and(|rest| {
+		rest.components()
+			.all(|c| matches!(c, std::path::Component::Normal(_)))
+	})
+}
+
 fn to_value(manifest: &BuildManifest) -> Value {
 	serde_json::to_value(manifest).unwrap_or(Value::Null)
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn only_plain_components_below_the_root_are_inside() {
+		let root = Path::new("root/builds");
+		assert!(is_inside(root, Path::new("root/builds/b1/manifest.json")));
+		assert!(!is_inside(
+			root,
+			Path::new("root/builds/../x/manifest.json")
+		));
+		assert!(!is_inside(root, Path::new("root/other/manifest.json")));
+	}
+
+	#[test]
+	fn a_sealed_copy_is_removed_but_anything_else_under_its_name_is_refused() {
+		let dir = tempfile::tempdir().expect("tempdir");
+		let file = dir.path().join("copy.iso");
+		fs::write(&file, b"x").expect("write");
+		seal_read_only(&file).expect("seal");
+		remove_sealed(&file).expect("removed");
+		assert!(!file.exists());
+		remove_sealed(&file).expect("a missing copy is fine");
+
+		let folder = dir.path().join("folder.iso");
+		fs::create_dir(&folder).expect("dir");
+		assert!(remove_sealed(&folder).is_err());
+		assert!(folder.is_dir());
+	}
 }

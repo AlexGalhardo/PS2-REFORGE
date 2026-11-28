@@ -65,7 +65,11 @@ impl ProcessOps for SystemProcessOps {
 			// Field 22 (start time in clock ticks since boot); the command name in field 2
 			// may hold spaces and parentheses, so count from the last closing parenthesis.
 			let after_name = text.rsplit_once(')')?.1;
-			after_name.split_whitespace().nth(19).map(str::to_owned)
+			let started = after_name.split_whitespace().nth(19)?;
+			// Start times count from boot, so the boot identifier makes the token unique
+			// across reboots.
+			let boot = fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
+			Some(format!("{}:{started}", boot.trim()))
 		}
 		#[cfg(not(target_os = "linux"))]
 		{

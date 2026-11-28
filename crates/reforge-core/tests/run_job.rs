@@ -628,3 +628,23 @@ fn the_exit_status_the_engine_reports_reaches_the_events() {
 		.expect("run.exited");
 	assert_eq!(exited["exit_status"], 7);
 }
+
+#[test]
+fn a_history_line_that_cannot_be_written_does_not_replace_the_engine_outcome() {
+	let env = env(true);
+	// A folder where the history file belongs makes the append fail.
+	let reports = env.core.layout().reports_dir(&env.id);
+	fs::create_dir_all(reports.join("runs.jsonl")).expect("block the file");
+	let (result, events) = run_once(&env);
+	assert_eq!(result.expect("the run itself succeeded")["exit_code"], 0);
+	let warning = events
+		.iter()
+		.find(|e| e["event"] == "job.log" && e["level"] == "warn")
+		.expect("a warning");
+	assert!(
+		warning["message"]
+			.as_str()
+			.is_some_and(|m| m.contains("could not be recorded"))
+	);
+	assert_eq!(events.last().expect("last")["event"], "job.finished");
+}

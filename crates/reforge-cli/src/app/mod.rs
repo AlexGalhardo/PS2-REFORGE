@@ -132,13 +132,7 @@ fn execute(
 		"library list" => backend.library_list().map(Done::Document),
 		"library show" => backend.library_show(arg(0)?).map(Done::Document),
 		"library remove" => {
-			// FR-CLI-006: the CLI never prompts, so removal needs its explicit flag.
-			if !inv.yes {
-				return Err(BackendError::usage(
-					"'library remove' needs --yes to confirm the removal",
-					Some("Pass --yes; the image file is never touched.".to_owned()),
-				));
-			}
+			// `--yes` was required by the parser, before the core was opened.
 			backend.library_remove(arg(0)?).map(Done::Document)
 		}
 		"engine status" => backend.engine_status().map(Done::Document),

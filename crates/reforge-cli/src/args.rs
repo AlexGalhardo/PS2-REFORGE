@@ -169,6 +169,14 @@ pub fn parse(argv: &[String]) -> Result<Action, UsageError> {
 	};
 	check_flags_allowed(&path, &leaf, &given)?;
 	check_arity(&path, cmd_args, leaf.args.len())?;
+	// FR-CLI-006: the CLI never prompts, so removal needs its explicit flag. Checked here, before
+	// the data directory is opened, so a refused removal leaves the disk untouched.
+	if path == "library remove" && !given.yes {
+		return Err(UsageError(
+			"'library remove' needs --yes to confirm the removal (the image file is never touched)"
+				.to_owned(),
+		));
+	}
 	for (arg, value) in leaf.args.iter().zip(cmd_args) {
 		if arg.kind == ArgKind::GameId {
 			validate_game_id(value)?;
@@ -295,7 +303,10 @@ mod tests {
 			(&["library", "add", "disc.iso"], "library add"),
 			(&["library", "list"], "library list"),
 			(&["library", "show", "SLUS-21672"], "library show"),
-			(&["library", "remove", "SLUS-21672"], "library remove"),
+			(
+				&["library", "remove", "SLUS-21672", "--yes"],
+				"library remove",
+			),
 			(&["engine", "status"], "engine status"),
 			(&["engine", "prepare"], "engine prepare"),
 			(&["engine", "verify"], "engine verify"),
@@ -367,7 +378,7 @@ mod tests {
 	fn yes_flag_is_accepted_by_library_remove_only() {
 		let i = command(&["library", "remove", "SLUS-21672", "--yes"]);
 		assert!(i.yes);
-		assert!(!command(&["library", "remove", "SLUS-21672"]).yes);
+		assert!(rejected(&["library", "remove", "SLUS-21672"]).contains("needs --yes"));
 		for args in [
 			&["run", "SLUS-21672", "--yes"][..],
 			&["library", "list", "--yes"],

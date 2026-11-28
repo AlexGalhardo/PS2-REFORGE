@@ -232,6 +232,15 @@ fn nothing_is_written_to_the_working_directory_or_the_data_directory() {
 		vec!["--data-dir", data_arg, "--version"],
 		vec!["--data-dir", data_arg, "frobnicate"],
 		vec!["--data-dir", data_arg, "--verbose", "--quiet", "doctor"],
+		vec!["--data-dir", data_arg, "library", "remove", "SLUS-21672"],
+		vec![
+			"--data-dir",
+			data_arg,
+			"--json",
+			"library",
+			"remove",
+			"SLUS-21672",
+		],
 	] {
 		let out = reforge_in(work.path(), &args, &[]);
 		assert!(out.status.code().is_some(), "{args:?}");

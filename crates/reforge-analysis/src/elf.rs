@@ -445,6 +445,15 @@ fn parse_sections(
 					reason: "name offset outside string table",
 				},
 			)?;
+			// The scan is bounded by the name cap, so a long name is cut; a table
+			// whose last byte is not NUL has an unterminated final name, which the
+			// bounded scan cannot see when the name is longer than the cap.
+			if strtab.last() != Some(&0) {
+				return Err(ElfError::InvalidSection {
+					index,
+					reason: "section name not terminated",
+				});
+			}
 			let n = name_len(tail, limits.max_name_len).ok_or(ElfError::InvalidSection {
 				index,
 				reason: "section name not terminated",
@@ -708,6 +717,28 @@ mod parse_tests {
 			u32::from_le_bytes(b[shoff + 80 + 16..shoff + 80 + 20].try_into().unwrap()) as usize;
 		let strsize =
 			u32::from_le_bytes(b[shoff + 80 + 20..shoff + 80 + 24].try_into().unwrap()) as usize;
+		b[stroff + strsize - 1] = b'x';
+		assert_eq!(code(&b), Some("RF-ELF-004"));
+	}
+
+	#[test]
+	fn long_unterminated_name_table_is_malformed() {
+		let long = "a".repeat(100);
+		let built = ElfBuilder::new()
+			.section(&long, SHT_PROGBITS, 0, 0, &[0; 4])
+			.build_layout();
+		let mut b = built.bytes.clone();
+		let shoff = u32::from_le_bytes(b[32..36].try_into().unwrap()) as usize;
+		let stroff =
+			u32::from_le_bytes(b[shoff + 80 + 16..shoff + 80 + 20].try_into().unwrap()) as usize;
+		let strsize =
+			u32::from_le_bytes(b[shoff + 80 + 20..shoff + 80 + 24].try_into().unwrap()) as usize;
+		assert!(strsize > 101);
+		// Point the table's own name at the long name so that it is the only
+		// kind of name left, with no short name ending at the last byte.
+		let first = b[shoff + 40..shoff + 44].to_vec();
+		b[shoff + 80..shoff + 84].copy_from_slice(&first);
+		assert!(parse_elf(&b, &limits()).is_ok());
 		b[stroff + strsize - 1] = b'x';
 		assert_eq!(code(&b), Some("RF-ELF-004"));
 	}

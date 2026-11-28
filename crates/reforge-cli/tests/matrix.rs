@@ -5,6 +5,8 @@
 //! whether it spawns the real binary (`binary`) or runs the dispatcher in process over a core
 //! with an injected fake engine (`in process`); the matrix test lists them side by side.
 
+#![expect(clippy::expect_used, reason = "test helpers fail loudly by design")]
+
 #[path = "support/elf.rs"]
 mod elf;
 #[path = "support/fake_engine.rs"]
@@ -16,6 +18,11 @@ mod harness;
 #[path = "support/iso.rs"]
 #[allow(dead_code, reason = "shared helpers; each test file uses some")]
 mod iso;
+#[path = "support/normalise.rs"]
+#[allow(dead_code, reason = "shared helpers; each test file uses some")]
+mod normalise;
+#[path = "support/privacy.rs"]
+mod privacy;
 
 use fake_engine::{BuildScript, RunScript};
 use harness::{GAME, Rig, Run};
@@ -37,12 +44,68 @@ fn both(rig: &Rig, via: Via, args: &[&str]) -> (Run, Run) {
 	}
 }
 
+/// The `(code, exit)` rows of SDD-000 section 8.1, read the way the core's own registry test
+/// reads them.
+fn sdd_registry() -> Vec<(String, String)> {
+	let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+		.join("../../docs/sdds/000-shared-definitions.md");
+	let text = std::fs::read_to_string(path).expect("SDD-000");
+	let start = text.find("### 8.1 Initial registry").expect("section 8.1");
+	let end = text[start..]
+		.find("### 8.2")
+		.map(|i| start + i)
+		.expect("section 8.2");
+	text[start..end]
+		.lines()
+		.filter(|l| l.starts_with("| `RF-"))
+		.map(|l| {
+			let cells: Vec<&str> = l.split('|').map(str::trim).collect();
+			let code = cells[1].trim_matches('`').to_owned();
+			let exit = cells[cells.len() - 2].to_owned();
+			(code, exit)
+		})
+		.collect()
+}
+
+/// Asserts that SDD-000 section 8.1 lists `rf` with the exit `code` it produced.
+fn assert_in_registry(rf: &str, code: u8) {
+	let registry = sdd_registry();
+	assert!(registry.len() >= 42, "section 8.1 was not parsed");
+	assert!(
+		registry
+			.iter()
+			.any(|(c, exits)| c == rf && exits.split_whitespace().any(|e| e == code.to_string())),
+		"{rf} with exit {code} is not in SDD-000 section 8.1"
+	);
+}
+
+/// The paths of `args` that live under the rig's temporary directory: what the user typed.
+fn typed<'a>(rig: &Rig, args: &[&'a str]) -> Vec<&'a str> {
+	args.iter()
+		.copied()
+		.filter(|a| std::path::Path::new(a).starts_with(rig.dir.path()))
+		.collect()
+}
+
+/// Asserts the privacy scan finds nothing in either output of a case.
+fn assert_private(rig: &Rig, args: &[&str], runs: [&Run; 2]) {
+	let typed = typed(rig, args);
+	for run in runs {
+		assert_eq!(
+			privacy::violation(rig.dir.path(), &typed, &[], run),
+			None,
+			"{args:?}"
+		);
+	}
+}
+
 /// Asserts the exit code in both modes and, when `rf` is given, the registry code in the text
-/// on standard error and in the JSON output.
-fn expect(rig: &Rig, via: Via, args: &[&str], code: u8, rf: Option<&str>) {
-	let (human, json) = both(rig, via, args);
+/// on standard error and in the JSON output, its row in SDD-000 section 8.1, and the privacy of
+/// both outputs.
+fn check(rig: &Rig, args: &[&str], human: &Run, json: &Run, code: u8, rf: Option<&str>) {
 	assert_eq!(human.code, code, "human {args:?}: {}", human.stderr);
 	assert_eq!(json.code, code, "json {args:?}: {}", json.stdout);
+	assert_private(rig, args, [human, json]);
 	if let Some(rf) = rf {
 		assert!(
 			human.stderr.contains(rf),
@@ -50,7 +113,13 @@ fn expect(rig: &Rig, via: Via, args: &[&str], code: u8, rf: Option<&str>) {
 			human.stderr
 		);
 		assert_eq!(json.json_code().as_deref(), Some(rf), "json {args:?}");
+		assert_in_registry(rf, code);
 	}
+}
+
+fn expect(rig: &Rig, via: Via, args: &[&str], code: u8, rf: Option<&str>) {
+	let (human, json) = both(rig, via, args);
+	check(rig, args, &human, &json, code, rf);
 }
 
 #[test]
@@ -141,12 +210,23 @@ fn exit_20_engine_not_prepared_binary_and_in_process() {
 	rig.engine
 		.verify_fails
 		.store(true, std::sync::atomic::Ordering::SeqCst);
-	// The stream ends with exactly one terminal event (SDD-050 section 5), so the JSON side of
-	// a mismatch is `job.finished` with `result.ok == false`; the code is in the text.
+	// A mismatch is a failure: the per-item result comes first, then `job.failed` with the code.
 	let (human, json) = both(&rig, Via::InProcess, &["engine", "verify"]);
-	assert_eq!((human.code, json.code), (20, 20));
-	assert!(human.stderr.contains("RF-ENGINE-002"), "{}", human.stderr);
-	assert_eq!(json.last()["result"]["ok"], false);
+	check(
+		&rig,
+		&["engine", "verify"],
+		&human,
+		&json,
+		20,
+		Some("RF-ENGINE-002"),
+	);
+	let events = json.lines();
+	let result = events
+		.iter()
+		.position(|e| e["event"] == "engine.verify.result")
+		.expect("the verify result event");
+	assert_eq!(events[result]["ok"], false);
+	assert_eq!(json.last()["event"], "job.failed");
 }
 
 #[test]
@@ -191,17 +271,12 @@ fn exit_30_unusable_data_directory_binary() {
 	let rig = Rig::new(true, false);
 	let blocker = rig.image("blocker", b"a file, not a directory");
 	let below = std::path::Path::new(&blocker).join("data");
-	for json in [false, true] {
-		let mut args = vec!["--data-dir", below.to_str().expect("utf-8 path")];
-		if json {
-			args.push("--json");
-		}
-		args.push("doctor");
-		let run = harness::spawn(&args, None, &[]);
-		assert_eq!(run.code, 30, "json={json}: {}{}", run.stdout, run.stderr);
-		let text = if json { &run.stdout } else { &run.stderr };
-		assert!(text.contains("RF-IO-"), "{text}");
-	}
+	let below = below.to_str().expect("utf-8 path");
+	let human_args = ["--data-dir", below, "doctor"];
+	let json_args = ["--data-dir", below, "--json", "doctor"];
+	let human = harness::spawn(&human_args, None, &[]);
+	let json = harness::spawn(&json_args, None, &[]);
+	check(&rig, &human_args, &human, &json, 30, Some("RF-IO-006"));
 }
 
 #[test]
@@ -210,6 +285,7 @@ fn exit_40_cancelled_through_the_marker_in_process() {
 	let image = rig.game_image();
 	assert_eq!(rig.cli(&["library", "add", &image]).code, 0);
 	rig.engine.set_build(BuildScript::WaitForCancel);
+	// SDD-000 section 8.2 rule 4: a cancellation has no code, so no output may carry one.
 	for json in [true, false] {
 		let args: &[&str] = if json {
 			&["--json", "build", GAME]
@@ -218,10 +294,16 @@ fn exit_40_cancelled_through_the_marker_in_process() {
 		};
 		let run = rig.cli_cancelled(args);
 		assert_eq!(run.code, 40, "{}{}", run.stdout, run.stderr);
+		assert_private(&rig, args, [&run, &run]);
 		if json {
 			let last = run.last();
 			assert_eq!(last["event"], "job.finished");
 			assert_eq!(last["state"], "cancelled");
+			assert_eq!(run.json_code(), None, "{}", run.stdout);
+			assert!(last["error"].is_null(), "{last}");
+			assert!(!run.stdout.contains("RF-"), "{}", run.stdout);
+		} else {
+			assert!(!run.stderr.contains("RF-"), "{}", run.stderr);
 		}
 	}
 }
@@ -308,4 +390,42 @@ fn the_engine_free_part_of_the_slice_runs_with_the_real_binary() {
 			assert_eq!(last["result"]["evidence"]["level"], "C2");
 		}
 	}
+}
+
+/// The privacy scan itself must be able to fail: a planted host path and a planted foreign
+/// hash are both found, and the user's own typed path is tolerated.
+#[test]
+fn the_privacy_scan_fails_on_a_planted_host_path_and_a_planted_foreign_hash() {
+	let rig = Rig::new(true, false);
+	let run = |stdout: String| Run {
+		code: 1,
+		stdout,
+		stderr: String::new(),
+	};
+	let host = rig.dir.path();
+	let secret = host.join("secret").to_string_lossy().into_owned();
+	let foreign = "0123456789abcdef".repeat(4);
+
+	let clean = run("{\"event\":\"job.failed\"}\n".to_owned());
+	assert_eq!(privacy::violation(host, &[], &[], &clean), None);
+	let path = run(format!("failed to read {secret}\n"));
+	assert_eq!(
+		privacy::violation(host, &[], &[], &path).as_deref(),
+		Some("holds the host path")
+	);
+	let hash = run(format!("{{\"sha256\":\"{foreign}\"}}\n"));
+	assert_eq!(
+		privacy::violation(host, &[], &[], &hash),
+		Some(format!("holds the hash {foreign}"))
+	);
+	assert_eq!(
+		privacy::violation(host, &[], std::slice::from_ref(&foreign), &hash),
+		None
+	);
+	// The path the user typed may be repeated; any other path below the host may not.
+	let typed = host.join("typed.iso").to_string_lossy().into_owned();
+	let echoed = run(format!("cannot open {typed}\n"));
+	assert_eq!(privacy::violation(host, &[&typed], &[], &echoed), None);
+	let other = run(format!("cannot open {typed} and {secret}\n"));
+	assert!(privacy::violation(host, &[&typed], &[], &other).is_some());
 }

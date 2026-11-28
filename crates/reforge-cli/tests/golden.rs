@@ -26,6 +26,8 @@ mod harness;
 mod iso;
 #[path = "support/normalise.rs"]
 mod normalise;
+#[path = "support/privacy.rs"]
+mod privacy;
 
 use std::fs;
 use std::path::PathBuf;
@@ -162,23 +164,6 @@ impl MapOwned for Vec<&str> {
 	}
 }
 
-/// Every 64-digit hexadecimal run of `text`.
-fn hashes(text: &str) -> Vec<String> {
-	let mut found = Vec::new();
-	let mut run = String::new();
-	for c in text.chars().chain(std::iter::once(' ')) {
-		if c.is_ascii_hexdigit() {
-			run.push(c);
-		} else {
-			if run.len() == 64 {
-				found.push(run.clone());
-			}
-			run.clear();
-		}
-	}
-	found
-}
-
 #[test]
 fn no_output_holds_a_host_path_a_foreign_hash_or_a_disc_file_name() {
 	for json in [false, true] {
@@ -203,31 +188,16 @@ fn no_output_holds_a_host_path_a_foreign_hash_or_a_disc_file_name() {
 			.expect("the image hash");
 		let mode = if json { "json" } else { "human" };
 		for (name, _, run) in &runs {
-			let mut text = format!("{}\n{}", run.stdout, run.stderr);
 			// The image path is what the user typed, so the output may repeat it.
-			for form in normalise::path_forms(&rig.dir.path().join("game.iso")) {
-				text = text.replace(&form, "");
-			}
-			for form in normalise::path_forms(rig.dir.path()) {
-				assert!(!text.contains(&form), "{name} ({mode}) holds the host path");
-			}
-			let drive = text.as_bytes().windows(3).any(|w| {
-				w[0].is_ascii_alphabetic() && w[1] == b':' && matches!(w[2], b'\\' | b'/')
-			});
-			assert!(!drive, "{name} ({mode}) holds a drive path");
-			for hash in hashes(&text) {
-				// The fake engine's constants are one repeated digit; every other hash must be
-				// the hash of the image.
-				let constant = hash.chars().all(|c| hash.starts_with(c));
-				assert!(
-					constant || hash == image_hash,
-					"{name} ({mode}) holds the hash {hash}"
-				);
-			}
-			assert!(
-				!text.to_ascii_uppercase().contains("SYSTEM.CNF"),
-				"{name} ({mode}) names a file of the disc"
+			let image = rig.dir.path().join("game.iso");
+			let typed = [image.to_str().expect("utf-8 path")];
+			let found = privacy::violation(
+				rig.dir.path(),
+				&typed,
+				std::slice::from_ref(&image_hash),
+				run,
 			);
+			assert_eq!(found, None, "{name} ({mode})");
 		}
 	}
 }

@@ -247,6 +247,14 @@ Each entry has these fields.
 - Payment condition: before the harness is used by the compatibility lab or the runtime work.
 - Owner: Senior E. Status: resolved: snapshot files record and check the checkpoint name (`RFSNAP2`, `ff55432`), the privacy guards scan every source file (`e938e4e`), the hostile-reply limit is derived from the deadlines (`d90eb6e`), reviewed by specialist-compiler. Review residuals (LOW): the source walk drops `read_dir` errors and skips symlinked `.rs` files silently; the `opening_bad_files_fails` fixture now fails by truncation rather than its original reason.
 
+### TD-028: Settings and scan residual items after EPIC-009
+
+- Area: tests, CLI, contracts. Severity: LOW. Created: 2026-11-28.
+- Description: file-symlink handling of the scan is exercised on this Windows host only through injected file types (creating file symlinks needs a privilege), so the real path runs in Linux CI only; the `library-scan` golden pins exactly one `job.progress` line, which a hashing progress more than 100 ms later (a stalled CI machine) would break; the human renderer picks `scan_text` by comparing the command string; only `RF-CFG-003` names the settings file, `RF-CFG-002` from a stored value does not; SDD-000 describes `RF-LIB-006` as an invalid state transition while the core and the scan's `rejected` reason use it for "same serial, different image"; a UNC entry in `paths.library_dirs` is accepted by `config set` and refused only at scan time; the network-gate resolver still treats `network.allow_patch_lookup` as on with only the global switch (SDD-000 9.1 asks for a per-game opt-in; no lookup exists yet); image paths typed for `identify`, `library add` and `analyze` accept UNC and NT-namespace forms, so a user can read an image from a share even with `--offline` (their own choice; `--offline` covers the tool's downloads).
+- Impact: test fragility on slow CI; small contract drifts.
+- Payment condition: the next CLI or core round; the resolver item before EPIC-011's lookup is implemented.
+- Owner: Senior D. Status: open.
+
 ## How to use this register
 
 1. Add an entry when you leave a known gap; a task that creates debt is not done until the entry exists.

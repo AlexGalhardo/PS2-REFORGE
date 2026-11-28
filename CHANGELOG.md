@@ -10,8 +10,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `reforge-oracle` (EPIC-014, developer tooling, never shipped): a read-only PINE client with bounded replies and timeouts, checkpoint files with caps, memory snapshot files, a byte-level diff with masks and bounded runs, and a harness that steps two state sources to each checkpoint and reports the first divergence as metadata only. Tested against an in-process fake PINE server, including hostile replies. Uses `serde`, `serde_json` and `toml` (exact pins).
 
+### Changed
+
+- Settings of a game that is not in the library are refused with `RF-LIB-001` instead of showing global values; `RF-CFG-003` names the settings file relative to the data directory; `config set` accepts a negative number as its value.
+
 ### Fixed
 
+- Settings (EPIC-009, library and CLI parts): `reforge config unset` resets a stored value, `reforge library scan` adds the disc images found in `paths.library_dirs` as a job of kind `scan` (bounded, never relocates an existing entry, refuses links and network or NT-namespace paths), the public key registry (`KeyInfo`, `registry()`) is checked against the shared definitions, `ui.theme` accepts `high-contrast`, and `run` refuses a graphics backend the platform cannot use with `RF-CFG-002`.
 - TD-027 (oracle): snapshot files use the `RFSNAP2` format, which records the checkpoint name and is checked against the requested checkpoint; `RFSNAP1` files are refused with a message asking for regeneration.
 - TD-019 and TD-026 (engine): archive members named like Windows devices with superscript digits or padded stems are refused, the tar scratch directory no longer sits inside the extraction destination, and curl failure messages drop any remaining absolute path and are capped at 8 lines and 2 KiB.
 - TD-020: `reforge-analysis` rejects a section-name table that does not end with NUL (`RF-ELF-004`) and accepts `addi` from `$zero` as a syscall number load; the hostile-input tests no longer depend on a fixed wall-clock limit.

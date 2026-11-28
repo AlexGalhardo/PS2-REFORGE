@@ -3,6 +3,7 @@
 import Footer from "@/components/Footer.astro";
 import { commandNotes, flow, library, promises, roadmap } from "@/components/landing/content";
 import Downloads from "@/components/landing/Downloads.astro";
+import Embers from "@/components/landing/Embers.astro";
 import Icon from "@/components/landing/Icon.astro";
 import Shot from "@/components/landing/Shot.astro";
 import Sketch from "@/components/landing/Sketch.astro";
@@ -16,6 +17,7 @@ import "@/styles/landing.css";
 <Base title="PS2-REFORGE: rebuild your own PS2 disc as a native PC program">
 	<main id="content" class="lp">
 		<section class="lp-hero" aria-labelledby="lp-title">
+			<Embers clear="1180px" perLane={14} />
 			<div class="lp-container">
 				<div class="lp-head lp-head-hero">
 					<h1 id="lp-title" class="lp-display"><span class="lp-hot">Rebuild the discs you own</span> as native PC programs</h1>
@@ -34,6 +36,7 @@ import "@/styles/landing.css";
 					<Shot screen={library} hero />
 					<figcaption>The launcher with sample games and results, not real ones.</figcaption>
 				</figure>
+				<p class="lp-center lp-embers-control"><button type="button" data-embers-toggle>Turn off embers</button></p>
 			</div>
 		</section>
 
@@ -152,6 +155,7 @@ import "@/styles/landing.css";
 		</section>
 
 		<section class="lp-section lp-close" aria-labelledby="lp-close">
+			<Embers clear="820px" perLane={9} />
 			<div class="lp-container">
 				<div class="lp-head" data-reveal>
 					<h2 id="lp-close" class="lp-title">See how it is made</h2>

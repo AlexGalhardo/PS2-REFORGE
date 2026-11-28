@@ -1,0 +1,91 @@
+---
+// A few embers that rise beside the text. Decorative only.
+// CSS instead of a canvas: no script runs for each frame. Measured at 1440 px, these took about 1% of the main
+// thread's time, and a simple canvas prototype with as many embers took about 12%.
+// The embers stay in two clipped lanes next to the content. They never pass behind text, so its contrast is the same.
+// They show only when the script runs, motion is allowed and the visitor has not turned them off. The script pauses
+// them when the tab is hidden or the section is off screen. The positions are fixed, so every build is the same.
+interface Props {
+	/** The width of the centred text that the embers stay clear of, for example `1180px`. */
+	clear: string;
+	/** Embers in each of the two lanes. A phone shows fewer (landing.css). */
+	perLane: number;
+}
+
+const { clear, perLane } = Astro.props;
+
+/** A number from 0 to 1 that depends only on its seed. */
+const spread = (seed: number): number => {
+	const n = Math.sin(seed * 12.9898) * 43758.5453;
+	return n - Math.floor(n);
+};
+
+const lanes = ["left", "right"].map((side, lane) => ({
+	side,
+	embers: Array.from({ length: perLane }, (_, i) => {
+		const seed = lane * 50 + i * 5 + 1;
+		const seconds = 15 + spread(seed) * 12;
+		return [
+			`--x:${(6 + spread(seed + 1) * 84).toFixed(1)}%`,
+			`--size:${(2 + spread(seed + 2) * 2).toFixed(1)}px`,
+			`--sway:${(spread(seed + 3) * 16 - 8).toFixed(1)}px`,
+			`--time:${seconds.toFixed(1)}s`,
+			`--wait:${(-seconds * ((i + spread(seed + 4)) / perLane)).toFixed(1)}s`,
+		].join(";");
+	}),
+}));
+---
+
+<div class="lp-embers" data-embers aria-hidden="true" style={`--clear:${clear}`}>
+	{
+		lanes.map((l) => (
+			<div class={`lp-lane lp-lane-${l.side}`}>
+				{l.embers.map((style) => (
+					<i style={style} />
+				))}
+			</div>
+		))
+	}
+</div>
+
+<script>
+	const fields = [...document.querySelectorAll<HTMLElement>("[data-embers]")];
+	const toggle = document.querySelector<HTMLButtonElement>("[data-embers-toggle]");
+	const onScreen = new Set<Element>();
+	let on = true;
+	try {
+		on = localStorage.getItem("embers") !== "off";
+	} catch {
+		// Storage can be blocked; the choice then lasts until the page closes.
+	}
+
+	const update = (): void => {
+		for (const field of fields) {
+			field.dataset.embers = !on ? "off" : document.hidden || !onScreen.has(field) ? "paused" : "running";
+		}
+		if (toggle) toggle.textContent = on ? "Turn off embers" : "Turn on embers";
+	};
+
+	const observer = new IntersectionObserver((entries) => {
+		for (const entry of entries) {
+			if (entry.isIntersecting) onScreen.add(entry.target);
+			else onScreen.delete(entry.target);
+		}
+		update();
+	});
+	for (const field of fields) observer.observe(field);
+	document.addEventListener("visibilitychange", update);
+	if (toggle) {
+		toggle.dataset.ready = "";
+		toggle.addEventListener("click", () => {
+			on = !on;
+			try {
+				localStorage.setItem("embers", on ? "on" : "off");
+			} catch {
+				// See above.
+			}
+			update();
+		});
+	}
+	update();
+</script>

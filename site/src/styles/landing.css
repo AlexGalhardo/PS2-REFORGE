@@ -181,6 +181,11 @@
 }
 
 /* ---------- Hero ---------- */
+.lp-hero,
+.lp-close {
+	position: relative;
+	isolation: isolate;
+}
 .lp-hero {
 	padding-block: 56px 32px;
 	background: radial-gradient(70rem 22rem at 50% 34rem, var(--glow), transparent 72%);
@@ -289,6 +294,117 @@ span.lp-build {
 	font-size: 0.875rem;
 	text-align: center;
 	text-wrap: balance;
+}
+
+/* ---------- Embers: decorative, beside the text and never behind it (Embers.astro) ---------- */
+.lp-embers {
+	--gutter: 28px;
+	--core: #ff9a4a;
+	--halo: rgb(255 122 46 / 0.55);
+	--peak: 0.75;
+	position: absolute;
+	z-index: -1;
+	inset: 0;
+	display: none;
+	overflow: clip;
+	contain: strict;
+	pointer-events: none;
+}
+/* Saturated orange with a warm edge on the light page: a grey or brown speck would look like dirt. */
+html:not(.dark) .lp-embers {
+	--core: #ff8534;
+	--halo: rgb(255 154 74 / 0.5);
+	--peak: 0.7;
+}
+.lp-lane {
+	position: absolute;
+	inset-block: 0;
+	width: max(var(--gutter), calc((100% - var(--clear)) / 2 - 12px));
+	overflow: clip;
+}
+.lp-lane-left {
+	left: 0;
+}
+.lp-lane-right {
+	right: 0;
+}
+/* Each ember sits at the foot of a strip as tall as the section, so moving the strip by 100% crosses it all. */
+.lp-lane i {
+	position: absolute;
+	inset-block: 0;
+	left: var(--x);
+	width: var(--size);
+	opacity: 0;
+}
+.lp-lane i::after {
+	content: "";
+	position: absolute;
+	bottom: 0;
+	width: var(--size);
+	height: var(--size);
+	border-radius: 50%;
+	background: var(--core);
+	box-shadow: 0 0 6px 1px var(--halo);
+}
+.lp-embers-control button {
+	min-height: 32px;
+	padding-inline: 10px;
+	border-radius: 8px;
+	color: var(--subtle);
+	font-size: 0.875rem;
+	text-decoration: underline;
+	text-underline-offset: 3px;
+	cursor: pointer;
+	visibility: hidden;
+}
+.lp-embers-control button:hover {
+	color: var(--text);
+}
+.lp-center.lp-embers-control {
+	margin-top: 8px;
+}
+@media (prefers-reduced-motion: no-preference) {
+	.lp-embers:is([data-embers="running"], [data-embers="paused"]) {
+		display: block;
+	}
+	.lp-embers:is([data-embers="running"], [data-embers="paused"]) i {
+		animation: lp-ember var(--time) linear var(--wait) infinite paused;
+	}
+	.lp-embers[data-embers="running"] i {
+		animation-play-state: running;
+	}
+	/* The space is always kept, so nothing moves when the script shows the button. */
+	.lp-embers-control button[data-ready] {
+		visibility: visible;
+	}
+	@keyframes lp-ember {
+		0% {
+			opacity: 0;
+			transform: translate(0, 0);
+		}
+		12% {
+			opacity: var(--peak);
+		}
+		35% {
+			transform: translate(var(--sway), -35%);
+		}
+		45% {
+			opacity: calc(var(--peak) * 0.55);
+		}
+		60% {
+			opacity: var(--peak);
+		}
+		70% {
+			transform: translate(calc(var(--sway) * -1), -70%);
+		}
+		90%,
+		100% {
+			opacity: 0;
+		}
+		100% {
+			transform: translate(0, -100%);
+		}
+	}
 }
 
 /* ---------- Captures ---------- */
@@ -755,6 +871,12 @@ span.lp-build {
 	}
 	.lp-unsigned {
 		text-align: start;
+	}
+	.lp-embers {
+		--gutter: 14px;
+	}
+	.lp-lane i:nth-child(n + 6) {
+		display: none;
 	}
 	.lp-cards,
 	.lp-notes {

@@ -20,3 +20,8 @@ ulid = "=3.0.0"
 
 [dev-dependencies]
 tempfile = "=3.27.0"
+
+[[bin]]
+name = "lock_holder"
+path = "tests/support/lock_holder.rs"
+test = false

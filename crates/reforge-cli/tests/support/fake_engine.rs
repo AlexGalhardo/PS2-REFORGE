@@ -52,11 +52,16 @@ pub enum RunScript {
 pub enum OverlayPlay {
 	Ok,
 	Hostile,
+	/// Only the line at this position of the hostile script.
+	One(usize),
 	/// This many filler lines first, so that the run log budget is gone before the event.
 	Fill(usize),
 	Burst,
 	Distinct,
-	Long,
+	/// 100,000 prefixed lines of about 200 bytes; paced at 5,000 lines a second, or not.
+	Long(bool),
+	/// The same lines without the prefix, unpaced: the baseline for the tap's cost.
+	LongPlain,
 }
 
 #[path = "../../../reforge-engine/tests/support/overlay_script.rs"]
@@ -152,15 +157,29 @@ impl FakeEngine {
 		let emits: Box<dyn Iterator<Item = overlay_script::Emit>> = match play {
 			OverlayPlay::Ok => Box::new(overlay_script::ok(&token).into_iter()),
 			OverlayPlay::Hostile => Box::new(overlay_script::hostile(&token).into_iter()),
+			OverlayPlay::One(i) => {
+				Box::new(overlay_script::hostile(&token).into_iter().skip(i).take(1))
+			}
 			OverlayPlay::Fill(n) => {
 				Box::new(overlay_script::fill_then_event(&token, n).into_iter())
 			}
 			OverlayPlay::Burst => Box::new(overlay_script::flood_burst(&token).into_iter()),
 			OverlayPlay::Distinct => Box::new(overlay_script::flood_distinct(&token).into_iter()),
-			OverlayPlay::Long => Box::new(
-				(0..overlay_script::LONG_FLOOD_LINES)
-					.map(move |i| overlay_script::long_flood_line(&token, i)),
-			),
+			OverlayPlay::Long(paced) => {
+				Box::new((0..overlay_script::LONG_FLOOD_LINES).map(move |i| {
+					if paced && i % 500 == 499 {
+						thread::sleep(Duration::from_millis(100));
+					}
+					overlay_script::long_flood_line(&token, i)
+				}))
+			}
+			OverlayPlay::LongPlain => {
+				Box::new((0..overlay_script::LONG_FLOOD_LINES).map(move |i| {
+					let mut line = overlay_script::long_flood_line(&token, i);
+					line.bytes.drain(..=overlay_script::PREFIX.len());
+					line
+				}))
+			}
 		};
 		let sink = ctx.sink;
 		let mut hook = SinkOverlay(sink);

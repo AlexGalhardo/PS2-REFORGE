@@ -23,6 +23,7 @@ Dev-only: `proptest`, `tempfile`.
 | --- | --- | --- | --- |
 | `slint`, `slint-build` | `=1.19.1` | `reforge-app` | Desktop launcher UI (EPIC-008) |
 | `i-slint-backend-testing` (dev) | `=1.19.1` | `reforge-app` | Headless UI tests |
+| `minisign-verify` | `=0.3.0` | `reforge-core` | Verify signed launcher updates (EPIC-023); MIT, no dependencies |
 
 Slint is GPL-3.0 here. ADR-0001 rule 2 is the only exception to the copyleft rule below: it covers `reforge-app` and Slint's own crates, which makes `reforge-app` GPL-3.0-only. No other crate may depend on them, and `deny.toml` grants the exception per crate, never globally.
 

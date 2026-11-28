@@ -3,21 +3,37 @@
 //! Every running job holds an advisory lock on `cache/locks/<JobId>.alive` and keeps a pid
 //! record `cache/locks/<JobId>.pid.json`. The operating system releases the lock when the
 //! owner dies, so a lock that can be taken means the owner is gone (SDD-040 section 9.3).
+//! Announcing a job and recovering orphans exclude each other through one short-lived lock,
+//! `cache/locks/presence.lock`: a job takes its `alive` lock and writes its pid record while
+//! holding it, and recovery judges a job only while holding it. Without that, a start that
+//! looked at a job between the creation of its `alive` file and the lock on it concluded the
+//! owner was gone.
+//!
 //! A child process the job started is recorded with a start token; recovery ends it only
 //! when the token still matches, so a reused pid is never touched.
 
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use crate::error::CoreError;
+use crate::error::{CoreError, ErrorCode};
 use crate::ids::JobId;
 use crate::layout::{DataDirLayout, create_private_dir};
 use crate::schema::{Extra, SchemaPolicy, write_versioned};
 use crate::state::JobKind;
 use crate::time::utc_now;
+
+/// How long announcing or recovering waits for the presence lock; it is held for a few file
+/// operations only.
+#[cfg(not(test))]
+pub(crate) const REGISTRY_WAIT: Duration = Duration::from_secs(5);
+#[cfg(test)]
+pub(crate) const REGISTRY_WAIT: Duration = Duration::from_millis(250);
+const REGISTRY_POLL: Duration = Duration::from_millis(2);
 
 /// Schema of the pid record.
 pub(crate) const PID_POLICY: SchemaPolicy = SchemaPolicy::new(1);
@@ -108,6 +124,54 @@ pub(crate) fn pid_path(layout: &DataDirLayout, id: &JobId) -> PathBuf {
 	layout.locks_dir().join(format!("{}.pid.json", id.as_str()))
 }
 
+/// The held presence lock; dropping it releases the lock.
+pub(crate) struct RegistryGuard(File);
+
+impl Drop for RegistryGuard {
+	fn drop(&mut self) {
+		let _ = self.0.unlock();
+	}
+}
+
+/// Takes the presence lock, polling for up to `wait`.
+///
+/// # Errors
+/// `RF-LIB-006` (detail `job presence`) when another job or process keeps it past `wait`;
+/// `RF-IO-*` when the lock file cannot be opened.
+pub(crate) fn lock_registry(
+	layout: &DataDirLayout,
+	wait: Duration,
+) -> Result<RegistryGuard, CoreError> {
+	create_private_dir(&layout.locks_dir())
+		.map_err(|e| CoreError::from_io(&e, "create lock directory"))?;
+	let file = OpenOptions::new()
+		.read(true)
+		.write(true)
+		.create(true)
+		.truncate(false)
+		.open(layout.locks_dir().join("presence.lock"))
+		.map_err(|e| CoreError::from_io(&e, "open presence lock"))?;
+	let started = Instant::now();
+	loop {
+		match file.try_lock() {
+			Ok(()) => return Ok(RegistryGuard(file)),
+			Err(TryLockError::WouldBlock) => {
+				if started.elapsed() >= wait {
+					return Err(CoreError::library(
+						ErrorCode::LIB_CONFLICT,
+						"job presence is busy",
+					)
+					.with_detail("job presence"));
+				}
+				thread::sleep(REGISTRY_POLL);
+			}
+			Err(TryLockError::Error(e)) => {
+				return Err(CoreError::from_io(&e, "presence lock"));
+			}
+		}
+	}
+}
+
 /// The presence of one running job; dropping it removes the files.
 pub(crate) struct JobPresence {
 	layout: DataDirLayout,
@@ -118,8 +182,13 @@ pub(crate) struct JobPresence {
 }
 
 impl JobPresence {
-	/// Takes the `alive` lock and writes the pid record. The lock comes first, so a record
-	/// without a held lock always means a dead owner.
+	/// Takes the `alive` lock and writes the pid record, both while holding the presence
+	/// lock, so that recovery never sees a job half announced. The `alive` lock comes
+	/// first, so a record without a held lock means a dead owner.
+	///
+	/// # Errors
+	/// `RF-LIB-006` when the presence lock or the job lock is held elsewhere; `RF-IO-*` when
+	/// a file cannot be written. Nothing is left behind on failure.
 	pub(crate) fn announce(
 		layout: &DataDirLayout,
 		id: &JobId,
@@ -127,8 +196,7 @@ impl JobPresence {
 		game: Option<&str>,
 		processes: Arc<dyn ProcessOps>,
 	) -> Result<Self, CoreError> {
-		create_private_dir(&layout.locks_dir())
-			.map_err(|e| CoreError::from_io(&e, "create lock directory"))?;
+		let _registry = lock_registry(layout, REGISTRY_WAIT)?;
 		let file = OpenOptions::new()
 			.read(true)
 			.write(true)
@@ -136,15 +204,26 @@ impl JobPresence {
 			.truncate(false)
 			.open(alive_path(layout, id))
 			.map_err(|e| CoreError::from_io(&e, "open job lock"))?;
+		let undo = |file: File| {
+			let _ = file.unlock();
+			drop(file);
+			let _ = fs::remove_file(pid_path(layout, id));
+			let _ = fs::remove_file(alive_path(layout, id));
+		};
 		match file.try_lock() {
 			Ok(()) => {}
 			Err(TryLockError::WouldBlock) => {
-				return Err(CoreError::from_io(
-					&std::io::Error::from(std::io::ErrorKind::WouldBlock),
-					"job lock",
-				));
+				undo(file);
+				return Err(CoreError::library(
+					ErrorCode::LIB_CONFLICT,
+					"job lock is held elsewhere",
+				)
+				.with_detail("job presence"));
 			}
-			Err(TryLockError::Error(e)) => return Err(CoreError::from_io(&e, "job lock")),
+			Err(TryLockError::Error(e)) => {
+				undo(file);
+				return Err(CoreError::from_io(&e, "job lock"));
+			}
 		}
 		let record = PidRecord {
 			schema_version: PID_POLICY.current,
@@ -156,7 +235,10 @@ impl JobPresence {
 			child: None,
 			extra: Extra::new(),
 		};
-		write_versioned(&pid_path(layout, id), &record, &PID_POLICY)?;
+		if let Err(e) = write_versioned(&pid_path(layout, id), &record, &PID_POLICY) {
+			undo(file);
+			return Err(e);
+		}
 		Ok(Self {
 			layout: layout.clone(),
 			id: id.clone(),

@@ -20,7 +20,9 @@ use crate::ids::JobId;
 use crate::layout::DataDirLayout;
 use crate::library::LibraryStore;
 use crate::locks::LockName;
-use crate::process::{PID_POLICY, PidRecord, ProcessOps, alive_path, pid_path};
+use crate::process::{
+	PID_POLICY, PidRecord, ProcessOps, REGISTRY_WAIT, alive_path, lock_registry, pid_path,
+};
 use crate::records::{
 	IdentityRecord, LibraryEntry, LibraryFile, RECORD_POLICY, RECORD_SCHEMA_VERSION,
 };
@@ -204,16 +206,29 @@ enum Owner {
 	Running,
 	/// Gone; holds the job's `alive` file, locked by this process, when it exists.
 	Gone(Option<File>),
+	/// A pid record without its `alive` file: an announcement is never left like that, so
+	/// nothing is known about the owner and nothing is done to the job.
+	Unknown,
 }
 
-/// A held `alive` lock means the owner runs; a free lock or a missing file means it is gone.
+/// A held `alive` lock means the owner runs; a free lock means it is gone. A missing file
+/// means the same only when no pid record remains. Called with the presence lock held,
+/// which is what makes "free" and "missing" proof: announcing takes both under that lock.
 fn find_owner(layout: &DataDirLayout, id: &JobId) -> Owner {
 	match OpenOptions::new().read(true).open(alive_path(layout, id)) {
 		Ok(file) => match file.try_lock() {
 			Ok(()) => Owner::Gone(Some(file)),
 			Err(_) => Owner::Running,
 		},
-		Err(e) if e.kind() == std::io::ErrorKind::NotFound => Owner::Gone(None),
+		Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+			let record_remains = fs::symlink_metadata(pid_path(layout, id))
+				.map_or_else(|e| e.kind() != std::io::ErrorKind::NotFound, |_| true);
+			if record_remains {
+				Owner::Unknown
+			} else {
+				Owner::Gone(None)
+			}
+		}
 		Err(_) => Owner::Running,
 	}
 }
@@ -292,6 +307,12 @@ pub(crate) fn recover_jobs(
 ) -> Vec<InterruptedJob> {
 	let mut recovered = Vec::new();
 	for id in job_ids_in_locks(layout) {
+		// Held while this job is judged and repaired, so that a job being announced by
+		// another process is either complete or not yet there. When it cannot be taken
+		// nothing can be proved, and the rest is left for the next start.
+		let Ok(_registry) = lock_registry(layout, REGISTRY_WAIT) else {
+			break;
+		};
 		let Owner::Gone(owner_lock) = find_owner(layout, &id) else {
 			continue;
 		};
@@ -356,6 +377,7 @@ mod tests {
 	use super::*;
 	use crate::HasErrorCode;
 	use crate::layout::DataDirLayout;
+	use crate::process::lock_registry;
 	use crate::records::{BootExecutable, ImageInfo};
 	use std::time::Duration;
 
@@ -548,5 +570,132 @@ mod tests {
 		fs::write(layout.library_path(), b"{").expect("corrupt");
 		let reopened = LibraryStore::open(&layout).expect("open repairs");
 		assert_eq!(reopened.list().expect("list").len(), 1);
+	}
+
+	/// Counts the processes asked to end.
+	#[derive(Default)]
+	struct CountingOps(std::sync::atomic::AtomicUsize);
+
+	impl ProcessOps for CountingOps {
+		fn start_token(&self, _pid: u32) -> Option<String> {
+			Some("token".to_owned())
+		}
+
+		fn terminate(&self, _pid: u32) -> bool {
+			self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+			true
+		}
+	}
+
+	fn started_line(job: &JobId, kind: JobKind) -> String {
+		let mut line = Event::new(
+			Some(job.as_str().to_owned()),
+			Some("SLUS-21672".to_owned()),
+			EventBody::JobStarted {
+				kind,
+				args: json!({}),
+			},
+		)
+		.to_json_line();
+		line.push('\n');
+		line
+	}
+
+	fn plant_log(layout: &DataDirLayout, job: &JobId, kind: JobKind) -> PathBuf {
+		fs::create_dir_all(layout.logs_dir()).expect("logs");
+		fs::create_dir_all(layout.locks_dir()).expect("locks");
+		let log = layout.logs_dir().join(format!("{}.jsonl", job.as_str()));
+		fs::write(&log, started_line(job, kind)).expect("log");
+		log
+	}
+
+	// A second process holds a lock through its own open file description (flock) or handle
+	// (LockFileEx), which is exactly what another handle on the same file in this process is:
+	// both contend with a handle of another process in the same way.
+	#[test]
+	fn a_job_that_is_being_announced_is_never_judged_gone() {
+		let (_dir, layout, store) = setup();
+		let job = JobId::new();
+		let log = plant_log(&layout, &job, JobKind::Run);
+		// Another process is inside `announce`: it holds the presence lock and has created
+		// the `alive` file but not yet locked it or written the pid record.
+		let announcing = lock_registry(&layout, Duration::from_millis(50)).expect("registry");
+		File::create(alive_path(&layout, &job)).expect("alive");
+		let before = fs::read(&log).expect("log");
+
+		let ops = CountingOps::default();
+		let recovered = recover_jobs(&layout, &ops, &store);
+		assert_eq!(recovered.len(), 0);
+		assert_eq!(fs::read(&log).expect("log"), before, "no interrupted line");
+		assert!(alive_path(&layout, &job).exists(), "the lock file stays");
+		drop(announcing);
+	}
+
+	#[test]
+	fn a_pid_record_without_its_alive_file_is_never_acted_on() {
+		let (_dir, layout, store) = setup();
+		let job = JobId::new();
+		let log = plant_log(&layout, &job, JobKind::Run);
+		write_versioned(
+			&pid_path(&layout, &job),
+			&PidRecord {
+				schema_version: 1,
+				job_id: job.as_str().to_owned(),
+				kind: "run".to_owned(),
+				game_id: Some("SLUS-21672".to_owned()),
+				host_pid: 1,
+				started_at: "2026-11-28T12:00:00Z".to_owned(),
+				child: Some(crate::process::ChildRecord {
+					pid: 4242,
+					start_token: "token".to_owned(),
+				}),
+				extra: Extra::new(),
+			},
+			&PID_POLICY,
+		)
+		.expect("record");
+		let before = fs::read(&log).expect("log");
+
+		let ops = CountingOps::default();
+		let recovered = recover_jobs(&layout, &ops, &store);
+		assert_eq!(recovered.len(), 0);
+		assert_eq!(ops.0.load(std::sync::atomic::Ordering::SeqCst), 0);
+		assert_eq!(fs::read(&log).expect("log"), before);
+		assert!(pid_path(&layout, &job).exists());
+	}
+
+	#[test]
+	fn announcing_and_recovering_concurrently_never_disturb_a_live_job() {
+		use crate::process::JobPresence;
+		use std::sync::Arc;
+		use std::sync::atomic::{AtomicBool, Ordering};
+
+		let (_dir, layout, store) = setup();
+		let done = AtomicBool::new(false);
+		let ops: Arc<dyn ProcessOps> = Arc::new(CountingOps::default());
+		std::thread::scope(|scope| {
+			scope.spawn(|| {
+				while !done.load(Ordering::SeqCst) {
+					let _ = recover_jobs(&layout, ops.as_ref(), &store);
+				}
+			});
+			for _ in 0..60 {
+				let job = JobId::new();
+				let presence =
+					JobPresence::announce(&layout, &job, JobKind::Run, None, Arc::clone(&ops))
+						.expect("announce");
+				let log = plant_log(&layout, &job, JobKind::Run);
+				std::thread::sleep(Duration::from_millis(3));
+				assert_eq!(
+					fs::read_to_string(&log).expect("log").lines().count(),
+					1,
+					"recovery wrote to the log of a live job"
+				);
+				assert!(alive_path(&layout, &job).exists());
+				assert!(pid_path(&layout, &job).exists());
+				drop(presence);
+			}
+			done.store(true, Ordering::SeqCst);
+		});
 	}
 }

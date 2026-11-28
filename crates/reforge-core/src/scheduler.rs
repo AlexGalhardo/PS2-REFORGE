@@ -615,15 +615,28 @@ fn run_job(shared: &Arc<Shared>, job: Queued) {
 	let start = Instant::now();
 	let emitter = Emitter::new(shared, &id, game.as_ref());
 	// Announced before `job.started`, so every logged job has a lock that proves it alive.
-	// A job that cannot announce still runs; it only loses crash recovery.
-	let presence = JobPresence::announce(
+	// A job that cannot announce does not run: without its record a crash would leave a
+	// game process that no later start can find or end, and no other process could cancel it.
+	let presence = match JobPresence::announce(
 		&shared.layout,
 		&id,
 		kind,
 		game.as_ref().map(GameId::as_str),
 		Arc::clone(&shared.processes),
-	)
-	.ok();
+	) {
+		Ok(presence) => Some(presence),
+		Err(err) => {
+			if let Some(settle) = &settle {
+				settle(&err);
+			}
+			emitter.emit(EventBody::JobStarted { kind, args });
+			finish_failed(&emitter, &err, millis_since(start));
+			shared.lock().jobs.remove(&id);
+			dispatch(shared);
+			let _ = tx.send(Err(err));
+			return;
+		}
+	};
 	emitter.emit(EventBody::JobStarted { kind, args });
 
 	let marker = shared.marker_path(&id);
@@ -1306,5 +1319,37 @@ mod tests {
 			.expect("submit");
 		boom.wait().expect_err("panicked");
 		assert_eq!(*seen.lock().expect("seen"), [false]);
+	}
+
+	#[test]
+	fn a_job_that_cannot_announce_fails_without_running() {
+		let rig = rig();
+		let sub = rig.bus.subscribe();
+		let ran = Arc::new(AtomicBool::new(false));
+		let flag = Arc::clone(&ran);
+		// Another process is announcing for longer than this one is willing to wait.
+		let busy = crate::process::lock_registry(&rig.layout, Duration::from_millis(50))
+			.expect("registry");
+		let handle = rig
+			.scheduler
+			.submit(JobKind::Run, Some(game(1)), move |_| {
+				flag.store(true, Ordering::SeqCst);
+				Ok(json!(1))
+			})
+			.expect("submit");
+		let id = handle.id().clone();
+		let err = handle.wait().expect_err("not announced");
+		drop(busy);
+		assert_eq!(err.code(), Some("RF-LIB-006"));
+		assert!(!ran.load(Ordering::SeqCst), "the work must not run");
+		let events = drain_until_terminal(&sub, &id);
+		let names: Vec<_> = events.iter().map(|e| e.body.name()).collect();
+		assert_eq!(names, ["job.started", "job.failed"]);
+		assert!(
+			!rig.layout
+				.locks_dir()
+				.join(format!("{}.alive", id.as_str()))
+				.exists()
+		);
 	}
 }

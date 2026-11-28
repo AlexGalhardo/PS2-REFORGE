@@ -1,6 +1,6 @@
-//! Reading a user-supplied patch file, and the path screening shared with `export`.
+//! Reading a user-supplied patch file.
 //!
-//! Order for a source (EPIC-011 section 6.4 and TASK-173): `screen_path`, then the checks of
+//! Order for a source (EPIC-011 section 6.4 and TASK-173): the shared path screening of `user_path`, then the checks of
 //! `read_regular_capped` (`symlink_metadata` refusing links and reparse points before the
 //! open, the open, `is_file()` and the size on the handle, and a hard `take(cap + 1)`).
 //!
@@ -10,141 +10,12 @@
 //! dependency list do not allow. A drive letter mapped to a network share and a Unix network
 //! mount look like local paths and are not detected.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use super::MAX_PATCH_BYTES;
 use crate::error::{CoreError, ErrorCode, HasErrorCode};
 use crate::schema::read_regular_capped;
-
-/// What the screened path is for; export destinations get one extra rule.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PathUse {
-	Source,
-	Export,
-}
-
-/// Why a path was refused. Fixed sentences: they never repeat the path.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PathRefusal {
-	/// An NT namespace form (`\??\...`) that std does not parse as a prefix.
-	NtNamespace,
-	/// The path could not be made absolute.
-	Unresolvable,
-	/// A network, device or verbatim non-disk prefix, or no drive at all.
-	NotLocalDisk,
-	/// `?` or `*` in a component.
-	Wildcard,
-	/// `:` in the last component: an NTFS alternate data stream.
-	StreamName,
-	/// A trailing dot or space in the name of a verbatim export destination.
-	TrailingDotOrSpace,
-}
-
-impl PathRefusal {
-	pub(crate) fn as_str(self) -> &'static str {
-		match self {
-			Self::NtNamespace => "an NT namespace path is not accepted",
-			Self::Unresolvable => "the path cannot be made absolute",
-			Self::NotLocalDisk => {
-				"only a path on a local drive letter is accepted, not a network or device path"
-			}
-			Self::Wildcard => "a path must not contain ? or *",
-			Self::StreamName => "a file name must not contain a colon",
-			Self::TrailingDotOrSpace => "a file name must not end in a dot or a space",
-		}
-	}
-}
-
-/// Screens a user-supplied path before any access to it, and returns the absolute path that
-/// every later call shall use.
-///
-/// On Windows the steps run in this order: (1) on the raw path, refuse `RootDir` followed by
-/// `??` or `?` (the NT forms, which std does not parse as a prefix; after `absolute` they
-/// would hide as `C:\??\...`); (2) `std::path::absolute`; (3) the prefix must be `Disk` or
-/// `VerbatimDisk`; (4) no `?` or `*` in a component and no `:` in the last one; (5) the
-/// caller uses the returned absolute path only. An export destination on a verbatim path also
-/// refuses a trailing dot or space. On other systems the path is only made absolute: a name
-/// with backslashes is an ordinary file name there.
-///
-/// # Errors
-/// The [`PathRefusal`] that applies.
-pub(crate) fn screen_path(path: &Path, usage: PathUse) -> Result<PathBuf, PathRefusal> {
-	#[cfg(windows)]
-	{
-		screen_windows(path, usage)
-	}
-	#[cfg(not(windows))]
-	{
-		let _ = usage;
-		std::path::absolute(path).map_err(|_| PathRefusal::Unresolvable)
-	}
-}
-
-#[cfg(windows)]
-fn screen_windows(path: &Path, usage: PathUse) -> Result<PathBuf, PathRefusal> {
-	use std::path::{Component, Prefix};
-
-	if is_nt_namespace(path) {
-		return Err(PathRefusal::NtNamespace);
-	}
-	let absolute = std::path::absolute(path).map_err(|_| PathRefusal::Unresolvable)?;
-	let mut components = absolute.components().peekable();
-	let verbatim = match components.next() {
-		Some(Component::Prefix(p)) => match p.kind() {
-			Prefix::Disk(_) => false,
-			Prefix::VerbatimDisk(_) => true,
-			_ => return Err(PathRefusal::NotLocalDisk),
-		},
-		_ => return Err(PathRefusal::NotLocalDisk),
-	};
-	let mut last = None;
-	for component in components {
-		if let Component::Normal(part) = component {
-			let text = part.to_string_lossy();
-			if text.contains(['?', '*']) {
-				return Err(PathRefusal::Wildcard);
-			}
-			last = Some(text.into_owned());
-		}
-	}
-	if let Some(name) = last {
-		if name.contains(':') {
-			return Err(PathRefusal::StreamName);
-		}
-		if usage == PathUse::Export && verbatim && name.ends_with(['.', ' ']) {
-			return Err(PathRefusal::TrailingDotOrSpace);
-		}
-	}
-	Ok(absolute)
-}
-
-/// True when the raw path starts with `RootDir` and then `??` or `?`. A textual pass over the
-/// text with `/` read as `\` backs the component check, so the answer does not depend on how
-/// std splits a mixed-separator path.
-#[cfg(windows)]
-fn is_nt_namespace(path: &Path) -> bool {
-	use std::path::Component;
-
-	let mut components = path.components();
-	if matches!(components.next(), Some(Component::RootDir))
-		&& matches!(
-			components.next(),
-			Some(Component::Normal(n)) if n == "??" || n == "?"
-		) {
-		return true;
-	}
-	let text = path.to_string_lossy().replace('/', "\u{5c}");
-	let mut chars = text.chars();
-	if chars.next() != Some('\u{5c}') {
-		return false;
-	}
-	let rest = chars.as_str();
-	if rest.starts_with('\u{5c}') {
-		return false;
-	}
-	let first = rest.split('\u{5c}').next().unwrap_or_default();
-	first == "??" || first == "?"
-}
+use crate::user_path::{PathUse, screen};
 
 /// Reads a source patch file after screening its path.
 ///
@@ -152,13 +23,7 @@ fn is_nt_namespace(path: &Path) -> bool {
 /// `RF-PATCH-001` for a refused path, a link, a non-regular file or a file over
 /// [`MAX_PATCH_BYTES`]; an `RF-IO-*` code when it cannot be read.
 pub(crate) fn read_source(path: &Path) -> Result<Vec<u8>, CoreError> {
-	let absolute = screen_path(path, PathUse::Source).map_err(|why| {
-		CoreError::library(
-			ErrorCode::PATCH_REJECTED,
-			"the patch source path is refused",
-		)
-		.with_detail(why.as_str())
-	})?;
+	let absolute = screen(path, PathUse::Read, ErrorCode::PATCH_REJECTED)?;
 	read_regular_capped(&absolute, MAX_PATCH_BYTES).map_err(|e| {
 		if e.code() == Some(ErrorCode::LIB_STORED_FILE.as_str()) {
 			CoreError::library(
@@ -178,99 +43,19 @@ mod tests {
 	use super::*;
 	use crate::HasErrorCode;
 
-	/// Test paths write a backslash as `~` so no escape sequence has to survive an editor.
-	#[cfg(windows)]
-	fn bs(text: &str) -> PathBuf {
-		PathBuf::from(text.replace('~', "\u{5c}"))
-	}
-
-	#[cfg(windows)]
-	fn refused(text: &str, usage: PathUse) -> Option<PathRefusal> {
-		screen_path(&bs(text), usage).err()
-	}
-
-	#[cfg(windows)]
-	#[test]
-	fn the_windows_screening_corpus_is_refused_for_source_and_export() {
-		let corpus = [
-			"~??~C:~x",
-			"~~??~C:~x",
-			"~??~UNC~h~s~x",
-			"~~?~UNC~h~s~x",
-			"//?/UNC/h/s/x",
-			"~/?~UNC~h~s",
-			"~~?~GLOBALROOT~Device~Mup~h~s~x",
-			"~~.~C:~x",
-			"~~.~pipe~x",
-			"~~h~s~x",
-			"NUL",
-			"C:~dir~a?b.pnach",
-			"C:~di*r~a.pnach",
-			"C:~dir~existing.txt:s",
-			"~??",
-			"~?",
-		];
-		for text in corpus {
-			for usage in [PathUse::Source, PathUse::Export] {
-				assert!(refused(text, usage).is_some(), "{text} must be refused");
-			}
-		}
-	}
-
-	#[cfg(windows)]
-	#[test]
-	fn the_raw_nt_check_runs_before_resolution() {
-		assert_eq!(
-			refused("~??~C:~x", PathUse::Source),
-			Some(PathRefusal::NtNamespace)
-		);
-		assert_eq!(
-			refused("~??~UNC~h~s~x", PathUse::Source),
-			Some(PathRefusal::NtNamespace)
-		);
-		// After `absolute` the NT form hides as an ordinary path: the proof that the raw
-		// check cannot be moved after the resolution.
-		let hidden = std::path::absolute(bs("~??~C:~a")).expect("absolute");
-		assert!(
-			hidden.to_string_lossy().contains("??"),
-			"absolute keeps the NT form as ordinary components"
-		);
-	}
-
-	#[cfg(windows)]
-	#[test]
-	fn local_drive_paths_pass_the_screen() {
-		for text in [
-			"C:~games~x.iso",
-			"~~?~C:~games~x.iso",
-			"//?/C:/x",
-			"Z:~a~b.pnach",
-		] {
-			let ok = screen_path(&bs(text), PathUse::Source);
-			assert!(ok.is_ok(), "{text} must pass: {ok:?}");
-			assert!(ok.expect("ok").is_absolute());
-		}
-		assert!(screen_path(&PathBuf::from("relative.pnach"), PathUse::Source).is_ok());
-	}
-
-	#[cfg(windows)]
-	#[test]
-	fn a_verbatim_export_destination_refuses_a_trailing_dot_or_space() {
-		for text in ["~~?~C:~x~name.pnach.", "~~?~C:~x~name.pnach "] {
-			assert_eq!(
-				refused(text, PathUse::Export),
-				Some(PathRefusal::TrailingDotOrSpace),
-				"{text}"
-			);
-		}
-		assert!(screen_path(&bs("~~?~C:~x~name.pnach"), PathUse::Export).is_ok());
-		assert!(screen_path(&bs("~~?~C:~x~name.pnach."), PathUse::Source).is_ok());
-	}
-
 	#[cfg(windows)]
 	#[test]
 	fn a_refused_source_path_gives_rf_patch_001_before_any_open() {
-		for text in ["~??~UNC~h~s~x", "~~.~pipe~x", "C:~dir~existing.txt:s"] {
+		let bs = |t: &str| std::path::PathBuf::from(t.replace('~', "\u{5c}"));
+		for text in [
+			"~??~UNC~h~s~x",
+			"~~.~pipe~x",
+			"C:~dir~existing.txt:s",
+			"~~?~C:",
+			"C:~dir~CON",
+			"C:~di:r~x",
+			"//?/UNC/h/s/x",
+		] {
 			let e = read_source(&bs(text)).expect_err("refused");
 			assert_eq!(e.code(), Some("RF-PATCH-001"), "{text}");
 			assert!(

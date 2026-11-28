@@ -17,13 +17,13 @@ use reforge_disc::GameId;
 
 use super::index::PatchIndex;
 use super::name::{collision_key, normalize_patch_name};
-use super::source::{PathUse, screen_path};
 use super::store::{not_found, rejected};
 use super::validate::sha256_hex;
 use super::{MAX_PATCH_BYTES, PatchesApi};
 use crate::error::{CoreError, ErrorCode};
 use crate::scan::is_link;
 use crate::schema::read_regular_capped;
+use crate::user_path::{PathUse, screen};
 
 fn export_refused(detail: &str) -> CoreError {
 	CoreError::library(
@@ -65,8 +65,7 @@ impl PatchesApi<'_> {
 			.find(|r| collision_key(&r.name) == key)
 			.ok_or_else(not_found)?;
 
-		let absolute = screen_path(destination, PathUse::Export)
-			.map_err(|why| export_refused(why.as_str()))?;
+		let absolute = screen(destination, PathUse::Create, ErrorCode::PATCH_EXPORT_EXISTS)?;
 		let parent = absolute
 			.parent()
 			.ok_or_else(|| export_refused("the destination has no directory"))?;
@@ -251,6 +250,13 @@ mod tests {
 			bs("~~.~pipe~x"),
 			bs("~~h~s~x"),
 			PathBuf::from("NUL"),
+			bs("~~?~C:"),
+			bs("~~?~C:~"),
+			bs("~~?~C:~a~..~b"),
+			bs("~~?~C:~.~x"),
+			bs("C:~dir~CON"),
+			bs("C:~dir~nul.txt"),
+			bs("C:~di:r~x"),
 			out_dir(&env).join("a?b.pnach"),
 			out_dir(&env).join("a*b.pnach"),
 			stream,

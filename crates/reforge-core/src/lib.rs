@@ -32,6 +32,7 @@ mod settings;
 mod state;
 mod table;
 mod time;
+mod user_path;
 
 #[cfg(test)]
 #[path = "../tests/support/links.rs"]

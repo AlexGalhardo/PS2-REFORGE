@@ -1,0 +1,412 @@
+//! Screening of a path the user typed, before any access to it (EPIC-011 section 6.4, with
+//! the reinforced rules of EPIC-010 D-23). One function serves every feature that opens or
+//! creates a file named by the user: patches now, saves and mods later.
+//!
+//! On Windows the steps run in this order:
+//!
+//! 1. On the raw path, before any resolution, refuse `RootDir` followed by `??` or `?`: the NT
+//!    forms (`\??\UNC\server\share`) are not parsed by std as a prefix, and after
+//!    `std::path::absolute` they would hide as `C:\??\...`.
+//! 2. Resolve with `std::path::absolute` (no file-system access).
+//! 3. Shape: exactly `Prefix(Disk | VerbatimDisk)`, `RootDir`, one or more `Normal` and
+//!    nothing else (no `..`, no `.`), so `\\?\C:`, `\\?\C:\` and `\\?\C:\a\..\b` are refused.
+//!    UNC, verbatim UNC, device-namespace and other verbatim prefixes are refused here.
+//! 4. No `?`, `*` or `:` in any component (`:` would name an NTFS alternate data stream).
+//! 5. A device name (`CON`, `NUL`, `COM1`, ...) in the last component of a non-verbatim path.
+//!    A path created with `Create` on a verbatim path also refuses a trailing dot or space.
+//! 6. The caller uses the returned absolute path, and only it, for every later call.
+//!
+//! On other systems the path is only made absolute: a name with backslashes is an ordinary
+//! file name there. Residual, documented by the callers: a drive letter mapped to a network
+//! share and a Unix network mount look like local paths and are not detected.
+
+use std::path::{Path, PathBuf};
+
+use crate::error::{CoreError, ErrorCode};
+
+/// What the screened path is for; a path to create gets one extra rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PathUse {
+	/// A file that is read.
+	Read,
+	/// A file that is created.
+	Create,
+}
+
+/// Why a path was refused. Fixed sentences: they never repeat the path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PathRefusal {
+	/// An NT namespace form (`\??\...`) that std does not parse as a prefix.
+	NtNamespace,
+	/// The path could not be made absolute.
+	Unresolvable,
+	/// A network, device or verbatim non-disk prefix, or no drive at all.
+	NotLocalDisk,
+	/// Not `drive`, root and one or more plain names (for example `\\?\C:` or a `..`).
+	BadShape,
+	/// `?` or `*` in a component.
+	Wildcard,
+	/// `:` in a component: an NTFS alternate data stream.
+	StreamName,
+	/// A Windows device name as the file name.
+	DeviceName,
+	/// A trailing dot or space in the name of a verbatim path to create.
+	TrailingDotOrSpace,
+}
+
+impl PathRefusal {
+	pub(crate) fn as_str(self) -> &'static str {
+		match self {
+			Self::NtNamespace => "an NT namespace path is not accepted",
+			Self::Unresolvable => "the path cannot be made absolute",
+			Self::NotLocalDisk => {
+				"only a path on a local drive letter is accepted, not a network or device path"
+			}
+			Self::BadShape => "the path must name a file under a drive, without . or ..",
+			Self::Wildcard => "a path must not contain ? or *",
+			Self::StreamName => "a path must not contain a colon after the drive",
+			Self::DeviceName => "a file name must not be a Windows device name",
+			Self::TrailingDotOrSpace => "a file name must not end in a dot or a space",
+		}
+	}
+}
+
+/// [`check`] with the refusal turned into a core error carrying `code`.
+///
+/// # Errors
+/// A `RF-*` error with `code` and the refusal sentence as its detail.
+pub(crate) fn screen(raw: &Path, usage: PathUse, code: ErrorCode) -> Result<PathBuf, CoreError> {
+	check(raw, usage)
+		.map_err(|why| CoreError::library(code, "the path is refused").with_detail(why.as_str()))
+}
+
+/// Screens `raw` and returns the absolute path to use from now on.
+///
+/// # Errors
+/// The [`PathRefusal`] that applies.
+pub(crate) fn check(raw: &Path, usage: PathUse) -> Result<PathBuf, PathRefusal> {
+	#[cfg(windows)]
+	{
+		check_windows(raw, usage)
+	}
+	#[cfg(not(windows))]
+	{
+		let _ = usage;
+		std::path::absolute(raw).map_err(|_| PathRefusal::Unresolvable)
+	}
+}
+
+#[cfg(windows)]
+fn check_windows(raw: &Path, usage: PathUse) -> Result<PathBuf, PathRefusal> {
+	use std::path::{Component, Prefix};
+
+	if is_nt_namespace(raw) {
+		return Err(PathRefusal::NtNamespace);
+	}
+	let absolute = std::path::absolute(raw).map_err(|_| PathRefusal::Unresolvable)?;
+	let mut components = absolute.components();
+	let verbatim = match components.next() {
+		Some(Component::Prefix(p)) => match p.kind() {
+			Prefix::Disk(_) => false,
+			Prefix::VerbatimDisk(_) => true,
+			_ => return Err(PathRefusal::NotLocalDisk),
+		},
+		_ => return Err(PathRefusal::NotLocalDisk),
+	};
+	if !matches!(components.next(), Some(Component::RootDir)) {
+		return Err(PathRefusal::BadShape);
+	}
+	let mut last: Option<String> = None;
+	for component in components {
+		let Component::Normal(part) = component else {
+			return Err(PathRefusal::BadShape);
+		};
+		let text = part.to_string_lossy();
+		// A verbatim path keeps `.` and `..` as ordinary-looking names.
+		if text == "." || text == ".." {
+			return Err(PathRefusal::BadShape);
+		}
+		if text.contains(['?', '*']) {
+			return Err(PathRefusal::Wildcard);
+		}
+		if text.contains(':') {
+			return Err(PathRefusal::StreamName);
+		}
+		last = Some(text.into_owned());
+	}
+	let Some(name) = last else {
+		return Err(PathRefusal::BadShape);
+	};
+	if !verbatim && is_device_name(&name) {
+		return Err(PathRefusal::DeviceName);
+	}
+	if usage == PathUse::Create && verbatim && name.ends_with(['.', ' ']) {
+		return Err(PathRefusal::TrailingDotOrSpace);
+	}
+	Ok(absolute)
+}
+
+/// True when the raw path starts with `RootDir` and then `??` or `?`. A textual pass with `/`
+/// read as `\` backs the component check, so the answer does not depend on how std splits a
+/// mixed-separator path.
+#[cfg(windows)]
+fn is_nt_namespace(path: &Path) -> bool {
+	use std::path::Component;
+
+	let mut components = path.components();
+	if matches!(components.next(), Some(Component::RootDir))
+		&& matches!(
+			components.next(),
+			Some(Component::Normal(n)) if n == "??" || n == "?"
+		) {
+		return true;
+	}
+	let text = path.to_string_lossy().replace('/', "\u{5c}");
+	let mut chars = text.chars();
+	if chars.next() != Some('\u{5c}') {
+		return false;
+	}
+	let rest = chars.as_str();
+	if rest.starts_with('\u{5c}') {
+		return false;
+	}
+	let first = rest.split('\u{5c}').next().unwrap_or_default();
+	first == "??" || first == "?"
+}
+
+/// True for the Windows device names (`CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`,
+/// `CLOCK$`, `COM0`-`COM9`, `LPT0`-`LPT9`, including the superscript digits Windows also
+/// treats as devices), whatever the extension and whatever trailing dots or spaces follow the
+/// stem. Copy of `is_windows_device_name` in reforge-engine and `is_reserved_device_name` in
+/// reforge-disc (the crates share no code); all are checked against one fixed table.
+pub(crate) fn is_device_name(component: &str) -> bool {
+	let stem = component
+		.split('.')
+		.next()
+		.unwrap_or_default()
+		.trim_end_matches([' ', '.'])
+		.to_ascii_uppercase();
+	matches!(
+		stem.as_str(),
+		"CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$" | "CLOCK$"
+	) || stem
+		.strip_prefix("COM")
+		.or_else(|| stem.strip_prefix("LPT"))
+		.is_some_and(|n| {
+			let mut it = n.chars();
+			matches!(
+				(it.next(), it.next()),
+				(Some('0'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}'), None)
+			)
+		})
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	/// Keep byte-identical with the same table in reforge-engine `prepare.rs` and
+	/// reforge-disc `iso9660.rs`.
+	const DEVICE_NAME_TABLE: &[(&str, bool)] = &[
+		("CON", true),
+		("con", true),
+		("Prn.txt", true),
+		("AUX.tar.gz", true),
+		("NUL", true),
+		("nul.", true),
+		("CON .TXT", true),
+		("CON  ", true),
+		("CON. .", true),
+		("CONIN$", true),
+		("conout$.x", true),
+		("CLOCK$", true),
+		("COM0", true),
+		("COM1", true),
+		("COM9.BIN", true),
+		("LPT0", true),
+		("lpt9.txt", true),
+		("COM\u{b9}", true),
+		("LPT\u{b2}.TXT", true),
+		("COM\u{b3}", true),
+		("CONSOLE", false),
+		("COM10", false),
+		("COM\u{b9}\u{b2}", false),
+		("COM", false),
+		("LPT", false),
+		("COMA", false),
+		("NULL.TXT", false),
+		("A.CON", false),
+		("PRNT", false),
+		("AUXILIARY", false),
+		("CONIN", false),
+		("CLOCK", false),
+		(".CON", false),
+		("", false),
+	];
+
+	#[test]
+	fn device_name_rules_match_the_shared_table() {
+		for (name, reserved) in DEVICE_NAME_TABLE {
+			assert_eq!(is_device_name(name), *reserved, "{name:?}");
+		}
+	}
+
+	/// Test paths write a backslash as `~` so no escape sequence has to survive an editor.
+	#[cfg(windows)]
+	fn bs(text: &str) -> PathBuf {
+		PathBuf::from(text.replace('~', "\u{5c}"))
+	}
+
+	#[cfg(windows)]
+	fn refused(text: &str, usage: PathUse) -> Option<PathRefusal> {
+		check(&bs(text), usage).err()
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn the_windows_corpus_is_refused_for_reading_and_creating() {
+		let corpus = [
+			"~??~C:~x",
+			"~~??~C:~x",
+			"~??~UNC~h~s~x",
+			"~~?~UNC~h~s~x",
+			"//?/UNC/h/s/x",
+			"~/?~UNC~h~s",
+			"~~?~GLOBALROOT~Device~Mup~h~s~x",
+			"~~.~C:~x",
+			"~~.~pipe~x",
+			"~~h~s~x",
+			"NUL",
+			"C:~dir~a?b.pnach",
+			"C:~di*r~a.pnach",
+			"C:~dir~existing.txt:s",
+			"~??",
+			"~?",
+			"~~?~C:",
+			"~~?~C:~",
+			"~~?~C:~a~..~b",
+			"~~?~C:~.~x",
+			"C:~dir~CON",
+			"C:~dir~nul.txt",
+			"C:~di:r~x",
+		];
+		for text in corpus {
+			for usage in [PathUse::Read, PathUse::Create] {
+				assert!(refused(text, usage).is_some(), "{text} must be refused");
+			}
+		}
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn each_extra_rule_gives_its_own_refusal() {
+		assert_eq!(
+			refused("~~?~C:", PathUse::Read),
+			Some(PathRefusal::BadShape)
+		);
+		assert_eq!(
+			refused("~~?~C:~", PathUse::Read),
+			Some(PathRefusal::BadShape)
+		);
+		assert_eq!(
+			refused("~~?~C:~a~..~b", PathUse::Read),
+			Some(PathRefusal::BadShape)
+		);
+		assert_eq!(
+			refused("~~?~C:~.~x", PathUse::Read),
+			Some(PathRefusal::BadShape)
+		);
+		assert_eq!(
+			refused("C:~dir~CON", PathUse::Read),
+			Some(PathRefusal::DeviceName)
+		);
+		assert_eq!(
+			refused("C:~dir~nul.txt", PathUse::Read),
+			Some(PathRefusal::DeviceName)
+		);
+		assert_eq!(
+			refused("C:~di:r~x", PathUse::Read),
+			Some(PathRefusal::StreamName)
+		);
+		assert_eq!(
+			refused("~??~C:~x", PathUse::Read),
+			Some(PathRefusal::NtNamespace)
+		);
+		assert_eq!(
+			refused("~~h~s~x", PathUse::Read),
+			Some(PathRefusal::NotLocalDisk)
+		);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn the_raw_nt_check_runs_before_resolution() {
+		// After `absolute` the NT form hides as an ordinary path, the proof that the raw check
+		// cannot be moved after the resolution.
+		let hidden = std::path::absolute(bs("~??~C:~a")).expect("absolute");
+		assert!(
+			hidden.to_string_lossy().contains("??"),
+			"absolute keeps the NT form as ordinary components"
+		);
+		assert_eq!(
+			refused("~??~C:~a", PathUse::Read),
+			Some(PathRefusal::NtNamespace)
+		);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn local_drive_paths_pass_the_screen() {
+		for text in [
+			"C:~games~x.iso",
+			"~~?~C:~games~x.iso",
+			"//?/C:/x",
+			"Z:~a~b.pnach",
+			"C:~dir~console.txt",
+		] {
+			let ok = check(&bs(text), PathUse::Read);
+			assert!(ok.is_ok(), "{text} must pass: {ok:?}");
+			assert!(ok.expect("ok").is_absolute());
+		}
+		assert!(check(Path::new("relative.pnach"), PathUse::Read).is_ok());
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn a_verbatim_path_to_create_refuses_a_trailing_dot_or_space() {
+		for text in ["~~?~C:~x~name.pnach.", "~~?~C:~x~name.pnach "] {
+			assert_eq!(
+				refused(text, PathUse::Create),
+				Some(PathRefusal::TrailingDotOrSpace),
+				"{text}"
+			);
+		}
+		assert!(check(&bs("~~?~C:~x~name.pnach"), PathUse::Create).is_ok());
+		assert!(check(&bs("~~?~C:~x~name.pnach."), PathUse::Read).is_ok());
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn a_verbatim_path_may_hold_a_device_looking_name() {
+		// Verbatim paths bypass the device lookup, so only the non-verbatim form is refused.
+		assert!(check(&bs("~~?~C:~dir~CON"), PathUse::Read).is_ok());
+	}
+
+	#[test]
+	fn the_core_error_carries_the_caller_code_and_no_path() {
+		let e = screen(Path::new("x"), PathUse::Read, ErrorCode::PATCH_REJECTED);
+		assert!(e.is_ok());
+		#[cfg(windows)]
+		{
+			use crate::HasErrorCode;
+			let e = screen(
+				&bs("~~h~s~secret"),
+				PathUse::Create,
+				ErrorCode::PATCH_EXPORT_EXISTS,
+			)
+			.expect_err("refused");
+			assert_eq!(e.code(), Some("RF-PATCH-005"));
+			assert!(!e.to_string().contains("secret"));
+		}
+	}
+}

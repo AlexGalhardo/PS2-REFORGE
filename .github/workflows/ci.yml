@@ -76,4 +76,5 @@ jobs:
           globs: |
             **/*.md
             !target
-            !node_modules
+            !**/node_modules
+            !site/dist

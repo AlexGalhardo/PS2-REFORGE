@@ -76,6 +76,7 @@ Owner roles follow the senior profiles of the agent workflow. Sizes: S up to one
 | [EPIC-019](019-mcp-server.md) | MCP server | 6 | phase 6 | P3 | L | Rust systems | 005, 007, 006; `rmcp` and `tokio` approved (D-038, 2026-11-28); 011 for `library_add` (`reforge_core::user_path::screen`) | `reforge-mcp` (new), narrow edits to core and cli | TODO (detailed plan reviewed and finalized by specialist-security 2026-11-28, `TASK-350` to `TASK-365`; not scheduled before the GUI, D-038) | not assigned |
 | [EPIC-020](020-gh3-extension.md) | Guitar Hero III extension | 7 | phase 7 | P3 | L | Runtime, UI | 015, 012, 008 | extension | TODO (not scheduled) | not assigned |
 | [EPIC-021](021-in-game-menu.md) | In-game menu (F1 overlay) | 2 and 5 | after M2 | P2 | L | Rust systems (launcher half), runtime and C++ (runtime half) | 009, 004, 005, 007; runtime half 016 (B-1); linked 013, 018, 008 | core, engine (request, fake engine), cli tests; fork repository (runtime half) | TODO (launcher half startable after the SDD-000 additions; runtime half BLOCKED on B-1) | v0.5.0 (launcher half, planned); runtime half not assigned |
+| [EPIC-022](022-website.md) | Project website (landing page and documentation) | cross-cutting | none | P2 | M | Documentation | none | none (`site/`, workflows) | TODO (first tasks delivered on `epic/022-website`, not integrated) | v0.5.0 (planned) |
 
 EPIC-005 and EPIC-007 are delivered in two parts each (section 6) and keep one epic number, one branch name per delivery, and one status that becomes DONE when the second part is integrated.
 
@@ -106,6 +107,7 @@ Task identifiers are globally unique and never reused.
 | 021 | `TASK-370` to `TASK-389` | 20 (all) | `370` to `384` launcher half; `385` to `389` runtime half, BLOCKED on B-1 |
 | 013 | `TASK-250` to `TASK-269` | 20 (all) | `250` to `260`, `262`, `264`, `265`, `267`, `268`, `269` (CLI commands) startable; `261` waits for EPIC-021; `263`, `266` wait for the gamepad crate decision (Q-1); the real-hardware checklist has no task id |
 | 018 | `TASK-330` to `TASK-349` | 19 (`330` to `348`); `349` reserved | `330` to `343`, `345` and `348` startable; `344` waits for EPIC-021; `346` and `347` are manual sessions on Windows 11 |
+| 022 | `TASK-390` to `TASK-409` | 12 (`390` to `401`) | `390` to `400` startable and delivered on the branch; `401` waits for the owner's logo |
 
 ## 6. Dependencies, critical path and parallelism
 

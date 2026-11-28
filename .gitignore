@@ -19,3 +19,8 @@
 
 # Owner logo prompts (not published)
 /prompts-create-project-logo.md
+
+# Website build output
+/site/node_modules/
+/site/dist/
+/site/.astro/

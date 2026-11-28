@@ -2,6 +2,7 @@
 //!
 //! Renderers write to injected `Write` values; they never touch the process streams.
 
+pub mod events;
 pub mod json;
 
 /// Schema version of every JSON document and event this binary writes (SDD-000 section 10).

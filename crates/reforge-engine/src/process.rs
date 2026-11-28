@@ -206,6 +206,231 @@ pub struct ProcessOutcome {
 	pub duration: Duration,
 }
 
+/// Prefix of an overlay line on standard output (EPIC-021, D-3).
+pub const OVERLAY_PREFIX: &str = "@@reforge-overlay";
+/// Longest prefixed line that is parsed; a longer one is counted and dropped.
+pub const OVERLAY_MAX_LINE_BYTES: usize = 4096;
+/// Prefixed lines parsed per second; the rest of that second is counted and dropped.
+pub const OVERLAY_MAX_LINES_PER_SECOND: u32 = 1000;
+/// Bytes of prefixed lines parsed per run; after that none is parsed for the rest of the run.
+pub const OVERLAY_MAX_PARSED_BYTES: u64 = 1_048_576;
+/// Rejected prefixed lines written to the run log per run.
+pub const OVERLAY_MAX_LOGGED_REJECTIONS: u32 = 20;
+/// Longest log line written for a rejected prefixed line, label included.
+pub const OVERLAY_LOG_LINE_BYTES: usize = 256;
+/// A run of this many hexadecimal characters is replaced in a rejected line that is logged: the
+/// per-run token is 32 of them.
+const REDACT_HEX_RUN: usize = 32;
+const REJECTED_LABEL: &str = "[overlay rejected] ";
+
+/// Receiver of the prefixed lines the tap lets through to be parsed.
+pub trait OverlayHook {
+	/// Parses and applies one prefixed standard-output line; true when it was accepted. An
+	/// accepted line is written nowhere; a rejected one is logged by the tap, redacted.
+	fn accept(&mut self, line: &str) -> bool;
+
+	/// Called about every 50 ms while the output is quiet.
+	fn idle(&mut self) {}
+
+	/// The per-run secret: every occurrence of it in any output line is replaced by
+	/// `<redacted>` before the line reaches the log file or the line callback.
+	fn secret(&self) -> Option<&str> {
+		None
+	}
+
+	/// Called once when the output has ended, with the counters of the run.
+	fn finished(&mut self, stats: &TapStats) {
+		let _ = stats;
+	}
+}
+
+/// An [`OverlayHook`] that hands everything to an [`EngineEventSink`]: how the engine and the
+/// in-process fakes of the tests reach the core.
+pub struct SinkOverlay<'a>(pub &'a dyn crate::events::EngineEventSink);
+
+impl OverlayHook for SinkOverlay<'_> {
+	fn accept(&mut self, line: &str) -> bool {
+		self.0.overlay_line(line)
+	}
+
+	fn idle(&mut self) {
+		self.0.overlay_idle();
+	}
+
+	fn secret(&self) -> Option<&str> {
+		self.0.overlay_secret()
+	}
+
+	fn finished(&mut self, stats: &TapStats) {
+		self.0.overlay_finished(stats);
+	}
+}
+
+/// Counters of the overlay tap for one run.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TapStats {
+	/// Standard-output lines that started with the prefix.
+	pub prefixed_lines: u64,
+	/// Bytes of those lines (a newline counted for each).
+	pub prefixed_bytes: u64,
+	/// Lines handed to the parser.
+	pub parsed_lines: u64,
+	/// Bytes of the lines handed to the parser.
+	pub parsed_bytes: u64,
+	/// Parsed lines the hook accepted.
+	pub accepted: u64,
+	/// Prefixed lines not accepted, for any reason.
+	pub rejected: u64,
+	/// Lines over [`OVERLAY_MAX_LINE_BYTES`], not parsed.
+	pub oversized: u64,
+	/// Lines over the per-second rate, not parsed.
+	pub over_rate: u64,
+	/// Lines after the byte cap was reached, not parsed.
+	pub over_byte_cap: u64,
+	/// Rejected lines written to the run log.
+	pub logged_rejections: u32,
+	/// The byte cap was reached.
+	pub byte_cap_hit: bool,
+}
+
+/// What the tap did with a line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TapOutcome {
+	/// Not an overlay line: it follows the normal log and sink path.
+	NotOverlay,
+	/// An overlay line: it must reach neither the log sink nor the log file, except for the
+	/// redacted text in `log`, which is a rejected line within the logging cap.
+	Consumed {
+		/// The line to write to the run log, already redacted and cut.
+		log: Option<String>,
+	},
+}
+
+/// The stdout-only tap in front of the log budget (EPIC-021, D-16). It keeps counters and
+/// nothing else per line, so its memory does not grow with the output.
+#[derive(Debug)]
+pub struct OverlayTap {
+	stats: TapStats,
+	window_start: Option<Instant>,
+	window_lines: u32,
+}
+
+impl Default for OverlayTap {
+	fn default() -> Self {
+		Self::new()
+	}
+}
+
+impl OverlayTap {
+	/// A tap with zero counters.
+	#[must_use]
+	pub fn new() -> Self {
+		Self {
+			stats: TapStats::default(),
+			window_start: None,
+			window_lines: 0,
+		}
+	}
+
+	/// The counters so far.
+	#[must_use]
+	pub fn stats(&self) -> &TapStats {
+		&self.stats
+	}
+
+	/// Routes one output line at time `now`. Only a standard-output line that starts with
+	/// [`OVERLAY_PREFIX`] is an overlay line; the hook sees it when no cap stops it first.
+	pub fn route(
+		&mut self,
+		stream: LogStream,
+		line: &str,
+		now: Instant,
+		hook: &mut dyn OverlayHook,
+	) -> TapOutcome {
+		if stream != LogStream::Stdout || !line.starts_with(OVERLAY_PREFIX) {
+			return TapOutcome::NotOverlay;
+		}
+		let bytes = u64::try_from(line.len())
+			.unwrap_or(u64::MAX)
+			.saturating_add(1);
+		self.stats.prefixed_lines += 1;
+		self.stats.prefixed_bytes = self.stats.prefixed_bytes.saturating_add(bytes);
+		if line.len() > OVERLAY_MAX_LINE_BYTES {
+			self.stats.oversized += 1;
+			return self.rejected(line);
+		}
+		if self.stats.byte_cap_hit
+			|| self.stats.parsed_bytes.saturating_add(bytes) > OVERLAY_MAX_PARSED_BYTES
+		{
+			self.stats.byte_cap_hit = true;
+			self.stats.over_byte_cap += 1;
+			return self.rejected(line);
+		}
+		if self
+			.window_start
+			.is_none_or(|start| now.saturating_duration_since(start) >= Duration::from_secs(1))
+		{
+			self.window_start = Some(now);
+			self.window_lines = 0;
+		}
+		if self.window_lines >= OVERLAY_MAX_LINES_PER_SECOND {
+			self.stats.over_rate += 1;
+			return self.rejected(line);
+		}
+		self.window_lines += 1;
+		self.stats.parsed_lines += 1;
+		self.stats.parsed_bytes += bytes;
+		if hook.accept(line) {
+			self.stats.accepted += 1;
+			TapOutcome::Consumed { log: None }
+		} else {
+			self.rejected(line)
+		}
+	}
+
+	fn rejected(&mut self, line: &str) -> TapOutcome {
+		self.stats.rejected += 1;
+		let log = (self.stats.logged_rejections < OVERLAY_MAX_LOGGED_REJECTIONS).then(|| {
+			self.stats.logged_rejections += 1;
+			redacted_log_line(line)
+		});
+		TapOutcome::Consumed { log }
+	}
+}
+
+/// The log text of a rejected line: every run of 32 or more hexadecimal characters replaced
+/// first (so that a token cut by the length limit cannot leave a readable part), then the whole
+/// line cut to [`OVERLAY_LOG_LINE_BYTES`], label included.
+fn redacted_log_line(line: &str) -> String {
+	let mut out = String::from(REJECTED_LABEL);
+	let mut run = String::new();
+	let flush = |run: &mut String, out: &mut String| {
+		if run.len() >= REDACT_HEX_RUN {
+			out.push_str("<redacted>");
+		} else {
+			out.push_str(run);
+		}
+		run.clear();
+	};
+	for c in line.chars() {
+		if c.is_ascii_hexdigit() {
+			run.push(c);
+		} else {
+			flush(&mut run, &mut out);
+			out.push(c);
+		}
+	}
+	flush(&mut run, &mut out);
+	if out.len() > OVERLAY_LOG_LINE_BYTES {
+		let mut end = OVERLAY_LOG_LINE_BYTES;
+		while !out.is_char_boundary(end) {
+			end -= 1;
+		}
+		out.truncate(end);
+	}
+	out
+}
+
 struct LogWriter {
 	out: Option<BufWriter<File>>,
 	budget: u64,
@@ -250,6 +475,22 @@ impl LogWriter {
 			writeln!(out, "{line}").map_err(|e| SuperviseError::Io(format!("log write: {e}")))?;
 		}
 		Ok(false)
+	}
+
+	/// Records a line only when it fits in what is left of the budget; unlike [`Self::line`] it
+	/// writes no truncation marker and never ends the run. For the tap's rejected-line notes.
+	fn line_if_room(&mut self, line: &str) {
+		let need = u64::try_from(line.len())
+			.unwrap_or(u64::MAX)
+			.saturating_add(1);
+		if self.written.saturating_add(need) > self.budget {
+			return;
+		}
+		if let Some(out) = self.out.as_mut()
+			&& writeln!(out, "{line}").is_ok()
+		{
+			self.written += need;
+		}
 	}
 
 	fn finish(&mut self) -> Result<(), SuperviseError> {
@@ -572,6 +813,52 @@ pub fn supervise(
 	on_spawn: &mut dyn FnMut(u32),
 	on_line: &mut dyn FnMut(LogStream, &str),
 ) -> Result<ProcessOutcome, SuperviseError> {
+	supervise_with_overlay(spec, sup, on_spawn, on_line, None)
+}
+
+/// [`supervise`] with the overlay tap in front of the log budget: a standard-output line that
+/// starts with [`OVERLAY_PREFIX`] goes to `overlay` and never to `on_line` or the log (except
+/// the redacted note of a rejected one), whatever state the log budget is in. The stream is
+/// always drained and the run is never ended by the tap. `overlay.finished` runs once, on every
+/// way out.
+///
+/// # Errors
+///
+/// As [`supervise`].
+pub fn supervise_with_overlay(
+	spec: &ProcessSpec,
+	sup: &Supervision<'_>,
+	on_spawn: &mut dyn FnMut(u32),
+	on_line: &mut dyn FnMut(LogStream, &str),
+	mut overlay: Option<&mut (dyn OverlayHook + '_)>,
+) -> Result<ProcessOutcome, SuperviseError> {
+	let mut tap = OverlayTap::new();
+	let result = supervise_loop(
+		spec,
+		sup,
+		on_spawn,
+		on_line,
+		&mut tap,
+		overlay.as_deref_mut(),
+	);
+	if let Some(hook) = overlay {
+		hook.finished(tap.stats());
+	}
+	result
+}
+
+#[expect(
+	clippy::too_many_lines,
+	reason = "one loop that owns the whole life of the child: poll, route, terminate, reap"
+)]
+fn supervise_loop(
+	spec: &ProcessSpec,
+	sup: &Supervision<'_>,
+	on_spawn: &mut dyn FnMut(u32),
+	on_line: &mut dyn FnMut(LogStream, &str),
+	tap: &mut OverlayTap,
+	mut hook: Option<&mut (dyn OverlayHook + '_)>,
+) -> Result<ProcessOutcome, SuperviseError> {
 	fs::create_dir_all(&spec.scratch)
 		.map_err(|e| SuperviseError::Io(format!("scratch directory: {e}")))?;
 	let mut log = LogWriter::open(sup.log_path, sup.limits.log_bytes)?;
@@ -621,20 +908,45 @@ pub fn supervise(
 			continue;
 		}
 		match rx.recv_timeout(POLL) {
-			Ok((_, _)) if suppress => {}
-			Ok((stream, line)) => match log.line(&line) {
-				Ok(false) => on_line(stream, &line),
-				Ok(true) if sup.overflow == LogOverflow::Truncate => suppress = true,
-				Ok(true) => {
-					failure = Some(SuperviseError::LogBudget(sup.limits.log_bytes));
-					break;
+			Ok((_, _)) if suppress && hook.is_none() => {}
+			Ok((stream, line)) => {
+				if let Some(hook) = hook.as_deref_mut()
+					&& let TapOutcome::Consumed { log: note } =
+						tap.route(stream, &line, Instant::now(), hook)
+				{
+					if let Some(note) = note
+						&& !suppress
+					{
+						log.line_if_room(&note);
+					}
+					continue;
 				}
-				Err(e) => {
-					failure = Some(e);
-					break;
+				if suppress {
+					continue;
 				}
-			},
-			Err(mpsc::RecvTimeoutError::Timeout) => {}
+				// The secret may only be in a line the tap did not take (a guest echoing it).
+				let line = match hook.as_deref().and_then(|h| h.secret()) {
+					Some(secret) if line.contains(secret) => line.replace(secret, "<redacted>"),
+					_ => line,
+				};
+				match log.line(&line) {
+					Ok(false) => on_line(stream, &line),
+					Ok(true) if sup.overflow == LogOverflow::Truncate => suppress = true,
+					Ok(true) => {
+						failure = Some(SuperviseError::LogBudget(sup.limits.log_bytes));
+						break;
+					}
+					Err(e) => {
+						failure = Some(e);
+						break;
+					}
+				}
+			}
+			Err(mpsc::RecvTimeoutError::Timeout) => {
+				if let Some(hook) = hook.as_deref_mut() {
+					hook.idle();
+				}
+			}
 			Err(mpsc::RecvTimeoutError::Disconnected) => drained = true,
 		}
 	}

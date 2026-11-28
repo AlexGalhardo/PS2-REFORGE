@@ -152,6 +152,31 @@ pub enum EngineEvent {
 pub trait EngineEventSink: Send + Sync {
 	/// Receives one event.
 	fn emit(&self, event: EngineEvent);
+
+	/// Offers one prefixed standard-output line of a run to the overlay channel, after the
+	/// tap's caps (EPIC-021, D-16). Returns true when the line was accepted; a rejected line is
+	/// logged by the tap in a redacted form. The default accepts nothing.
+	fn overlay_line(&self, line: &str) -> bool {
+		let _ = line;
+		false
+	}
+
+	/// Called about every 50 ms while a run's output is quiet, so that pending overlay changes
+	/// can be flushed without waiting for the next line. The default does nothing.
+	fn overlay_idle(&self) {}
+
+	/// The per-run secret of the overlay channel, when the sink knows it. Every occurrence of it
+	/// in the output of the run is replaced by `<redacted>` before the line reaches the log or
+	/// the sink, so that the secret never lands in a file or a job log. The default has none.
+	fn overlay_secret(&self) -> Option<&str> {
+		None
+	}
+
+	/// Called once when the run's output has ended, with the tap's counters. The default
+	/// ignores it.
+	fn overlay_finished(&self, stats: &crate::process::TapStats) {
+		let _ = stats;
+	}
 }
 
 #[cfg(test)]

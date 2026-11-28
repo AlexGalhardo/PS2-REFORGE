@@ -4,12 +4,13 @@
 
 use std::fs;
 use std::path::PathBuf;
+use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 
 use reforge_engine::test_support::{CollectingSink, FakeEngineRoot};
 use reforge_engine::{
-	ALLOWED_ENV, EngineError, EngineEvent, LogStream, NativeRecompEngine, RunCtx, RunRequest,
-	SETTINGS_SNAPSHOT_FILE,
+	ALLOWED_ENV, EngineError, EngineEvent, EngineEventSink, LogStream, NativeRecompEngine, RunCtx,
+	RunRequest, SETTINGS_SNAPSHOT_FILE,
 };
 
 const FAKE: &str = env!("CARGO_BIN_EXE_reforge-fake-engine");
@@ -66,8 +67,26 @@ fn write_snapshot(rig: &Rig) -> PathBuf {
 	path
 }
 
-fn run(rig: &Rig, req: &RunRequest) -> (Result<(), EngineError>, Vec<EngineEvent>) {
-	let sink = CollectingSink::new();
+/// Collects the events and accepts every overlay line it is offered, keeping them.
+#[derive(Default)]
+struct Recording {
+	inner: CollectingSink,
+	overlay: Mutex<Vec<String>>,
+}
+
+impl EngineEventSink for Recording {
+	fn emit(&self, event: EngineEvent) {
+		self.inner.emit(event);
+	}
+
+	fn overlay_line(&self, line: &str) -> bool {
+		self.overlay.lock().unwrap().push(line.to_owned());
+		true
+	}
+}
+
+fn run_recording(rig: &Rig, req: &RunRequest) -> (Result<(), EngineError>, Recording) {
+	let sink = Recording::default();
 	let cancel = AtomicBool::new(false);
 	let mut ctx = RunCtx {
 		sink: &sink,
@@ -75,7 +94,12 @@ fn run(rig: &Rig, req: &RunRequest) -> (Result<(), EngineError>, Vec<EngineEvent
 		offline: true,
 	};
 	let result = rig.engine.run(req, &rig.root.dirs, &mut ctx).map(|_| ());
-	(result, sink.events())
+	(result, sink)
+}
+
+fn run(rig: &Rig, req: &RunRequest) -> (Result<(), EngineError>, Vec<EngineEvent>) {
+	let (result, sink) = run_recording(rig, req);
+	(result, sink.inner.events())
 }
 
 fn logged(events: &[EngineEvent]) -> Vec<(LogStream, String)> {
@@ -93,21 +117,23 @@ fn the_fake_reads_the_snapshot_and_prints_events_with_its_token() {
 	let rig = rig("overlay-ok");
 	let mut req = rig.root.run_request();
 	req.settings_snapshot = Some(write_snapshot(&rig));
-	let (result, events) = run(&rig, &req);
+	let (result, sink) = run_recording(&rig, &req);
 	result.unwrap();
-	let lines = logged(&events);
+	let lines = logged(&sink.inner.events());
 	assert!(
 		lines
 			.iter()
 			.any(|(s, l)| *s == LogStream::Stdout && l == "snapshot values: 2"),
 		"{lines:?}"
 	);
-	let prefixed: Vec<&String> = lines
-		.iter()
-		.filter(|(s, l)| *s == LogStream::Stdout && l.starts_with("@@reforge-overlay "))
-		.map(|(_, l)| l)
-		.collect();
-	assert_eq!(prefixed.len(), 4, "{lines:?}");
+	assert!(
+		lines
+			.iter()
+			.all(|(_, l)| !l.starts_with("@@reforge-overlay")),
+		"a prefixed line reached the log sink: {lines:?}"
+	);
+	let prefixed = sink.overlay.lock().unwrap().clone();
+	assert_eq!(prefixed.len(), 4, "{prefixed:?}");
 	for line in &prefixed {
 		let json: serde_json::Value =
 			serde_json::from_str(line.strip_prefix("@@reforge-overlay ").unwrap()).unwrap();

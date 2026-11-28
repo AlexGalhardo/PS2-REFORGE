@@ -150,6 +150,9 @@ fn fake_setup(args: &[String]) -> ExitCode {
 	ExitCode::SUCCESS
 }
 
+#[path = "overlay_script.rs"]
+mod overlay_script;
+
 /// Reads the settings snapshot named by `REFORGE_SETTINGS_SNAPSHOT` and returns its token and
 /// the number of values it holds.
 fn read_snapshot() -> Option<(String, usize)> {
@@ -160,26 +163,28 @@ fn read_snapshot() -> Option<(String, usize)> {
 	Some((token, values))
 }
 
-/// What a well-behaved runtime with the in-game menu does: reads the snapshot, then reports
-/// the menu opening, its capabilities, one changed setting and the closing on standard output.
-fn overlay_ok(card: &str) -> ExitCode {
-	let Some((token, values)) = read_snapshot() else {
-		eprintln!("no readable settings snapshot");
-		return ExitCode::from(6);
-	};
-	println!("game running");
-	println!("snapshot values: {values}");
-	let events = [
-		serde_json::json!({"token": token, "event": "overlay.capabilities",
-			"unsupported": {"video.msaa": ["8"], "video.fxaa": true}, "live": ["video.fps_limit"]}),
-		serde_json::json!({"token": token, "event": "overlay.opened"}),
-		serde_json::json!({"token": token, "event": "overlay.setting_changed",
-			"key": "video.fps_limit", "value": 60, "scope": "game"}),
-		serde_json::json!({"token": token, "event": "overlay.closed", "paused_ms": 1200}),
-	];
-	for event in events {
-		println!("@@reforge-overlay {event}");
+/// Writes the lines of an overlay script to the right streams and then the memory card.
+fn play(lines: impl IntoIterator<Item = overlay_script::Emit>, card: &str) -> ExitCode {
+	let (stdout, stderr) = (std::io::stdout(), std::io::stderr());
+	let (mut stdout, mut stderr) = (stdout.lock(), stderr.lock());
+	for line in lines {
+		let target: &mut dyn std::io::Write = if line.stderr {
+			&mut stderr
+		} else {
+			&mut stdout
+		};
+		if target.write_all(&line.bytes).is_err()
+			|| target
+				.write_all(
+					b"
+",
+				)
+				.is_err()
+		{
+			return ExitCode::from(7);
+		}
 	}
+	let _ = stdout.flush();
 	if !card.is_empty()
 		&& std::fs::write(
 			card,
@@ -191,6 +196,33 @@ fn overlay_ok(card: &str) -> ExitCode {
 		return ExitCode::from(8);
 	}
 	ExitCode::SUCCESS
+}
+
+/// The overlay modes: what a runtime with the in-game menu prints, well behaved or not.
+fn overlay_mode(mode: &str, card: &str, extra: Option<String>) -> ExitCode {
+	let Some((token, values)) = read_snapshot() else {
+		eprintln!("no readable settings snapshot");
+		return ExitCode::from(6);
+	};
+	match mode {
+		"overlay-ok" => {
+			println!("snapshot values: {values}");
+			play(overlay_script::ok(&token), card)
+		}
+		"overlay-hostile" => play(overlay_script::hostile(&token), card),
+		"overlay-fill" => {
+			let plain = extra.and_then(|n| n.parse().ok()).unwrap_or(2000);
+			play(overlay_script::fill_then_event(&token, plain), card)
+		}
+		"overlay-flood" => play(overlay_script::flood_burst(&token), card),
+		"overlay-flood-distinct" => play(overlay_script::flood_distinct(&token), card),
+		"overlay-flood-long" => play(
+			(0..overlay_script::LONG_FLOOD_LINES)
+				.map(|i| overlay_script::long_flood_line(&token, i)),
+			card,
+		),
+		_ => ExitCode::from(2),
+	}
 }
 
 #[expect(clippy::too_many_lines, reason = "one match arm per fake mode")]
@@ -357,7 +389,15 @@ fn main() -> ExitCode {
 			}
 			ExitCode::SUCCESS
 		}
-		"overlay-ok" => overlay_ok(&args.next().unwrap_or_default()),
+		"overlay-ok"
+		| "overlay-hostile"
+		| "overlay-fill"
+		| "overlay-flood"
+		| "overlay-flood-distinct"
+		| "overlay-flood-long" => {
+			let card = args.next().unwrap_or_default();
+			overlay_mode(&mode, &card, args.next())
+		}
 		"exit-code" => {
 			let code: u8 = args.next().and_then(|a| a.parse().ok()).unwrap_or(1);
 			println!("exiting");

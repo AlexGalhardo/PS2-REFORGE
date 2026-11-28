@@ -15,7 +15,10 @@ use crate::manifest::{BuildEnd, MANIFEST_FILE, finalize_outputs, write_manifest}
 use crate::pin::{EnginePin, PinSet};
 use crate::prepare::{ArtifactSource, CurlSource, Extractor, SystemTarExtractor};
 use crate::prepared::{compute_status, read_record, verify_tree};
-use crate::process::{LogOverflow, ProcessOutcome, SuperviseError, Supervision, supervise};
+use crate::process::{
+	LogOverflow, OverlayHook, ProcessOutcome, SinkOverlay, SuperviseError, Supervision, supervise,
+	supervise_with_overlay,
+};
 use crate::stages::BuildTracker;
 use crate::types::{
 	BuildOutcome, BuildRequest, EngineDirs, EngineState, EngineStatus, PrepareRequest,
@@ -522,7 +525,9 @@ impl NativeRecompEngine {
 		};
 		let sink = ctx.sink;
 		let started = Instant::now();
-		let result = supervise(
+		// The overlay tap only exists for a run that was given a settings snapshot.
+		let mut overlay = req.settings_snapshot.is_some().then_some(SinkOverlay(sink));
+		let result = supervise_with_overlay(
 			&spec,
 			&sup,
 			&mut |pid| sink.emit(EngineEvent::RunStarted { pid }),
@@ -532,6 +537,7 @@ impl NativeRecompEngine {
 					line: line.to_owned(),
 				});
 			},
+			overlay.as_mut().map(|o| o as &mut dyn OverlayHook),
 		);
 		let _ = fs::remove_dir_all(&scratch);
 		let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);

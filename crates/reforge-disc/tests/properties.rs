@@ -5,7 +5,7 @@ mod suite {
 	use std::sync::atomic::AtomicBool;
 
 	use proptest::prelude::*;
-	use reforge_disc::test_support::IsoBuilder;
+	use reforge_disc::test_support::{ChdWriter, IsoBuilder};
 	use reforge_disc::{DiscImage, DiscLimits, GameId, parse_system_cnf};
 
 	const CASES: u32 = 256;
@@ -97,6 +97,45 @@ mod suite {
 			}
 			img.truncate(img.len().saturating_sub(cut));
 			exercise(&img);
+		}
+
+		#[test]
+		fn mutated_chd_headers_and_maps_never_panic_or_balloon(
+			edits in prop::collection::vec(
+				(prop_oneof![0usize..124, 32usize..48, 124usize..144],
+					prop_oneof![any::<u8>(), Just(0xff), Just(0xf0)]),
+				1..12,
+			),
+			wide in (
+				prop::sample::select(vec![8usize, 32, 40, 56, 60, 124]),
+				prop_oneof![
+					Just([0xffu8; 8]),
+					Just([0, 0, 0, 0, 0xff, 0xff, 0xff, 0xf0]),
+					any::<[u8; 8]>()
+				],
+			),
+			zlib_map in any::<bool>(),
+			cut in 0usize..300,
+		) {
+			let mut chd = ChdWriter::new(IsoBuilder::new().build()).build();
+			if zlib_map {
+				chd[16..20].copy_from_slice(b"zlib");
+			}
+			for (at, value) in edits {
+				if let Some(b) = chd.get_mut(at) {
+					*b = value;
+				}
+			}
+			let (at, bytes) = wide;
+			if let Some(field) = chd.get_mut(at..at + 8) {
+				field.copy_from_slice(&bytes);
+			}
+			chd.truncate(chd.len().saturating_sub(cut));
+			let started = std::time::Instant::now();
+			exercise(&chd);
+			// A map length or hunk count trusted from the file would allocate gigabytes
+			// and take far longer than this on every case.
+			prop_assert!(started.elapsed() < std::time::Duration::from_secs(5));
 		}
 
 		#[test]

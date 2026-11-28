@@ -13,6 +13,7 @@ mod records;
 mod recovery;
 mod scheduler;
 mod schema;
+mod settings;
 mod state;
 mod table;
 mod time;
@@ -37,6 +38,7 @@ pub use reforge_disc::{GameId, GameIdError, SystemCnf, SystemCnfError};
 pub use reforge_engine as engine;
 pub use scheduler::{JobCtx, JobHandle, JobResult, Scheduler};
 pub use schema::{Extra, Migration, SchemaPolicy, read_version, read_versioned, write_versioned};
+pub use settings::{Platform, ResolvedValue, SettingsStore, Source};
 pub use state::{
 	GameEvent, GameState, JobKind, JobState, ParseStateError, derive_state, job_transition,
 	next_state,

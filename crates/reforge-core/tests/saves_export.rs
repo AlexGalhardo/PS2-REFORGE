@@ -23,7 +23,7 @@ mod links;
 #[allow(dead_code, reason = "shared with the other saves tests")]
 mod saves_rig;
 
-use saves_rig::{LockHolder, Rig, dir_names, pattern, sha256_hex};
+use saves_rig::{LockHolder, Rig, dir_names, pattern, relative_from_cwd, sha256_hex};
 
 fn outside(rig: &Rig) -> PathBuf {
 	let dir = rig.games.dir.path().join("out");
@@ -246,24 +246,12 @@ fn a_destination_outside_the_data_directory_works_also_as_a_relative_path() {
 	let rig = Rig::new();
 	rig.write("card.ps2", &pattern(10, 1));
 	let dest = outside(&rig).join("copy.ps2");
-	// Walk up from the working directory to the root, then down to the destination.
-	let cwd = std::env::current_dir().expect("cwd");
-	let ups = cwd.components().count();
-	let absolute_parts: Vec<_> = dest.components().collect();
-	let same_root = cwd.components().next() == absolute_parts.first().copied();
-	if !same_root {
+	let Some(relative) = relative_from_cwd(&dest) else {
 		eprintln!(
 			"skipped: the working directory and the temporary directory have different roots"
 		);
 		return;
-	}
-	let mut relative = PathBuf::new();
-	for _ in 1..ups {
-		relative.push("..");
-	}
-	for part in &absolute_parts[1..] {
-		relative.push(part.as_os_str());
-	}
+	};
 	rig.core()
 		.saves()
 		.export(&rig.id, "card.ps2", &relative, false)

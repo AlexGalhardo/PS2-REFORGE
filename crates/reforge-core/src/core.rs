@@ -55,7 +55,6 @@ pub(crate) struct Services {
 	/// How long a job waits for a lock another job or process holds.
 	pub(crate) lock_timeout: Duration,
 	/// The size rules for a memory card (D-7).
-	#[expect(dead_code, reason = "read by the card check of TASK-160")]
 	pub(crate) card_policy: crate::saves::CardPolicy,
 	#[cfg(feature = "test-support")]
 	pub(crate) chd_hook: Option<crate::build::ChdHook>,

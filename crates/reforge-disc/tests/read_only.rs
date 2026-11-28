@@ -76,7 +76,7 @@ mod suite {
 	fn valid_image_is_untouched_by_every_call() {
 		let ok = check("valid", &IsoBuilder::new().build());
 		assert_eq!(
-			ok, 6,
+			ok, 7,
 			"open, identify, list_dir, two read_file, sha256 and export succeed"
 		);
 	}

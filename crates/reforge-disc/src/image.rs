@@ -6,9 +6,12 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use crate::error::DiscError;
-use crate::iso9660::{Pvd, check_extent, read_dir, read_pvd, resolve};
+use crate::error::NotPs2Reason;
+use crate::identity::{BootExecutable, CD_MAX_SECTORS, Identity, Media, Region};
+use crate::iso9660::{Pvd, RawEntry, check_extent, read_dir, read_pvd, resolve};
 use crate::limits::DiscLimits;
 use crate::source::{Detected, IsoSource, SECTOR, SectorSource, detect_format};
+use crate::system_cnf::parse_system_cnf_capped;
 
 /// Container format of an image.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -157,13 +160,23 @@ impl DiscImage {
 	///
 	/// As [`DiscImage::list_dir`], plus `RF-DISC-007` for oversized files.
 	pub fn read_file(&self, path: &str, max_len: u64) -> Result<Vec<u8>, DiscError> {
-		let mut source = self.source.borrow_mut();
-		let entry = resolve(source.as_mut(), self.pvd.root, path, &self.limits)?
+		let entry = self
+			.find(path)?
 			.filter(|e| !e.is_dir)
 			.ok_or_else(not_found)?;
+		self.read_entry(&entry, max_len)
+	}
+
+	fn find(&self, path: &str) -> Result<Option<RawEntry>, DiscError> {
+		let mut source = self.source.borrow_mut();
+		resolve(source.as_mut(), self.pvd.root, path, &self.limits)
+	}
+
+	fn read_entry(&self, entry: &RawEntry, max_len: u64) -> Result<Vec<u8>, DiscError> {
 		if u64::from(entry.extent.len) > max_len.min(self.limits.max_read_file_bytes) {
 			return Err(DiscError::LimitExceeded("file exceeds the read limit"));
 		}
+		let mut source = self.source.borrow_mut();
 		check_extent(entry.extent, source.logical_sectors())?;
 		let len = usize::try_from(entry.extent.len)
 			.map_err(|_| DiscError::LimitExceeded("file exceeds the read limit"))?;
@@ -175,6 +188,48 @@ impl DiscImage {
 			out.extend_from_slice(sector.get(..take).unwrap_or_default());
 		}
 		Ok(out)
+	}
+
+	/// Derives the disc identity from `SYSTEM.CNF` and the boot executable. No hashing.
+	///
+	/// # Errors
+	///
+	/// `RF-DISC-003` when `SYSTEM.CNF` or the boot executable is missing or the disc is a
+	/// PS1 disc, `RF-DISC-006` when the boot name yields no valid serial, plus the
+	/// structural errors of [`DiscImage::list_dir`].
+	pub fn identify(&self) -> Result<Identity, DiscError> {
+		let cnf_entry = self
+			.find("SYSTEM.CNF")?
+			.filter(|e| !e.is_dir)
+			.ok_or(DiscError::NotPs2Disc(NotPs2Reason::SystemCnfMissing))?;
+		let cap = self.limits.max_system_cnf_bytes;
+		let bytes = self.read_entry(&cnf_entry, u64::from(cap))?;
+		let cnf = parse_system_cnf_capped(&bytes, usize::try_from(cap).unwrap_or(usize::MAX))?;
+		let boot = self
+			.find(&cnf.boot_file)?
+			.filter(|e| !e.is_dir)
+			.ok_or(DiscError::NotPs2Disc(NotPs2Reason::BootExecutableMissing))?;
+		check_extent(boot.extent, self.logical_sectors())?;
+		let prefix = cnf.boot_file.get(..4).unwrap_or_default();
+		Ok(Identity {
+			region: Region::from_prefix(prefix),
+			game_id: cnf.game_id,
+			serial_raw: cnf.boot_file.clone(),
+			disc_version: cnf.version,
+			video_mode: cnf.video_mode,
+			boot_executable: BootExecutable {
+				name: cnf.boot_file,
+				size_bytes: u64::from(boot.extent.len),
+			},
+			volume_id: self.pvd.volume_id.clone(),
+			media: if self.logical_sectors() > CD_MAX_SECTORS {
+				Media::Dvd
+			} else {
+				Media::Cd
+			},
+			image_format: self.format,
+			image_size_bytes: self.file_size,
+		})
 	}
 }
 
@@ -315,5 +370,82 @@ mod tests {
 		let d = DiscImage::open(&p, &DiscLimits::default()).unwrap();
 		let e = d.read_file("SLUS_216.72", u64::MAX).unwrap_err();
 		assert_eq!(e.code(), Some("RF-DISC-007"));
+	}
+
+	fn open_built(b: &IsoBuilder, name: &str) -> (tempfile::TempDir, DiscImage) {
+		let dir = tempfile::tempdir().unwrap();
+		let p = write(dir.path(), name, &b.build());
+		let d = DiscImage::open(&p, &DiscLimits::default()).unwrap();
+		(dir, d)
+	}
+
+	#[test]
+	fn identify_reads_serial_region_version_and_boot_size() {
+		let b = IsoBuilder::new()
+			.serial("SCES_500.01")
+			.version(Some("2.10"))
+			.video_mode(Some("PAL"))
+			.boot_bytes(vec![1; 5000])
+			.volume_id("EURO");
+		let (_dir, d) = open_built(&b, "x.iso");
+		let id = d.identify().unwrap();
+		assert_eq!(id.game_id.as_str(), "SCES-50001");
+		assert_eq!(id.serial_raw, "SCES_500.01");
+		assert_eq!(id.region, Region::Pal);
+		assert_eq!(id.disc_version.as_deref(), Some("2.10"));
+		assert_eq!(id.video_mode.as_deref(), Some("PAL"));
+		assert_eq!(id.boot_executable.name, "SCES_500.01");
+		assert_eq!(id.boot_executable.size_bytes, 5000);
+		assert_eq!(id.volume_id, "EURO");
+		assert_eq!(id.media, Media::Cd);
+		assert_eq!(id.image_format, ImageFormat::Iso);
+		assert_eq!(id.image_size_bytes, d.file_size());
+	}
+
+	#[test]
+	fn identify_ignores_the_file_name() {
+		let b = IsoBuilder::new();
+		let (_d1, a) = open_built(&b, "SLES_999.99.iso");
+		let (_d2, c) = open_built(&b, "whatever.bin");
+		assert_eq!(a.identify().unwrap(), c.identify().unwrap());
+	}
+
+	#[test]
+	fn identify_unknown_prefix_and_failures() {
+		let (_d, d) = open_built(&IsoBuilder::new().serial("ABCD_123.45"), "a.iso");
+		assert_eq!(d.identify().unwrap().region, Region::Unknown);
+
+		let (_d, d) = open_built(&IsoBuilder::new().without_boot_file(), "a.iso");
+		assert_eq!(d.identify().unwrap_err().code(), Some("RF-DISC-003"));
+
+		let (_d, d) = open_built(&IsoBuilder::new().serial("SYSTEM.EXE"), "a.iso");
+		assert_eq!(d.identify().unwrap_err().code(), Some("RF-DISC-006"));
+
+		let ps1 = IsoBuilder::new().system_cnf_bytes(b"BOOT = cdrom:SLUS_000.01;1".to_vec());
+		let (_d, d) = open_built(&ps1, "a.iso");
+		assert_eq!(d.identify().unwrap_err().code(), Some("RF-DISC-003"));
+	}
+
+	#[test]
+	fn identify_boot_extent_beyond_end_is_malformed() {
+		let b = IsoBuilder::new().corrupt(crate::test_support::Corruption::ExtentBeyondEnd);
+		let (_d, d) = open_built(&b, "a.iso");
+		assert_eq!(d.identify().unwrap_err().code(), Some("RF-DISC-004"));
+	}
+
+	#[test]
+	fn identify_without_system_cnf_is_not_ps2() {
+		let (_d, d) = open_built(&IsoBuilder::new().without_system_cnf(), "a.iso");
+		assert_eq!(d.identify().unwrap_err().code(), Some("RF-DISC-003"));
+	}
+
+	#[test]
+	fn identify_media_follows_sector_count() {
+		let b = IsoBuilder::new().sector_count(360_001);
+		let (_d, d) = open_built(&b, "big.iso");
+		assert_eq!(d.identify().unwrap().media, Media::Dvd);
+		let b = IsoBuilder::new().sector_count(360_000);
+		let (_d, d) = open_built(&b, "cd.iso");
+		assert_eq!(d.identify().unwrap().media, Media::Cd);
 	}
 }

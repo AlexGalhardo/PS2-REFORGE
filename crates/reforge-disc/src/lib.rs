@@ -2,6 +2,7 @@
 
 mod error;
 mod game_id;
+mod identity;
 mod image;
 mod iso9660;
 mod limits;
@@ -12,6 +13,7 @@ pub mod test_support;
 
 pub use error::{DiscError, NotPs2Reason};
 pub use game_id::{GameId, GameIdError};
+pub use identity::{BootExecutable, Identity, Media, Region};
 pub use image::{DirEntry, DiscImage, ImageFormat};
 pub use limits::DiscLimits;
 pub use system_cnf::{SystemCnf, SystemCnfError, parse_system_cnf};

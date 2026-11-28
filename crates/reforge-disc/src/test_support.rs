@@ -77,6 +77,7 @@ pub struct IsoBuilder {
 	video_mode: Option<String>,
 	boot_bytes: Vec<u8>,
 	include_boot: bool,
+	include_cnf: bool,
 	cnf_override: Option<Vec<u8>>,
 	volume_id: String,
 	sector_count: usize,
@@ -100,6 +101,7 @@ impl IsoBuilder {
 			video_mode: Some("NTSC".to_owned()),
 			boot_bytes: deterministic_bytes(0x5eed, 4096),
 			include_boot: true,
+			include_cnf: true,
 			cnf_override: None,
 			volume_id: "SYNTHETIC".to_owned(),
 			sector_count: 0,
@@ -140,6 +142,13 @@ impl IsoBuilder {
 	#[must_use]
 	pub fn without_boot_file(mut self) -> Self {
 		self.include_boot = false;
+		self
+	}
+
+	/// Leaves `SYSTEM.CNF` out of the image.
+	#[must_use]
+	pub fn without_system_cnf(mut self) -> Self {
+		self.include_cnf = false;
 		self
 	}
 
@@ -242,8 +251,10 @@ impl IsoBuilder {
 				_ => {}
 			}
 		}
-		root.files
-			.insert(0, ("SYSTEM.CNF".to_owned(), self.system_cnf()));
+		if self.include_cnf {
+			root.files
+				.insert(0, ("SYSTEM.CNF".to_owned(), self.system_cnf()));
+		}
 		if self.include_boot {
 			root.files
 				.push((self.serial.clone(), self.boot_bytes.clone()));

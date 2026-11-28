@@ -7,7 +7,7 @@ Status: proposal for EPIC-021, for the owner to choose. Nothing is implemented. 
 - **1 Side panel.** A translucent panel docked right over the paused game, with sections in a rail and rows in a scrolling list. The left part of the game stays visible, so HUD and graphics changes preview live. It is the default for keyboard and mouse.
 - **2 Full overlay.** A blurred, dimmed full-screen hub with five category tiles, big rows and a button-prompt bar. It uses A's sizes and focus treatment, making it the TV and gamepad variant.
 - **3 Menu bar and floating windows.** An ImGui-style bar with dropdowns and dense, movable windows, close to Ship of Harkinian. It is the densest and best for tinkering, and the weakest on a gamepad and a TV.
-- **Recommendation: 1 as the default, 2 when the launcher is in A (TV) mode or a gamepad opens the menu.** Both are built from the same section definitions, rows and components, so they are one menu with two layouts. Design 3 is worth keeping as a later "advanced" option only.
+- **Decision (owner, 2026-11-28): design 1 is the default, design 2 is used automatically when the launcher is in A (TV) mode or a gamepad chord opens the menu.** Both are built from the same section definitions, rows and components, so they are one menu with two layouts. Design 3 is worth keeping as a later "advanced" option only.
 - Every text and focus colour passes WCAG AA over a pure white and a pure black game pixel with no scrim or blur counted: lowest text 4.70:1, lowest focus ring 5.70:1.
 
 ## Files

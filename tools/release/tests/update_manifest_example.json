@@ -1,0 +1,71 @@
+{
+  "artefact": {
+    "name": "ps2-reforge-1.2.3-windows-x64-portable.zip",
+    "sha256": "46f2afeda52c2062ec1a56ddfcd4597f9aad67e2b6bd1385c9c283a7fef8d7d5",
+    "size": 1234567,
+    "url": "https://github.com/AlexGalhardo/PS2-REFORGE/releases/download/v1.2.3/ps2-reforge-1.2.3-windows-x64-portable.zip"
+  },
+  "files": [
+    {
+      "name": "LICENSE-APACHE",
+      "sha256": "b4cc9374437abab734a616fdc643210b95e01e6e40901250d604377bf83c8836",
+      "size": 100
+    },
+    {
+      "name": "LICENSE-GPL-3.0",
+      "sha256": "79de1a0ba48c2b90bb45acdae8a386b89f671eb58cbde30db31b4ce2e2598a95",
+      "size": 101
+    },
+    {
+      "name": "LICENSE-MIT",
+      "sha256": "624a95c6e239d759ca35eb00613f29d1b4d7397fb7059e725f6d29c5b20b5531",
+      "size": 102
+    },
+    {
+      "name": "LICENSE.md",
+      "sha256": "ff5301ac8b5c95df6f9abdaaf7c5e54e9f0dfdd814b052eabd580d9fd84d6170",
+      "size": 103
+    },
+    {
+      "name": "MANIFEST.json",
+      "sha256": "a6ed0e2b7d5eb63a20b35dd0e69216304b71c4d814c8fdae7bc5d4a7a28f6b1c",
+      "size": 104
+    },
+    {
+      "name": "README-PORTABLE.txt",
+      "sha256": "e74a1cff0c7257671cd2ca28ee71db64947f92a97a168a51fa9db19b4da627cd",
+      "size": 105
+    },
+    {
+      "name": "SBOM.cdx.json",
+      "sha256": "0b5bb09d4bdfa50209239fb98ea890a58f271018e650ac93f131c1d836850a5e",
+      "size": 106
+    },
+    {
+      "name": "THIRD_PARTY_LICENSES.txt",
+      "sha256": "c2b8873560602e3f987733d960d9f44b5de1afdd9372ac6ac5e01d4a08231052",
+      "size": 107
+    },
+    {
+      "name": "THIRD_PARTY_NOTICES.md",
+      "sha256": "ad54647213d8bc30406d636f3194d80b981a483187a992f7ab70417c15077eb2",
+      "size": 108
+    },
+    {
+      "name": "reforge-app.exe",
+      "sha256": "e68d4e29c6856770718e6e9eece03abfb9b7afcccdd339ffb9dd44d3577fa17c",
+      "size": 109
+    },
+    {
+      "name": "reforge.exe",
+      "sha256": "23d76560727f9edd1942c4d6abaa3d7c4bf956c4b24cd46bb2296b22f413f3dd",
+      "size": 110
+    }
+  ],
+  "minimum_version": "1.0.0",
+  "platform": "windows-x64",
+  "product": "ps2-reforge",
+  "released_at": "2026-11-28T17:30:25Z",
+  "schema_version": 1,
+  "version": "1.2.3"
+}

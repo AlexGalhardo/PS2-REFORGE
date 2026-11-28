@@ -71,7 +71,7 @@ fn strings(args: &[OsString]) -> Vec<String> {
 /// launcher only records it; these tests never run it.
 fn trusted_bash() -> PathBuf {
 	if cfg!(windows) {
-		PathBuf::from(r"C:\Program Files\Gitinash.exe")
+		PathBuf::from(r"C:\Program Files\Gitbinbash.exe")
 	} else {
 		PathBuf::from("/usr/bin/bash")
 	}

@@ -1,12 +1,13 @@
 import { ScrollView } from "std-widgets.slint";
 import { Palette, ThemeMode, Metrics, Type } from "../theme.slint";
-import { Ui, Route, FilterKind } from "../ui.slint";
+import { Ui, Route, FilterKind, ActiveDevice } from "../ui.slint";
 import { NavItem } from "../components/nav-item.slint";
 import { Button, ButtonVariant } from "../components/button.slint";
 import { Icon, IconKind, BrandMark } from "../icons.slint";
 import { Labels } from "../labels.slint";
 import { IconButton } from "../components/icon-button.slint";
 import { ProgressBar } from "../components/progress-bar.slint";
+import { ButtonPrompt } from "../components/button-prompt.slint";
 
 component SectionTitle inherits Rectangle {
 	in property <string> text;
@@ -212,6 +213,31 @@ export component Tray inherits Rectangle {
 			y: (root.height - self.height) / 2;
 			value: Ui.tray-percent;
 			indeterminate: Ui.tray-percent < 0;
+		}
+		Text {
+			text: ActiveDevice.name;
+			color: Palette.text-muted;
+			vertical-alignment: center;
+			font-family: Type.caption-family;
+			font-size: Type.caption-size;
+		}
+		if ActiveDevice.note != "": Text {
+			text: ActiveDevice.note;
+			color: Palette.text-muted;
+			vertical-alignment: center;
+			font-family: Type.caption-family;
+			font-size: Type.caption-size;
+		}
+		// The prompts of the device in use: the control name and the action, always as text.
+		HorizontalLayout {
+			spacing: Metrics.space-3;
+			accessible-role: AccessibleRole.list;
+			accessible-label: ActiveDevice.name;
+			for prompt in ActiveDevice.prompts: ButtonPrompt {
+				glyph: prompt.control;
+				text: prompt.text;
+				y: (root.height - self.height) / 2;
+			}
 		}
 		open := Button {
 			text: @tr("Open jobs");

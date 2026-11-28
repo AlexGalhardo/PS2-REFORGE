@@ -18,7 +18,10 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::backend::Backend;
 use crate::bridge::{Bridge, Msg};
-use crate::ui::{self, AppWindow, FilterKind, ImportPhase, Motion, Route, SettingKind, Ui};
+use crate::input::device::{DeviceKind, DeviceState, PadId, PromptStyle};
+use crate::ui::{
+	self, ActiveDevice, AppWindow, FilterKind, ImportPhase, Motion, Route, SettingKind, Ui,
+};
 use crate::view::detail::ladder;
 use crate::view::jobs::{Ended, JobView, STAGES, Session};
 use crate::view::library::{
@@ -123,6 +126,12 @@ struct Inner {
 	st: RefCell<State>,
 	models: Models,
 	closing: Cell<bool>,
+	/// The device in use and the controllers present (EPIC-013).
+	device: RefCell<DeviceState>,
+	/// True while a key is sent on behalf of a pad: it must not count as keyboard use.
+	synthetic: Cell<bool>,
+	/// `ui.gamepad_navigation`; the core has no such key yet, so this is its default.
+	gamepad_navigation: Cell<bool>,
 }
 
 /// Owns the wiring between one window and one backend.
@@ -221,6 +230,9 @@ impl Controller {
 			}),
 			models,
 			closing: Cell::new(false),
+			device: RefCell::new(DeviceState::default()),
+			synthetic: Cell::new(false),
+			gamepad_navigation: Cell::new(true),
 		});
 		inner.wire(window);
 		inner.startup();
@@ -249,6 +261,43 @@ impl Controller {
 			.start(slint::TimerMode::Repeated, PUMP_INTERVAL, move || {
 				inner.pump();
 			});
+	}
+
+	/// Sets the style of the button prompts (`ui.prompts`). The core has no such key yet, so
+	/// this is the seam: the default is `generic`, and a stored value is read at start when the
+	/// registry has the key.
+	pub fn set_prompt_style(&self, style: PromptStyle) {
+		self.inner.device.borrow_mut().set_style(style);
+		self.inner.refresh_prompts();
+	}
+
+	/// Turns launcher navigation with a pad on or off (`ui.gamepad_navigation`, default on).
+	pub fn set_gamepad_navigation(&self, on: bool) {
+		self.inner.gamepad_navigation.set(on);
+	}
+
+	/// The device that produced the last input.
+	#[must_use]
+	pub fn last_device(&self) -> DeviceKind {
+		self.inner.device.borrow().last()
+	}
+
+	/// A controller appeared. It does not change the device in use and never moves the focus.
+	pub fn pad_connected(&self, id: PadId, reported_name: &str) {
+		self.inner.device.borrow_mut().connected(id, reported_name);
+		self.inner.refresh_prompts();
+	}
+
+	/// A controller was used: the prompts switch to the pad.
+	pub fn pad_used(&self, id: PadId) {
+		self.inner.device.borrow_mut().pad_used(id);
+		self.inner.refresh_prompts();
+	}
+
+	/// A controller went away; if it was the one in use the prompts return to the keyboard.
+	pub fn pad_disconnected(&self, id: PadId) {
+		self.inner.device.borrow_mut().disconnected(id);
+		self.inner.refresh_prompts();
 	}
 
 	/// True while the event pump thread is alive.
@@ -305,7 +354,64 @@ impl Inner {
 		self.notice(&code, &message, true);
 	}
 
+	fn refresh_prompts(&self) {
+		let (kind, prompts, note) = {
+			let d = self.device.borrow();
+			(d.last(), d.prompts(), d.note())
+		};
+		self.with_window(|w| {
+			let g = w.global::<ActiveDevice>();
+			g.set_kind(match kind {
+				DeviceKind::Keyboard => ui::DeviceKind::Keyboard,
+				DeviceKind::Gamepad => ui::DeviceKind::Gamepad,
+			});
+			g.set_name(ss(kind.name()));
+			g.set_note(ss(note));
+			g.set_prompts(ModelRc::new(VecModel::from(
+				prompts
+					.iter()
+					.map(|p| ui::Prompt {
+						control: ss(&p.control),
+						text: ss(&p.text),
+					})
+					.collect::<Vec<_>>(),
+			)));
+		});
+	}
+
+	fn with_window<R>(&self, f: impl FnOnce(&AppWindow) -> R) -> Option<R> {
+		self.ui().map(|w| f(&w))
+	}
+
+	/// A key reached the window: the keyboard is the device in use, unless the key was sent
+	/// for a pad.
+	fn key_used(&self) {
+		if self.synthetic.get() {
+			return;
+		}
+		let changed = self.device.borrow().last() != DeviceKind::Keyboard;
+		self.device.borrow_mut().key_used();
+		if changed {
+			self.refresh_prompts();
+		}
+	}
+
+	/// Reads the settings the core may not have yet: a stored value wins, else the default.
+	fn read_input_settings(&self) {
+		let list = self.backend.settings_list(None).unwrap_or_default();
+		let get = |key: &str| list.iter().find(|r| r.key == key).map(|r| r.value.clone());
+		if let Some(style) = get("ui.prompts").and_then(|v| v.as_str().and_then(PromptStyle::parse))
+		{
+			self.device.borrow_mut().set_style(style);
+		}
+		if let Some(on) = get("ui.gamepad_navigation").and_then(|v| v.as_bool()) {
+			self.gamepad_navigation.set(on);
+		}
+	}
+
 	fn startup(&self) {
+		self.read_input_settings();
+		self.refresh_prompts();
 		let report = self.backend.open_report();
 		{
 			let mut st = self.st.borrow_mut();
@@ -1284,6 +1390,12 @@ impl Inner {
 					$body(me);
 				});
 			}};
+		}
+		{
+			let me = Rc::clone(self);
+			window
+				.global::<ActiveDevice>()
+				.on_key_used(move || me.key_used());
 		}
 		on!(on_navigate, |r| |me: &Rc<Inner>| me.navigate(r));
 		on!(on_dismiss_notice, || |me: &Rc<Inner>| {

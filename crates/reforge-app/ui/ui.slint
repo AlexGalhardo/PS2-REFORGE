@@ -1,6 +1,8 @@
-import { SettingKind, GameRow, TileRow, StageRow, LogLine, JobRow, FilterRow, SettingRow, LadderRow, Fact } from "types.slint";
+import { SettingKind, Prompt, GameRow, TileRow, StageRow, LogLine, JobRow, FilterRow, SettingRow, LadderRow, Fact } from "types.slint";
 
 export enum Route { library, detail, jobs, engine, settings }
+
+export enum DeviceKind { keyboard, gamepad }
 
 export enum ImportPhase { idle, checking, ready, adding, done, error }
 
@@ -140,4 +142,15 @@ export global Ui {
 	callback setting-step(string, int);
 	callback setting-reset(string);
 	callback settings-global();
+}
+
+// The device that produced the last input and the prompts that follow it (EPIC-013 D-8).
+export global ActiveDevice {
+	in-out property <DeviceKind> kind: DeviceKind.keyboard;
+	in property <string> name;
+	in property <string> note;
+	in property <[Prompt]> prompts;
+	// Raised for every key that reaches the window; the controller ignores the synthetic keys
+	// it sent for a pad.
+	callback key-used();
 }

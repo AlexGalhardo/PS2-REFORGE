@@ -1,6 +1,6 @@
 import { Palette as SystemPalette } from "std-widgets.slint";
 import { Palette, ThemeMode, Metrics, Motion, Focus, Type } from "theme.slint";
-import { Ui, Route } from "ui.slint";
+import { Ui, Route, ActiveDevice } from "ui.slint";
 import { Sidebar, Tray } from "screens/shell.slint";
 import { LibraryScreen } from "screens/library.slint";
 import { DetailScreen } from "screens/detail.slint";
@@ -12,9 +12,9 @@ import { Toast, ToastKind } from "components/toast.slint";
 import { Button } from "components/button.slint";
 export { Gallery } from "gallery.slint";
 export { Palette, ThemeMode, Metrics, Motion, Focus, Type } from "theme.slint";
-export { Ui, Route } from "ui.slint";
+export { Ui, Route, ActiveDevice, DeviceKind } from "ui.slint";
 export { ImportPhase, FilterKind } from "ui.slint";
-export { SettingKind, GameRow, TileRow, StageRow, LogLine, JobRow, FilterRow, SettingRow, LadderRow, Fact } from "types.slint";
+export { SettingKind, Prompt, GameRow, TileRow, StageRow, LogLine, JobRow, FilterRow, SettingRow, LadderRow, Fact } from "types.slint";
 
 export component AppWindow inherits Window {
 	title: @tr("PS2-REFORGE");
@@ -90,6 +90,10 @@ export component AppWindow inherits Window {
 	}
 	FocusScope {
 		focus-on-click: false;
+		capture-key-pressed(event) => {
+			ActiveDevice.key-used();
+			return reject;
+		}
 		key-pressed(event) => {
 			if (Ui.modal-open) {
 				return reject;

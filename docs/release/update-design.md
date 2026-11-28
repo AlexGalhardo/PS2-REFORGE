@@ -42,7 +42,7 @@ GitHub sees the user's IP address and the time, like any download; the text next
 
 ## 3. Manifest and signature
 
-A JSON document of at most 16 KiB with unknown fields refused. Fields: `schema_version` (1), `product`, `platform`, `version`, `minimum_version`, `released_at`, `artefact` (`name`, `url`, `size`, `sha256`), `files` (the files of the archive layout, each with `name`, `size`, `sha256`) and an optional `revoked_key_ids`.
+A JSON document of at most 16 KiB with unknown fields refused. Fields: `schema_version` (1), `product`, `platform`, `version`, `minimum_version`, `released_at`, `artefact` (`name`, `url`, `size`, `sha256`), `files` (the eleven files of the archive layout, `THIRD_PARTY_LICENSES.txt` included, `MANIFEST.json` included, each with `name`, `size`, `sha256`; the archive is `ps2-reforge-<version>-windows-x64-portable.zip`) and an optional `revoked_key_ids`.
 
 The signature is a minisign detached `.minisig` in the default prehashed form. The trusted comment is `ps2-reforge update <platform> <version>` for the manifest and `ps2-reforge sha256sums <version>` for `SHA256SUMS`, so a signature over one file can never be accepted as the other.
 

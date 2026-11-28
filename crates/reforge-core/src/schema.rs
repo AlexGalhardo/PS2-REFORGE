@@ -78,9 +78,10 @@ fn version_of(value: &Value) -> Result<u32, CoreError> {
 ///
 /// # Errors
 /// `RF-LIB-003` when the file is not a JSON object with an integer `schema_version`;
-/// an `RF-IO-*` code when it cannot be read.
+/// an `RF-IO-*` code when it cannot be read. A file that is not a regular one, or is larger
+/// than [`MAX_STORED_READ`], is `RF-LIB-003` ([`read_regular_capped`]).
 pub fn read_version(path: &Path) -> Result<u32, CoreError> {
-	let bytes = fs::read(path).map_err(|e| read_error(&e))?;
+	let bytes = read_regular_capped(path, MAX_STORED_READ)?;
 	let value: Value = serde_json::from_slice(&bytes).map_err(|_| corrupt("not valid JSON"))?;
 	version_of(&value)
 }
@@ -103,7 +104,7 @@ pub fn read_versioned<T: DeserializeOwned>(
 	path: &Path,
 	policy: &SchemaPolicy,
 ) -> Result<T, CoreError> {
-	let bytes = fs::read(path).map_err(|e| read_error(&e))?;
+	let bytes = read_regular_capped(path, MAX_STORED_READ)?;
 	let (typed, migrated) = parse_versioned(&bytes, policy)?;
 	if let Some((found, value)) = migrated {
 		write_atomic(&backup_path(path, found)?, &bytes)?;
@@ -493,5 +494,18 @@ mod tests {
 			.recv_timeout(std::time::Duration::from_secs(10))
 			.expect("the read of a FIFO must not block");
 		assert_eq!(got, Some("RF-LIB-003"));
+	}
+
+	#[test]
+	fn the_stored_readers_refuse_a_file_over_the_cap_and_a_directory() {
+		let (dir, path) = put("");
+		let pad = "x".repeat(usize::try_from(MAX_STORED_READ).expect("fits"));
+		fs::write(&path, format!(r#"{{"schema_version":1,"name":"{pad}"}}"#)).expect("big");
+		assert_eq!(
+			code(read_versioned::<Record>(&path, &POLICY)),
+			Some("RF-LIB-003")
+		);
+		assert_eq!(code(read_version(&path)), Some("RF-LIB-003"));
+		assert_eq!(code(read_version(dir.path())), Some("RF-LIB-003"));
 	}
 }

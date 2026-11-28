@@ -9,8 +9,6 @@
 //! it). A crash between the two leaves files that are ahead of the library entry; the next
 //! report run recomputes both from the stored records and corrects the entry.
 
-use std::fs::File;
-use std::io::Read;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -35,7 +33,7 @@ use crate::report::{
 };
 use crate::report::{plain_word, plan_transition};
 use crate::scheduler::{JobCtx, JobHandle};
-use crate::schema::{MAX_STORED_READ, read_versioned};
+use crate::schema::{MAX_STORED_READ, read_regular_capped, read_versioned};
 use crate::state::JobKind;
 use crate::time::utc_now;
 
@@ -77,14 +75,9 @@ fn no_build() -> CoreError {
 	CoreError::library(ErrorCode::LIB_NO_BUILD, "no successful build to report on")
 }
 
+/// A stored input, only when it is a regular file within the read limit.
 fn read_capped(path: &Path) -> Option<Vec<u8>> {
-	let mut bytes = Vec::new();
-	File::open(path)
-		.ok()?
-		.take(MAX_STORED_READ)
-		.read_to_end(&mut bytes)
-		.ok()?;
-	Some(bytes)
+	read_regular_capped(path, MAX_STORED_READ).ok()
 }
 
 fn analysis_facts(path: &Path) -> Option<AnalysisFacts> {
@@ -342,5 +335,23 @@ impl Core {
 	pub fn evidence_records(&self, id: &GameId) -> Result<EvidenceRead, CoreError> {
 		self.services.library.get(id)?;
 		EvidenceStore::new(&self.services.layout, id, self.services.lock_timeout).read()
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn a_stored_input_over_the_cap_is_refused_not_truncated() {
+		let dir = tempfile::tempdir().expect("tempdir");
+		let big = dir.path().join("runs.jsonl");
+		let len = usize::try_from(MAX_STORED_READ).expect("fits");
+		std::fs::write(&big, vec![b'x'; len + 1]).expect("write");
+		assert!(read_capped(&big).is_none());
+		let exact = dir.path().join("exact.jsonl");
+		std::fs::write(&exact, vec![b'x'; len]).expect("write");
+		assert_eq!(read_capped(&exact).map(|b| b.len()), Some(len));
+		assert!(read_capped(dir.path()).is_none(), "a directory is no input");
 	}
 }

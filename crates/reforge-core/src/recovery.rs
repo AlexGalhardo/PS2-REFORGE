@@ -28,7 +28,8 @@ use crate::records::{
 };
 use crate::scheduler::log_is_unfinished;
 use crate::schema::{
-	Extra, read_version, read_versioned, read_versioned_readonly, write_versioned,
+	Extra, MAX_STORED_READ, read_regular_capped, read_version, read_versioned,
+	read_versioned_readonly, write_versioned,
 };
 use crate::state::{GameEvent, GameState, JobKind};
 use crate::time::utc_now;
@@ -72,7 +73,7 @@ impl LibraryStore {
 
 		move_aside(&path)?;
 		let backup = path.with_file_name("library.json.bak");
-		if let Ok(bytes) = fs::read(&backup)
+		if let Ok(bytes) = read_regular_capped(&backup, MAX_STORED_READ)
 			&& serde_json::from_slice::<serde_json::Value>(&bytes).is_ok()
 		{
 			write_atomic(&path, &bytes)?;
@@ -405,8 +406,6 @@ mod tests {
 	use crate::layout::DataDirLayout;
 	use crate::process::lock_registry;
 	use crate::records::{BootExecutable, ImageInfo};
-	use crate::schema::MAX_STORED_READ;
-	use crate::schema::read_regular_capped;
 	use std::time::Duration;
 
 	const SHA_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -811,6 +810,23 @@ mod tests {
 			levels,
 			[("SCUS-97481".to_owned(), 1), ("SLUS-21672".to_owned(), 1)]
 		);
+	}
+
+	#[test]
+	fn an_oversized_backup_is_not_restored() {
+		let (_dir, layout, store) = setup();
+		two_games(&store);
+		let backup = layout.root().join("library.json.bak");
+		let mut doc: Value =
+			serde_json::from_slice(&fs::read(&backup).expect("bak")).expect("json");
+		let pad = usize::try_from(MAX_STORED_READ).expect("fits") + 1;
+		doc["pad"] = json!("x".repeat(pad));
+		fs::write(&backup, serde_json::to_vec(&doc).expect("json")).expect("big bak");
+		fs::write(layout.library_path(), b"x").expect("corrupt");
+		assert!(matches!(
+			store.recover_index().expect("recover"),
+			RecoveryOutcome::Rebuilt { entries: 2, .. }
+		));
 	}
 
 	#[test]

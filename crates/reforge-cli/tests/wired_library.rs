@@ -253,12 +253,44 @@ fn a_non_image_file_named_like_a_game_id_is_read_as_the_file() {
 
 	let cwd = tempfile::tempdir().expect("cwd");
 	fs::write(cwd.path().join(GAME), b"not a disc").expect("file");
+	let expected = format!(
+		"'{GAME}' was read as the existing file of that name; move the file to use the GameId"
+	);
+
 	let out = rig.reforge_in(cwd.path(), &["--json", "analyze", GAME]);
-	let code = lines(&out).last().expect("output")["error"]["code"]
-		.as_str()
-		.map(str::to_owned);
+	let last = lines(&out).last().expect("output").clone();
+	let code = last["error"]["code"].as_str().map(str::to_owned);
 	assert!(
 		code.as_deref().is_some_and(|c| c.starts_with("RF-DISC-")),
 		"the file, not the library game, must be read: {code:?}"
+	);
+	let hint = last["error"]["hint"]
+		.as_str()
+		.expect("hint in the error document");
+	assert!(hint.contains(&expected), "JSON hint: {hint}");
+	assert!(
+		!hint.contains(char::from(9)),
+		"JSON hint has a TAB: {hint:?}"
+	);
+
+	let human = rig.reforge_in(cwd.path(), &["analyze", GAME]);
+	let text = stderr(&human);
+	assert!(text.contains(&expected), "human stderr: {text}");
+	assert!(
+		!text.contains(char::from(9)),
+		"human stderr has a TAB: {text:?}"
+	);
+
+	// The interpretation note on a successful run carries no TAB either.
+	fs::write(cwd.path().join(GAME), iso::game_iso()).expect("file");
+	let ok = rig.reforge_in(cwd.path(), &["analyze", GAME]);
+	let ok_text = stderr(&ok);
+	assert!(
+		ok_text.contains("using the file as an image (rename or move the file to name the game)"),
+		"exact note: {ok_text:?}"
+	);
+	assert!(
+		!ok_text.contains(char::from(9)),
+		"note has a TAB: {ok_text:?}"
 	);
 }

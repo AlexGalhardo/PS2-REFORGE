@@ -317,7 +317,7 @@ impl Backend for CoreBackend {
 			inner: sink,
 			note: ambiguous.then(|| {
 				format!(
-					"'{target}' is both a GameId and an existing file; using the file as an image 					 (rename or move the file to name the game)"
+					"'{target}' is both a GameId and an existing file; using the file as an image (rename or move the file to name the game)"
 				)
 			}),
 		};
@@ -325,10 +325,22 @@ impl Backend for CoreBackend {
 		if let GameRef::Path(path) = &game
 			&& let Err(e) = self.core.resolve_game(&game)
 		{
+			let noted = |mut err: BackendError| {
+				if ambiguous {
+					let note = format!(
+						"'{target}' was read as the existing file of that name; move the file to use the GameId"
+					);
+					err.hint = Some(match err.hint.take() {
+						Some(h) => format!("{note}. {h}"),
+						None => note,
+					});
+				}
+				err
+			};
 			if e.code() != Some("RF-LIB-001") {
-				return Err(convert(&e));
+				return Err(noted(convert(&e)));
 			}
-			self.admit(path)?;
+			self.admit(path).map_err(noted)?;
 		}
 		self.run_job(|core| core.analyze(&game), sink)
 	}

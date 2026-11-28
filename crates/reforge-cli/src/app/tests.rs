@@ -101,6 +101,9 @@ impl Backend for Fake {
 	fn run(&self, _: &str, _: Option<&str>, sink: &mut dyn EventSink) -> Result<(), BackendError> {
 		self.emit(sink)
 	}
+	fn library_scan(&self, sink: &mut dyn EventSink) -> Result<(), BackendError> {
+		self.emit(sink)
+	}
 	fn report(&self, _: &str, sink: &mut dyn EventSink) -> Result<(), BackendError> {
 		self.emit(sink)
 	}

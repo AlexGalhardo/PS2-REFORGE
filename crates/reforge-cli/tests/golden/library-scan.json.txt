@@ -1,0 +1,7 @@
+$ reforge --json library scan
+exit: 0
+--- stdout ---
+{"args":{},"event":"job.started","game_id":null,"job_id":"<JOB>","kind":"scan","schema_version":1,"ts":"<TS>"}
+{"current":0,"event":"job.progress","game_id":null,"job_id":"<JOB>","message":"scanning the library folders","percent":null,"schema_version":1,"total":null,"ts":"<TS>"}
+{"duration_ms":<MS>,"event":"job.finished","game_id":null,"job_id":"<JOB>","result":{"added":[{"file":"game.iso","game_id":"SLUS-21672"}],"counts":{"added":1,"directories":1,"examined":1,"not_examined":0,"skipped":0},"link_directories":[],"missing_directories":[],"skipped":[],"truncated":false},"schema_version":1,"state":"succeeded","ts":"<TS>"}
+--- stderr ---

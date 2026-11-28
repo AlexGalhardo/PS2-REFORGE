@@ -373,6 +373,10 @@ impl Backend for CoreBackend {
 		self.run_job(|core| core.library_add(Path::new(image)), sink)
 	}
 
+	fn library_scan(&self, sink: &mut dyn EventSink) -> Result<(), BackendError> {
+		self.run_job(Core::scan_library, sink)
+	}
+
 	fn engine_prepare(&self, sink: &mut dyn EventSink) -> Result<(), BackendError> {
 		self.run_job(Core::engine_prepare, sink)
 	}

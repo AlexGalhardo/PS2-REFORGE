@@ -294,3 +294,145 @@ fn a_non_image_file_named_like_a_game_id_is_read_as_the_file() {
 		"note has a TAB: {ok_text:?}"
 	);
 }
+
+fn scan_folder(rig: &Rig) -> PathBuf {
+	let dir = rig.dir.path().join("my games");
+	fs::create_dir_all(&dir).expect("folder");
+	let set = rig.reforge(&["config", "set", "paths.library_dirs", path_str(&dir)]);
+	assert_eq!(set.status.code(), Some(0), "{}", stderr(&set));
+	dir
+}
+
+fn scan_images(dir: &Path) {
+	for (name, serial) in [
+		("a.iso", "SLUS_216.72"),
+		("b.iso", "SLUS_200.01"),
+		("c.iso", "SLES_500.01"),
+	] {
+		fs::write(dir.join(name), iso::iso(serial, &[7u8; 4096], true)).expect("image");
+	}
+	fs::write(dir.join("notes.txt"), b"x").expect("file");
+	fs::write(dir.join("cover.png"), b"x").expect("file");
+}
+
+#[test]
+fn scan_prints_added_and_skipped_rows_and_leaves_the_folder_alone() {
+	let rig = Rig::new();
+	let dir = scan_folder(&rig);
+	scan_images(&dir);
+	let names = |d: &Path| {
+		let mut v: Vec<(String, Vec<u8>)> = fs::read_dir(d)
+			.expect("read")
+			.map(|e| {
+				let e = e.expect("entry");
+				(
+					e.file_name().to_string_lossy().into_owned(),
+					fs::read(e.path()).expect("bytes"),
+				)
+			})
+			.collect();
+		v.sort();
+		v
+	};
+	let before = names(&dir);
+
+	let out = rig.reforge(&["library", "scan"]);
+	assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+	let text = String::from_utf8_lossy(&out.stdout).into_owned();
+	assert_eq!(text.matches("Added").count(), 3, "{text}");
+	assert_eq!(text.matches("Skipped").count(), 2, "{text}");
+	assert!(text.contains("3 added, 2 skipped, 5 examined in 1 folder(s)"));
+	assert_eq!(names(&dir), before);
+	// The text never repeats the folder.
+	assert!(!text.contains(path_str(&dir)), "{text}");
+}
+
+#[test]
+fn scan_json_is_the_documented_result_and_events_are_json_lines() {
+	let rig = Rig::new();
+	let dir = scan_folder(&rig);
+	scan_images(&dir);
+	let out = rig.reforge(&["--json", "library", "scan"]);
+	assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+	let events = lines(&out);
+	assert_eq!(events.first().expect("first")["kind"], "scan");
+	let last = events.last().expect("last");
+	assert_eq!(last["event"], "job.finished");
+	let result = &last["result"];
+	assert_eq!(result["added"].as_array().expect("added").len(), 3);
+	assert_eq!(
+		result["skipped"],
+		serde_json::json!([
+			{ "file": "cover.png", "reason": "extension", "code": null },
+			{ "file": "notes.txt", "reason": "extension", "code": null },
+		])
+	);
+	assert_eq!(result["missing_directories"], serde_json::json!([]));
+	assert_eq!(result["link_directories"], serde_json::json!([]));
+	assert_eq!(result["truncated"], false);
+	assert_eq!(
+		result["counts"],
+		serde_json::json!({ "directories": 1, "examined": 5, "added": 3, "skipped": 2, "not_examined": 0 })
+	);
+}
+
+#[test]
+fn scan_with_no_directories_says_so_and_works_offline() {
+	let rig = Rig::new();
+	let out = rig.reforge(&["--offline", "library", "scan"]);
+	assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+	let text = String::from_utf8_lossy(&out.stdout).into_owned();
+	assert!(text.contains("nothing to scan"), "{text}");
+	let json = rig.reforge(&["--offline", "--json", "library", "scan"]);
+	assert_eq!(json.status.code(), Some(0));
+	assert_eq!(
+		lines(&json).last().expect("last")["result"]["counts"]["directories"],
+		0
+	);
+}
+
+#[test]
+fn scan_does_not_take_the_game_flag() {
+	let rig = Rig::new();
+	let out = rig.reforge(&["library", "scan", "--game", GAME]);
+	assert_eq!(out.status.code(), Some(2));
+	assert!(
+		stderr(&out).contains("--game is not valid"),
+		"{}",
+		stderr(&out)
+	);
+}
+
+#[test]
+fn scan_missing_directories_are_listed_and_the_output_holds_no_other_host_path() {
+	let rig = Rig::new();
+	let gone = rig.dir.path().join("not here");
+	let set = rig.reforge(&["config", "set", "paths.library_dirs", path_str(&gone)]);
+	assert_eq!(set.status.code(), Some(0));
+	let out = rig.reforge(&["--json", "library", "scan"]);
+	assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+	let all = String::from_utf8_lossy(&out.stdout).into_owned();
+	let result = &lines(&out).last().expect("last")["result"].clone();
+	assert_eq!(result["missing_directories"][0], path_str(&gone));
+	// The only host path is the configured string; the data directory never appears.
+	let data = serde_json::to_string(path_str(&rig.data())).expect("json");
+	assert!(!all.contains(data.trim_matches('"')), "{all}");
+	assert!(!stderr(&out).contains(path_str(rig.dir.path())));
+}
+
+#[cfg(unix)]
+#[test]
+fn scan_file_names_with_control_characters_are_escaped() {
+	let rig = Rig::new();
+	let dir = scan_folder(&rig);
+	let name = "bad\u{1b}[2Jname.txt";
+	fs::write(dir.join(name), b"x").expect("file");
+	let human = rig.reforge(&["library", "scan"]);
+	let text = String::from_utf8_lossy(&human.stdout).into_owned();
+	assert!(!text.contains('\u{1b}'), "{text:?}");
+	assert!(text.contains(r"\u{1b}"), "{text:?}");
+	let json = rig.reforge(&["--json", "library", "scan"]);
+	let raw = String::from_utf8_lossy(&json.stdout).into_owned();
+	assert!(!raw.contains('\u{1b}'));
+	assert!(raw.contains(r"\u001b"), "{raw}");
+}

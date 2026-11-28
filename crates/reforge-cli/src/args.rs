@@ -337,6 +337,7 @@ mod tests {
 				&["library", "remove", "SLUS-21672", "--yes"],
 				"library remove",
 			),
+			(&["library", "scan"], "library scan"),
 			(&["engine", "status"], "engine status"),
 			(&["engine", "prepare"], "engine prepare"),
 			(&["engine", "verify"], "engine verify"),
@@ -399,6 +400,7 @@ mod tests {
 			&["build", "SLUS-21672", "--game", "SLUS-21672"][..],
 			&["doctor", "--game", "SLUS-21672"],
 			&["library", "list", "--game", "SLUS-21672"],
+			&["library", "scan", "--game", "SLUS-21672"],
 		] {
 			assert!(rejected(args).contains("--game is not valid"), "{args:?}");
 		}
@@ -514,6 +516,7 @@ mod tests {
 			&["build", "slus-21672"],
 			&["library"],
 			&["library", "nope"],
+			&["library", "scan", "extra"],
 			&["library", "add"],
 			&["engine", "status", "extra"],
 			&["config", "set", "only-key"],

@@ -1,0 +1,5 @@
+$ reforge config set paths.library_dirs <TMP>
+exit: 0
+--- stdout ---
+paths.library_dirs = ["<TMP>"]  (global)
+--- stderr ---

@@ -150,6 +150,63 @@ pub fn value_text(value: &Value) -> String {
 	}
 }
 
+/// The result of `library scan` for people: one row per file added or skipped, then the
+/// folders that were not read and the totals. File names are untrusted and go through
+/// [`sanitize`]; so do the folder strings.
+#[must_use]
+pub fn scan_text(result: &Value) -> String {
+	let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
+	let list = |key: &str| result[key].as_array().cloned().unwrap_or_default();
+	let count = |key: &str| result["counts"][key].as_u64().unwrap_or(0);
+	if count("directories") == 0 {
+		return "No library folders are set (paths.library_dirs); nothing to scan.\n".to_owned();
+	}
+	let mut rows: Vec<Vec<String>> = Vec::new();
+	for added in list("added") {
+		rows.push(vec![
+			"Added".to_owned(),
+			text(&added["file"]),
+			text(&added["game_id"]),
+		]);
+	}
+	for skipped in list("skipped") {
+		let detail = match skipped["code"].as_str() {
+			Some(code) => format!("{} ({code})", text(&skipped["reason"])),
+			None => text(&skipped["reason"]),
+		};
+		rows.push(vec!["Skipped".to_owned(), text(&skipped["file"]), detail]);
+	}
+	let mut out = String::new();
+	if !rows.is_empty() {
+		out.push_str(&table(&["RESULT", "FILE", "DETAIL"], &rows));
+	}
+	for dir in list("missing_directories") {
+		let _ = writeln!(out, "Not a folder, not read: {}", sanitize(&text(&dir)));
+	}
+	for dir in list("link_directories") {
+		let _ = writeln!(out, "Link, not read: {}", sanitize(&text(&dir)));
+	}
+	if count("not_examined") > 0 {
+		let _ = writeln!(
+			out,
+			"{} image(s) not examined: the limit per scan was reached",
+			count("not_examined")
+		);
+	}
+	if result["truncated"] == true {
+		out.push_str("The scan was cut short by its limits; run it again to continue.\n");
+	}
+	let _ = writeln!(
+		out,
+		"{} added, {} skipped, {} examined in {} folder(s)",
+		count("added"),
+		count("skipped"),
+		count("examined"),
+		count("directories")
+	);
+	out
+}
+
 fn scalar_text(value: &Value) -> String {
 	match value {
 		Value::String(s) => s.clone(),
@@ -272,6 +329,44 @@ mod tests {
 	use std::cell::Cell;
 
 	use super::*;
+	use serde_json::json;
+
+	#[test]
+	fn scan_text_lists_rows_notes_and_totals() {
+		let result = json!({
+			"added": [{ "game_id": "SLUS-21672", "file": "a.iso" }],
+			"skipped": [
+				{ "file": "notes.txt", "reason": "extension", "code": null },
+				{ "file": "b.iso", "reason": "already-in-library", "code": "RF-LIB-002" },
+			],
+			"missing_directories": ["/nope"],
+			"link_directories": ["/linked"],
+			"truncated": true,
+			"counts": { "directories": 3, "examined": 3, "added": 1, "skipped": 2, "not_examined": 4 },
+		});
+		let text = scan_text(&result);
+		assert!(text.contains("Added    a.iso      SLUS-21672"), "{text}");
+		assert!(text.contains("Skipped  notes.txt  extension"), "{text}");
+		assert!(text.contains("already-in-library (RF-LIB-002)"), "{text}");
+		assert!(text.contains("Not a folder, not read: /nope"));
+		assert!(text.contains("Link, not read: /linked"));
+		assert!(text.contains("4 image(s) not examined"));
+		assert!(text.contains("cut short"));
+		assert!(text.ends_with("1 added, 2 skipped, 3 examined in 3 folder(s)\n"));
+	}
+
+	#[test]
+	fn scan_text_never_shows_a_control_character_of_a_file_name() {
+		let result = json!({
+			"added": [],
+			"skipped": [{ "file": "x\u{1b}[2Jy\nz.txt", "reason": "extension", "code": null }],
+			"missing_directories": [], "link_directories": [], "truncated": false,
+			"counts": { "directories": 1, "examined": 1, "added": 0, "skipped": 1, "not_examined": 0 },
+		});
+		let text = scan_text(&result);
+		assert!(!text.contains('\u{1b}'));
+		assert_eq!(text.lines().count(), 3, "{text}");
+	}
 
 	struct FakeClock(Cell<Duration>);
 

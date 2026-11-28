@@ -9,7 +9,7 @@ USAGE:
 COMMANDS:
     identify <image>                      Print serial, region, version, boot executable and image hash
     analyze <image|GameId>                Produce analysis.json (level C2 evidence)
-    library add|list|show|remove          Manage the library
+    library add|list|show|remove|scan     Manage the library
     engine status|prepare|verify          Show, prepare or re-verify the pinned engine and toolchain
     build <GameId>                        Recompile through the engine
     run <GameId> [--build <BuildId>]      Start the built game

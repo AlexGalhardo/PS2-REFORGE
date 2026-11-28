@@ -129,6 +129,7 @@ fn execute(
 		"identify" => backend.identify(arg(0)?, sink).map(|()| Done::Job),
 		"analyze" => backend.analyze(arg(0)?, sink).map(|()| Done::Job),
 		"library add" => backend.library_add(arg(0)?, sink).map(|()| Done::Job),
+		"library scan" => backend.library_scan(sink).map(|()| Done::Job),
 		"library list" => backend.library_list().map(Done::Document),
 		"library show" => backend.library_show(arg(0)?).map(Done::Document),
 		"library remove" => {
@@ -341,7 +342,7 @@ pub fn run(inv: &Invocation, backend: &dyn Backend, streams: &mut Streams<'_>) -
 				ExitStatus::from_code(i32::from(rendered.exit_code)).unwrap_or(ExitStatus::Failure),
 			)
 		}
-		Ok(Done::Job) => finish_job(&facts, json, streams),
+		Ok(Done::Job) => finish_job(&facts, json, streams, &inv.command),
 		Err(error) => {
 			let (report, status) = error_report(&error);
 			if json && facts.terminal_seen {
@@ -373,7 +374,12 @@ fn after(written: io::Result<()>, status: ExitStatus) -> ExitStatus {
 	written.map_or(ExitStatus::Io, |()| status)
 }
 
-fn finish_job(facts: &StreamFacts, json: bool, streams: &mut Streams<'_>) -> ExitStatus {
+fn finish_job(
+	facts: &StreamFacts,
+	json: bool,
+	streams: &mut Streams<'_>,
+	command: &str,
+) -> ExitStatus {
 	if let Some(problem) = &facts.problem {
 		return after(
 			writeln!(streams.err, "error: {problem}"),
@@ -397,10 +403,14 @@ fn finish_job(facts: &StreamFacts, json: bool, streams: &mut Streams<'_>) -> Exi
 	}
 	match &facts.result {
 		// In JSON mode the result is already the last line of the stream.
-		Some(result) if !json => after(
-			streams.out.write_all(human::value_text(result).as_bytes()),
-			ExitStatus::Success,
-		),
+		Some(result) if !json => {
+			let text = if command == "library scan" {
+				human::scan_text(result)
+			} else {
+				human::value_text(result)
+			};
+			after(streams.out.write_all(text.as_bytes()), ExitStatus::Success)
+		}
 		_ => ExitStatus::Success,
 	}
 }

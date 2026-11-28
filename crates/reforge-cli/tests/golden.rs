@@ -54,6 +54,11 @@ const STEPS: &[(&str, &[&str])] = &[
 	("doctor", &["doctor"]),
 	("config-unset", &["config", "unset", "run.scale"]),
 	("library-remove", &["library", "remove", GAME, "--yes"]),
+	(
+		"config-set-library-dirs",
+		&["config", "set", "paths.library_dirs", "@dir"],
+	),
+	("library-scan", &["library", "scan"]),
 ];
 
 fn golden_dir() -> PathBuf {
@@ -75,6 +80,8 @@ fn scenario(json: bool) -> (Rig, Vec<(String, Vec<String>, Run)>) {
 		words.extend(args.iter().map(|a| {
 			if *a == "@image" {
 				image.clone()
+			} else if *a == "@dir" {
+				rig.dir.path().to_str().expect("utf-8 path").to_owned()
 			} else {
 				(*a).to_owned()
 			}
@@ -191,7 +198,10 @@ fn no_output_holds_a_host_path_a_foreign_hash_or_a_disc_file_name() {
 		for (name, _, run) in &runs {
 			// The image path is what the user typed, so the output may repeat it.
 			let image = rig.dir.path().join("game.iso");
-			let typed = [image.to_str().expect("utf-8 path")];
+			let mut typed = vec![image.to_str().expect("utf-8 path")];
+			if name == "config-set-library-dirs" {
+				typed.push(rig.dir.path().to_str().expect("utf-8 path"));
+			}
 			let found = privacy::violation(
 				rig.dir.path(),
 				&typed,

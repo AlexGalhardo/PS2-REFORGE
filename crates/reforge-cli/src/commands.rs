@@ -146,6 +146,13 @@ pub const COMMANDS: &[Command] = &[
 					"Remove the game from the library; needs --yes",
 				),
 			),
+			(
+				"scan",
+				leaf(
+					&[],
+					"Add the disc images found in paths.library_dirs; writes nothing there",
+				),
+			),
 		]),
 	},
 	Command {
@@ -451,6 +458,7 @@ mod tests {
 			"library list",
 			"library show",
 			"library remove",
+			"library scan",
 			"engine status",
 			"engine prepare",
 			"engine verify",
@@ -513,7 +521,7 @@ mod tests {
 			assert!(help.contains(&format!("{code} {meaning}")), "{code}");
 		}
 		assert!(help.contains("run <GameId> [--build <BuildId>]"));
-		assert!(help.contains("library add|list|show|remove"));
+		assert!(help.contains("library add|list|show|remove|scan"));
 		assert!(help.contains("config get|set|unset|list"));
 	}
 

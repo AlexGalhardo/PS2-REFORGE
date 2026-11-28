@@ -173,6 +173,14 @@ fn scan(
 		};
 		out.truncated |= listing.truncated;
 		for entry in listing.entries {
+			// Before the work, so the first progress of the job is this one and not the
+			// hashing progress of the first image.
+			ctx.progress_counts(
+				None,
+				"scanning the library folders",
+				Some(out.examined),
+				None,
+			);
 			let file = entry.name.to_string_lossy().into_owned();
 			match entry.class {
 				Class::Skip(SkipKind::Extension) => out.skip(limits, &file, "extension", None),
@@ -188,12 +196,6 @@ fn scan(
 					candidate(svc, ctx, limits, &mut out, &dir.join(&entry.name), &file)?;
 				}
 			}
-			ctx.progress_counts(
-				None,
-				"scanning the library folders",
-				Some(out.examined),
-				None,
-			);
 		}
 	}
 	Ok(out.into_value())

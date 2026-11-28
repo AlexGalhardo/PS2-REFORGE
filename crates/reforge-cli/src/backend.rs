@@ -122,6 +122,7 @@ pub trait Backend {
 	fn identify(&self, image: &str, sink: &mut dyn EventSink) -> Result<(), BackendError>;
 	fn analyze(&self, target: &str, sink: &mut dyn EventSink) -> Result<(), BackendError>;
 	fn library_add(&self, image: &str, sink: &mut dyn EventSink) -> Result<(), BackendError>;
+	fn library_scan(&self, sink: &mut dyn EventSink) -> Result<(), BackendError>;
 	fn engine_prepare(&self, sink: &mut dyn EventSink) -> Result<(), BackendError>;
 	fn engine_verify(&self, sink: &mut dyn EventSink) -> Result<(), BackendError>;
 	fn build(&self, game: &str, sink: &mut dyn EventSink) -> Result<(), BackendError>;
@@ -202,6 +203,15 @@ macro_rules! unused_jobs {
 		) -> Result<(), $crate::backend::BackendError> {
 			Err($crate::backend::BackendError::usage(
 				"unused: library add",
+				None,
+			))
+		}
+		fn library_scan(
+			&self,
+			_: &mut dyn $crate::backend::EventSink,
+		) -> Result<(), $crate::backend::BackendError> {
+			Err($crate::backend::BackendError::usage(
+				"unused: library scan",
 				None,
 			))
 		}

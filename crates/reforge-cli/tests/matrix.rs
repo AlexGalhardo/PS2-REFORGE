@@ -459,4 +459,21 @@ fn the_privacy_scan_fails_on_a_planted_host_path_and_a_planted_foreign_hash() {
 	assert_eq!(privacy::violation(host, &[&typed], &[], &echoed), None);
 	let other = run(format!("cannot open {typed} and {secret}\n"));
 	assert!(privacy::violation(host, &[&typed], &[], &other).is_some());
+
+	// `RF-DISC-003` may name the file it misses, with its exact message and nothing more.
+	let message = "SYSTEM.CNF not found in the root directory";
+	let own = run(format!(
+		"error: {message} [RF-DISC-003]
+"
+	));
+	assert_eq!(privacy::violation(host, &[], &[], &own), None);
+	let leak = run(format!(
+		"error: {message} [RF-DISC-003]
+read SYSTEM.CNF of the disc
+"
+	));
+	assert_eq!(
+		privacy::violation(host, &[], &[], &leak).as_deref(),
+		Some("names a file of the disc")
+	);
 }

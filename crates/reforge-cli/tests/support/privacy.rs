@@ -6,6 +6,9 @@ use std::path::Path;
 use crate::harness::Run;
 use crate::normalise::path_forms;
 
+/// The `RF-DISC-003` message that names `SYSTEM.CNF` (`NotPs2Reason::SystemCnfMissing`).
+const NOT_PS2_MESSAGE: &str = "SYSTEM.CNF not found in the root directory";
+
 /// Every 64-digit hexadecimal run of `text`.
 pub fn hashes(text: &str) -> Vec<String> {
 	let mut found = Vec::new();
@@ -55,9 +58,13 @@ pub fn violation(host: &Path, typed: &[&str], allowed: &[String], run: &Run) -> 
 			return Some(format!("holds the hash {hash}"));
 		}
 	}
-	// `RF-DISC-003` says which required file is missing (SDD-000 section 8.1); that is the
-	// format's own name, not one read from the disc.
-	if !text.contains("RF-DISC-003") && text.to_ascii_uppercase().contains("SYSTEM.CNF") {
+	// `RF-DISC-003` says which required file is missing (SDD-000 section 8.1); that exact message
+	// is the format's own name, not one read from the disc. Only it is exempt.
+	if text
+		.replace(NOT_PS2_MESSAGE, "")
+		.to_ascii_uppercase()
+		.contains("SYSTEM.CNF")
+	{
 		return Some("names a file of the disc".to_owned());
 	}
 	None

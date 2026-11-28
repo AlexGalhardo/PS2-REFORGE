@@ -189,7 +189,6 @@ fn check_table(
 	Ok(to_usize(u64::from(offset)))
 }
 
-/// Replaces non-printable bytes and caps the length.
 /// Length of the NUL-terminated name at the start of `tail`, looking at no
 /// more than `max_len + 1` bytes so that the scan is bounded by the name cap
 /// and not by the table size. A name longer than the cap yields the cap (the
@@ -204,6 +203,7 @@ pub(crate) fn name_len(tail: &[u8], max_len: usize) -> Option<usize> {
 	}
 }
 
+/// Replaces non-printable bytes and caps the length.
 pub(crate) fn sanitise_name(raw: &[u8], max_len: usize) -> String {
 	raw.iter()
 		.take(max_len)
@@ -425,7 +425,12 @@ fn parse_sections(
 			index: u32::from(header.section_name_index),
 			reason: "name table index out of range",
 		})?;
-		let table = section_bytes(bytes, st, name_index)?;
+		// NOBITS occupies no file space (ELF gABI), so such a table is empty.
+		let table: &[u8] = if st.section_type == SHT_NOBITS {
+			&[]
+		} else {
+			section_bytes(bytes, st, name_index)?
+		};
 		// The per-name scan is bounded by the name cap, so it cannot see that a
 		// name longer than the cap has no NUL; a table whose last byte is not NUL
 		// has an unterminated final name, so it is refused once, here.
@@ -788,12 +793,24 @@ mod parse_tests {
 		assert_eq!(info.sections[0].name, "");
 		assert_eq!(info.warnings.len(), 0);
 
-		// A NOBITS table is still read from the file, so the names survive.
+		// A NOBITS table occupies no file space, so it is empty too, whatever
+		// its size field says.
 		let mut nobits = built.bytes.clone();
 		patch_u32(&mut nobits, table + 4, SHT_NOBITS);
 		let info = parse_elf(&nobits, &limits()).unwrap();
-		assert_eq!(info.sections[0].name, ".text");
+		assert_eq!(info.sections[0].name, "");
 		assert_eq!(info.warnings.len(), 0);
+		patch_u32(&mut nobits, table + 20, u32::MAX);
+		let info = parse_elf(&nobits, &limits()).unwrap();
+		assert_eq!(info.sections[0].name, "");
+		assert_eq!(info.warnings.len(), 0);
+
+		// SDD-020 is silent on name offsets, so an empty table accepts any
+		// `sh_name` (empty name), unlike a non-empty table, which rejects an
+		// offset outside it with RF-ELF-004.
+		let mut off = empty.clone();
+		patch_u32(&mut off, shoff + 40, 999);
+		assert_eq!(parse_elf(&off, &limits()).unwrap().sections[0].name, "");
 	}
 
 	#[test]

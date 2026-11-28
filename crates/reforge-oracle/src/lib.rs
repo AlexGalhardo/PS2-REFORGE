@@ -8,6 +8,8 @@ pub mod client;
 mod error;
 #[cfg(feature = "test-support")]
 pub mod fake;
+pub mod snapshot;
+pub mod source;
 pub mod transport;
 pub mod wire;
 

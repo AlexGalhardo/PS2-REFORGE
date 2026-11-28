@@ -1,0 +1,384 @@
+//! The `RFSNAP1` snapshot format (epic D-6).
+//!
+//! A snapshot is the memory state of one checkpoint, written by a runner
+//! outside this crate and compared against a reference. Layout, all integers
+//! little-endian:
+//!
+//! | Offset | Size | Field |
+//! | --- | --- | --- |
+//! | 0 | 8 | magic, the bytes `RFSNAP1` followed by a zero byte |
+//! | 8 | 4 | `u32` range count, 1 to 64 |
+//! | 12 | ... | per range: `u32` address, `u32` length, then `length` bytes |
+//!
+//! The same caps as a checkpoint apply: at most 64 ranges, 16 MiB per range,
+//! 64 MiB in total, ranges inside the 32-bit address space and not
+//! overlapping, no trailing bytes. The magic carries the version; an
+//! incompatible change gets a new magic.
+
+use std::io::Read;
+use std::path::Path;
+
+use crate::OracleError;
+use crate::checkpoint::{
+	MAX_CHECKPOINT_BYTES, MAX_RANGE_LENGTH, MAX_RANGES_PER_CHECKPOINT, MemoryRange,
+};
+
+/// First eight bytes of every snapshot file.
+pub const MAGIC: [u8; 8] = *b"RFSNAP1\0";
+
+/// Largest legal snapshot file: header, range headers and payload at the caps.
+pub const MAX_SNAPSHOT_BYTES: u64 =
+	12 + 8 * MAX_RANGES_PER_CHECKPOINT as u64 + MAX_CHECKPOINT_BYTES;
+
+/// One stored range with its bytes.
+pub type SnapshotRange = (MemoryRange, Vec<u8>);
+
+fn bad(msg: &str) -> OracleError {
+	OracleError::Source(msg.to_owned())
+}
+
+fn validate(ranges: &[SnapshotRange]) -> Result<(), OracleError> {
+	if ranges.is_empty() {
+		return Err(bad("a snapshot needs at least one range"));
+	}
+	if ranges.len() > MAX_RANGES_PER_CHECKPOINT {
+		return Err(OracleError::Limit("too many ranges in a snapshot".into()));
+	}
+	let mut total: u64 = 0;
+	for (range, bytes) in ranges {
+		range.validate()?;
+		if u64::try_from(bytes.len()).ok() != Some(u64::from(range.length)) {
+			return Err(bad("range bytes do not match the range length"));
+		}
+		total += u64::from(range.length);
+	}
+	if total > MAX_CHECKPOINT_BYTES {
+		return Err(OracleError::Limit("snapshot exceeds the byte cap".into()));
+	}
+	let mut spans: Vec<MemoryRange> = ranges.iter().map(|(r, _)| *r).collect();
+	spans.sort_by_key(|r| r.address);
+	for pair in spans.windows(2) {
+		if let [a, b] = pair
+			&& a.end() > u64::from(b.address)
+		{
+			return Err(bad("snapshot ranges overlap"));
+		}
+	}
+	Ok(())
+}
+
+/// Encodes ranges into the `RFSNAP1` format.
+///
+/// # Errors
+///
+/// [`OracleError::Source`], [`OracleError::Setup`] or [`OracleError::Limit`]
+/// when the ranges break the format rules.
+pub fn encode_snapshot(ranges: &[SnapshotRange]) -> Result<Vec<u8>, OracleError> {
+	validate(ranges)?;
+	let mut out = Vec::new();
+	out.extend_from_slice(&MAGIC);
+	let count = u32::try_from(ranges.len()).map_err(|_| bad("too many ranges"))?;
+	out.extend_from_slice(&count.to_le_bytes());
+	for (range, bytes) in ranges {
+		out.extend_from_slice(&range.address.to_le_bytes());
+		out.extend_from_slice(&range.length.to_le_bytes());
+		out.extend_from_slice(bytes);
+	}
+	Ok(out)
+}
+
+struct Cursor<'a> {
+	buf: &'a [u8],
+	pos: usize,
+}
+
+impl<'a> Cursor<'a> {
+	fn take(&mut self, n: usize) -> Result<&'a [u8], OracleError> {
+		let end = self
+			.pos
+			.checked_add(n)
+			.ok_or_else(|| bad("snapshot is truncated"))?;
+		let s = self
+			.buf
+			.get(self.pos..end)
+			.ok_or_else(|| bad("snapshot is truncated"))?;
+		self.pos = end;
+		Ok(s)
+	}
+
+	fn u32(&mut self) -> Result<u32, OracleError> {
+		let b: [u8; 4] = self
+			.take(4)?
+			.try_into()
+			.map_err(|_| bad("snapshot is truncated"))?;
+		Ok(u32::from_le_bytes(b))
+	}
+}
+
+/// Decodes and validates a snapshot.
+///
+/// Every count and length is checked against the caps and against the bytes
+/// actually present before anything is allocated.
+///
+/// # Errors
+///
+/// [`OracleError::Source`] for a bad magic, truncation, trailing bytes or
+/// overlapping ranges; [`OracleError::Limit`] above a cap.
+pub fn decode_snapshot(bytes: &[u8]) -> Result<Vec<SnapshotRange>, OracleError> {
+	let mut c = Cursor { buf: bytes, pos: 0 };
+	if c.take(MAGIC.len())? != MAGIC {
+		return Err(bad("not a snapshot file"));
+	}
+	let count = usize::try_from(c.u32()?).map_err(|_| bad("range count overflow"))?;
+	if count == 0 {
+		return Err(bad("a snapshot needs at least one range"));
+	}
+	if count > MAX_RANGES_PER_CHECKPOINT {
+		return Err(OracleError::Limit("too many ranges in a snapshot".into()));
+	}
+	let mut out = Vec::with_capacity(count);
+	let mut total: u64 = 0;
+	for _ in 0..count {
+		let address = c.u32()?;
+		let length = c.u32()?;
+		if length > MAX_RANGE_LENGTH {
+			return Err(OracleError::Limit("range length exceeds the cap".into()));
+		}
+		total += u64::from(length);
+		if total > MAX_CHECKPOINT_BYTES {
+			return Err(OracleError::Limit("snapshot exceeds the byte cap".into()));
+		}
+		let len = usize::try_from(length).map_err(|_| bad("range length overflow"))?;
+		let data = c.take(len)?.to_vec();
+		out.push((MemoryRange { address, length }, data));
+	}
+	if c.pos != bytes.len() {
+		return Err(bad("snapshot has trailing bytes"));
+	}
+	validate(&out)?;
+	Ok(out)
+}
+
+/// Writes a snapshot file.
+///
+/// # Errors
+///
+/// Format errors of [`encode_snapshot`]; [`OracleError::Transport`] when the
+/// file cannot be written.
+pub fn write_snapshot(path: &Path, ranges: &[SnapshotRange]) -> Result<(), OracleError> {
+	let bytes = encode_snapshot(ranges)?;
+	std::fs::write(path, bytes)?;
+	Ok(())
+}
+
+/// Reads and validates a snapshot file, refusing files above
+/// [`MAX_SNAPSHOT_BYTES`] without reading them whole.
+///
+/// # Errors
+///
+/// [`OracleError::Limit`] for an oversized file, [`OracleError::Transport`]
+/// for I/O failures, format errors of [`decode_snapshot`].
+pub fn read_snapshot(path: &Path) -> Result<Vec<SnapshotRange>, OracleError> {
+	let file = std::fs::File::open(path)?;
+	let len = file.metadata()?.len();
+	if len > MAX_SNAPSHOT_BYTES {
+		return Err(OracleError::Limit("snapshot file is too large".into()));
+	}
+	let mut bytes = Vec::new();
+	file.take(MAX_SNAPSHOT_BYTES + 1).read_to_end(&mut bytes)?;
+	if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_SNAPSHOT_BYTES {
+		return Err(OracleError::Limit("snapshot file is too large".into()));
+	}
+	decode_snapshot(&bytes)
+}
+
+/// Builder for snapshot files, for tests of this and later crates.
+#[cfg(feature = "test-support")]
+#[derive(Debug, Default, Clone)]
+pub struct SnapshotBuilder {
+	ranges: Vec<SnapshotRange>,
+}
+
+#[cfg(feature = "test-support")]
+impl SnapshotBuilder {
+	/// Starts an empty snapshot.
+	#[must_use]
+	pub fn new() -> Self {
+		Self::default()
+	}
+
+	/// Adds a range holding `bytes` at `address`. A length above `u32::MAX`
+	/// is recorded as `u32::MAX` and fails when the snapshot is encoded.
+	#[must_use]
+	pub fn range(mut self, address: u32, bytes: &[u8]) -> Self {
+		let length = u32::try_from(bytes.len()).unwrap_or(u32::MAX);
+		self.ranges
+			.push((MemoryRange { address, length }, bytes.to_vec()));
+		self
+	}
+
+	/// The encoded snapshot.
+	///
+	/// # Errors
+	///
+	/// Format errors of [`encode_snapshot`].
+	pub fn to_bytes(&self) -> Result<Vec<u8>, OracleError> {
+		encode_snapshot(&self.ranges)
+	}
+
+	/// Writes the snapshot to `path`.
+	///
+	/// # Errors
+	///
+	/// Errors of [`write_snapshot`].
+	pub fn write(&self, path: &Path) -> Result<(), OracleError> {
+		write_snapshot(path, &self.ranges)
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	fn sample() -> Vec<SnapshotRange> {
+		vec![
+			(
+				MemoryRange {
+					address: 0x100,
+					length: 3,
+				},
+				vec![1, 2, 3],
+			),
+			(
+				MemoryRange {
+					address: 0x200,
+					length: 2,
+				},
+				vec![9, 8],
+			),
+		]
+	}
+
+	#[test]
+	fn round_trip_and_literal_bytes() {
+		let bytes = encode_snapshot(&sample()).expect("encode");
+		let mut expected = b"RFSNAP1\0".to_vec();
+		expected.extend_from_slice(&[2, 0, 0, 0]);
+		expected.extend_from_slice(&[0, 1, 0, 0, 3, 0, 0, 0, 1, 2, 3]);
+		expected.extend_from_slice(&[0, 2, 0, 0, 2, 0, 0, 0, 9, 8]);
+		assert_eq!(bytes, expected);
+		assert_eq!(decode_snapshot(&bytes).expect("decode"), sample());
+	}
+
+	#[test]
+	fn every_truncation_is_rejected() {
+		let bytes = encode_snapshot(&sample()).expect("encode");
+		for n in 0..bytes.len() {
+			assert!(decode_snapshot(&bytes[..n]).is_err(), "prefix {n}");
+		}
+	}
+
+	#[test]
+	fn bad_magic_trailing_bytes_and_empty_are_rejected() {
+		let mut bytes = encode_snapshot(&sample()).expect("encode");
+		let mut wrong = bytes.clone();
+		wrong[0] = b'X';
+		assert!(decode_snapshot(&wrong).is_err());
+		bytes.push(0);
+		assert!(decode_snapshot(&bytes).is_err());
+		let mut zero = MAGIC.to_vec();
+		zero.extend_from_slice(&0_u32.to_le_bytes());
+		assert!(decode_snapshot(&zero).is_err());
+	}
+
+	#[test]
+	fn hostile_counts_and_lengths_are_rejected_without_allocating() {
+		let mut huge_count = MAGIC.to_vec();
+		huge_count.extend_from_slice(&u32::MAX.to_le_bytes());
+		assert_eq!(decode_snapshot(&huge_count).unwrap_err().kind(), "limit");
+		let mut count65 = MAGIC.to_vec();
+		count65.extend_from_slice(&65_u32.to_le_bytes());
+		assert_eq!(decode_snapshot(&count65).unwrap_err().kind(), "limit");
+
+		let mut huge_len = MAGIC.to_vec();
+		huge_len.extend_from_slice(&1_u32.to_le_bytes());
+		huge_len.extend_from_slice(&0_u32.to_le_bytes());
+		huge_len.extend_from_slice(&u32::MAX.to_le_bytes());
+		assert_eq!(decode_snapshot(&huge_len).unwrap_err().kind(), "limit");
+
+		let mut lying = MAGIC.to_vec();
+		lying.extend_from_slice(&1_u32.to_le_bytes());
+		lying.extend_from_slice(&0_u32.to_le_bytes());
+		lying.extend_from_slice(&MAX_RANGE_LENGTH.to_le_bytes());
+		assert_eq!(decode_snapshot(&lying).unwrap_err().kind(), "source");
+
+		let mut over_total = MAGIC.to_vec();
+		over_total.extend_from_slice(&5_u32.to_le_bytes());
+		let payload = vec![0_u8; MAX_RANGE_LENGTH as usize];
+		for i in 0..4_u32 {
+			over_total.extend_from_slice(&(i * MAX_RANGE_LENGTH).to_le_bytes());
+			over_total.extend_from_slice(&MAX_RANGE_LENGTH.to_le_bytes());
+			over_total.extend_from_slice(&payload);
+		}
+		// Four full ranges sit exactly at the cap; one more byte exceeds it.
+		over_total.extend_from_slice(&(4 * MAX_RANGE_LENGTH).to_le_bytes());
+		over_total.extend_from_slice(&1_u32.to_le_bytes());
+		assert_eq!(decode_snapshot(&over_total).unwrap_err().kind(), "limit");
+	}
+
+	#[test]
+	fn overlap_and_address_space_overflow_are_rejected() {
+		let overlap = vec![
+			(
+				MemoryRange {
+					address: 0,
+					length: 4,
+				},
+				vec![0; 4],
+			),
+			(
+				MemoryRange {
+					address: 2,
+					length: 4,
+				},
+				vec![0; 4],
+			),
+		];
+		assert!(encode_snapshot(&overlap).is_err());
+		let off_end = vec![(
+			MemoryRange {
+				address: u32::MAX,
+				length: 2,
+			},
+			vec![0; 2],
+		)];
+		assert!(encode_snapshot(&off_end).is_err());
+		let mismatch = vec![(
+			MemoryRange {
+				address: 0,
+				length: 4,
+			},
+			vec![0; 3],
+		)];
+		assert!(encode_snapshot(&mismatch).is_err());
+	}
+
+	#[test]
+	fn files_round_trip_and_oversized_files_are_refused() {
+		let dir = tempfile::tempdir().expect("tempdir");
+		let path = dir.path().join("a.snap");
+		write_snapshot(&path, &sample()).expect("write");
+		assert_eq!(read_snapshot(&path).expect("read"), sample());
+
+		let big = dir.path().join("big.snap");
+		let f = std::fs::File::create(&big).expect("create");
+		f.set_len(MAX_SNAPSHOT_BYTES + 1).expect("set_len");
+		drop(f);
+		assert_eq!(read_snapshot(&big).unwrap_err().kind(), "limit");
+
+		let missing = dir.path().join("none.snap");
+		let err = read_snapshot(&missing).unwrap_err();
+		assert_eq!(err.kind(), "transport");
+		assert!(!err.to_string().contains("none.snap"));
+	}
+}

@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+publish = false
 
 [lints]
 workspace = true
@@ -29,4 +30,5 @@ tempfile = "=3.27.0"
 name = "reforge-fake-engine"
 path = "tests/support/fake_engine.rs"
 test = false
+required-features = ["test-support"]
 doc = false

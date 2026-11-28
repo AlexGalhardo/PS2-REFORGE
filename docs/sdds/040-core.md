@@ -150,7 +150,7 @@ Rules: a `GameId` is validated against `^[A-Z]{4}-[0-9]{5}$` before it is ever u
 Every file core writes (JSON or TOML) uses one function:
 
 1. Serialise to memory; validate by parsing it back.
-2. Create `<dir>/.<name>.tmp-<ulid>` with exclusive creation; write; flush; `sync_all`.
+2. Create `<dir>/.<name>.tmp-<pid>-<n>` (process id and a per-process counter, as implemented) with exclusive creation; write; flush; `sync_all`.
 3. Keep the previous generation: replace `<name>.bak` with the current file (hard link or copy), skipped for logs.
 4. Rename the temporary file over the target (replace semantics; the standard library's rename replaces existing files on both Windows and Unix).
 5. On Unix, open the directory and `sync_all` it. On Windows directory flushing is not available through safe APIs; the residual window is documented.
@@ -308,7 +308,7 @@ Whether some keys have an effect depends on the engine (for example `run.backend
 
 Precedence, lowest to highest: built-in default, `config.toml`, per-game `settings.toml`, environment (`REFORGE_OFFLINE` forces `--offline` semantics; `REFORGE_DATA_DIR`, `REFORGE_LOG` are not settings), command-line flags. `config get` and `config list` report the winning source (`default`, `global`, `game`, `env`, `flag`).
 
-`config.toml` and `settings.toml` start with `schema_version`; unknown keys are rejected on `set` (typo protection) but preserved on load. `config set` parses the value according to the key's type, validates, and writes atomically under the settings lock. Offline mode (`--offline` or `REFORGE_OFFLINE`) overrides every network permission to false for the process.
+`config.toml` and `settings.toml` are not versioned and reject unknown keys with `RF-CFG-001`, on `set` and on load (SDD-000 section 10 wins over the earlier draft, which versioned them and preserved unknown keys on load; forward compatibility of these files is open question D-033 of the workers session). `config set` parses the value according to the key's type, validates, and writes atomically under the settings lock. Offline mode (`--offline` or `REFORGE_OFFLINE`) overrides every network permission to false for the process.
 
 ## 8. Saves, patches and mods
 
@@ -370,7 +370,7 @@ On a failed parse or failed validation of `library.json`: try `library.json.bak`
 
 ### 9.5 Start-up recovery
 
-`Core::open` runs: delete stale temporary files; read pid files and terminate surviving children that still match their recorded start time; mark jobs whose owner is gone as `failed` with `RF-LIB-007` (interrupted); verify schema versions and report anything newer; reconcile the index with the game directories. Recovery is idempotent and logged.
+`Core::open` runs: delete stale temporary files; read pid files and terminate surviving children that still match their recorded start time; mark jobs whose owner is gone as `failed` with `RF-LIB-006` and the detail "interrupted" (SDD-000 wins, see section 11); verify schema versions and report anything newer; reconcile the index with the game directories. Recovery is idempotent and logged.
 
 ## 10. Report generation
 

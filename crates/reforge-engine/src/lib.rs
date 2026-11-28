@@ -5,6 +5,7 @@ mod disc;
 mod error;
 mod events;
 mod hash;
+mod launcher;
 mod output;
 mod pin;
 mod process;
@@ -15,6 +16,11 @@ pub use contract::{ENGINE_CONTRACT_VERSION, Engine, EngineKind, EngineRef, RunCt
 pub use disc::{ensure_args_exclude_original, link_into_engine_root, seal_read_only};
 pub use error::EngineError;
 pub use events::{EngineEvent, EngineEventSink, LogStream, StageName, StageStatus};
+#[cfg(feature = "test-support")]
+pub use launcher::FakeLauncher;
+pub use launcher::{
+	Launcher, PortScriptLauncher, RUNNER_STEM, runner_relative_path, toolchain_dirs,
+};
 pub use output::{LineAssembler, MAX_LINE_BYTES, OutputItem, TRUNCATION_MARKER, classify};
 pub use pin::{EnginePin, PinSet, PinnedArchive};
 pub use process::{

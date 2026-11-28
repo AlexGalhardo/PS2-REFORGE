@@ -15,7 +15,12 @@ serde = { version = "=1.0.229", default-features = false, features = ["derive", 
 sha2 = { version = "=0.11.2", default-features = false }
 toml = { version = "=1.2.3", default-features = false, features = ["std", "parse", "serde"] }
 
+[features]
+# Fake launcher, fake engine root and the conformance suite for tests of this and other crates.
+test-support = []
+
 [dev-dependencies]
+reforge-engine = { path = ".", features = ["test-support"] }
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
 tempfile = "=3.27.0"
 

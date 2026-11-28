@@ -505,6 +505,7 @@ version = "0.1.0"
 dependencies = [
  "proptest",
  "reforge-disc",
+ "reforge-engine",
  "serde",
  "sha2",
  "tempfile",

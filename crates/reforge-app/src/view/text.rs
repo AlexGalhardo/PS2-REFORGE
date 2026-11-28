@@ -56,6 +56,25 @@ pub fn elapsed(ms: u64) -> String {
 	}
 }
 
+/// A byte count in binary units, one decimal.
+#[must_use]
+pub fn bytes_text(bytes: u64) -> String {
+	const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
+	let mut value = bytes;
+	let mut unit = 0;
+	let mut rest = 0;
+	while value >= 1024 && unit < UNITS.len() - 1 {
+		rest = value % 1024;
+		value /= 1024;
+		unit += 1;
+	}
+	if unit == 0 {
+		format!("{value} B")
+	} else {
+		format!("{value}.{} {}", rest * 10 / 1024, UNITS[unit])
+	}
+}
+
 /// Up to two letters or digits from a title, for the generated cover.
 #[must_use]
 pub fn monogram(title: &str, serial: &str) -> String {

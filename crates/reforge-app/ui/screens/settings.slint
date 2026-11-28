@@ -1,0 +1,197 @@
+import { ScrollView } from "std-widgets.slint";
+import { Palette, Metrics, Type, Focus, Motion } from "../theme.slint";
+import { Ui } from "../ui.slint";
+import { SettingKind } from "../types.slint";
+import { Button, ButtonVariant } from "../components/button.slint";
+import { Toggle } from "../components/toggle.slint";
+import { SearchField } from "../components/search-field.slint";
+import { Tag, TagTone } from "../components/tag.slint";
+import { Card } from "../components/card.slint";
+
+export component SettingsScreen inherits Rectangle {
+	property <int> content-request: Ui.focus-content;
+	property <bool> modal: Ui.modal-open;
+	in-out property <length> scroll-y;
+	changed content-request => {
+		root.focus-initial();
+	}
+	function focus-initial() {
+		list-focus.focus();
+	}
+	// An item cannot take focus while the screen is being created: ask one tick later.
+	Timer {
+		running: true;
+		interval: Motion.duration-instant;
+		triggered => {
+			self.running = false;
+			root.focus-initial();
+		}
+	}
+	list-focus := FocusScope {
+		enabled: !root.modal;
+		changed has-focus => {
+			if (self.has-focus) {
+				Focus.current = @tr("Settings");
+				Focus.changes += 1;
+			}
+		}
+		key-pressed(event) => {
+			if (event.text == Key.DownArrow) {
+				root.scroll-y = root.scroll-y - Metrics.size-control-height * 2;
+			} else if (event.text == Key.UpArrow) {
+				root.scroll-y = min(Metrics.space-0, root.scroll-y + Metrics.size-control-height * 2);
+			} else if (event.text == Key.Home) {
+				root.scroll-y = Metrics.space-0;
+			} else {
+				return reject;
+			}
+			return accept;
+		}
+		accessible-role: AccessibleRole.groupbox;
+		accessible-label: @tr("Settings");
+	ScrollView {
+		content-y <=> root.scroll-y;
+		VerticalLayout {
+			padding: Metrics.space-6;
+			spacing: Metrics.space-4;
+			HorizontalLayout {
+				spacing: Metrics.space-4;
+				Text {
+					text: @tr("Settings");
+					color: Palette.text-primary;
+					vertical-alignment: center;
+					font-family: Type.h1-family;
+					font-weight: Type.h1-weight;
+					font-size: Type.h1-size;
+				}
+				Text {
+					text: Ui.settings-scope;
+					horizontal-stretch: 1;
+					color: Palette.text-secondary;
+					vertical-alignment: center;
+					font-family: Type.body-family;
+					font-size: Type.body-size;
+				}
+				if Ui.settings-per-game: Button {
+					text: @tr("Back to global settings");
+					enabled: !root.modal;
+					clicked => {
+						Ui.settings-global();
+					}
+				}
+			}
+			if Ui.settings-error != "": Text {
+				text: Ui.settings-error;
+				color: Palette.status-danger;
+				wrap: word-wrap;
+				font-family: Type.body-strong-family;
+				font-weight: Type.body-strong-weight;
+				font-size: Type.body-strong-size;
+			}
+			for s in Ui.settings: Card {
+				HorizontalLayout {
+					spacing: Metrics.space-3;
+					Text {
+						text: s.key;
+						horizontal-stretch: 1;
+						color: Palette.text-primary;
+						vertical-alignment: center;
+						font-family: Type.mono-family;
+						font-size: Type.mono-size;
+					}
+					if s.note != "": Tag {
+						text: s.note;
+						tone: TagTone.warning;
+					}
+					Tag {
+						text: s.source;
+						tone: s.from-store ? TagTone.info : TagTone.neutral;
+					}
+					Button {
+						text: @tr("Reset");
+						accessible-label: @tr("Reset ") + s.key;
+						variant: ButtonVariant.ghost;
+						enabled: s.can-reset && !root.modal;
+						clicked => {
+							Ui.setting-reset(s.key);
+						}
+					}
+				}
+				if s.kind == SettingKind.toggle: Toggle {
+					text: s.key;
+					checked: s.bool-value;
+					enabled: !root.modal;
+					toggled(on) => {
+						Ui.setting-bool(s.key, on);
+					}
+				}
+				if s.kind == SettingKind.choice: HorizontalLayout {
+					spacing: Metrics.space-2;
+					alignment: start;
+					for c in s.choices: Button {
+						text: c;
+						accessible-label: s.key + " " + c;
+						variant: c == s.value ? ButtonVariant.primary : ButtonVariant.secondary;
+						enabled: !root.modal;
+						clicked => {
+							Ui.setting-text(s.key, c);
+						}
+					}
+				}
+				if s.kind == SettingKind.stepper: HorizontalLayout {
+					spacing: Metrics.space-3;
+					alignment: start;
+					Button {
+						text: @tr("-");
+						accessible-label: @tr("Decrease ") + s.key;
+						enabled: !root.modal;
+						clicked => {
+							Ui.setting-step(s.key, -1);
+						}
+					}
+					Text {
+						text: s.value + "  (" + s.range + ")";
+						color: Palette.text-primary;
+						vertical-alignment: center;
+						font-family: Type.mono-family;
+						font-size: Type.mono-size;
+					}
+					Button {
+						text: @tr("+");
+						accessible-label: @tr("Increase ") + s.key;
+						enabled: !root.modal;
+						clicked => {
+							Ui.setting-step(s.key, 1);
+						}
+					}
+				}
+				if s.kind == SettingKind.text: SearchField {
+					placeholder: s.key;
+					text: s.value;
+					enabled: !root.modal;
+					accepted(t) => {
+						Ui.setting-text(s.key, t);
+					}
+				}
+			}
+			Card {
+				title: @tr("About");
+				Text {
+					text: @tr("PS2 REFORGE ") + Ui.app-version;
+					color: Palette.text-primary;
+					font-family: Type.body-strong-family;
+					font-weight: Type.body-strong-weight;
+					font-size: Type.body-strong-size;
+				}
+				Text {
+					text: @tr("This application is free software under the GNU General Public License version 3 only. It uses the Slint toolkit under its GPL-3.0 option, and the Inter and Liberation Mono fonts under the SIL Open Font License 1.1. Source code: https://github.com/AlexGalhardo/PS2-REFORGE");
+					color: Palette.text-secondary;
+					wrap: word-wrap;
+					font-family: Type.body-family;
+					font-size: Type.body-size;
+				}
+			}
+		}
+	}
+	}
+}

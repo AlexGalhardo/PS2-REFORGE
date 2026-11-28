@@ -142,6 +142,21 @@ impl JobView {
 		}
 	}
 
+	/// Progress for the bars: the reported percent as 0 to 1, else the share of build stages
+	/// that are done, else `None` (shown as working).
+	#[must_use]
+	pub fn overall_percent(&self) -> Option<f64> {
+		if let Some(p) = self.percent {
+			return Some(if p > 1.0 {
+				(p / 100.0).clamp(0.0, 1.0)
+			} else {
+				p.clamp(0.0, 1.0)
+			});
+		}
+		let done = self.stages.iter().filter(|s| s.0 == StageState::Ok).count();
+		(done > 0 && self.kind == "build").then(|| progress_ratio(done as u64, 6))
+	}
+
 	/// The word of the state; a cancelled job is shown as cancelled, never as failed.
 	#[must_use]
 	pub fn state_word(&self) -> String {

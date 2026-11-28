@@ -43,6 +43,8 @@ pub trait Backend: Send + Sync {
 	/// # Errors
 	/// As `Core::engine_status`.
 	fn engine_status(&self) -> Result<EngineStatus, CoreError>;
+	/// True when `--offline` or `REFORGE_OFFLINE` forces the network off.
+	fn is_offline(&self) -> bool;
 	fn settings_registry(&self) -> Vec<KeyInfo>;
 	/// # Errors
 	/// As `SettingsStore::list`.
@@ -139,6 +141,10 @@ impl Backend for CoreBackend {
 
 	fn engine_status(&self) -> Result<EngineStatus, CoreError> {
 		self.core.engine_status()
+	}
+
+	fn is_offline(&self) -> bool {
+		self.core.settings().is_offline()
 	}
 
 	fn settings_registry(&self) -> Vec<KeyInfo> {

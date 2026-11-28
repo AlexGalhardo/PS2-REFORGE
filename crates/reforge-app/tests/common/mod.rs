@@ -2,6 +2,8 @@
 #![allow(dead_code, unused_imports, reason = "each test file uses a subset")]
 #![allow(clippy::expect_used, reason = "test helpers fail loudly by design")]
 
+pub mod app;
+pub mod fake_engine;
 mod fixtures;
 pub use fixtures::entry;
 

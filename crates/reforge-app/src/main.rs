@@ -1,6 +1,9 @@
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use reforge_app::args;
+use reforge_app::backend::CoreBackend;
+use reforge_app::controller::Controller;
 use reforge_app::ui::AppWindow;
 use reforge_core::{Core, CoreOptions, HasErrorCode};
 use slint::ComponentHandle;
@@ -14,7 +17,7 @@ fn main() -> ExitCode {
 		}
 	};
 	let core = match Core::open(CoreOptions {
-		data_dir: args.data_dir,
+		data_dir: args.data_dir.clone(),
 		offline: args.offline,
 	}) {
 		Ok(core) => core,
@@ -23,8 +26,22 @@ fn main() -> ExitCode {
 			return ExitCode::from(1);
 		}
 	};
-	drop(core);
-	match AppWindow::new().and_then(|w| w.run()) {
+	let window = match AppWindow::new() {
+		Ok(w) => w,
+		Err(e) => {
+			eprintln!("reforge-app: {e}");
+			return ExitCode::from(1);
+		}
+	};
+	let controller = Controller::new(
+		&window,
+		Arc::new(CoreBackend::new(core)),
+		args.reduced_motion,
+	);
+	controller.start_timer();
+	let result = window.run();
+	controller.shutdown();
+	match result {
 		Ok(()) => ExitCode::SUCCESS,
 		Err(e) => {
 			eprintln!("reforge-app: {e}");

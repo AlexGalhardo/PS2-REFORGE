@@ -2,6 +2,13 @@ import { Palette, Metrics, Type } from "../theme.slint";
 
 export enum TagTone { neutral, info, success, warning, danger }
 
+// The Rust side sends a tone number: 0 neutral, 1 info, 2 success, 3 warning, 4 danger.
+export global Tones {
+	pure public function tag(n: int) -> TagTone {
+		n == 1 ? TagTone.info : n == 2 ? TagTone.success : n == 3 ? TagTone.warning : n == 4 ? TagTone.danger : TagTone.neutral
+	}
+}
+
 // A short state word. The word is the cue; the colour only supports it.
 export component Tag inherits Rectangle {
 	in property <string> text;

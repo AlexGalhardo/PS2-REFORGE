@@ -58,12 +58,15 @@ export struct FilterRow {
 	selected: bool,
 }
 
+export enum SettingKind { toggle, choice, stepper, text }
+
 export struct SettingRow {
 	key: string,
-	kind: string,
+	kind: SettingKind,
 	value: string,
 	bool-value: bool,
 	source: string,
+	from-store: bool,
 	note: string,
 	choices: [string],
 	range: string,
@@ -76,4 +79,10 @@ export struct LadderRow {
 	reached: bool,
 	next: bool,
 	source: string,
+	requirement: string,
+}
+
+export struct Fact {
+	label: string,
+	value: string,
 }

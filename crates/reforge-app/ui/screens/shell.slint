@@ -1,0 +1,186 @@
+import { ScrollView } from "std-widgets.slint";
+import { Palette, Metrics, Type } from "../theme.slint";
+import { Ui, Route, FilterKind } from "../ui.slint";
+import { NavItem } from "../components/nav-item.slint";
+import { Button, ButtonVariant } from "../components/button.slint";
+import { ProgressBar } from "../components/progress-bar.slint";
+
+component SectionTitle inherits Text {
+	color: Palette.text-muted;
+	font-family: Type.caption-family;
+	font-weight: Type.label-weight;
+	font-size: Type.caption-size;
+	letter-spacing: Type.caption-tracking;
+	accessible-role: AccessibleRole.none;
+}
+
+export component Sidebar inherits Rectangle {
+	property <int> sidebar-request: Ui.focus-sidebar;
+	property <bool> modal: Ui.modal-open;
+	changed sidebar-request => {
+		library.grab-focus();
+	}
+	background: Palette.bg-raised;
+	border-width: Metrics.border-width;
+	border-color: Palette.border-subtle;
+	accessible-role: AccessibleRole.tab-list;
+	accessible-label: @tr("Navigation");
+	VerticalLayout {
+		padding: Metrics.space-3;
+		spacing: Metrics.space-1;
+		Text {
+			text: @tr("PS2 REFORGE");
+			color: Palette.text-primary;
+			font-family: Type.h3-family;
+			font-weight: Type.h3-weight;
+			font-size: Type.h3-size;
+			accessible-role: AccessibleRole.none;
+		}
+		Rectangle {
+			height: Metrics.space-3;
+		}
+		library := NavItem {
+			text: @tr("Library");
+			glyph: @tr("#");
+			count: "" + Ui.total-count;
+			selected: Ui.route == Route.library || Ui.route == Route.detail;
+			enabled: !root.modal;
+			clicked => {
+				Ui.navigate(Route.library);
+			}
+		}
+		NavItem {
+			text: @tr("Jobs");
+			glyph: @tr(">");
+			count: "" + Ui.running-jobs;
+			selected: Ui.route == Route.jobs;
+			enabled: !root.modal;
+			clicked => {
+				Ui.navigate(Route.jobs);
+			}
+		}
+		NavItem {
+			text: @tr("Engine");
+			glyph: @tr("*");
+			selected: Ui.route == Route.engine;
+			enabled: !root.modal;
+			clicked => {
+				Ui.navigate(Route.engine);
+			}
+		}
+		NavItem {
+			text: @tr("Settings");
+			glyph: @tr("=");
+			selected: Ui.route == Route.settings;
+			enabled: !root.modal;
+			clicked => {
+				Ui.navigate(Route.settings);
+			}
+		}
+		if Ui.route == Route.library && Ui.total-count > 0: ScrollView {
+			vertical-stretch: 1;
+			VerticalLayout {
+				spacing: Metrics.space-1;
+				SectionTitle {
+					text: @tr("STATE");
+				}
+				for f in Ui.state-filters: NavItem {
+					text: f.text;
+					count: f.count;
+					selected: f.selected;
+					enabled: !root.modal;
+					clicked => {
+						Ui.filter-picked(FilterKind.state, f.key);
+					}
+				}
+				SectionTitle {
+					text: @tr("COMPATIBILITY");
+				}
+				for f in Ui.group-filters: NavItem {
+					text: f.text;
+					count: f.count;
+					selected: f.selected;
+					enabled: !root.modal;
+					clicked => {
+						Ui.filter-picked(FilterKind.group, f.key);
+					}
+				}
+				SectionTitle {
+					text: @tr("REGION");
+				}
+				for f in Ui.region-filters: NavItem {
+					text: f.text;
+					count: f.count;
+					selected: f.selected;
+					enabled: !root.modal;
+					clicked => {
+						Ui.filter-picked(FilterKind.region, f.key);
+					}
+				}
+			}
+		}
+		if !(Ui.route == Route.library && Ui.total-count > 0): Rectangle {
+			vertical-stretch: 1;
+		}
+		Text {
+			text: Ui.status-engine;
+			color: Palette.text-muted;
+			wrap: word-wrap;
+			font-family: Type.caption-family;
+			font-size: Type.caption-size;
+			accessible-role: AccessibleRole.none;
+		}
+		Text {
+			text: Ui.status-network;
+			color: Palette.text-muted;
+			font-family: Type.caption-family;
+			font-size: Type.caption-size;
+			accessible-role: AccessibleRole.none;
+		}
+	}
+}
+
+export component Tray inherits Rectangle {
+	property <int> tray-request: Ui.focus-tray;
+	property <bool> modal: Ui.modal-open;
+	changed tray-request => {
+		open.grab-focus();
+	}
+	height: Metrics.size-toolbar-height;
+	background: Palette.bg-raised;
+	border-width: Metrics.border-width;
+	border-color: Palette.border-subtle;
+	accessible-role: AccessibleRole.groupbox;
+	accessible-label: @tr("Jobs tray");
+	HorizontalLayout {
+		padding-left: Metrics.space-4;
+		padding-right: Metrics.space-4;
+		spacing: Metrics.space-4;
+		Text {
+			text: Ui.tray-text;
+			horizontal-stretch: 1;
+			color: Palette.text-secondary;
+			vertical-alignment: center;
+			overflow: elide;
+			font-family: Type.body-family;
+			font-size: Type.body-size;
+			accessible-role: AccessibleRole.text;
+			accessible-label: Ui.tray-text;
+		}
+		if Ui.tray-busy: ProgressBar {
+			width: Metrics.size-tile-width;
+			y: (root.height - self.height) / 2;
+			value: Ui.tray-percent;
+			indeterminate: Ui.tray-percent < 0;
+		}
+		open := Button {
+			text: @tr("Open jobs");
+			variant: ButtonVariant.ghost;
+			y: (root.height - self.height) / 2;
+			enabled: !root.modal;
+			clicked => {
+				Ui.navigate(Route.jobs);
+			}
+		}
+	}
+}

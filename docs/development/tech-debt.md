@@ -193,7 +193,7 @@ Each entry has these fields.
 - Description: survivors of a crashed run are terminated only on Linux (Windows and macOS have no start token; blocker B-6); a game left `analysis-pending` by a process that died while its analysis was still queued, with no log or pid record, is not repaired (needs a start-up sweep with cross-process queue visibility); the stale-temporary sweep can delete a staging copy that another core instance is still hashing (integrity holds through the open handle); `presence.lock` is held while recovery waits for the library and game locks (availability only); the swap-and-restore test is conditional and the cancelled-CHD test may cancel before staging; `CoreError` is not `#[non_exhaustive]`; a heavy build waits for the engine lock only up to `lock_timeout` (10 s by default); `engine_dir` uses the full commit while the engine's fake root uses 12 characters.
 - Impact: orphaned game processes on Windows and macOS; rare stuck games after a hard kill; disk pressure from a hostile file.
 - Payment condition: before the GUI uses the job API; the sweep before the first public release; the engine directory naming with the real pin (EPIC-016).
-- Resolved: the CHD staging copy is bounded to the size seen at open, refuses a file that grows or shrinks (`RF-LIB-007`) or a non-regular file, and is cancellable between chunks (ad4de1b). Residual: opening a FIFO on Unix can still block in `open` before the checks run (the open cannot be cancelled without a non-blocking open flag, which needs a dependency or `unsafe`).
+- Resolved: the CHD staging copy is bounded to the size seen at open, refuses a file that grows or shrinks (`RF-LIB-007`) or a non-regular file, and is cancellable between chunks (fdd4e80). Residual: opening a FIFO on Unix can still block in `open` before the checks run (the open cannot be cancelled without a non-blocking open flag, which needs a dependency or `unsafe`); `ensure_dirs` checks for a link before and after creating each fixed directory, so a link planted in between is refused only after the directory was created in its target (BUG-004; a no-follow creation needs `unsafe` or a dependency); the BUG-003 wiring of `build`, `run` and `engine_verify` has no test of its own (only `engine_prepare` is tested).
 - Owner: Senior D. Status: open.
 
 ### TD-022: CLI wiring residual items after EPIC-005 delivery 2 first part
@@ -230,6 +230,14 @@ Each entry has these fields.
 - Impact: the human CLI is usable but terse, and some error messages mislead.
 - Payment condition: the next CLI epic (human layouts, Proposed flags); with EPIC-016 (engine commands); recovery and error items at the next core fix round.
 - Owner: Senior A (CLI), Senior D (core). Status: open.
+
+### TD-026: Test and message hygiene residual items after the R2 fixes
+
+- Area: tests, privacy. Severity: LOW. Created: 2026-11-28.
+- Description: the Windows junction helpers in the core and engine tests run `cmd /C mklink /J` found through the search path, and `cmd` reinterprets `&`, `|`, `^` and `%` in a temporary path; use the absolute `cmd.exe` of the system directory and skip such paths. The link tests return silently when a link cannot be created; they should say so and fail under CI. `curl_failure_detail` removes host paths only when curl's stderr matches them byte for byte, so a profile path written in a non-UTF-8 code page could survive; remove any remaining absolute path token as a safety net. The curl detail joins all of stderr, up to the 1 MiB log budget, into one `job.failed` message; cap it. Engine output forwarded as `job.log` lines (`source: engine`) can contain host paths from build tools; SDD-000 section 7 does not say whether those lines are exempt or must be redacted. A `VER` value padded with NUL bytes is dropped rather than trimmed.
+- Impact: test fragility on unusual temporary paths; a theoretical path leak in a curl failure message; unclear privacy rule for build-tool output.
+- Payment condition: before the real engine pin (EPIC-016) for the curl and `job.log` items; at the next test-hygiene pass for the rest.
+- Owner: Senior B (engine), Senior D (core). Status: open.
 
 ## How to use this register
 

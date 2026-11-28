@@ -21,6 +21,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- BUG-003: `network.allow_toolchain_download = false` now blocks engine downloads with `RF-NET-001` (exit 50); before, only `--offline` and `REFORGE_OFFLINE` did. A corrupt configuration file now also fails `engine prepare`, `engine verify`, `build` and `run`.
+- BUG-004: a symlink or junction planted in place of a fixed data-directory subdirectory is refused with `RF-IO-004` instead of being followed out of the tree; the data-directory root itself may still be a link.
+- BUG-005: engine error messages no longer carry absolute host paths (build output refusals, curl failures, process start and termination errors).
+- BUG-007: the test-only `lock_holder` helper is built only with the `test-support` feature, so release builds and `cargo install` no longer produce it.
+- BUG-013: `SYSTEM.CNF` `VER` is kept only as short printable ASCII and `VMODE` only as `NTSC` or `PAL`; other values are recorded as absent instead of being stored raw.
+- The CHD private copy is bounded to the size seen when the image was opened and refuses a file that grows, shrinks or is not a regular file (`RF-LIB-007`).
 - BUG-002: a `reforge-core` stress test could turn a failure into an endless hang under heavy load; every wait in the core tests now has a deadline that fails with context, and the test-only shortened presence-lock wait is gone.
 
 ## [0.1.0] - 2026-11-28

@@ -460,10 +460,10 @@ Written by `library add`; also the object printed by `identify --json`.
 | `schema_version` | integer | 1 |
 | `game_id` | string | Canonical serial, `GameId` |
 | `region` | string | `NTSC-U`, `PAL`, `NTSC-J`, `NTSC-K` or `unknown` |
-| `disc_version` | string or null | `VER` from `SYSTEM.CNF` |
+| `disc_version` | string or null | `VER` from `SYSTEM.CNF`, kept only as printable ASCII without spaces of at most 16 characters, otherwise null |
 | `media` | string | `cd` or `dvd` (from the volume size) |
 | `boot_executable` | object | `{ name: string, size_bytes: integer }`; `name` is the file name from the boot entry, for example the serial-shaped name |
-| `video_mode` | string or null | `VMODE` from `SYSTEM.CNF` when present |
+| `video_mode` | string or null | `VMODE` from `SYSTEM.CNF`, `NTSC` or `PAL` in upper case, otherwise null |
 | `image` | object | `{ format: "iso" or "chd", size_bytes: integer, sha256: string }` |
 | `identified_at` | string | RFC 3339 UTC |
 | `tool_version` | string | Application version that wrote the file |

@@ -327,10 +327,26 @@ impl Reader {
 		let mut dropped = 0u32;
 		for (key, mut builder) in std::mem::take(&mut self.builders) {
 			builder.notes.sort();
+			// Markers are merged per tick first, then applied in one walk over the sorted
+			// notes: a chart of many notes and many markers on one tick stays linear.
+			builder.markers.sort_unstable();
+			let mut merged: Vec<(u32, u8, u32)> = Vec::new();
 			for (tick, flag) in builder.markers {
-				let start = builder.notes.partition_point(|n| n.tick < tick);
+				match merged.last_mut() {
+					Some((last, flags, count)) if *last == tick => {
+						*flags |= flag;
+						*count += 1;
+					}
+					_ => merged.push((tick, flag, 1)),
+				}
+			}
+			let mut first = 0;
+			for (tick, flag, count) in merged {
+				while first < builder.notes.len() && builder.notes[first].tick < tick {
+					first += 1;
+				}
 				let mut hit = false;
-				for note in builder.notes[start..]
+				for note in builder.notes[first..]
 					.iter_mut()
 					.take_while(|n| n.tick == tick)
 				{
@@ -338,7 +354,7 @@ impl Reader {
 					hit = true;
 				}
 				if !hit {
-					dropped = dropped.saturating_add(1);
+					dropped = dropped.saturating_add(count);
 				}
 			}
 			self.chart.tracks.insert(key, builder.notes);

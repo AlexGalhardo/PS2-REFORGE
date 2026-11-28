@@ -8,7 +8,9 @@ use reforge_gh3::chart::{
 	parse_chart,
 };
 use reforge_gh3::limits::{
-	CHART_MAX_LINE_BYTES, CHART_MAX_LINES, CHART_MAX_NOTES_PER_TRACK, CHART_MAX_SYNC_EVENTS,
+	CHART_MAX_BYTES, CHART_MAX_HEADER_BYTES, CHART_MAX_LINE_BYTES, CHART_MAX_LINES,
+	CHART_MAX_NOTES_PER_TRACK, CHART_MAX_SECTION_EVENTS, CHART_MAX_STREAM_BYTES,
+	CHART_MAX_SYNC_EVENTS,
 };
 use reforge_gh3::{GhCode, GhError, PackRejection, Reason};
 
@@ -316,6 +318,150 @@ fn messages_never_carry_input_text() {
 		}
 		assert!(rejection.to_string().starts_with("chart: "));
 	}
+}
+
+#[test]
+fn byte_cap_has_a_boundary_at_and_past_it() {
+	// Lines of spaces stay under the line cap and the line cap, so only the byte cap bites.
+	let mut text = HEAD.to_owned();
+	let filler = " ".repeat(CHART_MAX_LINE_BYTES - 1);
+	while text.len() + filler.len() + 1 <= CHART_MAX_BYTES {
+		text.push_str(&filler);
+		text.push('\n');
+	}
+	let pad = CHART_MAX_BYTES - text.len();
+	text.push_str(&" ".repeat(pad));
+	assert_eq!(text.len(), CHART_MAX_BYTES);
+	assert!(
+		parse_chart(text.as_bytes()).is_ok(),
+		"exactly at the byte cap"
+	);
+	text.push(' ');
+	assert_eq!(reason(&text), Reason::TooLarge);
+}
+
+#[test]
+fn line_byte_cap_has_a_boundary_at_and_past_it() {
+	let line = |n: usize| {
+		with_song(&format!(
+			"[Events]\n{{\n0 = E {}\n}}\n",
+			"a".repeat(n - "0 = E ".len())
+		))
+	};
+	assert!(
+		parse_chart(line(CHART_MAX_LINE_BYTES).as_bytes()).is_ok(),
+		"4,096 bytes"
+	);
+	assert_eq!(reason(&line(CHART_MAX_LINE_BYTES + 1)), Reason::LineTooLong);
+}
+
+#[test]
+fn header_and_stream_name_bounds() {
+	let header = |n: usize| format!("{HEAD}[{}]\n{{\n}}\n", "a".repeat(n));
+	assert!(parse_chart(header(CHART_MAX_HEADER_BYTES).as_bytes()).is_ok());
+	assert_eq!(
+		reason(&header(CHART_MAX_HEADER_BYTES + 1)),
+		Reason::BadSectionHeader
+	);
+
+	let stream =
+		|name: &str| format!("[Song]\n{{\n Resolution = 192\n MusicStream = \"{name}\"\n}}\n");
+	assert_eq!(
+		ok(&stream(&"a".repeat(CHART_MAX_STREAM_BYTES)))
+			.streams
+			.len(),
+		1
+	);
+	assert_eq!(
+		reason(&stream(&"a".repeat(CHART_MAX_STREAM_BYTES + 1))),
+		Reason::TextTooLong
+	);
+	// The cap is in bytes: 128 two-byte characters are 256 bytes.
+	assert_eq!(reason(&stream(&"\u{e9}".repeat(128))), Reason::TextTooLong);
+	assert_eq!(reason(&stream("a\u{202E}b")), Reason::BadText);
+}
+
+#[test]
+fn section_event_cap_has_a_boundary_at_and_past_it() {
+	let events = |n: usize| -> String {
+		let mut body = String::from("[Events]\n{\n");
+		for i in 0..n {
+			writeln!(body, "{i} = E \"section s\"").expect("write");
+		}
+		body.push_str("}\n");
+		with_song(&body)
+	};
+	assert_eq!(
+		ok(&events(CHART_MAX_SECTION_EVENTS)).sections.len(),
+		CHART_MAX_SECTION_EVENTS
+	);
+	assert_eq!(
+		reason(&events(CHART_MAX_SECTION_EVENTS + 1)),
+		Reason::TooManyEvents
+	);
+}
+
+#[test]
+fn tempo_and_signature_events_share_one_cap() {
+	let mut body = String::from("[SyncTrack]\n{\n");
+	for i in 0..CHART_MAX_SYNC_EVENTS - 1 {
+		writeln!(body, "{i} = B 120000").expect("write");
+	}
+	let at_cap = format!("{body}0 = TS 4\n}}\n");
+	assert!(
+		parse_chart(with_song(&at_cap).as_bytes()).is_ok(),
+		"exactly at the cap"
+	);
+	let over = format!("{body}0 = TS 4\n0 = TS 3\n}}\n");
+	assert_eq!(reason(&with_song(&over)), Reason::TooManyEvents);
+}
+
+#[test]
+fn markers_count_toward_the_note_cap_and_each_track_has_its_own_cap() {
+	let mut body = String::new();
+	for i in 0..CHART_MAX_NOTES_PER_TRACK {
+		writeln!(body, "{i} = N {} 0", if i == 0 { 5 } else { 0 }).expect("write");
+	}
+	assert!(parse_chart(track(&body).as_bytes()).is_ok());
+	body.push_str("0 = N 6 0\n");
+	assert_eq!(reason(&track(&body)), Reason::TooManyNotes);
+
+	let mut two = String::new();
+	for i in 0..CHART_MAX_NOTES_PER_TRACK {
+		writeln!(two, "{i} = N 0 0").expect("write");
+	}
+	let both = with_song(&format!(
+		"[ExpertSingle]\n{{\n{two}}}\n[HardSingle]\n{{\n{two}}}\n"
+	));
+	assert_eq!(ok(&both).tracks.len(), 2);
+}
+
+#[test]
+fn many_markers_on_the_tick_of_many_notes_stay_fast() {
+	let half = CHART_MAX_NOTES_PER_TRACK / 2;
+	let mut body = String::new();
+	for lane in 0..half {
+		writeln!(body, "0 = N {} 0", lane % 5).expect("write");
+		writeln!(body, "0 = N {} 0", 5 + lane % 2).expect("write");
+	}
+	let started = std::time::Instant::now();
+	let chart = ok(&track(&body));
+	let notes = &chart.tracks[&(Difficulty::Expert, Part::Single)];
+	assert_eq!(notes.len(), half);
+	assert!(notes.iter().all(|n| n.flags == FLAG_FORCED | FLAG_TAP));
+	// The merge is linear; a pairwise walk takes billions of steps here.
+	assert!(
+		started.elapsed() < std::time::Duration::from_secs(20),
+		"{:?}",
+		started.elapsed()
+	);
+}
+
+#[test]
+fn markers_without_a_note_are_counted_once_each() {
+	let chart = ok(&track("0 = N 5 0\n0 = N 6 0\n10 = N 6 0\n20 = N 1 0\n"));
+	assert_eq!(chart.ignored, 3);
+	assert_eq!(chart.tracks[&(Difficulty::Expert, Part::Single)].len(), 1);
 }
 
 proptest! {

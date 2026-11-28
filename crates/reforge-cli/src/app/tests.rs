@@ -20,6 +20,8 @@ struct Fake {
 	doc: Result<Value, BackendError>,
 	config: Result<Vec<ConfigEntryView>, BackendError>,
 	doctor: Result<DoctorView, BackendError>,
+	/// The saves calls the dispatcher made, as `method(arguments)`.
+	calls: std::cell::RefCell<Vec<String>>,
 }
 
 impl Fake {
@@ -30,7 +32,13 @@ impl Fake {
 			doc: Ok(json!({})),
 			config: Ok(Vec::new()),
 			doctor: Err(failed(None, 1)),
+			calls: std::cell::RefCell::new(Vec::new()),
 		}
+	}
+
+	fn record(&self, call: String) -> Result<Value, BackendError> {
+		self.calls.borrow_mut().push(call);
+		self.doc.clone()
 	}
 
 	fn emit(&self, sink: &mut dyn EventSink) -> Result<(), BackendError> {
@@ -112,6 +120,30 @@ impl Backend for Fake {
 	}
 	fn patch_lookup(&self, _: &str, _: bool) -> Result<Value, BackendError> {
 		self.doc.clone()
+	}
+	fn saves_list(&self, game: &str) -> Result<Value, BackendError> {
+		self.record(format!("list({game})"))
+	}
+	fn saves_backup(&self, game: &str) -> Result<Value, BackendError> {
+		self.record(format!("backup({game})"))
+	}
+	fn saves_export(
+		&self,
+		game: &str,
+		name: &str,
+		destination: &str,
+		overwrite: bool,
+	) -> Result<Value, BackendError> {
+		self.record(format!("export({game},{name},{destination},{overwrite})"))
+	}
+	fn saves_import(&self, game: &str, source: &str) -> Result<Value, BackendError> {
+		self.record(format!("import({game},{source})"))
+	}
+	fn saves_restore(&self, game: &str, backup: &str) -> Result<Value, BackendError> {
+		self.record(format!("restore({game},{backup})"))
+	}
+	fn saves_delete(&self, game: &str, name: &str) -> Result<Value, BackendError> {
+		self.record(format!("delete({game},{name})"))
 	}
 	fn analyze(&self, _: &str, sink: &mut dyn EventSink) -> Result<(), BackendError> {
 		self.emit(sink)
@@ -627,4 +659,110 @@ fn doctor_exit_status_follows_the_checks_in_both_modes() {
 	assert_eq!(doc["ok"], true);
 	assert_eq!(doc["data"]["failures"], 1);
 	assert_eq!(doc["data"]["checks"][0]["status"], "fail");
+}
+
+#[test]
+fn each_saves_command_reaches_the_right_method_with_the_right_arguments() {
+	let cases: [(&[&str], &str); 6] = [
+		(&["saves", "list", "SLUS-21672"], "list(SLUS-21672)"),
+		(&["saves", "backup", "SLUS-21672"], "backup(SLUS-21672)"),
+		(
+			&["saves", "export", "SLUS-21672", "card.ps2", "out.ps2"],
+			"export(SLUS-21672,card.ps2,out.ps2,false)",
+		),
+		(
+			&[
+				"saves",
+				"export",
+				"SLUS-21672",
+				"card.ps2",
+				"out.ps2",
+				"--overwrite",
+			],
+			"export(SLUS-21672,card.ps2,out.ps2,true)",
+		),
+		(
+			&["saves", "import", "SLUS-21672", "in.bin"],
+			"import(SLUS-21672,in.bin)",
+		),
+		(
+			&[
+				"saves",
+				"restore",
+				"SLUS-21672",
+				"20261128T120000Z",
+				"--yes",
+			],
+			"restore(SLUS-21672,20261128T120000Z)",
+		),
+	];
+	for (args, call) in cases {
+		let fake = Fake::new();
+		let r = exec(args, &fake);
+		assert_eq!(r.status, ExitStatus::Success, "{args:?}: {}", r.err);
+		assert_eq!(*fake.calls.borrow(), [call], "{args:?}");
+	}
+	let fake = Fake::new();
+	let r = exec(
+		&[
+			"saves",
+			"delete",
+			"SLUS-21672",
+			"backups/20261128T120000Z",
+			"--yes",
+		],
+		&fake,
+	);
+	assert_eq!(r.status, ExitStatus::Success);
+	assert_eq!(
+		*fake.calls.borrow(),
+		["delete(SLUS-21672,backups/20261128T120000Z)"]
+	);
+}
+
+#[test]
+fn a_refused_restore_or_delete_never_reaches_the_backend() {
+	let fake = Fake::new();
+	for args in [
+		&["saves", "restore", "SLUS-21672", "20261128T120000Z"][..],
+		&["saves", "delete", "SLUS-21672", "card.ps2"],
+		&["--json", "saves", "delete", "SLUS-21672", "card.ps2"],
+	] {
+		let r = exec(args, &fake);
+		assert_eq!(r.status, ExitStatus::Usage, "{args:?}");
+	}
+	assert!(fake.calls.borrow().is_empty());
+}
+
+#[test]
+fn saves_failures_render_their_code_and_the_exit_code_of_the_core() {
+	for (code, exit, status) in [
+		("RF-LIB-006", 1, ExitStatus::Failure),
+		("RF-IO-007", 30, ExitStatus::Io),
+		("RF-SAVE-001", 1, ExitStatus::Failure),
+	] {
+		let mut fake = Fake::new();
+		fake.doc = Err(failed(Some(code), exit));
+		let human = exec(&["saves", "list", "SLUS-21672"], &fake);
+		assert_eq!(human.status, status, "{code}");
+		assert!(human.err.contains(code), "{}", human.err);
+		let json = exec(&["--json", "saves", "backup", "SLUS-21672"], &fake);
+		assert_eq!(json.status, status, "{code}");
+		assert_eq!(lines(&json.out)[0]["error"]["code"], code);
+	}
+}
+
+#[test]
+fn saves_json_output_is_one_document() {
+	let mut fake = Fake::new();
+	fake.doc = Ok(json!({
+		"game_id": "SLUS-21672", "quick_saves": "unavailable",
+		"entries": [], "skipped": 0, "truncated": false,
+	}));
+	let r = exec(&["--json", "saves", "list", "SLUS-21672"], &fake);
+	assert_eq!(r.status, ExitStatus::Success);
+	let got = lines(&r.out);
+	assert_eq!(got.len(), 1);
+	assert_eq!(got[0]["data"]["quick_saves"], "unavailable");
+	assert_eq!(r.err, "");
 }

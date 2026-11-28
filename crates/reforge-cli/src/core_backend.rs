@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use reforge_core::engine::BuildId;
 use reforge_core::{
-	CheckStatus as CoreCheck, Core, CoreError, CoreOptions, ErrorCode, GameId, GameRef,
+	BackupId, CheckStatus as CoreCheck, Core, CoreError, CoreOptions, ErrorCode, GameId, GameRef,
 	HasErrorCode, JobHandle, NewPatch, RemoveScope, Subscription, status_json,
 };
 use serde_json::{Value, json};
@@ -29,6 +29,14 @@ fn hint_for(code: &str) -> Option<&'static str> {
 		"RF-LIB-001" => "Run 'reforge library list' to see the games in the library.",
 		"RF-LIB-004" => "Run 'reforge build <GameId>' first.",
 		"RF-LIB-006" => "A build or another patch change is running; retry when it ends.",
+		"RF-SAVE-001" => "Run 'reforge saves list <GameId>' to see the save files and backups.",
+		"RF-SAVE-002" => "Choose a destination that does not exist, or add --overwrite.",
+		"RF-SAVE-003" => {
+			"The backup was changed after it was made; restore a different backup, or delete this one with 'reforge saves delete <GameId> backups/<BackupId> --yes'."
+		}
+		"RF-IO-007" => {
+			"A save or card file must be a regular, non-empty file within the size limit; a cloud placeholder or a link must be copied to a local folder first."
+		}
 		"RF-PATCH-001" => {
 			"A patch is a plain-text file of at most 1048576 bytes, 20000 lines and 2048 bytes per line, without control or bidirectional characters, named like name.pnach (7 to 96 characters: letters, digits, dot, underscore, hyphen); the path must be on a local drive."
 		}
@@ -375,6 +383,71 @@ impl Backend for CoreBackend {
 			.remove(&id, RemoveScope::Entry)
 			.map_err(|e| convert(&e))?;
 		Ok(json!({ "removed": id.as_str() }))
+	}
+
+	fn saves_list(&self, game: &str) -> Result<Value, BackendError> {
+		let id = game_id(game)?;
+		to_value(&self.core.saves().list(&id).map_err(|e| convert(&e))?)
+	}
+
+	fn saves_backup(&self, game: &str) -> Result<Value, BackendError> {
+		let id = game_id(game)?;
+		to_value(&self.core.saves().backup(&id).map_err(|e| convert(&e))?)
+	}
+
+	fn saves_export(
+		&self,
+		game: &str,
+		name: &str,
+		destination: &str,
+		overwrite: bool,
+	) -> Result<Value, BackendError> {
+		let id = game_id(game)?;
+		let summary = self
+			.core
+			.saves()
+			.export(&id, name, Path::new(destination), overwrite)
+			.map_err(|e| convert(&e))?;
+		// The destination is what the user typed, echoed once (SDD-050 privacy rule).
+		Ok(json!({
+			"name": summary.name,
+			"destination": destination,
+			"size": summary.size,
+			"sha256": summary.sha256,
+		}))
+	}
+
+	fn saves_import(&self, game: &str, source: &str) -> Result<Value, BackendError> {
+		let id = game_id(game)?;
+		let summary = self
+			.core
+			.saves()
+			.import(&id, Path::new(source))
+			.map_err(|e| convert(&e))?;
+		to_value(&summary)
+	}
+
+	fn saves_restore(&self, game: &str, backup: &str) -> Result<Value, BackendError> {
+		let id = game_id(game)?;
+		let backup = BackupId::parse(backup).map_err(|e| convert(&e))?;
+		to_value(
+			&self
+				.core
+				.saves()
+				.restore(&id, &backup)
+				.map_err(|e| convert(&e))?,
+		)
+	}
+
+	fn saves_delete(&self, game: &str, name: &str) -> Result<Value, BackendError> {
+		let id = game_id(game)?;
+		to_value(
+			&self
+				.core
+				.saves()
+				.delete(&id, name, name)
+				.map_err(|e| convert(&e))?,
+		)
 	}
 
 	fn engine_status(&self) -> Result<Value, BackendError> {

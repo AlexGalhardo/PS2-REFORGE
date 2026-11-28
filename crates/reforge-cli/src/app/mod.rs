@@ -11,7 +11,7 @@ use crate::commands;
 use crate::env::EnvError;
 use crate::exit::ExitStatus;
 use crate::handlers::Rendered;
-use crate::handlers::{config, doctor, patch};
+use crate::handlers::{config, doctor, patch, saves};
 use crate::render::ErrorReport;
 use crate::render::events::EventWriter;
 use crate::render::human::{self, Clock, Style, Throttle, Tone};
@@ -239,6 +239,15 @@ fn execute(
 		"patch remove" => patch::remove(backend, arg(0)?, arg(1)?).map(Done::Rendered),
 		"patch export" => patch::export(backend, arg(0)?, arg(1)?, arg(2)?).map(Done::Rendered),
 		"patch lookup" => patch::lookup(backend, arg(0)?, inv.yes).map(Done::Rendered),
+		"saves list" => saves::list(backend, arg(0)?).map(Done::Rendered),
+		"saves backup" => saves::backup(backend, arg(0)?).map(Done::Rendered),
+		"saves export" => {
+			saves::export(backend, arg(0)?, arg(1)?, arg(2)?, inv.overwrite).map(Done::Rendered)
+		}
+		"saves import" => saves::import(backend, arg(0)?, arg(1)?).map(Done::Rendered),
+		// `--yes` was required by the parser, before the core was opened.
+		"saves restore" => saves::restore(backend, arg(0)?, arg(1)?).map(Done::Rendered),
+		"saves delete" => saves::delete(backend, arg(0)?, arg(1)?).map(Done::Rendered),
 		"doctor" => doctor::run(backend, style).map(Done::Rendered),
 		other => Err(BackendError::usage(
 			format!("unknown command: {other}"),

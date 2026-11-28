@@ -4,6 +4,7 @@
 pub mod config;
 pub mod doctor;
 pub mod patch;
+pub mod saves;
 
 use serde_json::Value;
 

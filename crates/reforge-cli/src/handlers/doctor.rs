@@ -111,6 +111,7 @@ mod tests {
 			self.0.clone()
 		}
 		crate::backend::unused_documents!();
+		crate::backend::unused_saves!();
 		crate::backend::unused_jobs!();
 	}
 

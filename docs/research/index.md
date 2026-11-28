@@ -34,6 +34,17 @@ Consulted on 2026-11-28. These documents record what was found, how it was check
 | [`release-engineering.md`](release-engineering.md) | Code signing, packaging, release tooling |
 | [`guitar-hero.md`](guitar-hero.md) | The Guitar Hero III ecosystem, for the title itself and for a later optional custom-song extension |
 
+## Planning notes of 2026-11-28 (in Portuguese)
+
+Written for the change of direction from a PlayStation 2 tool to a universal platform. They are inputs to ADR-0015 to ADR-0019. They are in Portuguese at the maintainer's request.
+
+| Document | Main conclusion |
+| --- | --- |
+| [`00-estado-atual.md`](00-estado-atual.md) | What the repository does today, where it assumes PlayStation 2, what blocks each operating system, and a claim-by-claim check of an earlier outside brainstorm |
+| [`01-viabilidade-por-plataforma.md`](01-viabilidade-por-plataforma.md) | Console by target matrix: only PlayStation 2 and PlayStation Portable fit the product today; Android changes the build model |
+| [`02-tradeoffs.md`](02-tradeoffs.md) | Rust or C++ per component, the layered architecture, the order of consoles, what the licence choice unlocks, and what is infeasible or not recommended |
+| [`03-catalogo-de-referencias.md`](03-catalogo-de-referencias.md) | About 120 recompilers, emulators and infrastructure projects with licence, activity, technique and how each may be used |
+
 ## Findings that challenge the initial assumptions
 
 | Assumption | What the evidence shows | Consequence |

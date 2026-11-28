@@ -32,6 +32,22 @@ Licence observations are engineering notes, not legal advice. See [ADR-0001](adr
 | [noahbaxter/GHClassic](https://github.com/noahbaxter/GHClassic) | GPL-3.0 | `4432149291` (2026-11-25) | C++, C/C++ headers, Python | Guitar Hero II recompilation with custom-song loading | GPL-3.0; different game engine from Guitar Hero III | Restricted reading; no reuse |
 | [PCSX2/pcsx2](https://github.com/PCSX2/pcsx2) | GPL-3.0-or-later | `c8e5f56927` (2026-11-28) | C++, C/C++ headers, docs | PINE IPC, savestate layout, GS dump runner, GameIndex data (sparse checkout only) | GPL-3.0+: never linked or ported; needs a user-supplied BIOS dump; read only for test, oracle and audit work | Separate process as oracle (official binary release); restricted reading of the sparse source |
 
+## Acquired on 2026-11-28 for the universal platform direction
+
+Shallow clones kept outside the repository, never built or executed. Licence, commit, technique and the reason for each are in [`research/03-catalogo-de-referencias.md`](research/03-catalogo-de-referencias.md) (Portuguese), sections 2 to 7. The integration decisions that matter for planned work:
+
+| Reference | Licence | Integration decision |
+| --- | --- | --- |
+| [sp00nznet/psprecomp](https://github.com/sp00nznet/psprecomp), [jessicanataliagta/PSPRecomp](https://github.com/jessicanataliagta/PSPRecomp) | MIT | Read as design references for the second console (ADR-0016); a ported unit keeps its notice and gets a provenance record |
+| [pspdev/pspsdk](https://github.com/pspdev/pspsdk), [uofw/uofw](https://github.com/uofw/uofw), [overdrivenpotato/rust-psp](https://github.com/overdrivenpotato/rust-psp) | BSD-3-Clause, MIT, MIT | Interface and behaviour facts; build the project's own test programs |
+| [Decompollaborate/rabbitizer](https://github.com/Decompollaborate/rabbitizer) | MIT | Candidate development-only oracle for instruction decoding (needs dependency approval) |
+| [hrydgard/ppsspp](https://github.com/hrydgard/ppsspp) | GPL-2.0-or-later | Separate process as oracle; restricted reading, except inside an approved ADR-0013 pilot |
+| [hrydgard/pspautotests](https://github.com/hrydgard/pspautotests) | none (placeholder licence file) | Run locally as tests only; never copied or redistributed |
+| GPL recompilers and emulators of any console listed in the catalogue | GPL family, MPL-2.0 | Restricted reading only; no integration planned |
+| [gfx-rs/wgpu-native](https://github.com/gfx-rs/wgpu-native), [rt64/rt64](https://github.com/rt64/rt64), [icicle-emu/icicle-emu](https://github.com/icicle-emu/icicle-emu) | MIT or Apache-2.0 | Read as design references |
+
+Three sources can never be a source of code under any project licence: one console emulator under a no-derivatives licence, one recompiler under a non-commercial licence, and one archived toolkit under a modified licence with commercial restrictions. They are named in the catalogue, section 2.3 and 3.
+
 ## Considered and not acquired
 
 | Reference | Licence | Reason |

@@ -2,7 +2,9 @@
 
 ## Summary
 
-- A fully static website for the project, built with Astro and published on GitHub Pages at `https://alexgalhardo.github.io/PS2-REFORGE/`. It has a landing page and a documentation section generated from Markdown. It lives in `site/` and touches no Rust code.
+- Note of 2026-11-28: the maintainer chose REFORGEON as the official name (the project was called PS2-REFORGE before), the repository became `AlexGalhardo/reforgeon` and the site moved to `https://alexgalhardo.github.io/reforgeon/` with the base path `/reforgeon`. The old site address returns 404. Task records below (for example `TASK-403`) describe what was done under the earlier names and are kept as written; addresses meant for readers now are the new ones.
+
+- A fully static website for the project, built with Astro and published on GitHub Pages at `https://alexgalhardo.github.io/reforgeon/`. It has a landing page and a documentation section generated from Markdown. It lives in `site/` and touches no Rust code.
 - The landing page takes its structure and rhythm (hero with two calls to action, a row of three feature cards, a short list of milestones, a footer with the legal notice) from the Guitar Hero-style fan-project landing the owner pointed at (`https://gow-ascension.com.br/`, surveyed on 2026-11-28). Only structure and feel are taken; no text, image, game art or trademark.
 - The navbar and the documentation shell (header, sidebar, mobile drawer, table of contents, search dialog, theme toggle, page pager) are copied and adapted from the owner's own Stuarty documentation site (`stuarty/site`, MIT, same owner; section 6.2). The site does not depend on that repository.
 - The visual identity is the chosen launcher design system B (`docs/design/design-system-b.md`): its tokens become CSS variables, light and dark (the high-contrast set is carried too). The owner-chosen logo (light and dark versions) is in the navbar through one `Logo` component, and `site/public/brand/` holds the logo and favicons.
@@ -31,7 +33,7 @@
 
 ## 2. Objective
 
-After this epic anyone can open `https://alexgalhardo.github.io/PS2-REFORGE/`, understand in one screen what PS2-REFORGE is and is not, follow a documented path from "I have a disc image" to the command line, look up the compatibility levels and the planned in-game menu, and read the legal position (bring your own disc, no games, no BIOS, no affiliation). The site is plain static HTML plus small islands of JavaScript, is rebuilt by a workflow on every push to `main`, and is checked in CI for build, type and link errors.
+After this epic anyone can open `https://alexgalhardo.github.io/reforgeon/`, understand in one screen what REFORGEON is and is not, follow a documented path from "I have a disc image" to the command line, look up the compatibility levels and the planned in-game menu, and read the legal position (bring your own disc, no games, no BIOS, no affiliation). The site is plain static HTML plus small islands of JavaScript, is rebuilt by a workflow on every push to `main`, and is checked in CI for build, type and link errors.
 
 ## 3. Value
 
@@ -102,7 +104,7 @@ Why not plain Astro components for everything: the reused Stuarty header, sideba
 
 ### 6.2 Reuse from Stuarty (same owner, MIT)
 
-Source: `stuarty/site` (Astro 7.4.7), repository `AlexGalhardo/stuarty`, licence MIT (`LICENSE.md`, "Copyright (c) 2026 Alex Galhardo"). PS2-REFORGE is owned by the same person and its application is GPL-3.0 while the crates are `MIT OR Apache-2.0`; the site is not part of either artifact and the copied files are MIT, so they are kept with a header comment `Adapted from stuarty/site (MIT, same author)`. Nothing in `site/` depends on the Stuarty repository at build or run time.
+Source: `stuarty/site` (Astro 7.4.7), repository `AlexGalhardo/stuarty`, licence MIT (`LICENSE.md`, "Copyright (c) 2026 Alex Galhardo"). REFORGEON is owned by the same person and its application is GPL-3.0 while the crates are `MIT OR Apache-2.0`; the site is not part of either artifact and the copied files are MIT, so they are kept with a header comment `Adapted from stuarty/site (MIT, same author)`. Nothing in `site/` depends on the Stuarty repository at build or run time.
 
 | Stuarty file | Here | Change |
 | --- | --- | --- |
@@ -146,9 +148,9 @@ Motion is limited to short opacity and translate reveals on scroll (CSS only, `p
 
 ### 6.5 Base path and routing
 
-The base path and the origin are one JSON file, `site/site.config.json`, read by `astro.config.mjs`, the site helpers and the check scripts. GitHub serves a project site under the repository name, which is `PS2-REFORGE` (upper case): the Pages API reports `https://alexgalhardo.github.io/PS2-REFORGE/` as the site address, so `base` is `/PS2-REFORGE`. After the first deploy the orchestrator opens that address and checks that the styles, scripts and logos load.
+The base path and the origin are one JSON file, `site/site.config.json`, read by `astro.config.mjs`, the site helpers and the check scripts. GitHub serves a project site under the repository name, which is now `reforgeon`: the site address is `https://alexgalhardo.github.io/reforgeon/`, so `base` is `/reforgeon` (it was `/PS2-REFORGE` until the rename of 2026-11-28). After the first deploy the orchestrator opens that address and checks that the styles, scripts and logos load.
 
-`site: 'https://alexgalhardo.github.io'`, `base: '/PS2-REFORGE'`, `trailingSlash: 'always'`, `build.format: 'directory'`, `outDir: 'dist'`. Every internal link and asset is built with one helper (`withBase`) or Astro's own handling; `bun run check:built` fails when a built page contains an absolute `href="/` or `src="/` that does not start with `/PS2-REFORGE/`. The 404 page is `404.html` at the root of the artifact, which GitHub Pages serves for unknown paths.
+`site: 'https://alexgalhardo.github.io'`, `base: '/reforgeon'`, `trailingSlash: 'always'`, `build.format: 'directory'`, `outDir: 'dist'`. Every internal link and asset is built with one helper (`withBase`) or Astro's own handling; `bun run check:built` fails when a built page contains an absolute `href="/` or `src="/` that does not start with `/reforgeon/`. The 404 page is `404.html` at the root of the artifact, which GitHub Pages serves for unknown paths.
 
 ### 6.6 Content model
 
@@ -174,7 +176,7 @@ Docs are Markdown files under `site/content/docs/` with front matter `title`, `d
 
 ## 7. Public contracts
 
-None for the product. Public addresses created: `https://alexgalhardo.github.io/PS2-REFORGE/` and its pages, `robots.txt`, `sitemap.xml`, `search-index.json`. The `title` and `description` front matter fields are the only schema, validated by the content collection.
+None for the product. Public addresses created: `https://alexgalhardo.github.io/reforgeon/` and its pages, `robots.txt`, `sitemap.xml`, `search-index.json`. The `title` and `description` front matter fields are the only schema, validated by the content collection.
 
 ## 8. Tasks
 
@@ -273,7 +275,7 @@ JavaScript on the landing is about 89 KB gzipped (React runtime, header island, 
 | --- | --- |
 | The site overstates what exists | Every feature page says "planned" or "not available yet"; a review reads each page against `AGENTS.md` ("nothing is implemented unless code and tests exist") |
 | Trademarks and affiliation | Legal page and footer notice; no logos; product names only as plain text; "not affiliated with Sony Interactive Entertainment" |
-| The public name is undecided ("PS2-REFORGE" is a codename) | The name is one constant in `site/src/lib/site.ts`; pages say "the project" where possible |
+| The trademark and legal review of the name REFORGEON (chosen 2026-11-28, called PS2-REFORGE before) has not happened | The name is one constant in `site/src/lib/site.ts`; pages say "the project" where possible |
 | Pages base path breaks assets | `check:built` fails on absolute links; the local preview uses the same base |
 | Copied code drifts from Stuarty | The copy is a fork on purpose; no sync is promised; fixes are made here |
 | React islands inflate the page | Budget in section 11; the landing sections are plain Astro |
@@ -298,8 +300,8 @@ One owner, sequential tasks. `TASK-393` (navbar) and `TASK-396` (content) can ru
 
 List the commits, the commands run with results, the files reused from Stuarty, the Lighthouse summary, and the open questions:
 
-- Q-1: custom domain, or stay on `github.io/PS2-REFORGE`?
-- Q-2: the public name. The logo is chosen and in place (`TASK-401`).
+- Q-1: custom domain, or stay on `github.io/reforgeon`?
+- Q-2: the public name. Closed on 2026-11-28: the maintainer chose REFORGEON; the trademark and legal review is still open. The logo is chosen and in place (`TASK-401`).
 - Q-3: add a high-contrast selector to the theme toggle?
 - Q-4: Portuguese pages (the audience of the reference page) now or later?
 - Q-5: point Dependabot at `site/`?

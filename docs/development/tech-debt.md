@@ -123,13 +123,21 @@ Each entry has these fields.
 - Payment condition: before the gate review of the own-engine phase.
 - Owner: Compiler specialist. Status: open.
 
-### TD-013: Public project name undecided
+### TD-013: Technical identifiers still use the old name
 
 - Area: docs, legal. Severity: LOW. Created: 2026-11-28.
-- Description: PS2-REFORGE is a codename. Crate names, binary names and data-directory names use it. Trademark questions are open.
-- Impact: renaming after a public release is expensive.
+- Description: the maintainer chose REFORGEON as the official name on 2026-11-28; the project was called PS2-REFORGE before. Displayed text and repository addresses were renamed. The trademark and legal review of the name has not happened, and the maintainer has not decided whether to rename the technical identifiers below, which affect users' data, update compatibility and published files:
+  - Data folder `ps2-reforge`: `crates/reforge-cli/src/env.rs`, `crates/reforge-app/src/args.rs`, `tools/release/installer/ps2-reforge.iss` (`DefaultDirName`), `tools/release/installer/INFO-BEFORE.txt`, `tools/release/package_windows.py` (readme text), `tools/release/verify_installer.py`, `docs/sdds/000-shared-definitions.md`, `docs/sdds/040-core.md`, `site/content/docs/install.md`.
+  - Install folder `%LOCALAPPDATA%\Programs\ps2-reforge`, the installer script file name `ps2-reforge.iss` and its AppId (`tools/release/installer/inno-pin.toml`, `ps2-reforge.iss`), referenced by `tools/release/build_installer.py` and `tools/release/check_workflows.py`.
+  - Archive, root folder and setup names `ps2-reforge-X.Y.Z-windows-x64-portable.zip`, `ps2-reforge-X.Y.Z/` and `ps2-reforge-X.Y.Z-windows-x64-setup.exe`: `tools/release/allowlist.toml`, `check_content.py`, `package_windows.py`, `build_installer.py`, `gen_update_manifest.py`, `notes.py`, `verify_installer.py`, `.github/workflows/release.yml`, `.github/workflows/release-check.yml`, and the tests under `tools/release/tests/`.
+  - Update manifest `product` and the signature comments `ps2-reforge update ...` and `ps2-reforge sha256sums ...`: `tools/release/gen_update_manifest.py`, `tools/release/tests/update_manifest_example.json`, `docs/adrs/0012-launcher-auto-update.md`, `docs/release/update-design.md`, `docs/plans/023-launcher-auto-update.md`.
+  - User agents `ps2-reforge-update` (documented in the same update documents) and `ps2-reforge-release-tools` (`tools/release/build_installer.py`).
+  - SBOM name and reference `ps2-reforge`: `tools/release/gen_sbom.py`.
+  - Environment variables with the `REFORGE_` prefix and crate, package and binary names (`reforge-*`, `reforge`, `reforge-app`): `docs/sdds/000-shared-definitions.md` and every `Cargo.toml`. The site package name `ps2-reforge-site` (`site/package.json`, `site/bun.lock`).
+  - The engine fork `ps2-reforge-engine` was not renamed: its address, release asset names and pin (`crates/reforge-engine/src/builtin_pin.toml`, `docs/engine/pin-record.md`, `docs/engine/upstream-sync.md`).
+- Impact: renaming after a public release is expensive and breaks data folders, update checks and published file names.
 - Payment condition: before the public platform phase.
-- Owner: Orchestrator with the maintainers. Status: open.
+- Owner: Orchestrator with the maintainers. Status: open (display name and addresses done; identifiers and trademark review open).
 
 ### TD-014: Crate-wide dead-code expectation in the CLI binary
 

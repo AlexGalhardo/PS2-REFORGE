@@ -4,7 +4,8 @@ Primary instruction file for any coding agent working in this repository. Read i
 
 ## Project
 
-- PS2-REFORGE (codename) is a desktop platform that turns a PlayStation 2 disc image the user legitimately owns into a native PC program on the user's own machine, and manages those programs (library, settings, saves, patches, mods, compatibility reports).
+- REFORGEON is a desktop platform that turns a PlayStation 2 disc image the user legitimately owns into a native PC program on the user's own machine, and manages those programs (library, settings, saves, patches, mods, compatibility reports).
+- The maintainer chose REFORGEON as the official name on 2026-11-28; the project was called PS2-REFORGE before. Crate, binary, data-folder and file names still use the old name until the maintainer decides to rename them, and trademark and legal review are still open (`docs/development/tech-debt.md`, TD-013).
 - Written in Rust with a Slint GUI. Recompilation runs in an external engine process behind a contract owned by this project; the first engine is a maintained fork of an MIT-licensed C++ recompiler.
 - The project never distributes disc images, BIOS, game assets, generated game code or recompiled binaries.
 - Nothing is implemented unless code and tests exist. Documents say "shall" for requirements and "planned" for the rest.

@@ -2,10 +2,10 @@
 
 ## Summary
 
-- This document is the single source of truth for names, identifiers, states, commands, events, error codes, configuration keys, environment variables, file formats, versioning rules and public crate interfaces of PS2-REFORGE.
+- This document is the single source of truth for names, identifiers, states, commands, events, error codes, configuration keys, environment variables, file formats, versioning rules and public crate interfaces of REFORGEON.
 - Every other document (PRDs, ADRs, SDDs, plans, tests) shall use these definitions and shall not invent a local alternative. A document that needs a new name adds it here first.
 - No code exists yet. Everything described here is planned. "Shall" marks a requirement on the future implementation; interface sketches are pseudocode, not code.
-- PS2-REFORGE is a codename; the public name is undecided and shall not be assumed.
+- REFORGEON is the official name, chosen by the maintainer on 2026-11-28; the project was called PS2-REFORGE before. The technical identifiers defined here (crate, binary, data-folder, file and environment names) keep the old spelling until the maintainer decides to rename them; trademark and legal review of the name are open.
 - Decisions taken by the maintainers (see the ADRs) are binding; items marked "Proposed" still need maintainer approval.
 - Research behind the decisions is in [`../research/`](../research/index.md); the licence decision is in [`../adrs/0001-project-license.md`](../adrs/0001-project-license.md).
 

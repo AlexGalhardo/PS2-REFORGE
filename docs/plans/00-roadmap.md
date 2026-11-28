@@ -1,4 +1,4 @@
-# Roadmap of PS2-REFORGE
+# Roadmap of REFORGEON
 
 ## Summary
 
@@ -32,7 +32,7 @@
 | 6 | Modding and Extensions | Function hooks, plugins, MCP server | Plugin model ADR accepted; plugin permission model tested; MCP server is a thin wrapper over the same core API | 012 (hooks and plugins), 019 |
 | 7 | Guitar Hero III Extension | Rhythm-title extension independent of the core | Extension runs without changes to universal crates; data policy respected | 020 |
 | 8 | Advanced Compatibility and Optimization | Stability and performance | Level C7 evidenced on the titles that reached C6; performance budgets met and measured | none yet |
-| 9 | Public Platform | Public name, distribution, updates, public compatibility database | Public name decided; installer and update flow decided and tested; compatibility database policy decided | 017, 023 |
+| 9 | Public Platform | Public name (REFORGEON, chosen 2026-11-28), distribution, updates, public compatibility database | Name reviewed for trademark and legal issues; installer and update flow decided and tested; compatibility database policy decided | 017, 023 |
 
 Phases 0 and 1 are the only ones with scheduled epics. Epics are added to later phases when the previous phase is done or blocked.
 
@@ -76,7 +76,7 @@ Owner roles follow the senior profiles of the agent workflow. Sizes: S up to one
 | [EPIC-019](019-mcp-server.md) | MCP server | 6 | phase 6 | P3 | L | Rust systems | 005, 007, 006; `rmcp` and `tokio` approved (D-038, 2026-11-28); 011 for `library_add` (`reforge_core::user_path::screen`) | `reforge-mcp` (new), narrow edits to core and cli | TODO (detailed plan reviewed and finalized by specialist-security 2026-11-28, `TASK-350` to `TASK-365`; not scheduled before the GUI, D-038) | not assigned |
 | [EPIC-020](020-gh3-extension.md) | Guitar Hero III extension | 7 | phase 7 | P3 | L | Runtime, UI | 015, 012, 008; linked 009, 018, 021 | extension (`extensions/gh3/`, outside the core workspace) | PARTLY DONE (`release/v0.5.0`, `TASK-410` to `TASK-415`, `420`, `423` to `425`); `416` to `419` wait for precondition P-1, the rest as in the plan | not assigned |
 | [EPIC-021](021-in-game-menu.md) | In-game menu (F1 overlay) | 2 and 5 | after M2 | P2 | L | Rust systems (launcher half), runtime and C++ (runtime half) | 009, 004, 005, 007; runtime half 016 (B-1); linked 013, 018, 008 | core, engine (request, fake engine), cli tests; fork repository (runtime half) | TODO (launcher half startable after the SDD-000 additions; runtime half BLOCKED on B-1) | v0.5.0 (launcher half, planned); runtime half not assigned |
-| [EPIC-022](022-website.md) | Project website (landing page and documentation) | cross-cutting | none | P2 | M | Documentation | none | none (`site/`, workflows) | DONE (2026-11-28, `release/v0.4.0`; site live at <https://alexgalhardo.github.io/PS2-REFORGE/>) | v0.5.0 (planned) |
+| [EPIC-022](022-website.md) | Project website (landing page and documentation) | cross-cutting | none | P2 | M | Documentation | none | none (`site/`, workflows) | DONE (2026-11-28, `release/v0.4.0`; site live at <https://alexgalhardo.github.io/reforgeon/> since the rename of 2026-11-28; it was at `.../PS2-REFORGE/` before) | v0.5.0 (planned) |
 | [EPIC-023](023-launcher-auto-update.md) | Launcher auto-update | 9 | phase 9 | P3 | L | Runtime and platform; Slint UI for the two app tasks | 008 delivery 1 (app tasks), 009, 004, 007; 017 `TASK-321` (sign job); supersedes 017 Q-5 and Q-6 | `reforge-core` (update module), `reforge-engine` (HTTPS fetch helper), `reforge-app`, `tools/release/`, `release.yml`; `minisign-verify` approved for core | TODO (detailed plan 2026-11-28, reviewed and finalized by specialist-security, owner questions Q-1 to Q-9 closed as recommended, `TASK-430` to `TASK-449`; `430` to `444` and `447` startable, `445` and `446` after EPIC-008 delivery 1, `448` after 017 `TASK-321`, `449` manual owner session; default off, offline wins) | not assigned (planned after v0.5.0) |
 | [EPIC-024](024-macos-support.md) | A download for every system and architecture (macOS Apple Silicon first) | 9 (CI earlier) | after `v0.6.0` M1 session | P2 | M | Platform and infrastructure | 017 (`tools/release`), 008 (app); takes over 017 `TASK-329` (Linux and macOS packages) | none in delivery 1 (CI jobs, new files in `tools/release/`, `docs/release/`); crate patches routed to 004 and 008 owners | IN PROGRESS (senior-e, 2026-11-28; delivery 1: plan, six-target assessment, deployment target, Mach-O/PE/ELF checkers, native CI jobs for the five new targets, three packagers with content checks, M1 checklist; phase 2 `TASK-465` and `TASK-466` waits for other agents; every new target is "experimental, untested on real hardware", never "supported") | `v0.6.0` |
 

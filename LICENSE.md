@@ -11,7 +11,7 @@ Every crate in this workspace is licensed under either of:
 - Apache License, Version 2.0 ([`LICENSE-APACHE`](LICENSE-APACHE))
 - MIT license ([`LICENSE-MIT`](LICENSE-MIT))
 
-Copyright 2026 PS2-REFORGE contributors.
+Copyright 2026 REFORGEON contributors.
 
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the project by you, as defined in the Apache-2.0 licence, shall be dual-licensed as above, without any additional terms or conditions.
 

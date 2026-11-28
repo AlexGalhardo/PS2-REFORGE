@@ -419,7 +419,7 @@ https://jrsoftware.org/
 
 ## Source
 
-The corresponding source of every binary in a release archive is the repository at the tag the archive was built from, `https://github.com/AlexGalhardo/PS2-REFORGE`. `README-PORTABLE.txt` in the archive names the tag and the commit. The tag of a published release is never moved or deleted.
+The corresponding source of every binary in a release archive is the repository at the tag the archive was built from, `https://github.com/AlexGalhardo/reforgeon`. `README-PORTABLE.txt` in the archive names the tag and the commit. The tag of a published release is never moved or deleted.
 
 ## Not distributed
 

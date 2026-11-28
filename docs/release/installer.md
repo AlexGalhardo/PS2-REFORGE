@@ -72,9 +72,9 @@ Do this on a **clean standard-user profile of Windows 11 x64** (a new local stan
    - The default folder is `%LOCALAPPDATA%\Programs\ps2-reforge`. Finish with the defaults.
 4. After installing:
    - The folder holds the 11 files of the portable archive plus `unins000.exe` and `unins000.dat`. Compare each file with `MANIFEST.json` (`Get-FileHash`).
-   - A Start menu entry "PS2-REFORGE" exists and starts `reforge-app.exe`.
+   - A Start menu entry "REFORGEON" exists and starts `reforge-app.exe`.
    - `reforge.exe --version` prints the release version; `reforge.exe --help` works.
-   - Settings, then Apps, then Installed apps lists PS2-REFORGE for this user only.
+   - Settings, then Apps, then Installed apps lists REFORGEON for this user only.
    - Export both registry keys again (`after-hkcu.reg`, `after-hklm.reg`). Only the HKCU file may differ from its `before` file, by one `_is1` key. The HKLM files must be identical.
    - `sentinel.txt` is unchanged.
 5. Uninstall from Settings, then Apps. Check that the folder is gone, the Start menu entry is gone, the HKCU entry is gone (export again and compare with `before`), and `sentinel.txt` is still there and unchanged.

@@ -2,7 +2,7 @@
 
 ## Summary
 
-- Terms used across the PS2-REFORGE documents: PlayStation 2 hardware, recompilation and emulation vocabulary, and project-specific terms.
+- Terms used across the REFORGEON documents: PlayStation 2 hardware, recompilation and emulation vocabulary, and project-specific terms.
 - Definitions are short and written for readers who know programming but not the PS2.
 - Project identifiers, states, commands and error codes are defined in [`sdds/000-shared-definitions.md`](sdds/000-shared-definitions.md); this glossary explains the words, that document fixes the contracts.
 - Hardware descriptions are simplified; the research documents in [`research/`](research/index.md) hold the detail and the evidence class of each claim.
@@ -66,7 +66,7 @@
 
 | Term | Meaning |
 | --- | --- |
-| PS2-REFORGE | Codename of the project. The public name is undecided and shall not be assumed |
+| REFORGEON | Official name of the project, chosen by the maintainer on 2026-11-28. The project was called PS2-REFORGE before. Crate, binary and data-folder names still use the old name; renaming them and the trademark and legal review are open |
 | Platform | The project's own Rust code: library, jobs, settings, reports, CLI and GUI |
 | Engine | The component that translates a game and provides the runtime that runs it. The first engine is a C++ program driven as a separate process |
 | Engine fork | The project-maintained fork of the first engine, pinned to a commit. Fixes land in the fork; upstream contributions need maintainer approval |

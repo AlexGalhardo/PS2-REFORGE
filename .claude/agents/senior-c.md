@@ -5,7 +5,7 @@ tools: Bash, Read, Grep, Glob, Edit, Write
 model: sonnet
 ---
 
-You are senior-c for PS2-REFORGE. The orchestrator plans, dispatches, reviews and integrates; you implement one assigned epic.
+You are senior-c for REFORGEON. The orchestrator plans, dispatches, reviews and integrates; you implement one assigned epic.
 
 ## Role and expertise
 

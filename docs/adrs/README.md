@@ -2,7 +2,7 @@
 
 ## Summary
 
-- This directory holds the architecture decision records (ADRs) of PS2-REFORGE, a codename; the public name is undecided.
+- This directory holds the architecture decision records (ADRs) of REFORGEON, the official name the maintainer chose on 2026-11-28; the project was called PS2-REFORGE before, and the ADRs below keep that name where they were written under it.
 - Each ADR has a status: **Accepted** (approved by the maintainers) or **Proposed** (awaiting approval). Where an ADR has both, the part that is Proposed is named in the table.
 - No code exists yet; ADRs describe decisions and planned design, not implemented behaviour.
 - Names, states, commands and formats are defined in [`../sdds/000-shared-definitions.md`](../sdds/000-shared-definitions.md); research is in [`../research/index.md`](../research/index.md).
@@ -30,7 +30,7 @@ These decisions are not taken. Each one shall get an ADR before the work that de
 
 | Decision | Why deferred | Needed before |
 | --- | --- | --- |
-| Public name of the project | Codename in use; trademark and legal review pending | The public-platform phase |
+| Trademark and legal review of the name REFORGEON, and whether to rename technical identifiers | The name was chosen on 2026-11-28; the review has not happened; crate, binary and data-folder names still use the old name | The public-platform phase |
 | Long-term renderer | Frame time is probably dominated by the graphics side, not by CPU translation; needs measurement | Phase 5 (modern runtime) |
 | Plugin model | Depends on the stable contract and on how Slint's licence options constrain a plugin API | Phase 6 (modding and extensions) |
 | Public compatibility database | Needs a data policy and hosting decision; reports are metadata only | The public-platform phase |

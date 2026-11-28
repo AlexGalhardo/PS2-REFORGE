@@ -2,7 +2,7 @@
 
 ## Summary
 
-- This folder holds the specification of PS2-REFORGE: what it shall do, why it is designed this way, and how it will be checked.
+- This folder holds the specification of REFORGEON: what it shall do, why it is designed this way, and how it will be checked.
 - The project is at the specification stage. No code exists; documents describe planned behaviour and never claim implemented features or supported platforms.
 - Start with the architecture overview, then the shared definitions; everything else refers to those two.
 - Documents are in English. Requirements use "shall"; decisions that still need maintainer approval are marked "Proposed".

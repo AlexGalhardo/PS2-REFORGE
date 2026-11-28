@@ -29,7 +29,7 @@ The launcher never restarts itself. Messages never include server text or host p
 
 ## 2. Request
 
-Two `GET`s per check: the manifest `update-manifest-windows-x64.json` and its `.minisig`, from `https://github.com/AlexGalhardo/PS2-REFORGE/releases/latest/download/`. A third `GET` fetches the artefact when an update is chosen, from the exact URL pattern `https://github.com/AlexGalhardo/PS2-REFORGE/releases/download/v<version>/ps2-reforge-<version>-windows-x64.zip`.
+Two `GET`s per check: the manifest `update-manifest-windows-x64.json` and its `.minisig`, from `https://github.com/AlexGalhardo/reforgeon/releases/latest/download/`. A third `GET` fetches the artefact when an update is chosen, from the exact URL pattern `https://github.com/AlexGalhardo/reforgeon/releases/download/v<version>/ps2-reforge-<version>-windows-x64.zip`.
 
 | Property | Value |
 | --- | --- |

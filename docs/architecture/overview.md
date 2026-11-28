@@ -2,7 +2,7 @@
 
 ## Summary
 
-- PS2-REFORGE is planned as a Rust desktop platform (Slint GUI and a CLI) that turns a PlayStation 2 disc image the user owns into a native program on the user's own machine, and manages those programs.
+- REFORGEON is planned as a Rust desktop platform (Slint GUI and a CLI) that turns a PlayStation 2 disc image the user owns into a native program on the user's own machine, and manages those programs.
 - Recompilation is done by an **engine** that runs as a separate process behind a contract owned by this project. The first engine is the project's own fork of an MIT-licensed C++ recompiler, pinned to a commit.
 - An own Rust engine is a later phase, allowed only after a gate with measured criteria (section 8).
 - The project never distributes disc images, BIOS, game assets, generated game code or recompiled binaries.
@@ -17,7 +17,7 @@ Who and what the system talks to. The user supplies a disc image; the system dow
 flowchart LR
     user([User])
     subgraph host[User's machine]
-        platform[PS2-REFORGE<br/>CLI and GUI]
+        platform[REFORGEON<br/>CLI and GUI]
         engine[Engine process<br/>fork of native-recomp]
         game[Built game<br/>native program]
         data[(Data directory)]

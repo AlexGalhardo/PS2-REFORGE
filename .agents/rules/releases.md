@@ -8,4 +8,4 @@
 - Release artefacts carry SHA-256 checksums; SBOM and attestations where pertinent. Do not sign or notarise without real evidence and credentials; never place credentials in the repository or logs.
 - "Supported platform" in release notes means a real test on that platform is recorded.
 - Never ship game data, BIOS, generated game code or recompiled binaries.
-- Public name, LICENSE file and distribution channels need maintainer approval before the first public release.
+- The maintainer chose REFORGEON as the official name on 2026-11-28 (the project was called PS2-REFORGE before). The LICENSE file, distribution channels and the trademark and legal review of the name still need maintainer approval before the first public release.

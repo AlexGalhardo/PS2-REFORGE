@@ -1,0 +1,49 @@
+---
+// The downloads, grouped by system. A build that does not exist yet is plain text: it is not a link or a control.
+import { assetUrl, releaseLabel, systems } from "./downloads";
+import Icon from "./Icon.astro";
+---
+
+<ul class="lp-downloads" aria-label="Downloads">
+	{
+		systems.map((s) => (
+			<li class="lp-system">
+				<span class="lp-system-name">
+					<Icon name={s.icon} size={20} />
+					{s.name}
+				</span>
+				<ul class="lp-builds">
+					{s.builds.map((b) => (
+						<li>
+							{b.status === "available" ? (
+								<a class="lp-build" href={assetUrl(b.asset)}>
+									<Icon name="download" size={18} />
+									<span>
+										<b>
+											<span class="sr-only">Download for {s.name} </span>
+											{b.arch}
+										</b>{" "}
+										<small>
+											{releaseLabel}
+											<span class="sr-only"> {b.kind}</span>
+										</small>
+									</span>
+								</a>
+							) : (
+								<span class="lp-build">
+									<span>
+										<b>
+											<span class="sr-only">{s.name} </span>
+											{b.arch}
+										</b>{" "}
+										<small>Not available yet</small>
+									</span>
+								</span>
+							)}
+						</li>
+					))}
+				</ul>
+			</li>
+		))
+	}
+</ul>

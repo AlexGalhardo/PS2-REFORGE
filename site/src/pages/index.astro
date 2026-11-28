@@ -1,8 +1,8 @@
 ---
 // Adapted from stuarty/site (MIT, same author): the order of the sections and the alternating path.
 import Footer from "@/components/Footer.astro";
-import Actions from "@/components/landing/Actions.astro";
 import { commandNotes, library, promises, roadmap, steps } from "@/components/landing/content";
+import Downloads from "@/components/landing/Downloads.astro";
 import Icon from "@/components/landing/Icon.astro";
 import Shot from "@/components/landing/Shot.astro";
 import Terminal from "@/components/landing/Terminal.astro";
@@ -23,14 +23,15 @@ import "@/styles/landing.css";
 						step. It is experimental: no game is playable yet.
 					</p>
 				</div>
-				<Actions />
+				<Downloads />
+				<p class="lp-unsigned">The Windows build is an untested, unsigned portable zip.</p>
 				<p class="lp-check">
 					<Icon name="circle-check" size={18} />
 					<span>Free and open source. Bring your own disc: no games or BIOS included.</span>
 				</p>
 				<figure class="lp-figure">
 					<Shot screen={library} hero />
-					<figcaption>The launcher with sample games and results, not real ones. It ships in v0.5.0, which is in progress.</figcaption>
+					<figcaption>The launcher with sample games and results, not real ones.</figcaption>
 				</figure>
 			</div>
 		</section>

@@ -1,0 +1,47 @@
+// The downloads of the hero. A new release changes `version`; a new platform changes its entry here. Nothing else.
+import { site } from "@/lib/site";
+
+const version = "0.5.0";
+
+type Build =
+	| { arch: string; status: "available"; asset: string; kind: string }
+	| { arch: string; status: "not available yet" };
+
+interface System {
+	name: string;
+	icon: "monitor" | "terminal" | "laptop";
+	builds: readonly [Build, Build];
+}
+
+export const systems: readonly System[] = [
+	{
+		name: "Windows",
+		icon: "monitor",
+		builds: [
+			{ arch: "x64", status: "available", asset: `ps2-reforge-${version}-windows-x64-portable.zip`, kind: "portable zip" },
+			{ arch: "ARM64", status: "not available yet" },
+		],
+	},
+	{
+		name: "Linux",
+		icon: "terminal",
+		builds: [
+			{ arch: "x64", status: "not available yet" },
+			{ arch: "ARM64", status: "not available yet" },
+		],
+	},
+	{
+		name: "macOS",
+		icon: "laptop",
+		builds: [
+			{ arch: "Apple silicon", status: "not available yet" },
+			{ arch: "Intel", status: "not available yet" },
+		],
+	},
+];
+
+export const releaseLabel = `v${version}`;
+
+export function assetUrl(asset: string): string {
+	return `${site.repo}/releases/download/v${version}/${asset}`;
+}

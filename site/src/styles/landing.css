@@ -189,62 +189,82 @@
 	margin-bottom: 28px;
 }
 
-.lp-actions {
+/* Downloads: only a real download looks like a button. */
+.lp-downloads {
 	display: grid;
-	grid-template-columns: repeat(5, minmax(0, 1fr));
-	gap: 12px;
-	max-width: 1180px;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	max-width: 1080px;
 	margin-inline: auto;
 }
-.lp-action {
+.lp-system {
+	display: grid;
+	gap: 10px;
+	padding-inline: 20px;
+}
+.lp-system + .lp-system {
+	border-left: 1px solid var(--line);
+}
+.lp-system-name {
 	display: flex;
 	align-items: center;
-	gap: 12px;
-	height: 100%;
-	min-height: 72px;
-	padding: 12px 16px;
-	border: 1px solid var(--line);
-	border-radius: 12px;
-	background: var(--surface);
-	transition:
-		background-color 160ms var(--ease),
-		border-color 160ms var(--ease);
+	justify-content: center;
+	gap: 8px;
+	font-weight: 600;
 }
-.lp-action:hover {
-	border-color: var(--accent-text);
-	background: var(--hover);
-}
-.lp-action > svg {
+.lp-system-name svg {
 	flex: none;
 	color: var(--accent-text);
 }
-.lp-action > svg:last-child {
-	color: var(--subtle);
-}
-.lp-action-text {
+.lp-builds {
 	display: grid;
-	flex: 1;
-	min-width: 0;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 8px;
 }
-.lp-action b {
-	font-size: 0.9375rem;
-	font-weight: 600;
+.lp-build {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 10px;
+	height: 100%;
+	min-height: 56px;
+	padding: 6px;
+	color: var(--subtle);
 	line-height: 1.35;
 }
-.lp-action small {
-	color: var(--subtle);
+.lp-build svg {
+	flex: none;
+}
+.lp-build b,
+.lp-build small {
+	display: block;
+}
+.lp-build b {
+	font-weight: 500;
+}
+.lp-build small {
 	font-size: 0.875rem;
 }
-.lp-action[data-primary] {
-	border-color: transparent;
+a.lp-build {
+	border-radius: 12px;
 	background: var(--accent);
+	color: var(--on-accent);
+	transition: background-color 160ms var(--ease);
 }
-.lp-action[data-primary]:hover {
+a.lp-build:hover {
 	background: var(--accent-hover);
 }
-.lp-action[data-primary] :is(b, small, svg),
-.lp-action[data-primary] > svg:last-child {
-	color: var(--on-accent);
+a.lp-build b {
+	font-weight: 600;
+}
+span.lp-build {
+	text-align: center;
+}
+.lp-unsigned {
+	margin-top: 16px;
+	text-wrap: balance;
+	color: var(--muted);
+	font-size: 0.875rem;
+	text-align: center;
 }
 
 .lp-check {
@@ -252,7 +272,7 @@
 	align-items: center;
 	justify-content: center;
 	gap: 8px;
-	margin-block: 18px 32px;
+	margin-block: 6px 28px;
 	color: var(--muted);
 	font-size: 0.875rem;
 }
@@ -268,6 +288,7 @@
 	color: var(--subtle);
 	font-size: 0.875rem;
 	text-align: center;
+	text-wrap: balance;
 }
 
 /* ---------- Captures ---------- */
@@ -610,14 +631,8 @@
 
 /* ---------- Narrower windows ---------- */
 @media (max-width: 68.99rem) {
-	.lp-actions {
-		grid-template-columns: repeat(6, minmax(0, 1fr));
-	}
-	.lp-actions li {
-		grid-column: span 2;
-	}
-	.lp-actions li:nth-child(n + 4) {
-		grid-column: span 3;
+	.lp-system {
+		padding-inline: 12px;
 	}
 	.lp-step,
 	.lp-step:nth-child(even) {
@@ -636,6 +651,31 @@
 	}
 }
 
+@media (max-width: 59.99rem) {
+	/* One row for each system: its name, then its two builds. */
+	.lp-downloads {
+		grid-template-columns: minmax(0, 1fr);
+		max-width: 34rem;
+	}
+	.lp-system {
+		grid-template-columns: 6.5rem minmax(0, 1fr);
+		align-items: center;
+		gap: 4px;
+		padding: 6px 0;
+	}
+	.lp-system + .lp-system {
+		border-top: 1px solid var(--line);
+		border-left: 0;
+	}
+	.lp-system-name {
+		justify-content: start;
+	}
+	.lp-build {
+		gap: 6px;
+		padding: 6px 2px;
+	}
+}
+
 @media (max-width: 47.99rem) {
 	.lp-container {
 		width: calc(100% - 32px);
@@ -650,28 +690,15 @@
 	.lp-head {
 		margin-bottom: 40px;
 	}
-	.lp-actions {
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-		gap: 8px;
+	.lp-build small {
+		font-size: 0.8125rem;
+	}
+	.lp-unsigned {
+		text-align: start;
 	}
 	.lp-cards,
 	.lp-notes {
 		grid-template-columns: minmax(0, 1fr);
-	}
-	.lp-actions li:nth-child(n + 2) {
-		grid-column: auto;
-	}
-	.lp-actions li:first-child {
-		grid-column: 1 / -1;
-	}
-	.lp-action {
-		gap: 10px;
-		min-height: 56px;
-		padding: 8px 12px;
-	}
-	.lp-actions li:nth-child(n + 2) .lp-action > svg:last-child,
-	.lp-actions li:nth-child(n + 2) small {
-		display: none;
 	}
 	.lp-check {
 		align-items: flex-start;

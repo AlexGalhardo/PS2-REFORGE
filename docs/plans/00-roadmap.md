@@ -67,7 +67,7 @@ Owner roles follow the senior profiles of the agent workflow. Sizes: S up to one
 | [EPIC-010](010-saves.md) | Saves | 2 | M3 | P2 | M | Rust systems | 007, 004, 005 | core, cli | TODO (detailed plan approved 2026-11-28 by specialist-security after five rounds, `aed972f`, last notes fixed by the orchestrator) | v0.4.0 |
 | [EPIC-011](011-cheats-and-patches.md) | Cheats and patches | 2 | M4 | P2 | L | Rust systems | 007, 004, 005 | core, cli | TODO (detailed plan approved 2026-11-28 by specialist-security after five rounds, `9e73af3`; library and CLI parts) | v0.4.0 |
 | [EPIC-012](012-mods.md) | Mods | 2 and 6 | M5 | P3 | L | Rust systems, security | 007, 011, 004 | core, engine, cli | TODO (not scheduled) | v0.6.0 |
-| [EPIC-013](013-input-and-controller-navigation.md) | Input and controller navigation | 2 | M2 | P2 | M | Slint UI | 008, 009, 004 | `reforge-app`, core | TODO (not scheduled) | v0.3.0 |
+| [EPIC-013](013-input-and-controller-navigation.md) | Input and controller navigation | 2 | M2 | P2 | L | Slint UI and input, Rust systems | 008 delivery 1, 009, 004; linked 021, 018 | `reforge-app`, core (profiles, keys, recording format), engine tests | TODO (detailed plan; startable after EPIC-008 delivery 1 and the SDD-000 additions; gamepad adapter waits for owner question Q-1) | v0.5.0 (planned) |
 | [EPIC-014](014-oracle-and-differential-harness.md) | Oracle and differential test harness | 3 | none | P2 | M | Rust systems | 001 | `reforge-oracle` (new) | DONE (2026-11-28, `release/v0.2.0`, `da613a8` to `63d8225`, `d33e9e3`) | v0.2.0 (v0.1.0 if the commit cap allows) |
 | [EPIC-015](015-gh3-runtime-investigation.md) | Guitar Hero III runtime investigation | 3 | none | P2 | L | Runtime | 004, 006, 014, 016 | engine fork, core | TODO (not scheduled) | not assigned |
 | [EPIC-016](016-engine-fork-maintenance-and-attribution.md) | Engine fork maintenance and attribution | 1 and 3 | M1a (pin) | P1 | M | Platform, C++ | maintainer decisions | fork repository, notices | BLOCKED (maintainer decisions) | before the v0.1.0 smoke check |
@@ -99,6 +99,7 @@ Task identifiers are globally unique and never reused.
 | 008 | `TASK-210` to `TASK-229` | 17 (`210` to `226`); `227` to `229` reserved, waiting | delivery 1; delivery 2 (TV mode) takes the next free block when detailed |
 | 012, 013, 015 to 020 | from `TASK-230` upward, blocks of 20 | 0 | assigned when each detailed epic is written |
 | 021 | `TASK-370` to `TASK-389` | 20 (all) | `370` to `384` launcher half; `385` to `389` runtime half, BLOCKED on B-1 |
+| 013 | `TASK-250` to `TASK-269` | 20 (all) | `250` to `260`, `262`, `264`, `265`, `267`, `268` startable; `261` waits for EPIC-021; `263`, `266` wait for the gamepad crate decision (Q-1); `269` needs hardware |
 
 ## 6. Dependencies, critical path and parallelism
 

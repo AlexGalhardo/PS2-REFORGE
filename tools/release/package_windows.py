@@ -160,9 +160,9 @@ def write_zip(top, zip_path, epoch):
 			info = zipfile.ZipInfo(f"{top.name}/{p.name}", date_time)
 			info.create_system = 3
 			info.external_attr = (stat.S_IFREG | 0o644) << 16
-			info.compress_type = zipfile.ZIP_DEFLATED
-			info.compress_level = 9
-			zf.writestr(info, p.read_bytes())
+			# compresslevel on writestr works on every supported Python; the ZipInfo
+			# attribute of the same purpose only exists from 3.13 (CI runs 3.12).
+			zf.writestr(info, p.read_bytes(), compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
 
 
 def run_check(target, allowlist=None):

@@ -241,7 +241,8 @@ impl Core {
 	) -> Self {
 		let processes: Arc<dyn ProcessOps> =
 			deps.processes.unwrap_or_else(|| Arc::new(SystemProcessOps));
-		let library = LibraryStore::unchecked(&layout);
+		let lock_timeout = deps.lock_timeout.unwrap_or(DEFAULT_LOCK_TIMEOUT);
+		let library = LibraryStore::unchecked(&layout).with_lock_timeout(lock_timeout);
 		let bus = EventBus::new();
 		let scheduler = Scheduler::with_processes(&layout, &bus, processes);
 		Self {
@@ -250,7 +251,7 @@ impl Core {
 				library,
 				settings,
 				engine: deps.engine,
-				lock_timeout: deps.lock_timeout.unwrap_or(DEFAULT_LOCK_TIMEOUT),
+				lock_timeout,
 			}),
 			bus,
 			scheduler,

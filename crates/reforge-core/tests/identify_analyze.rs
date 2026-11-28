@@ -335,8 +335,15 @@ fn analyze_takes_the_game_lock_for_its_write() {
 	});
 	assert!(held_rx.recv_timeout(Duration::from_secs(30)).expect("held"));
 
+	let released = std::time::Instant::now();
 	drop(open_gate);
 	let err = failure(analysis);
+	// The job waits the configured 200 ms, not the 10 s default of the library store.
+	assert!(
+		released.elapsed() < Duration::from_secs(5),
+		"the library update ignored the configured lock timeout: {:?}",
+		released.elapsed()
+	);
 	assert_eq!(err.code(), Some("RF-LIB-006"));
 	assert!(!path.exists(), "nothing is written while the lock is held");
 

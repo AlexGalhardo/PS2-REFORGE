@@ -74,10 +74,6 @@ impl DiscError {
 		})
 	}
 
-	#[cfg_attr(
-		not(test),
-		expect(dead_code, reason = "first caller arrives with TASK-012")
-	)]
 	pub(crate) fn io(err: &io::Error, context: &'static str) -> Self {
 		Self::Io {
 			kind: err.kind(),

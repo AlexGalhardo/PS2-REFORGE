@@ -13,3 +13,6 @@ workspace = true
 [features]
 # Synthetic image builders for tests of this crate and of Wave B crates.
 test-support = []
+
+[dev-dependencies]
+tempfile = { version = "=3.27.0", default-features = false }

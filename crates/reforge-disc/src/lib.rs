@@ -2,10 +2,15 @@
 
 mod error;
 mod game_id;
+mod image;
+mod limits;
+mod source;
 mod system_cnf;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 
 pub use error::{DiscError, NotPs2Reason};
 pub use game_id::{GameId, GameIdError};
+pub use image::{DiscImage, ImageFormat};
+pub use limits::DiscLimits;
 pub use system_cnf::{SystemCnf, SystemCnfError};

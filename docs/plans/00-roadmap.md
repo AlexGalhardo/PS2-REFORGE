@@ -63,7 +63,7 @@ Owner roles follow the senior profiles of the agent workflow. Sizes: S up to one
 | [EPIC-006](006-compatibility-report.md) | Compatibility report | 1 | M1a | P1 | M | Rust systems | 007 delivery 2 | `reforge-core` (report module) | DONE (2026-11-28, `7979c1d` to `611a861`) | v0.1.0 |
 | [EPIC-007](007-library-store-and-jobs.md) | Library store and jobs | 1 | M1a | P0 | L | Rust systems | 001; delivery 2: 002, 003, 004 | `reforge-core` | DONE (2026-11-28; delivery 1 `af61542` to `975c164`, delivery 2 `0361c96` to `cbb8f17`) | v0.1.0 |
 | [EPIC-008](008-gui-shell-import-build-flow.md) | GUI shell with import and build flow | 1 | M1b | P0 for M1b | L | Slint UI | 005, 006, 007, GUI design gate | `reforge-app` (new) | BLOCKED (GUI design gate) | v0.2.0 |
-| [EPIC-009](009-settings.md) | Settings | 2 | M2 | P1 | M | Rust systems, Slint UI | 007, 004, 005; GUI parts 008 | core, cli, app | TODO (not scheduled) | v0.3.0 |
+| [EPIC-009](009-settings.md) | Settings | 2 | M2 | P1 | M | Rust systems, Slint UI | 007, 004, 005; GUI parts 008 | core, cli (app after the GUI gate) | TODO (detailed, library and CLI parts in `release/v0.2.0`) | v0.2.0 (library and CLI); GUI later |
 | [EPIC-010](010-saves.md) | Saves | 2 | M3 | P2 | M | Rust systems | 007, 004, 005 | core, cli | TODO (not scheduled) | v0.4.0 |
 | [EPIC-011](011-cheats-and-patches.md) | Cheats and patches | 2 | M4 | P2 | L | Rust systems | 007, 004, 005 | core, engine, cli | TODO (not scheduled) | v0.5.0 |
 | [EPIC-012](012-mods.md) | Mods | 2 and 6 | M5 | P3 | L | Rust systems, security | 007, 011, 004 | core, engine, cli | TODO (not scheduled) | v0.6.0 |
@@ -94,7 +94,7 @@ Task identifiers are globally unique and never reused.
 | 014 | `TASK-120` to `TASK-139` | 13 (`120` to `132`) | integrated in `release/v0.2.0` |
 | 010 | `TASK-150` to `TASK-169` | reserved | `release/v0.2.0`, detailed epic in writing |
 | 011 | `TASK-170` to `TASK-189` | reserved | `release/v0.2.0`, detailed epic in writing |
-| 009 | `TASK-190` to `TASK-209` | reserved | `release/v0.2.0`, detailed epic in writing |
+| 009 | `TASK-190` to `TASK-209` | 14 planned (`190` to `203`); `204` to `209` reserved, blocked | `release/v0.2.0` |
 | 008, 012, 013, 015 to 020 | from `TASK-210` upward, blocks of 20 | 0 | assigned when each detailed epic is written |
 
 ## 6. Dependencies, critical path and parallelism

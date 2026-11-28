@@ -107,8 +107,8 @@
 | `FR-COMPAT-011` | Phase 3 | ADR-0008 | — | EPIC-006 | Test (030) |
 | `FR-COMPAT-012` | Phase 3 | ADR-0008 | — | EPIC-014 | Test (030) |
 | `FR-COMPAT-013` | Phase 3 | ADR-0008 | SDD-040 | EPIC-006, EPIC-015 | Test (030) |
-| `FR-SET-001` | M1 | — | SDD-050, SDD-000 | EPIC-009, EPIC-005 | Test (040) |
-| `FR-SET-002` | M1 | — | SDD-040, SDD-000 | EPIC-009 | Test (040) |
+| `FR-SET-001` | M1 | — | SDD-050, SDD-000 | EPIC-007, EPIC-005 (store, resolver, `config`); EPIC-009 (`unset`, effects) | Test (040) |
+| `FR-SET-002` | M1 | — | SDD-040, SDD-000 | EPIC-007 (validation); EPIC-009 (registry drift test, file names in errors, negative values) | Test (040) |
 | `FR-SET-003` | M2 | — | SDD-040, SDD-000 | EPIC-009 | Test (040) |
 | `FR-SET-004` | M2 | — | SDD-040, SDD-000 | EPIC-009 | Test (040) |
 | `FR-SET-005` | M2 | — | SDD-040 | EPIC-009, EPIC-008 | Test (040) |

@@ -53,7 +53,7 @@
 | Disc image | SHA-256 of the image file | Streaming hash over the file as stored. Format `iso` or `chd`. For CHD the hash is of the `.chd` file, not of the decompressed data |
 | Engine | `EngineRef` | `{ kind, commit, toolchain_manifest_sha256 }`. `kind` is `native-recomp` for the first engine. `commit` is the full 40-character commit of the project's fork. `toolchain_manifest_sha256` is the SHA-256 of the toolchain manifest that lists every pinned archive and its hash |
 | Build | `BuildId` | `bld-<yyyymmddThhmmssZ>-<8 hex>`; the timestamp is UTC at build start, the hex is the first 8 characters of the engine commit. Example `bld-20261128T140307Z-a1b2c3d4`. One directory per build under `builds/<GameId>/` |
-| Job | `JobId` | `job-<ULID>` (26-character Crockford base32, time-sortable). Kinds: `identify`, `analyze`, `engine-prepare`, `build`, `run`, `report` |
+| Job | `JobId` | `job-<ULID>` (26-character Crockford base32, time-sortable). Kinds: `identify`, `analyze`, `engine-prepare`, `build`, `run`, `report`, `scan` |
 | Requirement | `FR-<AREA>-NNN`, `NFR-<AREA>-NNN` | Areas: VISION, LIB, IMPORT, RECOMP, RUN, COMPAT, SET, SAVE, INPUT, MOD, CHEAT, PLUGIN, GH, CLI, MCP, DIST, UPD, A11Y, PERF, SEC, PRIV, COMM. Numbers are never reused |
 | Architecture decision record | `ADR-NNNN` | Four digits, file `docs/adrs/NNNN-<slug>.md` |
 | Software design document | `SDD-NNN` | Three digits, file `docs/sdds/NNN-<slug>.md`. This document is `SDD-000` |
@@ -162,6 +162,7 @@ A terminal job is never reopened; a retry creates a new `JobId`. In the CLI, eac
 | `build` | `build` | `builds/<GameId>/<BuildId>/` including `build-manifest.json` | `job.*`, `build.stage` |
 | `run` | `run` | Saves and logs | `job.*`, `run.started`, `run.exited` |
 | `report` | `report` | `reports/<BuildId>.json` and `.md` | `job.*` |
+| `scan` | `library scan` | `games/<GameId>/identity.json` and the library index for each image added | `job.*`, `job.progress` |
 
 ## 5. Compatibility levels
 
@@ -214,15 +215,17 @@ Binary: `reforge`. Planned.
 | `reforge library list` | List games with state and compatibility level | none | Array of entries |
 | `reforge library show <GameId>` | Show one entry with the latest build and report | none | Entry plus summaries |
 | `reforge library remove <GameId>` | Remove the game from the library. Never touches the disc image. Asks for confirmation unless `--json` or `--quiet` is given together with an explicit `--yes` | none | `{ "removed": "<GameId>" }` |
+| `reforge library scan` | Scan the directories listed in `paths.library_dirs` (not recursive) and add the disc images found; never writes into those directories | `scan` | `{ added: [{ game_id, file }], skipped: [{ file, reason, code }], missing_directories: [string], link_directories: [string], truncated: boolean, counts: { directories, examined, added, skipped, not_examined } }` |
 | `reforge engine status` | Show the pinned engine, whether it is present, and toolchain state | none | `{ engine_ref, prepared, toolchain_ok }` |
 | `reforge engine prepare` | Download and verify the pinned snapshot and toolchain, unpack inside `engine/<commit>/` | `engine-prepare` | `{ engine_ref, prepared }` |
 | `reforge engine verify` | Re-verify every file hash of the prepared engine and toolchain | `engine-prepare` | `{ engine_ref, ok, mismatches }` |
 | `reforge build <GameId>` | Recompile through the engine; emits stage events | `build` | The build manifest |
 | `reforge run <GameId> [--build <BuildId>]` | Start the built game; the latest successful build when `--build` is absent | `run` | `{ build_id, exit_status }` |
 | `reforge report <GameId>` | Write the compatibility report (`.json` and `.md`) from the recorded evidence | `report` | The `compat-report` object |
-| `reforge config get <key>` | Print one setting | none | `{ key, value, source }` |
-| `reforge config set <key> <value>` | Validate and store a setting; per-game with `--game <GameId>` | none | `{ key, value }` |
-| `reforge config list` | Print all settings with defaults and sources | none | Array |
+| `reforge config get <key>` | Print one setting | none | `{ key, value, source, not_applied }` |
+| `reforge config set <key> <value>` | Validate and store a setting; per-game with `--game <GameId>` | none | `{ key, value, source, not_applied }` |
+| `reforge config unset <key>` | Remove a stored value so the key resolves from the next lower level; per-game with `--game <GameId>`, otherwise from `config.toml`. Succeeds when nothing was stored | none | `{ key, value, source, not_applied }` (the value that applies after the reset) |
+| `reforge config list` | Print all settings with defaults and sources | none | Array of `{ key, value, source, not_applied }` |
 | `reforge doctor` | Diagnose the environment and write a local diagnostic bundle under `diagnostics/` | none | `{ checks, bundle_path }` |
 
 Additional flags are limited to those in the table (`--build`, `--game`, `--yes`). A new command or flag is added to this table before it is implemented.
@@ -367,14 +370,16 @@ File `config.toml` in the data directory (global) and `games/<GameId>/settings.t
 | `paths.library_dirs` | array of strings | `[]` | global | Directories scanned for disc images when the user asks for a scan. Read-only use; the project never writes there |
 | `engine.kind` | string | `"native-recomp"` | global | Engine used for new builds. Only `native-recomp` exists at first |
 | `engine.commit` | string (40 hex) | the commit pinned by the release | global | Engine commit to prepare and use. Changing it makes games `update-available` |
-| `engine.jobs` | integer, 0 or more | `0` | global | Parallel jobs given to the engine build. `0` means automatic (number of cores) |
+| `engine.jobs` | integer, 0 to 256 | `0` | global | Parallel jobs given to the engine build. `0` means automatic (number of cores). A larger value is `RF-CFG-002` |
 | `network.allow_toolchain_download` | boolean | `true` | global | Allow `engine prepare` to download the pinned toolchain. Default true until an offline installer exists |
 | `network.allow_patch_lookup` | boolean | `false` | global and per game | Allow an online patch lookup, which sends the game serial and executable CRC to a third-party server. Off by default; an opt-in is also required per game |
-| `run.backend` | enum `dx12`, `vulkan`, `metal`, `auto` | `"auto"` | global and per game | Graphics backend for the built game. `auto` selects by platform. A value not available on the platform is an error (`RF-CFG-002`) |
-| `run.scale` | integer, 1 or more | `1` | global and per game | Internal resolution multiplier; `1` is native resolution |
-| `run.fullscreen` | boolean | `false` | global and per game | Start the game full screen |
+| `run.backend` | enum `dx12`, `vulkan`, `metal`, `auto` | `"auto"` | global and per game | Graphics backend for the built game. `auto` selects by platform. A value not available on the platform is an error (`RF-CFG-002`). The engine contract defines no option for this key yet; `config list` marks it `not applied` and the value is not passed to the engine |
+| `run.scale` | integer, 1 to 8 | `1` | global and per game | Internal resolution multiplier; `1` is native resolution. A larger value is `RF-CFG-002`; 8 is a core limit, not an engine promise |
+| `run.fullscreen` | boolean | `false` | global and per game | Start the game full screen. The engine contract defines no option for this key yet; `config list` marks it `not applied` and the value is not passed to the engine |
 | `ui.language` | string (BCP 47 tag) | `"en"` | global | Interface language |
-| `ui.theme` | enum `system`, `light`, `dark` | `"system"` | global | Interface theme |
+| `ui.theme` | enum `system`, `light`, `dark`, `high-contrast` | `"system"` | global | Interface theme |
+
+`reforge config unset` removes a stored value; the `scan` of `paths.library_dirs` runs only on an explicit `reforge library scan` or from the GUI, never as a side effect of another command.
 
 Planned extensions (not keys yet): audio, input mapping, mods, cheats. Each is added here with type, default and meaning before it is implemented.
 

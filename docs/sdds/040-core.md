@@ -19,7 +19,7 @@ Hold all behaviour that is not specific to a disc format, an executable format, 
 ### 1.2 In scope
 
 - Library store and game state machine (milestones M1, M2).
-- Job scheduler: kinds `identify`, `analyze`, `engine-prepare`, `build`, `run`, `report`; states; events; cancellation; recovery.
+- Job scheduler: kinds `identify`, `analyze`, `engine-prepare`, `build`, `run`, `report`, `scan`; states; events; cancellation; recovery.
 - Settings: global `config.toml`, per-game `settings.toml`, precedence with environment and command-line overrides (M2).
 - Saves management for memory cards and quick saves (M3).
 - Patches (cheats and patch files) and mods management: storage, validation, enablement; application is done through the engine at build or run time (M4, M5).
@@ -259,7 +259,7 @@ A job is a unit of work with a `JobId`, a kind, optional `GameId`, and a state i
 | Class | Kinds | Concurrency |
 | --- | --- | --- |
 | Heavy | `engine-prepare`, `build` | One at a time across the whole data directory (CPU, disk, and the engine root are exclusive) |
-| Light | `identify`, `analyze`, `report` | Up to two at a time; never for the same game as a heavy job on that game |
+| Light | `identify`, `analyze`, `report`, `scan` | Up to two at a time; never for the same game as a heavy job on that game. A `scan` holds one Light slot for its whole length (EPIC-009 D-13) |
 | Interactive | `run` | One per game; may overlap with other games' jobs; starting a run does not wait for heavy jobs of other games |
 
 Within a game, `build` and `run` exclude each other in this draft (open question O-2).
@@ -295,7 +295,7 @@ From the project brief; types and validation are core's:
 | `network.allow_toolchain_download` | global | Boolean, default true until an offline installer exists |
 | `network.allow_patch_lookup` | global, per game | Boolean, default false |
 | `run.backend` | global, per game | `dx12`, `vulkan`, `metal`, `auto` |
-| `run.scale` | global, per game | Integer 1 to 3 |
+| `run.scale` | global, per game | Integer 1 to 8 (SDD-000 section 9.1; 8 is a core limit, not an engine promise) |
 | `run.fullscreen` | global, per game | Boolean |
 | `ui.language` | global | Language tag |
 | `ui.theme` | global | `system`, `light`, `dark` |

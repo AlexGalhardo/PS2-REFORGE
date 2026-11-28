@@ -14,4 +14,4 @@ pub use error::{DiscError, NotPs2Reason};
 pub use game_id::{GameId, GameIdError};
 pub use image::{DirEntry, DiscImage, ImageFormat};
 pub use limits::DiscLimits;
-pub use system_cnf::{SystemCnf, SystemCnfError};
+pub use system_cnf::{SystemCnf, SystemCnfError, parse_system_cnf};

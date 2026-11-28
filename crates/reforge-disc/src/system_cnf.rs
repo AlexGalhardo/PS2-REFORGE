@@ -1,5 +1,6 @@
 use std::fmt;
 
+use crate::error::{DiscError, NotPs2Reason};
 use crate::game_id::{GameId, GameIdError};
 
 /// Error produced while parsing `SYSTEM.CNF`.
@@ -60,7 +61,7 @@ impl SystemCnf {
 	pub fn parse(text: &str) -> Result<Self, SystemCnfError> {
 		let text = text.strip_prefix('\u{feff}').unwrap_or(text);
 		let (mut boot2, mut version, mut video_mode) = (None, None, None);
-		for line in text.lines() {
+		for line in text.split(['\r', '\n']) {
 			let Some((key, value)) = line.split_once('=') else {
 				continue;
 			};
@@ -104,6 +105,91 @@ fn boot_file_name(boot2: &str) -> Result<String, SystemCnfError> {
 	} else {
 		Ok(name.to_owned())
 	}
+}
+
+const DEFAULT_MAX_BYTES: usize = 16 * 1024;
+const MAX_LINES: usize = 64;
+const MAX_LINE_BYTES: usize = 1024;
+
+/// Parses the raw bytes of a `SYSTEM.CNF` under size, line-count and line-length caps.
+///
+/// Maps failures to `RF-DISC-003` (PS1 disc: `BOOT` without `BOOT2`),
+/// `RF-DISC-006` (no usable boot entry) and `RF-DISC-007` (a cap exceeded).
+///
+/// # Errors
+///
+/// Returns [`DiscError`] as described above.
+pub fn parse_system_cnf(bytes: &[u8]) -> Result<SystemCnf, DiscError> {
+	parse_system_cnf_capped(bytes, DEFAULT_MAX_BYTES)
+}
+
+pub(crate) fn parse_system_cnf_capped(
+	bytes: &[u8],
+	max_bytes: usize,
+) -> Result<SystemCnf, DiscError> {
+	if bytes.len() > max_bytes {
+		return Err(DiscError::LimitExceeded(
+			"SYSTEM.CNF exceeds the size limit",
+		));
+	}
+	let text = String::from_utf8_lossy(bytes);
+	let (mut lines, mut boot2, mut has_boot) = (0usize, None::<&str>, false);
+	for line in text.split(['\r', '\n']).filter(|l| !l.is_empty()) {
+		lines += 1;
+		if lines > MAX_LINES || line.len() > MAX_LINE_BYTES {
+			return Err(DiscError::LimitExceeded(
+				"SYSTEM.CNF has too many lines or a line is too long",
+			));
+		}
+		if let Some((key, value)) = line.split_once('=') {
+			match key
+				.trim()
+				.trim_start_matches('\u{feff}')
+				.to_ascii_uppercase()
+				.as_str()
+			{
+				"BOOT2" => {
+					boot2.get_or_insert(value.trim());
+				}
+				"BOOT" => has_boot = true,
+				_ => {}
+			}
+		}
+	}
+	let Some(boot2) = boot2 else {
+		return Err(if has_boot {
+			DiscError::NotPs2Disc(NotPs2Reason::Ps1Disc)
+		} else {
+			DiscError::InvalidBootEntry("SYSTEM.CNF has no BOOT2 entry")
+		});
+	};
+	if !boot_name_is_plain(boot2) {
+		return Err(DiscError::InvalidBootEntry(
+			"boot name holds wildcard or path characters",
+		));
+	}
+	SystemCnf::parse(&text).map_err(|e| {
+		DiscError::InvalidBootEntry(match e {
+			SystemCnfError::MissingBoot2 => "SYSTEM.CNF has no BOOT2 entry",
+			SystemCnfError::UnsupportedBootDevice(_) => "BOOT2 is not a cdrom0 path",
+			SystemCnfError::EmptyBootPath => "BOOT2 has no executable name",
+			SystemCnfError::InvalidSerial(_) => "boot name is not a disc serial",
+		})
+	})
+}
+
+/// True unless the part after the device holds wildcard or directory characters.
+fn boot_name_is_plain(boot2: &str) -> bool {
+	let rest = ["cdrom0:", "cdrom:"]
+		.iter()
+		.find_map(|p| {
+			let head = boot2.get(..p.len())?;
+			head.eq_ignore_ascii_case(p).then(|| boot2.get(p.len()..))?
+		})
+		.unwrap_or(boot2);
+	let rest = rest.strip_prefix(['\\', '/']).unwrap_or(rest);
+	let name = rest.split(';').next().unwrap_or(rest);
+	!name.contains(['*', '?', '[', '/', '\\'])
 }
 
 #[cfg(test)]
@@ -175,5 +261,81 @@ mod tests {
 			SystemCnf::parse("BOOT2 = \u{c0}\u{c0}\u{c0}\u{c0}\u{c0}\u{c0}\u{c0}"),
 			Err(SystemCnfError::UnsupportedBootDevice(_))
 		));
+	}
+
+	fn code(r: Result<SystemCnf, DiscError>) -> Option<&'static str> {
+		r.err().and_then(|e| e.code())
+	}
+
+	#[test]
+	fn bytes_accept_every_line_ending_and_bom() {
+		for sep in ["\r\n", "\n", "\r"] {
+			let text =
+				format!("BOOT2 = cdrom0:\\SLUS_216.72;1{sep}VER = 1.00{sep}VMODE = NTSC{sep}");
+			let cnf = parse_system_cnf(text.as_bytes()).unwrap();
+			assert_eq!(cnf.game_id.as_str(), "SLUS-21672", "{sep:?}");
+			assert_eq!(cnf.version.as_deref(), Some("1.00"));
+			assert_eq!(cnf.video_mode.as_deref(), Some("NTSC"));
+		}
+		let mut bom = vec![0xef, 0xbb, 0xbf];
+		bom.extend_from_slice(b"boot2\t=\tcdrom0:\\scus_974.81;1\r\n");
+		assert_eq!(
+			parse_system_cnf(&bom).unwrap().game_id.as_str(),
+			"SCUS-97481"
+		);
+	}
+
+	#[test]
+	fn bytes_map_failures_to_codes() {
+		assert_eq!(
+			code(parse_system_cnf(b"BOOT = cdrom0:\\SLUS_000.01;1\r\n")),
+			Some("RF-DISC-003")
+		);
+		assert_eq!(
+			code(parse_system_cnf(b"VER = 1.00\r\n")),
+			Some("RF-DISC-006")
+		);
+		assert_eq!(code(parse_system_cnf(b"")), Some("RF-DISC-006"));
+		for bad in [
+			"BOOT2 = cdrom0:\\SLUS_*.72;1",
+			"BOOT2 = cdrom0:\\SLUS_2?6.72;1",
+			"BOOT2 = cdrom0:\\DIR\\SLUS_216.72;1",
+			"BOOT2 = cdrom0:\\SLUS_216.72[1];1",
+			"BOOT2 = host0:\\SLUS_216.72;1",
+			"BOOT2 = cdrom0:\\SYSTEM.EXE;1",
+		] {
+			assert_eq!(
+				code(parse_system_cnf(bad.as_bytes())),
+				Some("RF-DISC-006"),
+				"{bad}"
+			);
+		}
+	}
+
+	#[test]
+	fn bytes_enforce_caps() {
+		let long = format!(
+			"BOOT2 = cdrom0:\\SLUS_216.72;1\r\nNOTE = {}\r\n",
+			"x".repeat(2000)
+		);
+		assert_eq!(code(parse_system_cnf(long.as_bytes())), Some("RF-DISC-007"));
+		let big = format!(
+			"BOOT2 = cdrom0:\\SLUS_216.72;1\r\n{}",
+			"A=1\r\n".repeat(4000)
+		);
+		assert!(big.len() > 17 * 1024 - 100 && big.len() < 17 * 1024 + 4000);
+		let seventeen_kib = vec![b' '; 17 * 1024];
+		assert_eq!(code(parse_system_cnf(&seventeen_kib)), Some("RF-DISC-007"));
+		assert_eq!(code(parse_system_cnf(big.as_bytes())), Some("RF-DISC-007"));
+		let many = format!("BOOT2 = cdrom0:\\SLUS_216.72;1\n{}", "A=1\n".repeat(63));
+		assert!(parse_system_cnf(many.as_bytes()).is_ok());
+		let many = format!("{many}A=1\n");
+		assert_eq!(code(parse_system_cnf(many.as_bytes())), Some("RF-DISC-007"));
+	}
+
+	#[test]
+	fn bytes_survive_binary_garbage() {
+		let junk: Vec<u8> = (0..=255u8).cycle().take(3000).collect();
+		assert_eq!(code(parse_system_cnf(&junk)), Some("RF-DISC-006"));
 	}
 }

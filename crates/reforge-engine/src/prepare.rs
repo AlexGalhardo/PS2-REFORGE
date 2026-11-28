@@ -273,10 +273,12 @@ pub fn validate_member_path(member: &str) -> Result<(), EngineError> {
 
 /// Reserved Windows device names, with or without an extension, in any case.
 fn is_windows_device_name(component: &str) -> bool {
+	// Windows ignores spaces between the stem and the extension dot (`CON .txt`).
 	let stem = component
 		.split('.')
 		.next()
 		.unwrap_or_default()
+		.trim_end_matches(' ')
 		.to_ascii_uppercase();
 	matches!(
 		stem.as_str(),
@@ -284,7 +286,13 @@ fn is_windows_device_name(component: &str) -> bool {
 	) || stem
 		.strip_prefix("COM")
 		.or_else(|| stem.strip_prefix("LPT"))
-		.is_some_and(|n| matches!(n.as_bytes(), [b'1'..=b'9']))
+		.is_some_and(|n| {
+			let mut it = n.chars();
+			matches!(
+				(it.next(), it.next()),
+				(Some('1'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}'), None)
+			)
+		})
 }
 
 /// Rejects a verbose listing (`tar -tvf`) that holds anything but regular files and
@@ -622,6 +630,14 @@ mod tests {
 			"a/b ",
 			"trailing.",
 			"a /b",
+			"COM\u{b9}",
+			"com\u{b2}.txt",
+			"a/LPT\u{b3}",
+			"lpt\u{b9}.log",
+			"CON .txt",
+			"a/nul..txt",
+			"aux  .x",
+			"prn . .y",
 		] {
 			assert_eq!(
 				validate_member_path(m).unwrap_err().code(),

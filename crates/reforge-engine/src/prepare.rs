@@ -202,8 +202,21 @@ const DETAIL_MAX_BYTES: usize = 2048;
 /// It ends at a quote, a closing bracket without an opener inside the token, a `: ` or the
 /// end of the line; a Unix path also
 /// ends at whitespace unless the next word still holds a separator (a name with a space).
+///
+/// Each line is cut at `DETAIL_MAX_BYTES` first (the rest is dropped), so the cost per line
+/// is bounded whatever the caller passes; a long run of whitespace after a Unix path would
+/// otherwise make the scan quadratic.
 fn scrub_absolute_paths(text: &str) -> String {
-	text.lines().map(scrub_line).collect::<Vec<_>>().join("\n")
+	text.lines()
+		.map(|line| {
+			let mut cut = line.len().min(DETAIL_MAX_BYTES);
+			while !line.is_char_boundary(cut) {
+				cut -= 1;
+			}
+			scrub_line(&line[..cut])
+		})
+		.collect::<Vec<_>>()
+		.join("\n")
 }
 
 fn scrub_line(line: &str) -> String {
@@ -893,6 +906,30 @@ mod tests {
 			big < small * 20 + std::time::Duration::from_millis(100),
 			"small {small:?}, big {big:?}"
 		);
+	}
+
+	#[test]
+	fn scrubber_bounds_its_own_input() {
+		let time = |n: usize| {
+			let line = format!("/a{}x/", " ".repeat(n));
+			let start = std::time::Instant::now();
+			let out = scrub_absolute_paths(&line);
+			assert!(out.len() <= DETAIL_MAX_BYTES + 64, "{}", out.len());
+			start.elapsed()
+		};
+		let small = time(4096);
+		let big = time(400_000);
+		assert!(
+			big < small * 20 + std::time::Duration::from_millis(100),
+			"small {small:?}, big {big:?}"
+		);
+		let many_lines = "/home/alice/x\n".repeat(10);
+		assert_eq!(
+			scrub_absolute_paths(&many_lines),
+			"<path>\n".repeat(10).trim_end()
+		);
+		let wide = format!("{}é", "a".repeat(DETAIL_MAX_BYTES - 1));
+		assert!(scrub_absolute_paths(&wide).len() <= DETAIL_MAX_BYTES);
 	}
 
 	#[test]

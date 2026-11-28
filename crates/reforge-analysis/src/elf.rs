@@ -1,4 +1,5 @@
-use std::fmt;
+use crate::error::ElfError;
+use crate::reader::Reader;
 
 /// `e_machine` value for MIPS.
 pub const EM_MIPS: u16 = 8;
@@ -7,47 +8,6 @@ const HEADER_LEN: usize = 52;
 const MAGIC: &[u8; 4] = b"\x7fELF";
 const CLASS_32: u8 = 1;
 const DATA_LITTLE_ENDIAN: u8 = 1;
-
-/// Error produced while reading an ELF header.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ElfError {
-	/// The input is shorter than an ELF32 header.
-	Truncated {
-		/// Bytes required.
-		needed: usize,
-		/// Bytes available.
-		got: usize,
-	},
-	/// The ELF magic number is missing.
-	BadMagic,
-	/// Not a 32-bit ELF (`EI_CLASS`).
-	UnsupportedClass(u8),
-	/// Not little-endian (`EI_DATA`).
-	UnsupportedEndianness(u8),
-	/// `e_machine` is not MIPS.
-	UnsupportedMachine(u16),
-}
-
-impl fmt::Display for ElfError {
-	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-		match self {
-			Self::Truncated { needed, got } => {
-				write!(f, "ELF header truncated: need {needed} bytes, got {got}")
-			}
-			Self::BadMagic => f.write_str("missing ELF magic"),
-			Self::UnsupportedClass(c) => write!(f, "unsupported ELF class {c} (expected 32-bit)"),
-			Self::UnsupportedEndianness(d) => {
-				write!(
-					f,
-					"unsupported ELF data encoding {d} (expected little-endian)"
-				)
-			}
-			Self::UnsupportedMachine(m) => write!(f, "unsupported ELF machine {m} (expected MIPS)"),
-		}
-	}
-}
-
-impl std::error::Error for ElfError {}
 
 /// Fields of an ELF32 little-endian MIPS file header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,51 +46,52 @@ impl ElfHeader {
 			needed: HEADER_LEN,
 			got: bytes.len(),
 		};
-		let prefix = &bytes[..bytes.len().min(MAGIC.len())];
-		if prefix != &MAGIC[..prefix.len()] {
+		let prefix = bytes.get(..MAGIC.len()).unwrap_or(bytes);
+		if MAGIC.get(..prefix.len()) != Some(prefix) {
 			return Err(ElfError::BadMagic);
 		}
-		let field8 = |at: usize| bytes.get(at).copied().ok_or(truncated);
-		let field16 = |at: usize| {
-			bytes
-				.get(at..at + 2)
-				.and_then(|s| <[u8; 2]>::try_from(s).ok())
-				.map(u16::from_le_bytes)
-				.ok_or(truncated)
-		};
-		let field32 = |at: usize| {
-			bytes
-				.get(at..at + 4)
-				.and_then(|s| <[u8; 4]>::try_from(s).ok())
-				.map(u32::from_le_bytes)
-				.ok_or(truncated)
-		};
 		if bytes.len() < HEADER_LEN {
 			return Err(truncated);
 		}
-		let class = field8(4)?;
-		if class != CLASS_32 {
-			return Err(ElfError::UnsupportedClass(class));
-		}
-		let data = field8(5)?;
-		if data != DATA_LITTLE_ENDIAN {
-			return Err(ElfError::UnsupportedEndianness(data));
-		}
-		let machine = field16(18)?;
-		if machine != EM_MIPS {
-			return Err(ElfError::UnsupportedMachine(machine));
-		}
-		Ok(Self {
-			file_type: field16(16)?,
-			entry: field32(24)?,
-			program_header_offset: field32(28)?,
-			section_header_offset: field32(32)?,
-			flags: field32(36)?,
-			program_header_entry_size: field16(42)?,
-			program_header_count: field16(44)?,
-			section_header_entry_size: field16(46)?,
-			section_header_count: field16(48)?,
-			section_name_index: field16(50)?,
+		let mut r = Reader::new(bytes);
+		let header = (|| -> Result<Self, ElfError> {
+			r.skip(4)?;
+			let class = r.u8()?;
+			if class != CLASS_32 {
+				return Err(ElfError::UnsupportedClass(class));
+			}
+			let data = r.u8()?;
+			if data != DATA_LITTLE_ENDIAN {
+				return Err(ElfError::UnsupportedEndianness(data));
+			}
+			r.skip(10)?;
+			let file_type = r.u16()?;
+			let machine = r.u16()?;
+			if machine != EM_MIPS {
+				return Err(ElfError::UnsupportedMachine(machine));
+			}
+			r.skip(4)?;
+			let entry = r.u32()?;
+			let program_header_offset = r.u32()?;
+			let section_header_offset = r.u32()?;
+			let flags = r.u32()?;
+			r.skip(2)?;
+			Ok(Self {
+				file_type,
+				entry,
+				program_header_offset,
+				section_header_offset,
+				flags,
+				program_header_entry_size: r.u16()?,
+				program_header_count: r.u16()?,
+				section_header_entry_size: r.u16()?,
+				section_header_count: r.u16()?,
+				section_name_index: r.u16()?,
+			})
+		})();
+		header.map_err(|e| match e {
+			ElfError::OutOfRange { .. } => truncated,
+			other => other,
 		})
 	}
 }

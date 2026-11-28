@@ -1,5 +1,12 @@
 //! Boot executable analysis: ELF header reading with bounds checking.
 
-mod elf;
+#![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
-pub use elf::{EM_MIPS, ElfError, ElfHeader};
+mod elf;
+mod error;
+mod limits;
+mod reader;
+
+pub use elf::{EM_MIPS, ElfHeader};
+pub use error::ElfError;
+pub use limits::AnalysisLimits;

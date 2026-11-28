@@ -51,8 +51,15 @@ impl Style {
 
 /// Characters that are not `char::is_control` but still change how text is laid out or read
 /// without being visible: they could reorder or hide parts of a title or path and so spoof a
-/// row. These are the Unicode format (Cf) characters that matter here, plus the line and
-/// paragraph separators.
+/// row. Escaped: the format (Cf) characters that matter for display (soft hyphen, Arabic and
+/// Syriac number marks, Mongolian vowel separator, zero-width and bidi marks U+200B..U+200F,
+/// U+2028..U+202E, the U+2060..U+206F invisible operators, BOM, interlinear annotation, Kaithi
+/// and Shorthand format controls, musical format controls, Egyptian hieroglyph format controls
+/// U+13430..U+1343F, the tag block U+E0000..U+E00FF and U+E01F0..U+E0FFF), the Hangul fillers
+/// (U+115F, U+1160, U+3164, U+FFA0), the unassigned default-ignorable U+FFF0..U+FFF8, and the
+/// line and paragraph separators. Kept as ordinary text: variation selectors U+FE00..U+FE0F and
+/// U+E0100..U+E01EF, and the combining grapheme joiner U+034F, which belong to legitimate text.
+/// ZWNJ and ZWJ (U+200C, U+200D) are escaped like the other zero-width characters.
 fn is_invisible_format(c: char) -> bool {
 	matches!(
 		c,
@@ -61,32 +68,58 @@ fn is_invisible_format(c: char) -> bool {
 			| '\u{061C}'
 			| '\u{06DD}'
 			| '\u{070F}'
+			| '\u{0890}'..='\u{0891}'
 			| '\u{08E2}'
+			| '\u{115F}'..='\u{1160}'
 			| '\u{180E}'
 			| '\u{200B}'..='\u{200F}'
 			| '\u{2028}'..='\u{202E}'
 			| '\u{2060}'..='\u{206F}'
+			| '\u{3164}'
 			| '\u{FEFF}'
-			| '\u{FFF9}'..='\u{FFFB}'
+			| '\u{FFA0}'
+			| '\u{FFF0}'..='\u{FFFB}'
 			| '\u{110BD}'
 			| '\u{110CD}'
+			| '\u{13430}'..='\u{1343F}'
 			| '\u{1BCA0}'..='\u{1BCA3}'
 			| '\u{1D173}'..='\u{1D17A}'
-			| '\u{E0001}'
-			| '\u{E0020}'..='\u{E007F}'
+			| '\u{E0000}'..='\u{E00FF}'
+			| '\u{E01F0}'..='\u{E0FFF}'
 	)
 }
 
+fn needs_escape(c: char) -> bool {
+	c.is_control() || is_invisible_format(c)
+}
+
 /// Makes text safe for a terminal: control characters (escape sequences, carriage returns, NUL),
-/// bidirectional controls, zero-width and other invisible format characters are written in their
-/// escaped form (`\u{202e}`), so hostile text cannot move the cursor, recolour output or spoof a
-/// row. The result is plain visible text, so its `chars().count()` is its displayed width.
+/// bidirectional controls, zero-width and other invisible format characters (see
+/// [`is_invisible_format`] for the exact set) are written in their escaped form (`\u{202e}`), so
+/// hostile text cannot move the cursor, recolour output or spoof a row.
+///
+/// To keep an escape unambiguous, a literal backslash is written as `\` when it is followed by
+/// `u{` or by a character that is itself escaped; a typed `\u{202e}` therefore shows as
+/// `\u{202e}`, unlike a real U+202E. Other backslashes (Windows paths) are left unchanged. The
+/// result is plain visible text, so its `chars().count()` is its displayed width.
 #[must_use]
 pub fn sanitize(text: &str) -> String {
 	let mut out = String::with_capacity(text.len());
-	for c in text.chars() {
-		if c.is_control() || is_invisible_format(c) {
+	let mut chars = text.chars();
+	while let Some(c) = chars.next() {
+		if needs_escape(c) {
 			out.extend(c.escape_default());
+		} else if c == '\\' {
+			let rest = chars.clone();
+			let next_escaped = rest.clone().next().is_some_and(needs_escape);
+			let next_is_u_brace = {
+				let mut r = rest;
+				r.next() == Some('u') && r.next() == Some('{')
+			};
+			out.push('\\');
+			if next_escaped || next_is_u_brace {
+				out.push('\\');
+			}
 		} else {
 			out.push(c);
 		}
@@ -633,6 +666,63 @@ mod tests {
 	fn sanitize_keeps_ordinary_text_and_other_scripts() {
 		let text = "Okami \u{30B2}\u{30FC}\u{30E0} caf\u{e9} \u{5E9}\u{5DC}\u{5D5}\u{5DD}";
 		assert_eq!(sanitize(text), text);
+	}
+
+	#[test]
+	fn sanitize_escapes_residual_invisible_characters() {
+		for c in [
+			'\u{0890}',
+			'\u{0891}',
+			'\u{13430}',
+			'\u{1343F}',
+			'\u{115F}',
+			'\u{1160}',
+			'\u{3164}',
+			'\u{FFA0}',
+			'\u{FFF0}',
+			'\u{FFF8}',
+			'\u{E0000}',
+			'\u{E0002}',
+			'\u{E00FF}',
+			'\u{E01F0}',
+			'\u{E0FFF}',
+		] {
+			let out = sanitize(&format!("a{c}b"));
+			assert_eq!(out, format!("a\\u{{{:x}}}b", c as u32), "U+{:X}", c as u32);
+		}
+	}
+
+	#[test]
+	fn sanitize_keeps_variation_selectors_and_combining_grapheme_joiner() {
+		for c in ['\u{034F}', '\u{FE00}', '\u{FE0F}', '\u{E0100}', '\u{E01EF}'] {
+			let text = format!("a{c}b");
+			assert_eq!(sanitize(&text), text, "U+{:X}", c as u32);
+		}
+	}
+
+	#[test]
+	fn sanitize_distinguishes_typed_escape_text_from_a_real_character() {
+		let typed = sanitize(r"A\u{202e}B");
+		let real = sanitize("A\u{202E}B");
+		assert_eq!(typed, r"A\\u{202e}B");
+		assert_eq!(real, r"A\u{202e}B");
+		assert_ne!(typed, real);
+		// A typed backslash right before a real character must not look like a typed escape.
+		let backslash_then_real = sanitize("A\\\u{202E}B");
+		assert_eq!(backslash_then_real, r"A\\u{202e}B".replacen('\\', r"\\", 1));
+		assert_ne!(backslash_then_real, typed);
+	}
+
+	#[test]
+	fn sanitize_leaves_windows_paths_unchanged() {
+		assert_eq!(sanitize(r"Z:\g\x.iso"), r"Z:\g\x.iso");
+	}
+
+	#[test]
+	fn value_text_escapes_a_hostile_key() {
+		let out = value_text(&json!({ "k\u{202E}ey": "v" }));
+		assert_eq!(out, "k\\u{202e}ey  v\n");
+		assert!(!out.contains('\u{202E}'));
 	}
 
 	#[test]

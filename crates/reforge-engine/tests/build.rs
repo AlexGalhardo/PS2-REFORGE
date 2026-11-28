@@ -174,7 +174,16 @@ fn a_cancelled_build_reports_cancelled_without_a_code() {
 			};
 			engine.build(&req, &root.dirs, &mut ctx)
 		});
-		std::thread::sleep(Duration::from_millis(500));
+		// Cancel once the fake engine is demonstrably running.
+		let end = std::time::Instant::now() + Duration::from_secs(20);
+		while std::time::Instant::now() < end
+			&& !sink
+				.events()
+				.iter()
+				.any(|e| matches!(e, EngineEvent::Log { line, .. } if line == "hanging"))
+		{
+			std::thread::sleep(Duration::from_millis(25));
+		}
 		cancel.store(true, Ordering::SeqCst);
 		worker.join().unwrap()
 	});
@@ -186,7 +195,7 @@ fn a_cancelled_build_reports_cancelled_without_a_code() {
 #[test]
 fn a_timeout_is_a_limit_error() {
 	let run = build_with("hang", |req| {
-		req.limits.wall_clock = Duration::from_millis(300);
+		req.limits.wall_clock = Duration::from_millis(1500);
 	});
 	assert_eq!(run.result.unwrap_err().code(), Some("RF-ENGINE-007"));
 }

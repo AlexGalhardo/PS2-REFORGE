@@ -77,20 +77,30 @@ fn cancelling_a_hung_process_tree_stops_the_child_process() {
 		worker.join().unwrap()
 	});
 	assert_eq!(result.unwrap_err(), SuperviseError::Cancelled);
-	// After the call returns, the grandchild must not advance any more.
+	// After the call returns, the grandchild must not advance any more. The heartbeat
+	// ticks every 50 ms, so a live grandchild advances many times in this window even
+	// on a slow machine; a stalled one that stays silent is the only way to pass wrongly.
 	let a = read_marker(&marker);
-	thread::sleep(Duration::from_millis(800));
-	let b = read_marker(&marker);
-	assert_eq!(a, b, "the child kept running after cancellation");
+	assert!(a.is_some(), "heartbeat vanished");
+	let end = Instant::now() + Duration::from_millis(1500);
+	while Instant::now() < end {
+		assert_eq!(
+			read_marker(&marker),
+			a,
+			"the child kept running after cancellation"
+		);
+		thread::sleep(Duration::from_millis(50));
+	}
 }
 
 #[test]
 fn wall_clock_timeout_terminates_the_process() {
+	const BUDGET: Duration = Duration::from_millis(1500);
 	let dir = tempfile::tempdir().unwrap();
 	let cancel = AtomicBool::new(false);
 	let sup = Supervision {
 		limits: ProcessLimits {
-			wall_clock: Duration::from_millis(400),
+			wall_clock: BUDGET,
 			..ProcessLimits::default()
 		},
 		log_path: None,
@@ -106,7 +116,9 @@ fn wall_clock_timeout_terminates_the_process() {
 		&mut |_, _| {},
 	)
 	.unwrap_err();
-	assert_eq!(err, SuperviseError::WallClock(Duration::from_millis(400)));
+	assert_eq!(err, SuperviseError::WallClock(BUDGET));
+	// The budget is honoured (not cut short) and the 120 s hang is cut well before its end.
+	assert!(start.elapsed() >= BUDGET);
 	assert!(start.elapsed() < Duration::from_secs(30));
 }
 

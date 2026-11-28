@@ -5,7 +5,7 @@ mod support {
 }
 
 use serde_json::json;
-use support::key_matrix::{Spec, bools, check, choices, ints};
+use support::key_matrix::{Spec, bools, check, check_with, choices, ints};
 
 #[test]
 fn settings_video_keys_quality_fps_floor() {
@@ -25,7 +25,17 @@ fn settings_video_keys_quality_fps_floor() {
 
 #[test]
 fn settings_video_keys_quality_dynamic_resolution() {
-	bools("video.dynamic_resolution", true, false);
+	// The key needs a non-zero floor (TASK-375), so the matrix runs with one stored.
+	check_with(
+		&Spec {
+			key: "video.dynamic_resolution",
+			per_game: true,
+			default: json!(false),
+			valid: &[("true", json!(true)), ("false", json!(false))],
+			invalid: &["yes", "1", "True", "", "on"],
+		},
+		&[("video.fps_floor", "30")],
+	);
 }
 
 #[test]

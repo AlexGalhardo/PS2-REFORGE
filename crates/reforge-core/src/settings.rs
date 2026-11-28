@@ -29,6 +29,7 @@ const MAX_FILE_BYTES: u64 = 1024 * 1024;
 const ENGINE_JOBS_MAX: i64 = 256;
 const RUN_SCALE_MAX: i64 = 8;
 const PATCH_LOOKUP: &str = "network.allow_patch_lookup";
+const WINDOW_MODE: &str = "video.window_mode";
 
 /// Where a resolved value comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -157,7 +158,7 @@ enum Default {
 	Bool(bool),
 }
 
-struct KeyDef {
+pub(crate) struct KeyDef {
 	name: &'static str,
 	kind: Kind,
 	default: Default,
@@ -461,7 +462,7 @@ pub fn registry() -> Vec<KeyInfo> {
 	KEYS.iter().map(KeyDef::info).collect()
 }
 
-fn find(key: &str) -> Result<&'static KeyDef, CoreError> {
+pub(crate) fn find(key: &str) -> Result<&'static KeyDef, CoreError> {
 	KEYS.iter().find(|d| d.name == key).ok_or_else(|| {
 		CoreError::config(ErrorCode::CFG_UNKNOWN_KEY, "unknown configuration key")
 			.with_detail(format!("key {key}"))
@@ -496,7 +497,7 @@ impl KeyDef {
 		}
 	}
 
-	fn default_value(&self) -> Value {
+	pub(crate) fn default_value(&self) -> Value {
 		match self.default {
 			Default::EmptyList => json!([]),
 			Default::Null => Value::Null,
@@ -642,6 +643,41 @@ fn is_chord(s: &str) -> bool {
 			.iter()
 			.enumerate()
 			.all(|(i, p)| !parts[..i].contains(p))
+}
+
+/// The rules that tie two keys together (EPIC-021 D-8), checked when a value is set.
+/// `effective` gives the value another key would have once the change is stored.
+fn cross_check(
+	name: &str,
+	value: &Value,
+	effective: &dyn Fn(&str) -> Value,
+) -> Result<(), &'static str> {
+	const FLOOR_ABOVE_LIMIT: &str = "video.fps_floor must not exceed a non-zero video.fps_limit";
+	let number = |key: &str| effective(key).as_i64().unwrap_or(0);
+	match name {
+		"video.fps_floor" => {
+			let floor = value.as_i64().unwrap_or(0);
+			let limit = number("video.fps_limit");
+			if floor > 0 && limit > 0 && floor > limit {
+				return Err(FLOOR_ABOVE_LIMIT);
+			}
+			if floor == 0 && effective("video.dynamic_resolution") == json!(true) {
+				return Err("video.dynamic_resolution needs a non-zero video.fps_floor");
+			}
+		}
+		"video.fps_limit" => {
+			let limit = value.as_i64().unwrap_or(0);
+			let floor = number("video.fps_floor");
+			if limit > 0 && floor > limit {
+				return Err(FLOOR_ABOVE_LIMIT);
+			}
+		}
+		"video.dynamic_resolution" if *value == json!(true) && number("video.fps_floor") == 0 => {
+			return Err("video.dynamic_resolution needs a non-zero video.fps_floor");
+		}
+		_ => {}
+	}
+	Ok(())
 }
 
 /// `WxH` in plain decimal digits, inside the window size limits.
@@ -984,6 +1020,29 @@ impl SettingsStore {
 		}
 	}
 
+	/// Like [`SettingsStore::resolve`], except that a stored `video.window_mode` decides
+	/// `run.fullscreen` and shows its own source (D-10): `fullscreen` is true, the other two
+	/// modes false. A command-line flag on `run.fullscreen` still wins.
+	fn resolve_with_window_mode(
+		&self,
+		def: &KeyDef,
+		global: &Values,
+		per_game: Option<&Values>,
+	) -> ResolvedValue {
+		let mut resolved = self.resolve(def, global, per_game);
+		if def.name == "run.fullscreen"
+			&& resolved.source != Source::Flag
+			&& let Some(mode_def) = KEYS.iter().find(|d| d.name == WINDOW_MODE)
+		{
+			let mode = self.resolve(mode_def, global, per_game);
+			if mode.source != Source::Default {
+				resolved.value = json!(mode.value == json!("fullscreen"));
+				resolved.source = mode.source;
+			}
+		}
+		resolved
+	}
+
 	/// The winning value of `key`; with `game`, per-game values take part.
 	///
 	/// # Errors
@@ -993,7 +1052,7 @@ impl SettingsStore {
 		let def = find(key)?;
 		let global = self.read_file(None)?;
 		let per_game = self.game_values(game)?;
-		Ok(self.resolve(def, &global, per_game.as_ref()))
+		Ok(self.resolve_with_window_mode(def, &global, per_game.as_ref()))
 	}
 
 	/// Every key in registry order.
@@ -1006,7 +1065,7 @@ impl SettingsStore {
 		let per_game = self.game_values(game)?;
 		Ok(KEYS
 			.iter()
-			.map(|def| self.resolve(def, &global, per_game.as_ref()))
+			.map(|def| self.resolve_with_window_mode(def, &global, per_game.as_ref()))
 			.collect())
 	}
 
@@ -1074,14 +1133,70 @@ impl SettingsStore {
 		value: Value,
 		game: Option<&GameId>,
 	) -> Result<ResolvedValue, CoreError> {
-		let path = self.target_path(def, game)?;
-		{
-			let _guard = self.locks.acquire(&LockName::Settings)?;
-			let mut values = self.read_file(game)?;
-			values.insert(def.name.to_owned(), value);
-			write_atomic(&path, render(&values)?.as_bytes())?;
+		// Refuses a global-only key with a game before anything is read.
+		self.target_path(def, game)?;
+		let mut outcomes = self.store_many(vec![(def, value)], game)?;
+		if let Some(Err(e)) = outcomes.pop() {
+			return Err(e);
 		}
 		self.get(def.name, game)
+	}
+
+	/// Stores several already validated values in one locked read-modify-write. Each value is
+	/// checked against the cross-key rules as if the earlier accepted ones were stored, and
+	/// one that fails is reported in its own slot of the result and not written; the others
+	/// still are. The outer error is a failure of the lock, a read or the write: nothing was
+	/// stored then.
+	pub(crate) fn store_many(
+		&self,
+		items: Vec<(&KeyDef, Value)>,
+		game: Option<&GameId>,
+	) -> Result<Vec<Result<(), CoreError>>, CoreError> {
+		let path = match game {
+			Some(g) => {
+				self.require_game(g)?;
+				self.layout.settings_path(g)
+			}
+			None => self.layout.config_path(),
+		};
+		let _guard = self.locks.acquire(&LockName::Settings)?;
+		let mut values = self.read_file(game)?;
+		let global = if game.is_some() {
+			self.read_file(None)?
+		} else {
+			Values::new()
+		};
+		let mut outcomes = Vec::with_capacity(items.len());
+		let mut changed = false;
+		for (def, value) in items {
+			if game.is_some() && !def.per_game {
+				outcomes.push(Err(CoreError::config(
+					ErrorCode::CFG_USAGE,
+					"this key has no per-game value",
+				)
+				.with_detail(format!("key {}", def.name))));
+				continue;
+			}
+			let effective = |key: &str| {
+				values
+					.get(key)
+					.or_else(|| global.get(key))
+					.cloned()
+					.or_else(|| find(key).ok().map(KeyDef::default_value))
+					.unwrap_or(Value::Null)
+			};
+			if let Err(why) = cross_check(def.name, &value, &effective) {
+				outcomes.push(Err(def.invalid(why)));
+				continue;
+			}
+			values.insert(def.name.to_owned(), value);
+			changed = true;
+			outcomes.push(Ok(()));
+		}
+		if changed {
+			write_atomic(&path, render(&values)?.as_bytes())?;
+		}
+		Ok(outcomes)
 	}
 }
 

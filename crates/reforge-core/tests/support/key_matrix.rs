@@ -41,8 +41,17 @@ pub struct Spec<'a> {
 /// game), every invalid text refused with `RF-CFG-002` and the file left alone, and the
 /// refusal of a per-game value for a global-only key.
 pub fn check(spec: &Spec<'_>) {
+	check_with(spec, &[]);
+}
+
+/// [`check`] after storing the `(key, text)` pairs of `prepare` globally, for a key whose valid
+/// values depend on another one.
+pub fn check_with(spec: &Spec<'_>, prepare: &[(&str, &str)]) {
 	let rig = rig();
 	let settings = rig.core.settings();
+	for (key, text) in prepare {
+		settings.set(key, text, None).expect(text);
+	}
 	let info = registry()
 		.into_iter()
 		.find(|k| k.name == spec.key)

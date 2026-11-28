@@ -197,10 +197,11 @@ const DETAIL_MAX_BYTES: usize = 2048;
 /// followed by a path component) with `<path>`, one line at a time. A token starts at the
 /// beginning of the line or after any character that is not a letter or digit (`error:/x`,
 /// a backtick, `{C:\x}`), except inside an `http://` or `https://` URL, which is left alone.
-/// Inside such a URL a path after `?`, `=`, `&` or `#` is scrubbed too, and a `|`, `,` or `;`
-/// followed by a path start ends the URL.
-/// It ends at a quote, a closing bracket without an opener inside the token, a `: ` or the
-/// end of the line; a Unix path also
+/// Inside such a URL a path after `?`, `=`, `&` or `#` is scrubbed too, a UNC `\\` starts
+/// one, and a path start after `|`, `,`, `;`, `>`, `<`, `(`, `+`, `*`, a backtick, `!`, an
+/// unopened `)`, `]` or `}`, or (past the authority) `:` or `@` ends the URL.
+/// A path ends at a quote, a closing bracket without an opener inside the token, a `: ` or
+/// the end of the line; a Unix path also
 /// ends at whitespace unless the next word still holds a separator (a name with a space).
 ///
 /// Each line is cut at `DETAIL_MAX_BYTES` first (the rest is dropped), so the cost per line
@@ -239,12 +240,18 @@ fn scrub_line(line: &str) -> String {
 			while i < chars.len() && !chars[i].is_whitespace() && !"'\"".contains(chars[i]) {
 				let c = chars[i];
 				in_path |= c == '/';
+				if c == '\\' && chars.get(i + 1) == Some(&'\\') {
+					// A UNC path starts inside the URL.
+					i = token_end(&chars, i, PathKind::Windows);
+					out.push_str("<path>");
+					break;
+				}
 				if ends_url_before_path(c, in_path, depth) && path_kind(&chars[i + 1..]).is_some() {
 					break;
 				}
 				match c {
-					'(' => depth += 1,
-					')' => depth = depth.saturating_sub(1),
+					'(' | '[' | '{' => depth += 1,
+					')' | ']' | '}' => depth = depth.saturating_sub(1),
 					_ => {}
 				}
 				out.push(c);
@@ -273,11 +280,12 @@ fn scrub_line(line: &str) -> String {
 
 /// Whether `c`, followed by a path start, ends an `http(s)` URL: the list separators, the
 /// characters curl output wraps or joins a URL with, and `:` or `@` once past the authority
-/// (before it they are port and userinfo separators). A `)` first closes a `(` of the URL.
+/// (before it they are port and userinfo separators). A `)`, `]` or `}` first closes an
+/// opener of the URL; `*`, a backtick and `!` always end it.
 fn ends_url_before_path(c: char, in_path: bool, depth: usize) -> bool {
 	match c {
-		'|' | ',' | ';' | '>' | '<' | '(' | '+' => true,
-		')' => depth == 0,
+		'|' | ',' | ';' | '>' | '<' | '(' | '+' | '*' | '`' | '!' => true,
+		')' | ']' | '}' => depth == 0,
 		':' | '@' => in_path,
 		_ => false,
 	}
@@ -332,12 +340,14 @@ fn next_word_has_separator(chars: &[char], from: usize) -> bool {
 
 /// Whether the text after a single leading backslash is a root-relative Windows path
 /// (`\Data\x`): a first component of at least two name characters, then a second backslash
-/// and one more name character. The two-character minimum keeps text escapes such as `\n`,
+/// (or `/`) and one more name character. The two-character minimum keeps text escapes such as `\n`,
 /// `\n\t` and `\r\n` from matching; a path with a one-letter first component stays a residual.
 fn is_root_relative(rest: &[char]) -> bool {
 	let name = |c: &char| c.is_alphanumeric() || matches!(c, '.' | '_' | '-' | '~');
 	let len = rest.iter().take_while(|c| name(c)).count();
-	len >= 2 && rest.get(len) == Some(&'\\') && rest.get(len + 1).is_some_and(name)
+	// A trailing `$` makes an administrative share name (`\Data$\alice`).
+	let len = len + usize::from(len >= 2 && rest.get(len) == Some(&'$'));
+	len >= 2 && matches!(rest.get(len), Some('\\' | '/')) && rest.get(len + 1).is_some_and(name)
 }
 
 fn path_kind(s: &[char]) -> Option<PathKind> {
@@ -663,7 +673,7 @@ fn curl_scratch_dir(cwd: &Path) -> Result<PathBuf, EngineError> {
 		let n = COUNTER.fetch_add(1, Ordering::Relaxed);
 		format!("curl-scratch-{pid}-{nanos:x}-{n}")
 	});
-	create_exclusive_dir(cwd, candidates).map_err(|e| EngineError::Transfer(e.to_string()))
+	create_exclusive_dir(cwd, candidates)
 }
 
 /// Creates the first candidate that does not exist yet, with `create_dir` (which fails on an
@@ -806,6 +816,9 @@ mod tests {
 			(r"(\Data\alice\x) denied", "(<path>) denied"),
 			(r"see '\Data\alice\x'", "see '<path>'"),
 			(r"at:\Data\alice\x", "at:<path>"),
+			(r"\Users/alice/x", "<path>"),
+			(r"open \Data$\alice\x: denied", "open <path>: denied"),
+			(r"\Data$/alice", "<path>"),
 		];
 		for (input, expected) in cases {
 			assert_eq!(scrub_absolute_paths(input), expected, "{input}");
@@ -885,6 +898,12 @@ mod tests {
 			("https://h/x:/home/alice/x", "https://h/x:<path>"),
 			("https://h/x@/home/alice/x", "https://h/x@<path>"),
 			("https://h/x+/home/alice/x", "https://h/x+<path>"),
+			("https://h/x*/home/alice/x", "https://h/x*<path>"),
+			("https://h/x]/home/alice/x", "https://h/x]<path>"),
+			("https://h/x}/home/alice/x", "https://h/x}<path>"),
+			("https://h/x`/home/alice/x", "https://h/x`<path>"),
+			("https://h/x!/home/alice/x", "https://h/x!<path>"),
+			(r"https://h/x\\server\share\alice", "https://h/x<path>"),
 			("https://h/x)Z:\\Users\\alice", "https://h/x)<path>"),
 			(
 				"https://h/?f=/home/alice)/home/bob",
@@ -901,11 +920,21 @@ mod tests {
 			"https://h/a+b/c",
 			"https://h/a:b/c@d",
 			"https://h/wiki/Foo_(bar)/baz",
+			"https://h/a[1]/b{2}/c",
+			"https://h/a*b!c/d",
 			"(https://h/a/b) next",
 			"<https://h/a/b> next",
 		] {
 			assert_eq!(scrub_absolute_paths(kept), kept, "{kept}");
 		}
+	}
+
+	#[test]
+	fn curl_scratch_dir_failure_stays_an_io_error() {
+		let missing = std::env::temp_dir().join("reforge-no-such-parent-td029/inner");
+		let err = curl_scratch_dir(&missing).expect_err("the parent does not exist");
+		assert!(matches!(err, EngineError::Io { .. }), "{err:?}");
+		assert_eq!(err.code(), Some("RF-IO-001"));
 	}
 
 	#[test]

@@ -1,0 +1,120 @@
+# Content allow-list of the macOS release archive (EPIC-024 D-9).
+#
+# Allow-list first: an entry that is not named here fails. The limits and the
+# deny rules (game, disc, BIOS and toolchain names) are the ones of
+# allowlist.toml and are not repeated. Matching is case-insensitive; modes are
+# exact. Paths are below the single top-level folder ps2-reforge-<X.Y.Z>.
+
+[macos]
+root_pattern = '^ps2-reforge-[0-9]+\.[0-9]+\.[0-9]+$'
+bundle_id = "io.github.alexgalhardo.ps2-reforge"
+# The only keys Info.plist may hold; anything else fails.
+plist_keys = [
+	"CFBundleDevelopmentRegion", "CFBundleDisplayName", "CFBundleExecutable", "CFBundleIconFile",
+	"CFBundleIdentifier", "CFBundleInfoDictionaryVersion", "CFBundleName", "CFBundlePackageType",
+	"CFBundleShortVersionString", "CFBundleSupportedPlatforms", "CFBundleVersion",
+	"LSApplicationCategoryType", "LSMinimumSystemVersion", "NSHighResolutionCapable",
+	"NSHumanReadableCopyright", "NSPrincipalClass",
+]
+# Words the README of the archive must contain, and words it must not.
+readme_required = ["experimental", "untested on real hardware", "not notarised", "ad hoc", "Open Anyway"]
+readme_forbidden = ["master-disable", "xattr -"]
+
+# kind: dir or file. mode: exact Unix mode. role: macho (an executable), plist, icns, seal or text.
+# seal entries exist only when the bundle was signed (--require-seal makes them mandatory).
+[[macos.entries]]
+path = "PS2-REFORGE.app"
+kind = "dir"
+mode = 0o755
+[[macos.entries]]
+path = "PS2-REFORGE.app/Contents"
+kind = "dir"
+mode = 0o755
+[[macos.entries]]
+path = "PS2-REFORGE.app/Contents/MacOS"
+kind = "dir"
+mode = 0o755
+[[macos.entries]]
+path = "PS2-REFORGE.app/Contents/MacOS/reforge-app"
+kind = "file"
+mode = 0o755
+role = "macho"
+[[macos.entries]]
+path = "PS2-REFORGE.app/Contents/Resources"
+kind = "dir"
+mode = 0o755
+[[macos.entries]]
+path = "PS2-REFORGE.app/Contents/Resources/AppIcon.icns"
+kind = "file"
+mode = 0o644
+role = "icns"
+[[macos.entries]]
+path = "PS2-REFORGE.app/Contents/Resources/LICENSE-GPL-3.0"
+kind = "file"
+mode = 0o644
+role = "text"
+[[macos.entries]]
+path = "PS2-REFORGE.app/Contents/Info.plist"
+kind = "file"
+mode = 0o644
+role = "plist"
+[[macos.entries]]
+path = "PS2-REFORGE.app/Contents/_CodeSignature"
+kind = "dir"
+mode = 0o755
+role = "seal"
+[[macos.entries]]
+path = "PS2-REFORGE.app/Contents/_CodeSignature/CodeResources"
+kind = "file"
+mode = 0o644
+role = "seal"
+[[macos.entries]]
+path = "reforge"
+kind = "file"
+mode = 0o755
+role = "macho"
+[[macos.entries]]
+path = "README-MACOS.txt"
+kind = "file"
+mode = 0o644
+role = "readme"
+[[macos.entries]]
+path = "LICENSE.md"
+kind = "file"
+mode = 0o644
+role = "text"
+[[macos.entries]]
+path = "LICENSE-MIT"
+kind = "file"
+mode = 0o644
+role = "text"
+[[macos.entries]]
+path = "LICENSE-APACHE"
+kind = "file"
+mode = 0o644
+role = "text"
+[[macos.entries]]
+path = "LICENSE-GPL-3.0"
+kind = "file"
+mode = 0o644
+role = "text"
+[[macos.entries]]
+path = "THIRD_PARTY_NOTICES.md"
+kind = "file"
+mode = 0o644
+role = "text"
+[[macos.entries]]
+path = "THIRD_PARTY_LICENSES.txt"
+kind = "file"
+mode = 0o644
+role = "text"
+[[macos.entries]]
+path = "SBOM.cdx.json"
+kind = "file"
+mode = 0o644
+role = "json"
+[[macos.entries]]
+path = "MANIFEST.json"
+kind = "file"
+mode = 0o644
+role = "manifest"

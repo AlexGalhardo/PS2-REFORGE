@@ -215,4 +215,32 @@ jobs:
       - name: Mach-O facts again with the project's own reader
         run: python3 -I tools/release/check_macho.py target/release/reforge target/release/reforge-app
       - name: Tests of the macOS release tools
-        run: python3 -I -m unittest discover -s tools/release/tests -p "test_macho.py"
+        run: |
+          python3 -I -m unittest discover -s tools/release/tests -p "test_macho.py"
+          python3 -I -m unittest discover -s tools/release/tests -p "test_package_macos.py"
+          python3 -I -m unittest discover -s tools/release/tests -p "test_check_content_macos.py"
+      # A dry run of the packaging, not a release: nothing is uploaded.
+      - name: Packaging dry run (ad-hoc signed, not notarised)
+        run: |
+          ws=$(grep -m1 '^version' Cargo.toml | sed 's/^[^"]*"\([^"]*\)".*/\1/')
+          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          python3 -I tools/release/gen_sbom.py --out dist/SBOM.cdx.json
+          python3 -I tools/release/gen_licenses.py --out dist/THIRD_PARTY_LICENSES.txt
+          python3 -I tools/release/package_macos.py --version "$ws" --target-dir target/release --out dist --adhoc-sign
+          python3 -I tools/release/check_content_macos.py "dist/ps2-reforge-$ws-macos-arm64.zip" --require-seal
+          echo "WS_VERSION=$ws" >> "$GITHUB_ENV"
+      - name: The unpacked bundle verifies with Apple's tools
+        run: |
+          mkdir unpacked
+          ditto -x -k "dist/ps2-reforge-$WS_VERSION-macos-arm64.zip" unpacked
+          app="unpacked/ps2-reforge-$WS_VERSION/PS2-REFORGE.app"
+          test -x "$app/Contents/MacOS/reforge-app"
+          test -x "unpacked/ps2-reforge-$WS_VERSION/reforge"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign -dv "$app" 2>&1 | tee bundle-sig.txt
+          grep -q "Signature=adhoc" bundle-sig.txt
+          plutil -lint "$app/Contents/Info.plist"
+          python3 -I tools/release/check_macho.py "$app/Contents/MacOS/reforge-app" "unpacked/ps2-reforge-$WS_VERSION/reforge"
+          "unpacked/ps2-reforge-$WS_VERSION/reforge" --version
+          # Informational: Gatekeeper's verdict on the unnotarised bundle (rejected is expected).
+          spctl --assess --type execute --verbose=4 "$app" || echo "spctl verdict above is expected: not notarised"

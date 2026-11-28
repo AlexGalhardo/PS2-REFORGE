@@ -177,11 +177,11 @@ def parse(data):
 	return MachO(cpu, filetype, platform, minos, has_signature, adhoc, linker, certificate)
 
 
-def problems(info, want_minos, require_executable=True):
-	"""Reasons why `info` is not what an arm64 macOS release binary must be."""
+def problems(info, want_minos, require_executable=True, cpu=CPU_TYPE_ARM64):
+	"""Reasons why `info` is not what a macOS release binary for `cpu` must be."""
 	found = []
-	if info.cpu_type != CPU_TYPE_ARM64:
-		found.append("the CPU type is not arm64")
+	if info.cpu_type != cpu:
+		found.append(f"the CPU type is not {'arm64' if cpu == CPU_TYPE_ARM64 else 'x86_64'}")
 	if require_executable and info.file_type != MH_EXECUTE:
 		found.append("the file type is not an executable")
 	if info.platform != PLATFORM_MACOS:

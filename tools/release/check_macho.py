@@ -1,8 +1,8 @@
 """Mach-O release check (EPIC-024 TASK-453).
 
-check_macho.py FILE... [--min-os 11.0 | --min-os-file FILE] [--no-signature-required]
+check_macho.py FILE... [--min-os 11.0 | --min-os-file FILE] [--cpu arm64|x86_64] [--no-signature-required]
 
-Every FILE must be a thin 64-bit arm64 Mach-O executable built for the
+Every FILE must be a thin 64-bit Mach-O executable of the CPU named by --cpu (default arm64) built for the
 deployment target and carrying an ad-hoc code signature without a
 certificate. The deployment target defaults to the one file that holds it
 (tools/release/macos-deployment-target.txt). Reads the files, runs nothing.
@@ -29,7 +29,7 @@ macho = _load_macho()
 MAX_BYTES = 536870912
 
 
-def check_file(path, want_minos, require_signature=True):
+def check_file(path, want_minos, require_signature=True, cpu=None):
 	"""Return (summary line, findings) for one file."""
 	path = pathlib.Path(path)
 	try:
@@ -43,7 +43,7 @@ def check_file(path, want_minos, require_signature=True):
 		info = macho.parse(data)
 	except macho.MachOError as err:
 		return f"{path.name}: not usable", [f"{path.name}: {err}"]
-	found = macho.problems(info, want_minos)
+	found = macho.problems(info, want_minos, cpu=cpu or macho.CPU_TYPE_ARM64)
 	if not require_signature:
 		found = [f for f in found if "signature" not in f]
 	signature = "none" if not info.has_signature else ("ad hoc" if info.adhoc else "identity")
@@ -58,6 +58,7 @@ def main(argv=None):
 	group.add_argument("--min-os")
 	group.add_argument("--min-os-file", type=pathlib.Path, default=macho.TARGET_FILE)
 	parser.add_argument("--no-signature-required", action="store_true")
+	parser.add_argument("--cpu", choices=["arm64", "x86_64"], default="arm64")
 	try:
 		args = parser.parse_args(argv)
 	except SystemExit as err:
@@ -69,7 +70,8 @@ def main(argv=None):
 		return 2
 	findings = []
 	for path in args.files:
-		summary, found = check_file(path, want, not args.no_signature_required)
+		cpu = macho.CPU_TYPE_ARM64 if args.cpu == "arm64" else macho.CPU_TYPE_X86_64
+		summary, found = check_file(path, want, not args.no_signature_required, cpu)
 		print(summary)
 		findings.extend(found)
 	for f in findings:

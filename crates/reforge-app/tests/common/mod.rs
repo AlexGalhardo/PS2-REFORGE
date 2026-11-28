@@ -3,6 +3,7 @@
 #![allow(clippy::expect_used, reason = "test helpers fail loudly by design")]
 
 pub mod app;
+pub mod fake_backend;
 pub mod fake_engine;
 mod fixtures;
 pub use fixtures::entry;
@@ -13,7 +14,13 @@ use slint::{ComponentHandle, SharedString};
 
 /// Headless backend on the current thread, without an event loop.
 pub fn init() {
-	i_slint_backend_testing::init_no_event_loop();
+	thread_local! {
+		static DONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+	}
+	if !DONE.with(std::cell::Cell::get) {
+		i_slint_backend_testing::init_no_event_loop();
+		DONE.with(|d| d.set(true));
+	}
 }
 
 /// Lets pending property-change handlers and timers run (no event loop in the testing backend).

@@ -1,0 +1,65 @@
+---
+// Adapted from stuarty/site (MIT, same author).
+// A lucide icon drawn as static markup at build time: no script reaches the page. One stroke style everywhere.
+import {
+	ArrowRight,
+	CircleCheck,
+	Clock,
+	Code,
+	Compass,
+	Cpu,
+	Disc3,
+	EyeOff,
+	Flame,
+	GitBranch,
+	Hammer,
+	HardDrive,
+	LibraryBig,
+	Maximize2,
+	Package,
+	Puzzle,
+	Save,
+	SlidersHorizontal,
+	SquareTerminal,
+	Stethoscope,
+	Tag,
+	X,
+} from "lucide-react";
+
+const icons = {
+	"arrow-right": ArrowRight,
+	"circle-check": CircleCheck,
+	clock: Clock,
+	code: Code,
+	compass: Compass,
+	cpu: Cpu,
+	disc: Disc3,
+	"eye-off": EyeOff,
+	flame: Flame,
+	branch: GitBranch,
+	hammer: Hammer,
+	drive: HardDrive,
+	library: LibraryBig,
+	enlarge: Maximize2,
+	package: Package,
+	puzzle: Puzzle,
+	save: Save,
+	sliders: SlidersHorizontal,
+	terminal: SquareTerminal,
+	doctor: Stethoscope,
+	tag: Tag,
+	close: X,
+} as const;
+
+export type IconName = keyof typeof icons;
+
+interface Props {
+	name: IconName;
+	size?: number;
+}
+
+const { name, size = 20 } = Astro.props;
+const Glyph = icons[name];
+---
+
+<Glyph size={size} strokeWidth={1.75} aria-hidden="true" focusable="false" />

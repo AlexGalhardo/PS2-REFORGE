@@ -1,0 +1,82 @@
+---
+// Adapted from stuarty/site (MIT, same author).
+// A real capture of the launcher that opens enlarged on a click (ZoomDialog.astro). Both themes are in the page and
+// CSS shows one. Every picture is lazy, so the hidden theme is never fetched; for the hero, a small inline script
+// makes only the visible one eager as soon as it is parsed. Without JavaScript the pictures still load.
+import { getImage, Picture } from "astro:assets";
+import type { Crop, Screen } from "./content";
+import Icon from "./Icon.astro";
+
+interface Props {
+	screen: Screen;
+	hero?: boolean;
+	crop?: Crop;
+}
+
+const { screen, hero = false, crop } = Astro.props;
+const themes = ["dark", "light"] as const;
+const zoomDark = await getImage({ src: screen.dark, format: "webp", width: 1280, quality: 90 });
+const zoomLight = await getImage({ src: screen.light, format: "webp", width: 1280, quality: 90 });
+
+// The picture is scaled so the chosen part fills the frame, then moved. The offsets are percentages of the picture.
+const vars = (prefix: string, c: Crop): string =>
+	[
+		`--${prefix}w:${((1280 / c.w) * 100).toFixed(2)}%`,
+		`--${prefix}x:${((-c.x / 1280) * 100).toFixed(2)}%`,
+		`--${prefix}y:${((-c.y / 800) * 100).toFixed(2)}%`,
+	].join(";");
+const style = [vars("p", screen.phone), crop ? vars("d", crop) : ""].filter(Boolean).join(";");
+const scale = crop ? 1280 / crop.w : 1;
+const phone = `(max-width: 47.99rem) ${Math.round((1280 / screen.phone.w) * 100)}vw`;
+const sizes = hero
+	? `${phone}, (min-width: 90rem) 1380px, 96vw`
+	: `${phone}, (max-width: 68.99rem) ${Math.round(94 * scale)}vw, ${Math.round(740 * scale)}px`;
+---
+
+<button
+	type="button"
+	class="lp-shot"
+	style={style}
+	data-zoom
+	data-hero={hero ? "" : undefined}
+	data-crop={crop ? "" : undefined}
+	data-zoom-dark={zoomDark.src}
+	data-zoom-light={zoomLight.src}
+	data-zoom-alt={screen.alt}
+	data-zoom-x={(screen.phone.x / 1280).toFixed(4)}
+	aria-haspopup="dialog"
+	aria-label={`Enlarge: ${screen.alt}`}
+>
+	{
+		themes.map((theme) => (
+			<Picture
+				src={screen[theme]}
+				alt=""
+				formats={["avif", "webp"]}
+				fallbackFormat="webp"
+				quality={85}
+				widths={[640, 960, 1280]}
+				sizes={sizes}
+				loading="lazy"
+				decoding="async"
+				data-theme-img={theme}
+				pictureAttributes={{ class: `lp-pic lp-pic-${theme}` }}
+			/>
+		))
+	}
+	<span class="lp-enlarge" aria-hidden="true"><Icon name="enlarge" size={18} /></span>
+</button>
+{
+	hero && (
+		<script is:inline>
+			(function () {
+				var theme = document.documentElement.classList.contains("dark") ? "dark" : "light";
+				var img = document.querySelector('[data-hero] img[data-theme-img="' + theme + '"]');
+				if (img) {
+					img.fetchPriority = "high";
+					img.loading = "eager";
+				}
+			})();
+		</script>
+	)
+}

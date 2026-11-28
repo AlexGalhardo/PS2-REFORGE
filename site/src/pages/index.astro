@@ -1,194 +1,183 @@
 ---
-import Base from "@/layouts/Base.astro";
+// Adapted from stuarty/site (MIT, same author): the order of the sections and the alternating path.
 import Footer from "@/components/Footer.astro";
-import Ladder from "@/components/landing/Ladder.astro";
-import Launcher from "@/components/landing/Launcher.astro";
-import Traces from "@/components/landing/Traces.astro";
-import Workbench from "@/components/landing/Workbench.astro";
+import Actions from "@/components/landing/Actions.astro";
+import { commandNotes, library, promises, roadmap, steps } from "@/components/landing/content";
+import Evidence from "@/components/landing/Evidence.astro";
+import Icon from "@/components/landing/Icon.astro";
+import Shot from "@/components/landing/Shot.astro";
+import Terminal from "@/components/landing/Terminal.astro";
+import ZoomDialog from "@/components/landing/ZoomDialog.astro";
+import Base from "@/layouts/Base.astro";
 import { site, withBase } from "@/lib/site";
 import "@/styles/landing.css";
-
-const steps = [
-	{
-		name: "Identify",
-		cmd: "reforge identify",
-		text: "Reads the serial, region and boot file from your image.",
-		state: "done",
-		status: "Works today",
-	},
-	{
-		name: "Analyse",
-		cmd: "reforge analyze",
-		text: "Examines the main executable and keeps metadata only.",
-		state: "done",
-		status: "Works today",
-	},
-	{
-		name: "Build",
-		cmd: "reforge build",
-		text: "Drives each stage of the translation into code for your PC.",
-		state: "wip",
-		status: "Not tested with games yet",
-	},
-	{
-		name: "Run",
-		cmd: "reforge run",
-		text: "Starts the rebuilt program like any other application.",
-		state: "todo",
-		status: "Not playable yet",
-	},
-] as const;
-
-const promises = [
-	{
-		title: "You bring the disc",
-		text: "You make the image from a disc you own. The project ships no games, no BIOS, no firmware, no keys and no game assets.",
-	},
-	{
-		title: "Your image is never changed",
-		text: "Every command only reads it. Nothing is moved, patched or uploaded.",
-	},
-	{
-		title: "Nothing phones home",
-		text: "There is no telemetry. Preparing the engine is the only download, and the offline flag forbids even that.",
-	},
-	{
-		title: "Independent and open source",
-		text: "Not affiliated with, endorsed by or sponsored by Sony Interactive Entertainment or any game publisher.",
-	},
-];
 ---
 
 <Base title="PS2-REFORGE: rebuild your own PS2 disc as a native PC program">
 	<main id="content" class="lp">
 		<section class="lp-hero" aria-labelledby="lp-title">
-			<div class="site-container">
-				<h1 id="lp-title" class="lp-display">
-					Rebuild the discs you own as <span class="lp-hot">native</span> PC programs.
-				</h1>
-				<p class="lp-lede">
-					PS2-REFORGE recompiles your disc image ahead of time into a program for your PC. It is experimental, and no game is
-					playable yet.
+			<div class="lp-container">
+				<div class="lp-head lp-head-hero">
+					<h1 id="lp-title" class="lp-display"><span class="lp-hot">Rebuild the discs you own</span> as native PC programs</h1>
+					<p class="lp-lead">
+						PS2-REFORGE translates your disc image into code for your PC before you play, with one launcher to follow every
+						step. It is experimental: no game is playable yet.
+					</p>
+				</div>
+				<Actions />
+				<p class="lp-check">
+					<Icon name="circle-check" size={18} />
+					<span>Free and open source. Bring your own disc: no games or BIOS included.</span>
 				</p>
-				<p class="lp-actions">
-					<a class="lp-button" href={withBase("/docs/getting-started/")}>Read the getting started guide</a>
+				<figure class="lp-figure">
+					<Shot screen={library} hero />
+					<figcaption>The launcher with sample games and results, not real ones. It ships in v0.5.0, which is in progress.</figcaption>
+				</figure>
+			</div>
+		</section>
+
+		<section class="lp-section" aria-labelledby="lp-path">
+			<div class="lp-container">
+				<div class="lp-head" data-reveal>
+					<p class="lp-eyebrow">The launcher</p>
+					<h2 id="lp-path" class="lp-title">From your disc to a build you can follow</h2>
+					<p class="lp-lead">Every step shows what happened and what comes next. The captures show sample data: no real game is playable yet.</p>
+				</div>
+				<ol class="lp-steps">
+					{
+						steps.map((s, i) => (
+							<li class="lp-step">
+								<div class="lp-step-text" data-reveal>
+									<span class="lp-n" aria-hidden="true">
+										{i + 1}
+									</span>
+									<h3 class="lp-step-title">{s.title}</h3>
+									<p class="lp-lead">{s.text}</p>
+								</div>
+								<div data-reveal>
+									<Shot screen={s.screen} crop={s.crop} />
+								</div>
+							</li>
+						))
+					}
+				</ol>
+			</div>
+		</section>
+
+		<section class="lp-section lp-band" aria-labelledby="lp-evidence">
+			<div class="lp-container">
+				<div class="lp-head" data-reveal>
+					<p class="lp-eyebrow">Compatibility</p>
+					<h2 id="lp-evidence" class="lp-title">Every level needs evidence</h2>
+					<p class="lp-lead">Games move from C0 to C9. A level counts only when its evidence exists, and it includes every level before it.</p>
+				</div>
+				<Evidence />
+				<p class="lp-center">
+					<a class="lp-button" href={withBase("/docs/compatibility/")}>See what each level needs <Icon name="arrow-right" size={18} /></a>
 				</p>
 			</div>
 		</section>
 
-		<section class="lp-stage dark" aria-label="Example commands">
-			<Traces />
-			<div class="site-container lp-stage-inner">
-				<Workbench />
-			</div>
-		</section>
-
-		<section class="lp-section site-container" aria-labelledby="lp-flow">
-			<div class="lp-head">
-				<h2 id="lp-flow" class="lp-h2">From disc image to program in four steps</h2>
-				<p>One command per step. The first two work today; the last two are where the work is now.</p>
-			</div>
-			<ol class="lp-rail">
-				{
-					steps.map((s, i) => (
-						<li class="lp-station reveal" data-state={s.state} style={`--i:${i}`}>
-							<span class="lp-node" aria-hidden="true" />
-							<h3>{s.name}</h3>
-							<code>{s.cmd}</code>
-							<p>{s.text}</p>
-							<p class="lp-status">{s.status}</p>
-						</li>
-					))
-				}
-			</ol>
-			<p class="lp-more">
-				<a href={withBase("/docs/cli/")}>See every command and flag</a>
-			</p>
-		</section>
-
-		<section class="lp-section lp-split site-container" aria-labelledby="lp-yours">
-			<div class="lp-split-lead">
-				<h2 id="lp-yours" class="lp-h2">Your games stay yours</h2>
-				<p>PS2-REFORGE works only from the image you made, on your own machine. The code is open; the games never come from us.</p>
-				<p class="lp-more">
+		<section class="lp-section lp-yours" aria-labelledby="lp-yours">
+			<div class="lp-container">
+				<div class="lp-head lp-head-hero" data-reveal>
+					<h2 id="lp-yours" class="lp-display"><span class="lp-hot">Your games</span> stay yours</h2>
+					<p class="lp-subtitle">Your disc, your image, your machine.</p>
+				</div>
+				<ul class="lp-notes">
+					{
+						promises.map((p) => (
+							<li data-reveal>
+								<span class="lp-tile">
+									<Icon name={p.icon} size={24} />
+								</span>
+								<h3 class="lp-h3">{p.title}</h3>
+								<p>{p.text}</p>
+							</li>
+						))
+					}
+				</ul>
+				<p class="lp-legal">
+					PS2-REFORGE is not affiliated with, endorsed by or sponsored by Sony Interactive Entertainment or any game publisher.{" "}
 					<a href={withBase("/docs/legal/")}>Read the legal notice</a>
 				</p>
 			</div>
-			<dl class="lp-promises">
-				{
-					promises.map((p) => (
-						<div class="reveal">
-							<dt>{p.title}</dt>
-							<dd>{p.text}</dd>
-						</div>
-					))
-				}
-			</dl>
 		</section>
 
-		<section class="lp-section site-container" aria-labelledby="lp-levels">
-			<div class="lp-head">
-				<h2 id="lp-levels" class="lp-h2">Progress you can check, level by level</h2>
-				<p>
-					Every game climbs ten levels, from C0 to C9, and a level counts only when its evidence exists. Play starts at C6. The furthest result so
-					far, C4, came from an early test with a third-party engine, not yet through PS2-REFORGE.
-				</p>
-			</div>
-			<Ladder />
-			<p class="lp-more">
-				<a href={withBase("/docs/compatibility/")}>What each level needs</a>
-			</p>
-		</section>
-
-		<section class="lp-section site-container" aria-labelledby="lp-launcher">
-			<div class="lp-head">
-				<h2 id="lp-launcher" class="lp-h2">A launcher for your library</h2>
-				<p>
-					Your games, their progress and every build in one window, fully usable from the keyboard. The launcher is part of v0.5.0.
-					Games are not playable yet.
-				</p>
-			</div>
-			<Launcher />
-			<p class="lp-shots-note">Captures of the launcher with made-up data: the games, serials and results shown are not real.</p>
-		</section>
-
-		<section class="lp-section lp-split lp-split-wide site-container" aria-labelledby="lp-next">
-			<div class="lp-split-lead">
-				<h2 id="lp-next" class="lp-h2">Next: a menu inside the game</h2>
-				<p>Press F1 while a game runs to change the frame cap, resolution scale, audio and controls. It is in progress and does not ship yet.</p>
-				<p class="lp-more">
-					<a href={withBase("/docs/in-game-menu/")}>About the in-game menu</a>
-				</p>
-			</div>
-			<figure class="lp-sketch" aria-labelledby="lp-sketch-cap">
-				<div class="lp-sketch-ui dark" aria-hidden="true">
-					<ul class="lp-sketch-tabs">
-						<li data-on>Performance</li>
-						<li>Graphics</li>
-						<li>Audio</li>
-						<li>Controls</li>
-						<li>System</li>
-					</ul>
-					<dl class="lp-sketch-rows">
-						<div><dt>FPS counter</dt><dd>On</dd></div>
-						<div><dt>Frame cap</dt><dd>60</dd></div>
-						<div><dt>Vsync</dt><dd>Adaptive</dd></div>
-						<div><dt>Frame pacing</dt><dd>On</dd></div>
-					</dl>
+		<section class="lp-section lp-band" aria-labelledby="lp-cli">
+			<div class="lp-container">
+				<div class="lp-head" data-reveal>
+					<p class="lp-eyebrow">Command line</p>
+					<h2 id="lp-cli" class="lp-title">Prefer a terminal?</h2>
+					<p class="lp-lead">The reforge command covers the same steps. The output formats are real, the values are samples, and some rows are left out.</p>
 				</div>
-				<figcaption id="lp-sketch-cap">Design sketch of the F1 menu, not a screenshot. A real capture replaces it when the menu exists.</figcaption>
-			</figure>
+				<div class="lp-cli">
+					<Terminal />
+					<ul class="lp-cli-notes">
+						{
+							commandNotes.map((n) => (
+								<li data-reveal>
+									<span class="lp-tile">
+										<Icon name={n.icon} size={20} />
+									</span>
+									<div>
+										<h3 class="lp-h3">{n.title}</h3>
+										<p>{n.text}</p>
+									</div>
+								</li>
+							))
+						}
+						<li>
+							<a class="lp-button" href={withBase("/docs/cli/")}>See every command <Icon name="arrow-right" size={18} /></a>
+						</li>
+					</ul>
+				</div>
+			</div>
 		</section>
 
-		<section class="lp-close dark" aria-labelledby="lp-follow">
-			<div class="site-container">
-				<h2 id="lp-follow" class="lp-h2">Built in the open</h2>
-				<p>The code, the plans and every measured result are public. Read along, open an issue or send a compatibility report.</p>
-				<p class="lp-actions">
-					<a class="lp-button" href={site.repo} target="_blank" rel="noreferrer">Follow the project on GitHub</a>
+		<section class="lp-section" aria-labelledby="lp-roadmap">
+			<div class="lp-container">
+				<div class="lp-head" data-reveal>
+					<p class="lp-eyebrow">Roadmap</p>
+					<h2 id="lp-roadmap" class="lp-title">What comes next</h2>
+					<p class="lp-lead">None of this has shipped yet. Each card shows where the work stands.</p>
+				</div>
+				<ul class="lp-cards">
+					{
+						roadmap.map((r) => (
+							<li class="lp-card" data-reveal>
+								<div class="lp-card-head">
+									<span class="lp-tile">
+										<Icon name={r.icon} size={20} />
+									</span>
+									<span class="lp-state" data-active={r.state === "In progress" ? "" : undefined}>
+										<Icon name={r.state === "In progress" ? "hammer" : "clock"} size={16} />
+										{r.state}
+									</span>
+								</div>
+								<h3 class="lp-h3">{r.title}</h3>
+								<p>{r.text}</p>
+							</li>
+						))
+					}
+				</ul>
+			</div>
+		</section>
+
+		<section class="lp-section lp-close" aria-labelledby="lp-close">
+			<div class="lp-container">
+				<div class="lp-head" data-reveal>
+					<h2 id="lp-close" class="lp-title">See how it is made</h2>
+					<p class="lp-lead">The code, plans and results are public. Follow the guide, or open an issue if something fails.</p>
+				</div>
+				<p class="lp-center lp-buttons">
+					<a class="lp-button" data-primary href={withBase("/docs/getting-started/")}><Icon name="flame" size={18} /> Get started</a>
+					<a class="lp-button" href={site.repo}><Icon name="branch" size={18} /> View the source code</a>
 				</p>
 			</div>
 		</section>
+
+		<ZoomDialog />
 	</main>
 	<Footer />
 </Base>

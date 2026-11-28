@@ -1,0 +1,41 @@
+---
+// The ten compatibility levels in their three phases, as on the compatibility page. The filled codes are the levels
+// confirmed in spike S1 with a third-party engine (docs/compatibility/matrix.md), as the note in the middle says.
+import { levels } from "@/lib/levels";
+import { phases } from "./content";
+import Icon from "./Icon.astro";
+
+const names = new Map<string, string>(levels.map((l) => [l.code, l.name]));
+const furthest = "C4";
+---
+
+<div class="lp-phases">
+	{
+		phases.map((p) => (
+			<div class="lp-phase" data-reveal>
+				<h3 class="lp-h3">{p.title}</h3>
+				<p>{p.text}</p>
+				<ol class="lp-levels">
+					{p.levels.map(([code, need]) => (
+						<li data-reached={code > "C0" && code <= furthest ? "" : undefined}>
+							<span class="lp-code">{code}</span>
+							<span>
+								<b>{names.get(code)}</b>
+								<small>{need}</small>
+							</span>
+						</li>
+					))}
+				</ol>
+				{p.title === "Experimental" && (
+					<div class="lp-today">
+						<p class="lp-today-head">
+							<Icon name="flame" size={20} />
+							Furthest confirmed: C4
+						</p>
+						<p>Filled levels come from an early test with a third-party engine, not from PS2-REFORGE. C5 and above are not confirmed.</p>
+					</div>
+				)}
+			</div>
+		))
+	}
+</div>

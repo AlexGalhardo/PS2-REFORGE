@@ -1,0 +1,46 @@
+---
+// Adapted from stuarty/site (MIT, same author).
+// One native modal dialog for every capture. The browser provides the focus containment, Escape and the focus return.
+// `closedby` adds the click outside, and the script covers browsers without it. On a phone the picture is larger than
+// the window and its frame scrolls, so the text can be read. It opens at the part the page shows.
+import Icon from "./Icon.astro";
+---
+
+<dialog class="lp-zoom" data-zoom-dialog closedby="any" aria-label="Enlarged launcher capture">
+	<div class="lp-zoom-view" data-zoom-view tabindex="0" role="group" aria-label="Enlarged capture"></div>
+	<form method="dialog">
+		<button class="lp-zoom-close" aria-label="Close the enlarged capture" autofocus><Icon name="close" size={22} /></button>
+	</form>
+</dialog>
+
+<script>
+	const dialog = document.querySelector<HTMLDialogElement>("[data-zoom-dialog]");
+	const view = dialog?.querySelector<HTMLElement>("[data-zoom-view]");
+	if (dialog && view) {
+		for (const button of document.querySelectorAll<HTMLButtonElement>("[data-zoom]")) {
+			button.addEventListener("click", () => {
+				const dark = document.documentElement.classList.contains("dark");
+				const img = new Image(1280, 800);
+				img.alt = button.dataset.zoomAlt ?? "";
+				img.src = (dark ? button.dataset.zoomDark : button.dataset.zoomLight) ?? "";
+				view.replaceChildren(img);
+				dialog.showModal();
+				view.scrollTo(img.clientWidth * Number(button.dataset.zoomX), 0);
+			});
+		}
+		if (!("closedBy" in HTMLDialogElement.prototype)) {
+			// The position, not the target: a press on the dialog's own padding also has the dialog as its target.
+			const outside = (e: PointerEvent): boolean => {
+				const r = dialog.getBoundingClientRect();
+				return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+			};
+			let pressedOutside = false;
+			dialog.addEventListener("pointerdown", (e) => {
+				pressedOutside = outside(e);
+			});
+			dialog.addEventListener("pointerup", (e) => {
+				if (pressedOutside && outside(e)) dialog.close();
+			});
+		}
+	}
+</script>

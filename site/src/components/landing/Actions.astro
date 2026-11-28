@@ -1,0 +1,31 @@
+---
+// Adapted from stuarty/site (MIT, same author).
+// The action cards of the hero. There is no program file to download yet, so none of them is a download.
+import { site, withBase } from "@/lib/site";
+import Icon from "./Icon.astro";
+
+const cards = [
+	{ icon: "flame", title: "Getting started", sub: "See the full flow", href: withBase("/docs/getting-started/") },
+	{ icon: "hammer", title: "Build from source", sub: "Install guide", href: withBase("/docs/install/") },
+	{ icon: "terminal", title: "Command line", sub: "Every command", href: withBase("/docs/cli/") },
+	{ icon: "tag", title: "Release notes", sub: "On GitHub", href: `${site.repo}/releases` },
+	{ icon: "branch", title: "Source code", sub: "On GitHub", href: site.repo },
+] as const;
+---
+
+<ul class="lp-actions">
+	{
+		cards.map((c, i) => (
+			<li>
+				<a class="lp-action" data-primary={i === 0 ? "" : undefined} href={c.href}>
+					<Icon name={c.icon} size={22} />
+					<span class="lp-action-text">
+						<b>{c.title}</b>
+						<small>{c.sub}</small>
+					</span>
+					<Icon name="arrow-right" size={16} />
+				</a>
+			</li>
+		))
+	}
+</ul>

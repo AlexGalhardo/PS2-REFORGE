@@ -1,0 +1,20 @@
+---
+// The command line examples, switched by a radio group: it works without JavaScript and with the arrow keys.
+// Every panel keeps the height of the longest one, so nothing moves when another is chosen.
+import { commands } from "./content";
+---
+
+<fieldset class="lp-term">
+	<legend class="sr-only">Choose an example command</legend>
+	{commands.map((c, i) => <input class="sr-only" type="radio" name="lp-term" id={`lp-${c.id}`} checked={i === 0} />)}
+	<div class="lp-tabs">
+		{commands.map((c) => <label for={`lp-${c.id}`} data-for={c.id}>{c.label}</label>)}
+	</div>
+	<div class="lp-panels">
+		{
+			commands.map((c) => (
+				<pre data-panel={c.id} tabindex="0" role="region" aria-label={`Example output of ${c.command}`}><span class="lp-prompt" aria-hidden="true">$ </span><b>{c.command}</b>{`\n\n${c.output.join("\n")}`}</pre>
+			))
+		}
+	</div>
+</fieldset>

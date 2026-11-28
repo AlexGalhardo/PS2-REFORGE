@@ -524,6 +524,9 @@ dependencies = [
 [[package]]
 name = "reforge-oracle"
 version = "0.2.0"
+dependencies = [
+ "tempfile",
+]
 
 [[package]]
 name = "regex-syntax"

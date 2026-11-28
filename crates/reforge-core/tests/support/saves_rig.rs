@@ -32,7 +32,11 @@ impl Rig {
 	}
 
 	pub fn with_deps(adjust: impl FnOnce(CoreDeps) -> CoreDeps) -> Self {
-		let games = Games::with_deps(adjust);
+		// No saves test waits for a lock to time out (the operations use a zero timeout), so the
+		// short deadline of `Games`, meant for the tests of a refused job, is not used here.
+		let games = Games::with_deps(|deps| {
+			adjust(deps.with_lock_timeout(reforge_core::DEFAULT_LOCK_TIMEOUT))
+		});
 		let id = games.add("SLUS_216.72", GAME);
 		fs::create_dir_all(games.core.layout().saves_dir(&id)).expect("saves dir");
 		Self { games, id }

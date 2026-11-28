@@ -58,7 +58,8 @@ pub fn check_with(spec: &Spec<'_>, prepare: &[(&str, &str)]) {
 		.expect("the key is in the registry");
 	assert_eq!(info.default, spec.default, "{} default", spec.key);
 	assert_eq!(info.per_game, spec.per_game, "{} scope", spec.key);
-	assert!(info.applied, "{} applied", spec.key);
+	// No engine reads the key until the runtime half of EPIC-021 exists.
+	assert!(!info.applied, "{} is marked applied", spec.key);
 	let got = settings.get(spec.key, None).expect("get");
 	assert_eq!(
 		(got.value, got.source.as_str()),

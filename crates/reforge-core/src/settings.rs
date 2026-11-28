@@ -166,14 +166,15 @@ pub(crate) struct KeyDef {
 	not_applied: bool,
 }
 
-/// A key whose engine option is not in question: applied, with the given scope.
+/// A key of the in-game menu. The pinned engine reads none of them, so each is marked not
+/// applied until the runtime half of EPIC-021 exists.
 const fn key(name: &'static str, kind: Kind, default: Default, per_game: bool) -> KeyDef {
 	KeyDef {
 		name,
 		kind,
 		default,
 		per_game,
-		not_applied: false,
+		not_applied: true,
 	}
 }
 
@@ -438,6 +439,50 @@ const KEYS: &[KeyDef] = &[
 		false,
 	),
 ];
+
+/// Every key the in-game menu shows. Of these, the ones with a per-game value are all that the
+/// game process may change. It is an explicit list, so that a new key, or a per-game key that is
+/// a consent or protects user data (`network.allow_patch_lookup`, `saves.*`), is never writable
+/// from a game by default.
+const MENU_KEYS: &[&str] = &[
+	"overlay.enabled",
+	"overlay.hotkey",
+	"overlay.gamepad_chord",
+	"overlay.pause_on_open",
+	"overlay.hud",
+	"overlay.hud_position",
+	"overlay.scale",
+	"overlay.opacity",
+	"overlay.reduced_motion",
+	"overlay.high_contrast",
+	"video.window_mode",
+	"video.resolution",
+	"video.aspect",
+	"video.vsync",
+	"video.fps_limit",
+	"video.frame_pacing",
+	"video.fps_floor",
+	"video.dynamic_resolution",
+	"video.min_scale",
+	"video.upscale",
+	"video.sharpness",
+	"video.texture_filter",
+	"video.anisotropy",
+	"video.msaa",
+	"video.fxaa",
+	"audio.volume",
+	"audio.mute_when_unfocused",
+	"audio.latency_ms",
+	"audio.output_device",
+	"run.backend",
+	"run.scale",
+	"run.fullscreen",
+];
+
+/// True for a key of the in-game menu.
+pub(crate) fn is_menu_key(key: &str) -> bool {
+	MENU_KEYS.contains(&key)
+}
 
 /// What a caller needs to know about one settings key (SDD-000 section 9.1).
 #[derive(Debug, Clone, PartialEq)]
@@ -1148,7 +1193,7 @@ impl SettingsStore {
 	/// Validates and stores several `(key, value)` pairs of a game's `settings.toml` in one
 	/// locked read-modify-write, for the in-game menu (EPIC-021). The keys come from a process
 	/// that is not trusted, so a key is only ever looked up in the registry: an unknown one is
-	/// `RF-CFG-001` in its slot, a global-only one `RF-CFG-004`, a value of the wrong type or
+	/// `RF-CFG-001` in its slot, a global-only one or one outside [`MENU_KEYS`] `RF-CFG-004`, a value of the wrong type or
 	/// outside the range, or one that breaks a cross-key rule, `RF-CFG-002`. A rejected pair
 	/// writes nothing and does not stop the others. The outer error means nothing was written:
 	/// the game is unknown, the lock timed out (`RF-LIB-006`) or a file could not be read or
@@ -1163,13 +1208,14 @@ impl SettingsStore {
 		let mut valid_at: Vec<usize> = Vec::new();
 		for (key, value) in items {
 			let checked = find(&key).and_then(|def| {
-				if def.per_game {
+				if def.per_game && is_menu_key(def.name) {
 					def.validate(&value, Some(self.platform)).map(|v| (def, v))
 				} else {
-					Err(
-						CoreError::config(ErrorCode::CFG_USAGE, "this key has no per-game value")
-							.with_detail(format!("key {}", def.name)),
+					Err(CoreError::config(
+						ErrorCode::CFG_USAGE,
+						"this key cannot be changed from the in-game menu",
 					)
+					.with_detail(format!("key {}", def.name)))
 				}
 			});
 			match checked {
@@ -1194,10 +1240,10 @@ impl SettingsStore {
 	}
 
 	/// Stores several already validated values in one locked read-modify-write. Each value is
-	/// checked against the cross-key rules as if the earlier accepted ones were stored, and
-	/// one that fails is reported in its own slot of the result and not written; the others
-	/// still are. The outer error is a failure of the lock, a read or the write: nothing was
-	/// stored then.
+	/// checked against the cross-key rules as if the accepted ones were stored. One that fails
+	/// is tried again after the others, because a later value can make it valid; what still
+	/// fails is reported in its own slot of the result and not written. The outer error is a
+	/// failure of the lock, a read or the write: nothing was stored then.
 	pub(crate) fn store_many(
 		&self,
 		items: Vec<(&KeyDef, Value)>,
@@ -1217,32 +1263,47 @@ impl SettingsStore {
 		} else {
 			Values::new()
 		};
-		let mut outcomes = Vec::with_capacity(items.len());
+		let mut outcomes: Vec<Result<(), CoreError>> = items.iter().map(|_| Ok(())).collect();
 		let mut changed = false;
-		for (def, value) in items {
+		let mut waiting = Vec::with_capacity(items.len());
+		for (slot, (def, value)) in items.into_iter().enumerate() {
 			if game.is_some() && !def.per_game {
-				outcomes.push(Err(CoreError::config(
+				outcomes[slot] = Err(CoreError::config(
 					ErrorCode::CFG_USAGE,
 					"this key has no per-game value",
 				)
-				.with_detail(format!("key {}", def.name))));
-				continue;
+				.with_detail(format!("key {}", def.name)));
+			} else {
+				waiting.push((slot, def, value));
 			}
-			let effective = |key: &str| {
-				values
-					.get(key)
-					.or_else(|| global.get(key))
-					.cloned()
-					.or_else(|| find(key).ok().map(KeyDef::default_value))
-					.unwrap_or(Value::Null)
-			};
-			if let Err(why) = cross_check(def.name, &value, &effective) {
-				outcomes.push(Err(def.invalid(why)));
-				continue;
+		}
+		// Every round but the last accepts at least one value, so there are at most as many
+		// rounds as values.
+		loop {
+			let before = waiting.len();
+			let mut refused = Vec::new();
+			for (slot, def, value) in waiting {
+				let effective = |key: &str| {
+					values
+						.get(key)
+						.or_else(|| global.get(key))
+						.cloned()
+						.or_else(|| find(key).ok().map(KeyDef::default_value))
+						.unwrap_or(Value::Null)
+				};
+				if let Err(why) = cross_check(def.name, &value, &effective) {
+					outcomes[slot] = Err(def.invalid(why));
+					refused.push((slot, def, value));
+					continue;
+				}
+				values.insert(def.name.to_owned(), value);
+				changed = true;
+				outcomes[slot] = Ok(());
 			}
-			values.insert(def.name.to_owned(), value);
-			changed = true;
-			outcomes.push(Ok(()));
+			if refused.is_empty() || refused.len() == before {
+				break;
+			}
+			waiting = refused;
 		}
 		if changed {
 			write_atomic(&path, render(&values)?.as_bytes())?;
@@ -1328,9 +1389,10 @@ mod registry {
 	}
 
 	#[test]
-	fn only_backend_and_fullscreen_are_not_applied() {
+	fn only_backend_fullscreen_and_the_new_menu_keys_are_not_applied() {
 		for k in registry() {
-			let expected = !matches!(k.name, "run.backend" | "run.fullscreen");
+			// `run.scale` is in the menu too, and the engine already takes it.
+			let expected = !is_menu_key(k.name) || k.name == "run.scale";
 			assert_eq!(k.applied, expected, "{}", k.name);
 		}
 	}
@@ -1599,7 +1661,7 @@ mod tests {
 				.list(None)
 				.expect("list")
 				.iter()
-				.all(|r| !r.not_applied || r.key == "run.backend" || r.key == "run.fullscreen")
+				.all(|r| !r.not_applied || is_menu_key(&r.key))
 		);
 	}
 
@@ -1879,7 +1941,7 @@ mod tests {
 	}
 
 	#[test]
-	fn not_applied_marks_backend_and_fullscreen_only() {
+	fn not_applied_marks_backend_fullscreen_and_the_29_new_menu_keys() {
 		let rig = rig();
 		let marked: Vec<String> = store(&rig)
 			.list(None)
@@ -1888,7 +1950,9 @@ mod tests {
 			.filter(|r| r.not_applied)
 			.map(|r| r.key)
 			.collect();
-		assert_eq!(marked, ["run.backend", "run.fullscreen"]);
+		assert_eq!(marked[..2], ["run.backend", "run.fullscreen"]);
+		assert_eq!(marked.len(), 2 + 29);
+		assert!(marked.iter().all(|k| is_menu_key(k)));
 	}
 
 	#[test]

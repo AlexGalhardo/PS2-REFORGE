@@ -440,6 +440,8 @@ File `config.toml` in the data directory (global) and `games/<GameId>/settings.t
 | `audio.latency_ms` | integer, 0 to 500 | `0` | global and per game | Output latency offset; `0` is the runtime default. Applied only when the runtime exposes it |
 | `audio.output_device` | string | `""` | global | Device name, at most 128 characters without control characters; empty is the system default. Applied only when the runtime exposes it |
 
+The `overlay.*`, `video.*` and `audio.*` keys belong to the in-game menu of [EPIC-021](../plans/021-in-game-menu.md), whose runtime half does not exist yet. No engine reads them: they can be stored, `config list` marks them `not applied`, and no menu opens in a game. The descriptions above say what they will do. The game process can change only those of them that have a per-game value, plus `run.backend`, `run.scale` and `run.fullscreen`, and only for its own game. Every other key is refused, including the per-game `network.allow_patch_lookup` (a consent) and `saves.*` (they protect user data). Values sent together are checked together: one that breaks a cross-key rule is tried again after the others.
+
 `reforge config unset` removes a stored value; the `scan` of `paths.library_dirs` runs only on an explicit `reforge library scan` or from the GUI, never as a side effect of another command.
 
 Planned extensions (not keys yet): audio, input mapping, mods, cheats. Each is added here with type, default and meaning before it is implemented.

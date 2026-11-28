@@ -428,3 +428,50 @@ fn overlay_apply_an_authenticated_line_is_accepted_even_when_its_event_is_droppe
 		Some(&(MAX_DISTINCT_KEYS as u64))
 	);
 }
+
+#[test]
+fn overlay_apply_per_game_keys_outside_the_menu_are_refused() {
+	// Each has a per-game value, and none is in the menu: a game must not give the user's
+	// consent to a lookup or weaken the protection of the saves.
+	let rig = rig();
+	for (key, value) in [
+		("network.allow_patch_lookup", json!(true)),
+		("saves.auto_backup", json!(false)),
+		("saves.backup_retention", json!(1)),
+	] {
+		let mut co = Coalescer::new();
+		co.push(change(key, value));
+		let report = co.flush(&rig.core, &rig.game);
+		assert_eq!(report.rejected, [(key.to_owned(), "global-key")]);
+		assert_eq!(report.applied.len(), 0);
+		untouched(&rig);
+	}
+	for (key, value) in [
+		("run.scale", json!(2)),
+		("run.fullscreen", json!(true)),
+		("run.backend", json!("auto")),
+	] {
+		let mut co = Coalescer::new();
+		co.push(change(key, value));
+		assert_eq!(co.flush(&rig.core, &rig.game).applied, [key]);
+	}
+}
+
+#[test]
+fn overlay_apply_a_batch_that_is_valid_as_a_whole_is_stored_whatever_the_key_order() {
+	let rig = rig();
+	let mut co = Coalescer::new();
+	co.push(change("video.fps_floor", json!(30)));
+	co.push(change("video.dynamic_resolution", json!(true)));
+	let report = co.flush(&rig.core, &rig.game);
+	assert_eq!(report.rejected, []);
+	assert_eq!(
+		report.applied,
+		["video.dynamic_resolution", "video.fps_floor"]
+	);
+	co.push(change("video.fps_limit", json!(40)));
+	assert_eq!(co.flush(&rig.core, &rig.game).rejected, []);
+	co.push(change("video.fps_floor", json!(60)));
+	co.push(change("video.fps_limit", json!(90)));
+	assert_eq!(co.flush(&rig.core, &rig.game).rejected, []);
+}

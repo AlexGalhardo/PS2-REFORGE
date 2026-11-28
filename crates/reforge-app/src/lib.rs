@@ -6,6 +6,7 @@ pub mod backend;
 pub mod bridge;
 pub mod controller;
 pub mod input;
+pub mod router;
 pub mod view;
 
 /// The code Slint generates; see ADR-0010 and EPIC-008 D-15.

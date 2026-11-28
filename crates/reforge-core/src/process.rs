@@ -201,23 +201,42 @@ impl JobPresence {
 		processes: Arc<dyn ProcessOps>,
 	) -> Result<Self, CoreError> {
 		let _registry = lock_registry(layout, REGISTRY_WAIT)?;
-		let file = OpenOptions::new()
+		let alive = alive_path(layout, id);
+		let (file, created) = match OpenOptions::new()
 			.read(true)
 			.write(true)
-			.create(true)
-			.truncate(false)
-			.open(alive_path(layout, id))
-			.map_err(|e| CoreError::from_io(&e, "open job lock"))?;
-		let undo = |file: File| {
-			let _ = file.unlock();
+			.create_new(true)
+			.open(&alive)
+		{
+			Ok(file) => (file, true),
+			Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+				let file = OpenOptions::new()
+					.read(true)
+					.write(true)
+					.open(&alive)
+					.map_err(|e| CoreError::from_io(&e, "open job lock"))?;
+				(file, false)
+			}
+			Err(e) => return Err(CoreError::from_io(&e, "open job lock")),
+		};
+		// Without the lock the files may belong to another owner: only a file this call
+		// created is removed. With the lock the id is ours, so the record goes too.
+		let undo = |file: File, locked: bool| {
+			if locked {
+				let _ = file.unlock();
+			}
 			drop(file);
-			let _ = fs::remove_file(pid_path(layout, id));
-			let _ = fs::remove_file(alive_path(layout, id));
+			if locked {
+				let _ = fs::remove_file(pid_path(layout, id));
+			}
+			if locked || created {
+				let _ = fs::remove_file(&alive);
+			}
 		};
 		match file.try_lock() {
 			Ok(()) => {}
 			Err(TryLockError::WouldBlock) => {
-				undo(file);
+				undo(file, false);
 				return Err(CoreError::library(
 					ErrorCode::LIB_CONFLICT,
 					"job lock is held elsewhere",
@@ -225,7 +244,7 @@ impl JobPresence {
 				.with_detail("job presence"));
 			}
 			Err(TryLockError::Error(e)) => {
-				undo(file);
+				undo(file, false);
 				return Err(CoreError::from_io(&e, "job lock"));
 			}
 		}
@@ -240,7 +259,7 @@ impl JobPresence {
 			extra: Extra::new(),
 		};
 		if let Err(e) = write_versioned(&pid_path(layout, id), &record, &PID_POLICY) {
-			undo(file);
+			undo(file, true);
 			return Err(e);
 		}
 		Ok(Self {
@@ -284,6 +303,48 @@ impl Drop for JobPresence {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use crate::error::HasErrorCode;
+
+	fn rig() -> (tempfile::TempDir, DataDirLayout) {
+		let dir = tempfile::tempdir().expect("tempdir");
+		let layout = DataDirLayout::new(dir.path());
+		layout.ensure_dirs().expect("layout");
+		(dir, layout)
+	}
+
+	#[test]
+	fn a_refused_announcement_leaves_the_files_of_the_other_owner() {
+		let (_dir, layout) = rig();
+		let id = JobId::new();
+		let ops: Arc<dyn ProcessOps> = Arc::new(SystemProcessOps);
+		let owner = JobPresence::announce(&layout, &id, JobKind::Run, None, Arc::clone(&ops))
+			.expect("first owner");
+		let refused = JobPresence::announce(&layout, &id, JobKind::Run, None, ops);
+		assert_eq!(refused.err().and_then(|e| e.code()), Some("RF-LIB-006"));
+		assert!(pid_path(&layout, &id).is_file(), "the owner's record stays");
+		assert!(
+			alive_path(&layout, &id).is_file(),
+			"the owner's lock file stays"
+		);
+		drop(owner);
+		assert!(!pid_path(&layout, &id).exists());
+		assert!(!alive_path(&layout, &id).exists());
+	}
+
+	#[test]
+	fn an_announcement_that_fails_to_write_its_record_removes_what_it_made() {
+		let (_dir, layout) = rig();
+		let id = JobId::new();
+		// A directory where the record goes makes the write fail after the lock is taken.
+		fs::create_dir(pid_path(&layout, &id)).expect("blocker");
+		let ops: Arc<dyn ProcessOps> = Arc::new(SystemProcessOps);
+		let err = JobPresence::announce(&layout, &id, JobKind::Run, None, ops).err();
+		assert!(err.is_some());
+		assert!(
+			!alive_path(&layout, &id).exists(),
+			"its own lock file is removed"
+		);
+	}
 
 	#[cfg(target_os = "linux")]
 	#[test]

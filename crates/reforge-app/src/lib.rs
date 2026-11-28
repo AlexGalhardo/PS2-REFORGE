@@ -1,0 +1,17 @@
+//! Desktop launcher of PS2 REFORGE (EPIC-008). A leaf crate: it calls `reforge_core::Core` and
+//! renders what comes back.
+
+pub mod args;
+
+/// The code Slint generates; see ADR-0010 and EPIC-008 D-15.
+#[allow(
+	clippy::unwrap_used,
+	clippy::expect_used,
+	clippy::panic,
+	clippy::todo,
+	clippy::pedantic,
+	reason = "generated code"
+)]
+pub mod ui {
+	slint::include_modules!();
+}

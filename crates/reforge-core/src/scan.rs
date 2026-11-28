@@ -88,6 +88,20 @@ pub fn is_link(meta: &fs::Metadata) -> bool {
 	) == EntryKind::Link
 }
 
+/// True when an opened handle is the file its pre-check saw. On Unix an open follows links and
+/// `fstat` never reports one, so the device and the inode are compared. On Windows the callers
+/// open a reparse point as itself and [`is_link`] on the handle finds a swapped link.
+#[cfg(unix)]
+pub(crate) fn is_same_file(before: &fs::Metadata, opened: &fs::Metadata) -> bool {
+	use std::os::unix::fs::MetadataExt;
+	(before.dev(), before.ino()) == (opened.dev(), opened.ino())
+}
+
+#[cfg(not(unix))]
+pub(crate) fn is_same_file(_before: &fs::Metadata, _opened: &fs::Metadata) -> bool {
+	true
+}
+
 #[cfg(windows)]
 fn is_reparse_point(meta: &fs::Metadata) -> bool {
 	use std::os::windows::fs::MetadataExt;

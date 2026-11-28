@@ -204,3 +204,118 @@ fn verify_honours_cancellation() {
 	assert_eq!(result.unwrap_err(), reforge_engine::EngineError::Cancelled);
 	assert_eq!(events.len(), 0);
 }
+
+#[path = "support/script_world.rs"]
+#[allow(dead_code, reason = "shared by the script-driven prepare tests")]
+mod script_world;
+
+fn prepared_by_scripts() -> (script_world::World, NativeRecompEngine) {
+	let w = script_world::world("");
+	let e = script_world::engine(&w);
+	let (result, _) = script_world::prepare(&e, &w, false);
+	assert_eq!(result.unwrap().state, EngineState::Prepared);
+	(w, e)
+}
+
+fn verify_world(
+	e: &NativeRecompEngine,
+	w: &script_world::World,
+) -> (reforge_engine::VerifyReport, Vec<EngineEvent>) {
+	let sink = CollectingSink::new();
+	let cancel = AtomicBool::new(false);
+	let mut ctx = RunCtx {
+		sink: &sink,
+		cancel: &cancel,
+		offline: true,
+	};
+	let report = e.verify(&w.dirs, &mut ctx).unwrap();
+	(report, sink.events())
+}
+
+#[test]
+fn a_clean_script_prepared_tree_verifies_all_nine_archives_and_the_tree() {
+	let (w, e) = prepared_by_scripts();
+	let (report, events) = verify_world(&e, &w);
+	assert!(report.ok, "{:?}", report.mismatches);
+	for name in script_world::NAMES {
+		let item = format!("archive:{name}");
+		assert!(
+			events.iter().any(
+				|e| matches!(e, EngineEvent::VerifyResult { ok: true, item: i, .. } if *i == item)
+			),
+			"{item}"
+		);
+	}
+	let tree_items = events
+		.iter()
+		.filter(|e| matches!(e, EngineEvent::VerifyResult { item, .. } if item == "README.md"))
+		.count();
+	assert_eq!(tree_items, 1);
+}
+
+#[test]
+fn a_changed_seeded_archive_is_reported_by_name() {
+	let (w, e) = prepared_by_scripts();
+	let path = w
+		.dirs
+		.engine_root
+		.join("downloads")
+		.join(script_world::file_of("python"));
+	let mut bytes = fs::read(&path).unwrap();
+	bytes[0] ^= 0xff;
+	fs::write(&path, bytes).unwrap();
+	let (report, _) = verify_world(&e, &w);
+	assert!(!report.ok);
+	assert_eq!(report.mismatches, ["archive:python"]);
+	assert_eq!(e.status(&w.dirs).unwrap().state, EngineState::Drifted);
+}
+
+#[test]
+fn a_deleted_marker_is_reported_by_name() {
+	let (w, e) = prepared_by_scripts();
+	let marker = w
+		.dirs
+		.engine_root
+		.join("tools")
+		.join("portable")
+		.join("cmake")
+		.join(".installed");
+	fs::remove_file(marker).unwrap();
+	let (report, _) = verify_world(&e, &w);
+	assert_eq!(report.mismatches, ["marker:cmake"]);
+	assert_eq!(e.status(&w.dirs).unwrap().state, EngineState::Drifted);
+}
+
+#[test]
+fn a_missing_library_file_and_a_resized_archive_are_reported_separately() {
+	let (w, e) = prepared_by_scripts();
+	let lib = w
+		.dirs
+		.engine_root
+		.join("third_party")
+		.join("sdl2")
+		.join("lib")
+		.join("libSDL2.dll.a");
+	fs::remove_file(lib).unwrap();
+	let seeded = w
+		.dirs
+		.engine_root
+		.join("downloads")
+		.join(script_world::file_of("ninja"));
+	fs::write(seeded, "short").unwrap();
+	let (report, _) = verify_world(&e, &w);
+	assert_eq!(report.mismatches, ["archive:ninja", "marker:sdl2"]);
+}
+
+#[test]
+fn a_deleted_seeded_archive_marks_the_tree_drifted_without_hashing() {
+	let (w, e) = prepared_by_scripts();
+	fs::remove_file(
+		w.dirs
+			.engine_root
+			.join("downloads")
+			.join(script_world::file_of("dxc")),
+	)
+	.unwrap();
+	assert_eq!(e.status(&w.dirs).unwrap().state, EngineState::Drifted);
+}

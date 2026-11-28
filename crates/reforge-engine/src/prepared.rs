@@ -48,6 +48,11 @@ pub(crate) struct ToolchainRecord {
 }
 
 impl ToolchainRecord {
+	/// Path of the seeded archive relative to the engine root, when there is one.
+	pub(crate) fn seeded_path(&self) -> Option<String> {
+		(!self.file.is_empty()).then(|| format!("{SEED_DIR}/{}", self.file))
+	}
+
 	/// Path of the marker relative to the engine root, when the scripts leave one.
 	pub(crate) fn marker_path(&self) -> Option<&str> {
 		(self.marker != "ok").then_some(self.marker.as_str())
@@ -262,6 +267,17 @@ pub(crate) fn compute_status(
 			_ => return Ok(make(EngineState::Drifted, tools_ok)),
 		}
 	}
+	for t in &rec.toolchain {
+		let seeded_ok = t.seeded_path().is_none_or(|p| {
+			fs::metadata(engine_root.join(p)).is_ok_and(|m| m.is_file() && m.len() == t.size_bytes)
+		});
+		let marker_ok = t
+			.marker_path()
+			.is_none_or(|p| engine_root.join(p).is_file());
+		if !seeded_ok || !marker_ok {
+			return Ok(make(EngineState::Drifted, tools_ok));
+		}
+	}
 	Ok(make(EngineState::Prepared, tools_ok))
 }
 
@@ -299,6 +315,38 @@ pub(crate) fn verify_tree(
 		});
 		if !ok {
 			mismatches.push(format!("tool:{}", t.name));
+		}
+	}
+	for t in &rec.toolchain {
+		if ctx.cancel.load(Ordering::SeqCst) {
+			return Err(EngineError::Cancelled);
+		}
+		if let Some(seeded) = t.seeded_path() {
+			let found = sha256_file(&engine_root.join(seeded)).ok();
+			let ok = found.as_deref() == Some(t.archive_sha256.as_str());
+			let item = format!("archive:{}", t.name);
+			ctx.sink.emit(EngineEvent::VerifyResult {
+				item: item.clone(),
+				ok,
+				expected: Some(t.archive_sha256.clone()),
+				found,
+			});
+			if !ok {
+				mismatches.push(item);
+			}
+		}
+		if let Some(marker) = t.marker_path() {
+			let ok = engine_root.join(marker).is_file();
+			let item = format!("marker:{}", t.name);
+			ctx.sink.emit(EngineEvent::VerifyResult {
+				item: item.clone(),
+				ok,
+				expected: None,
+				found: None,
+			});
+			if !ok {
+				mismatches.push(item);
+			}
 		}
 	}
 	let drift = engine_root.join(DRIFT_FILE);

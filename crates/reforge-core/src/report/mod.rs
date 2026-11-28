@@ -9,6 +9,7 @@ mod attest;
 mod cumulative;
 mod evidence;
 mod levels;
+mod state_map;
 mod types;
 
 pub use cumulative::{LevelEvaluation, ReportInput, evaluate_levels};

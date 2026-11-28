@@ -6,6 +6,7 @@ use std::path::{Component, Path, PathBuf};
 use reforge_disc::GameId;
 
 use crate::error::{CoreError, ErrorCode};
+use crate::saves::BackupId;
 
 /// Directories created when the data directory is opened.
 const FIXED_DIRS: &[&[&str]] = &[
@@ -87,6 +88,18 @@ impl DataDirLayout {
 	#[must_use]
 	pub fn saves_dir(&self, id: &GameId) -> PathBuf {
 		self.game_dir(id).join("saves")
+	}
+
+	/// `games/<GameId>/saves/backups`, inside [`DataDirLayout::saves_dir`].
+	#[must_use]
+	pub fn backups_dir(&self, id: &GameId) -> PathBuf {
+		self.saves_dir(id).join("backups")
+	}
+
+	/// The directory of one backup; the identifier grammar has no separator.
+	#[must_use]
+	pub fn backup_dir(&self, id: &GameId, backup: &BackupId) -> PathBuf {
+		self.backups_dir(id).join(backup.to_string())
 	}
 
 	#[must_use]
@@ -287,6 +300,8 @@ mod tests {
 			l.settings_path(&g),
 			l.reports_dir(&g),
 			l.saves_dir(&g),
+			l.backups_dir(&g),
+			l.backup_dir(&g, &BackupId::parse("20261128T120000Z-2").expect("id")),
 			l.patches_dir(&g),
 			l.mods_dir(&g),
 			l.builds_dir(&g),

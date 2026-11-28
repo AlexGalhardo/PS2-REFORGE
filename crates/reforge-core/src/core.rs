@@ -54,6 +54,9 @@ pub(crate) struct Services {
 	pub(crate) engine: Option<Arc<dyn Engine>>,
 	/// How long a job waits for a lock another job or process holds.
 	pub(crate) lock_timeout: Duration,
+	/// The size rules for a memory card (D-7).
+	#[expect(dead_code, reason = "read by the card check of TASK-160")]
+	pub(crate) card_policy: crate::saves::CardPolicy,
 	#[cfg(feature = "test-support")]
 	pub(crate) chd_hook: Option<crate::build::ChdHook>,
 }
@@ -65,6 +68,8 @@ pub struct CoreDeps {
 	pub engine: Option<Arc<dyn Engine>>,
 	/// Lock wait of jobs; the default is [`crate::DEFAULT_LOCK_TIMEOUT`].
 	pub lock_timeout: Option<Duration>,
+	/// The memory-card size rules; the default checks only the structure and a 64 MiB cap.
+	pub card_policy: Option<crate::saves::CardPolicy>,
 	/// The operating-system process calls of crash recovery; the default is the real ones.
 	pub processes: Option<Arc<dyn ProcessOps>>,
 	/// Test seam: called while a CHD is staged, see [`crate::ChdStage`].
@@ -92,6 +97,13 @@ impl CoreDeps {
 	#[must_use]
 	pub fn with_chd_hook(mut self, hook: crate::ChdHook) -> Self {
 		self.chd_hook = Some(hook);
+		self
+	}
+
+	/// Uses `policy` for the card checks of the saves operations and of the run job.
+	#[must_use]
+	pub fn with_card_policy(mut self, policy: crate::saves::CardPolicy) -> Self {
+		self.card_policy = Some(policy);
 		self
 	}
 
@@ -266,6 +278,7 @@ impl Core {
 				settings,
 				engine: deps.engine,
 				lock_timeout,
+				card_policy: deps.card_policy.unwrap_or_default(),
 				#[cfg(feature = "test-support")]
 				chd_hook: deps.chd_hook,
 			}),

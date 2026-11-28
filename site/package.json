@@ -14,7 +14,8 @@
 		"check:tokens": "bun scripts/sync-tokens.ts --check",
 		"check:built": "bun scripts/check-built.ts",
 		"check:links": "bun scripts/check-links.ts",
-		"check:changelog": "bun scripts/check-changelog.ts"
+		"check:changelog": "bun scripts/check-changelog.ts",
+		"check:licenses": "bun scripts/check-licenses.ts"
 	},
 	"dependencies": {
 		"@astrojs/react": "7.1.9",

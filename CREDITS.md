@@ -82,15 +82,17 @@ Every crate in the release dependency graph is listed, with its licence, in the 
 | proptest 1.12.0 | Copyright (c) 2026 FullContact, Inc | <https://github.com/proptest-rs/proptest> | MIT OR Apache-2.0 | Property-based tests (a development dependency of the GH3 extension; the dependency rules allow it for tests only) | `extensions/gh3/Cargo.toml`, `.agents/rules/dependencies.md` |
 | tempfile 3.27.0 | Copyright (c) 2015 Steven Allen | <https://github.com/Stebalien/tempfile> | MIT OR Apache-2.0 | Temporary directories in tests (development dependency) | `crates/reforge-cli/Cargo.toml`, `extensions/gh3/Cargo.toml` |
 
-The website is built from the npm packages below. They are bundled into the published site, except TypeScript, which is a development tool. The site does not yet publish their notices (see section 8).
+The website is built from the npm packages below. They are bundled into the published site, except TypeScript, which is a development tool. The full licence texts of everything that ships in the site, copied from the installed packages, are published at `licenses/third-party-licenses.txt` on the site and linked from its legal page. A build step (`site/scripts/licenses.ts`) generates that file from the files that the build puts in `dist/`, and fails the build when a shipped package has no licence text.
 
 | Project | Authors or holder (per its licence) | Upstream | Licence | How it was used | Record |
 | --- | --- | --- | --- | --- | --- |
-| Astro 7.4.13 | Copyright (c) 2021 Fred K. Schott | <https://github.com/withastro/astro> | MIT | Static site generator | `site/package.json`, `docs/plans/022-website.md` |
-| React 19.3.1 | Copyright (c) Meta Platforms, Inc. and affiliates | <https://github.com/facebook/react> | MIT | Interactive parts of the site (header, menu, search) | `site/package.json` |
+| Astro 7.4.13 | Copyright (c) 2021 Fred K. Schott (the licence file of the package also carries notices of Svelte Kit and Vite contributors) | <https://github.com/withastro/astro> | MIT | Static site generator. Its island runtime is written into the pages, and its React renderer package ships in the client script | `site/package.json`, `docs/plans/022-website.md` |
+| React 19.3.1 (with react-dom 19.3.1, scheduler 0.28.0 and use-sync-external-store 1.7.0) | Copyright (c) Meta Platforms, Inc. and affiliates | <https://github.com/facebook/react> | MIT | Interactive parts of the site (header, menu, search) | `site/package.json` |
 | Tailwind CSS 4.3.5 | Copyright (c) Tailwind Labs, Inc. | <https://github.com/tailwindlabs/tailwindcss> | MIT | Styling | `site/package.json` |
-| Base UI 1.9.0 | Copyright (c) 2019 Material-UI SAS | <https://github.com/mui/base-ui> | MIT | Dialog and collapsible primitives | `site/package.json` |
-| Lucide 1.83.0 | Copyright (c) 2026 Lucide Icons and Contributors | <https://github.com/lucide-icons/lucide> | ISC | Icons | `site/package.json` |
+| Base UI 1.9.0 (with @base-ui/utils 0.5.0) | Copyright (c) 2019 Material-UI SAS | <https://github.com/mui/base-ui> | MIT | Dialog and collapsible primitives | `site/package.json` |
+| Floating UI utils 0.2.12 | Copyright (c) 2021-present Floating UI contributors | <https://github.com/floating-ui/floating-ui> | MIT | A dependency of Base UI that ships in the sidebar script | `site/scripts/licenses.ts` output (`dist/licenses/shipped-packages.json`) |
+| Shiki themes 4.6.0 (@shikijs/themes) | Copyright (c) 2021 Pine Wu; copyright (c) 2023 Anthony Fu | <https://github.com/shikijs/shiki> | MIT | The colours of the github-light and github-dark code themes, which are written into the code blocks of the documentation pages. See section 8.1 about the origin of the colours | `site/astro.config.mjs` |
+| Lucide 1.83.0 | Copyright (c) 2026 Lucide Icons and Contributors; the licence file also carries Copyright (c) 2013-present Cole Bemis | <https://github.com/lucide-icons/lucide> | ISC | Icons | `site/package.json` |
 | Fontsource Inter 5.3.0 | Copyright (c) 2024 Ayuhito (packaging); the font itself is Inter, see section 1.3 | <https://github.com/fontsource/fontsource> | MIT (packaging); OFL-1.1 (Inter) | Self-hosted Inter font files for the site | `site/package.json`, `site/src/layouts/Base.astro` |
 | TypeScript 6.0.3 | Microsoft Corporation | <https://github.com/microsoft/TypeScript> | Apache-2.0 | Type checking (development only) | `site/package.json` |
 
@@ -229,6 +231,7 @@ These appear in the project's records only as options that were looked at or rul
 - DirectX Shader Compiler: the repository licence file is the LLVM Release License. The "Microsoft's own terms" statement in the notices relates to the release package, and its licence files were not read.
 - ps2tek: no licence file found. Consulted online and not copied.
 - Shipwright, sm64ex, Render96ex, ES-DE, audio2chart, Semantic Versioning: no licence file found by the usual names.
+- The colours of the Shiki code themes: the package licence file names Pine Wu and Anthony Fu. The github-light and github-dark colours come from the GitHub themes that Shiki bundles. Where those themes originate, and under which licence, was not read for this file.
 - Python, MinGit, BusyBox and llvm-mingw: the licences of the bundled tools inside each archive were not read one by one. The archives are downloaded, not distributed.
 - PS2BiosRebuild: the SPDX identifier is not confirmed (the licence text is permission-only wording).
 

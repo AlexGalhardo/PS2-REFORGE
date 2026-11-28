@@ -35,3 +35,5 @@ Laws about copying and circumvention differ by country. This notice is not legal
 ## Licence of the code
 
 The libraries are licensed `MIT OR Apache-2.0`; the desktop application, when it exists, is GPL-3.0. See the [repository](https://github.com/AlexGalhardo/PS2-REFORGE) for the licence files.
+
+The open source projects that this software was built with, or learned from, are credited in [CREDITS.md](https://github.com/AlexGalhardo/PS2-REFORGE/blob/main/CREDITS.md) in the repository.

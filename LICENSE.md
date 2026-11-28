@@ -26,3 +26,5 @@ No third-party GPL, LGPL or AGPL code is linked into or copied into the crates. 
 ## Third-party material
 
 Third-party components distributed with the project are listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). Nothing proprietary (disc images, BIOS, firmware, keys, game assets, recompiled game binaries) is ever distributed.
+
+Credits for the open source projects used or studied are in [`CREDITS.md`](CREDITS.md).

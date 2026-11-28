@@ -55,3 +55,5 @@ If you discover a security vulnerability, please follow the [security policy](SE
 ## License
 
 The crates are open-source software licensed under `MIT OR Apache-2.0`; the desktop launcher is distributed under GPL-3.0 because it links Slint. See [`LICENSE.md`](LICENSE.md) and [ADR-0001](docs/adrs/0001-project-license.md). Product names are trademarks of their owners.
+
+The projects this one was built with or learned from are credited in [`CREDITS.md`](CREDITS.md).

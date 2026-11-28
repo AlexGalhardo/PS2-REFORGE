@@ -2,6 +2,8 @@
 
 This file lists third-party material that is **distributed with** this project, and the notices its licences require.
 
+Credits for the open source projects that this project used, studied or built on, with who wrote each one and how it was used, are in [`CREDITS.md`](https://github.com/AlexGalhardo/PS2-REFORGE/blob/main/CREDITS.md). The credits add to this file. They do not replace any notice or licence text in it.
+
 ## Distributed third-party code
 
 No third-party source code, tables or assets are copied into the repository. The Rust crates below are dependencies resolved from crates.io and compiled into the project's binaries. The list is the normal (non-development) dependency graph of the workspace as of the last integration, produced with `cargo tree --workspace -e normal`; licences are enforced by `cargo deny` (`deny.toml`). The release check `tools/release/check_notices.py` fails when a crate of the release dependency graph is missing from this table or its licence expression differs from `cargo metadata`; the SBOM of a release lists every component.

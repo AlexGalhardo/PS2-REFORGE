@@ -19,7 +19,9 @@ use crate::types::ProcessLimits;
 
 /// Variables a child may see, compared case-insensitively.
 ///
-/// Everything else is removed. The user's `PS2_*` and proxy variables are never
+/// Everything else is removed; [`ProcessSpec::command`] walks this list and nothing else.
+/// `SYSTEMROOT`, `WINDIR`, `PATHEXT` and `COMSPEC` are forwarded from the host on Windows
+/// only (programs there need them to start); on other platforms they are never set. The user's `PS2_*` and proxy variables are never
 /// forwarded; `PS2_JOBS` and `PS2_SCALE` are set from typed fields only.
 pub const ALLOWED_ENV: [&str; 13] = [
 	"PATH",
@@ -72,22 +74,39 @@ impl ProcessSpec {
 			.stderr(Stdio::piped());
 		let path = std::env::join_paths(&self.path_dirs)
 			.map_err(|e| format!("toolchain directory not usable in PATH: {e}"))?;
-		cmd.env("PATH", path);
-		for key in ["HOME", "USERPROFILE", "TEMP", "TMP", "TMPDIR"] {
-			cmd.env(key, &self.scratch);
-		}
-		cmd.env("PS2APP_NO_UPDATE_CHECK", "1");
-		// The system root is required by Windows programs to start at all.
-		for key in ["SystemRoot", "windir", "PATHEXT", "ComSpec"] {
-			if let Some(v) = std::env::var_os(key) {
-				cmd.env(key, v);
+		// The environment is cleared above, so exactly the keys set in this loop reach the
+		// child, and the loop walks `ALLOWED_ENV` only.
+		for key in ALLOWED_ENV {
+			match key {
+				"PATH" => {
+					cmd.env(key, &path);
+				}
+				"HOME" | "USERPROFILE" | "TEMP" | "TMP" | "TMPDIR" => {
+					cmd.env(key, &self.scratch);
+				}
+				"PS2APP_NO_UPDATE_CHECK" => {
+					cmd.env(key, "1");
+				}
+				"PS2_JOBS" => {
+					if let Some(j) = self.jobs {
+						cmd.env(key, j.to_string());
+					}
+				}
+				"PS2_SCALE" => {
+					if let Some(s) = self.scale {
+						cmd.env(key, s.to_string());
+					}
+				}
+				// Windows programs need these to start at all; forwarded from the host.
+				"SYSTEMROOT" | "WINDIR" | "PATHEXT" | "COMSPEC" => {
+					if cfg!(windows)
+						&& let Some(v) = std::env::var_os(key)
+					{
+						cmd.env(key, v);
+					}
+				}
+				_ => {}
 			}
-		}
-		if let Some(j) = self.jobs {
-			cmd.env("PS2_JOBS", j.to_string());
-		}
-		if let Some(s) = self.scale {
-			cmd.env("PS2_SCALE", s.to_string());
 		}
 		#[cfg(windows)]
 		{
@@ -532,4 +551,61 @@ pub fn supervise(
 		exit_code: status.and_then(|st| st.code()),
 		duration: started.elapsed(),
 	})
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	fn spec() -> ProcessSpec {
+		ProcessSpec {
+			program: "program".into(),
+			args: Vec::new(),
+			cwd: ".".into(),
+			path_dirs: vec!["tools".into()],
+			scratch: "scratch".into(),
+			jobs: Some(2),
+			scale: Some(3),
+		}
+	}
+
+	#[test]
+	fn the_command_environment_is_a_subset_of_the_allow_list() {
+		let cmd = spec().command().unwrap();
+		let keys: Vec<String> = cmd
+			.get_envs()
+			.filter(|(_, v)| v.is_some())
+			.map(|(k, _)| k.to_string_lossy().to_ascii_uppercase())
+			.collect();
+		for k in &keys {
+			assert!(ALLOWED_ENV.contains(&k.as_str()), "{k} is not allowed");
+		}
+		for k in [
+			"PATH",
+			"HOME",
+			"TMPDIR",
+			"PS2_JOBS",
+			"PS2_SCALE",
+			"PS2APP_NO_UPDATE_CHECK",
+		] {
+			assert!(keys.iter().any(|x| x == k), "{k} missing");
+		}
+		let host_forwarded = keys.iter().any(|k| k == "SYSTEMROOT");
+		assert_eq!(
+			host_forwarded,
+			cfg!(windows) && std::env::var_os("SYSTEMROOT").is_some()
+		);
+	}
+
+	#[test]
+	fn unset_options_stay_out_of_the_environment() {
+		let mut s = spec();
+		s.jobs = None;
+		s.scale = None;
+		let cmd = s.command().unwrap();
+		assert!(
+			cmd.get_envs()
+				.all(|(k, _)| k != "PS2_JOBS" && k != "PS2_SCALE")
+		);
+	}
 }

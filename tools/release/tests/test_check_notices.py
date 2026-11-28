@@ -134,6 +134,13 @@ class Agreement(NoticeCase):
 		f = self.run_check(pk2, [("app 0.1.0", "slintx 1.0.0", None)], app_table)
 		self.assertTrue(any("outside the allowed list" in x for x in f))
 
+	def test_slint_crate_missing_from_the_table_fails_with_a_clear_message(self):
+		pk = [pkg("slint", "1.0.0", "GPL-3.0-only OR LicenseRef-Slint-Software-3.0")]
+		f = self.run_check(pk, [("app 0.1.0", "slint 1.0.0", None)])
+		self.assertEqual(len(f), 1)
+		self.assertIn("missing from THIRD_PARTY_NOTICES.md", f[0])
+		self.assertIn("Slint", f[0])
+
 	def test_deny_exceptions_are_honoured(self):
 		self.deny.write_text(DENY + '\n[[licenses.exceptions]]\ncrate = "beta"\nallow = ["GPL-2.0-only"]\n', encoding="utf-8")
 		table = TABLE.replace("| `beta`, `gamma` | 2.0.0, 3.0.0 | MIT |", "| `beta`, `gamma` | 2.0.0, 3.0.0 | GPL-2.0-only |")

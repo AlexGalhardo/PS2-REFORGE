@@ -6,7 +6,7 @@
 - A per-user installer built with Inno Setup follows once the tool is re-verified (done below, 2026-11-28). No offline installer for now; the toolchain stays downloaded at prepare time (ADR-0005).
 - Every artefact is shipped unsigned and labelled `unsigned`; nothing is claimed signed until a signature is verified.
 - Updates are out of scope of this ADR: owner questions Q-5 and Q-6 were superseded on 2026-11-28 by EPIC-023 (launcher auto-update), which records its own decisions in ADR-0012. This epic only provides the release workflow that EPIC-023 extends with a signing job.
-- Release workflows use only actions published by GitHub, pinned by full commit SHA, and a draft-only release that the owner publishes.
+- `release.yml` uses only actions published by GitHub; `release-check.yml` (a dry run) also uses `Swatinem/rust-cache`, as `ci.yml` does. All are pinned by full commit SHA, and the release is a draft that the owner publishes.
 
 ## Status
 

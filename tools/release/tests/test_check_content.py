@@ -27,6 +27,7 @@ GOOD = {
 	"LICENSE-APACHE": TEXT,
 	"LICENSE-GPL-3.0": TEXT,
 	"THIRD_PARTY_NOTICES.md": TEXT,
+	"THIRD_PARTY_LICENSES.txt": TEXT,
 	"SBOM.cdx.json": b"{}",
 	"MANIFEST.json": b"{}",
 }
@@ -301,7 +302,27 @@ class NeverExtracts(ContentCase):
 		with mock.patch.object(zipfile.ZipFile, "open", spy_open):
 			self.assertEqual(cc.check_target(path, ALLOW, "portable"), [])
 		self.assertTrue(reads)
-		self.assertTrue(all(n == cc.HEAD_BYTES for n in reads), reads)
+		self.assertTrue(all(n in (cc.HEAD_BYTES, cc.CHUNK) for n in reads), reads)
+
+	def test_lying_directory_size_is_caught_without_writing(self):
+		buf = io.BytesIO()
+		with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+			zf.writestr(zipfile.ZipInfo(ROOT + "/"), b"")
+			for name, data in GOOD.items():
+				zf.writestr(f"{ROOT}/{name}", data if name != "LICENSE-MIT" else b"a" * 3_000_000)
+			for info in zf.filelist:
+				if info.filename.endswith("LICENSE-MIT"):
+					info.file_size = 100
+					info.compress_size = max(info.compress_size, 1)
+		allow = copy.deepcopy(ALLOW)
+		allow["limits"]["max_file_bytes"] = 1_000_000
+		before = sorted(os.listdir(self.dir))
+		findings = self.run_zip(buf.getvalue(), allow)
+		self.assertFails(findings, "LICENSE-MIT", "declared size 100")
+		self.assertEqual(sorted(os.listdir(self.dir)), before + ["a.zip"])
+
+	def test_honest_zip_is_measured_equal(self):
+		self.assertEqual(self.run_zip(build_zip(GOOD)), [])
 
 	def test_directory_mode_is_read_only(self):
 		stage = self.dir / "stage" / ROOT

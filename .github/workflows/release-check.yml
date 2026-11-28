@@ -97,6 +97,9 @@ jobs:
       - name: SBOM
         shell: bash
         run: python -I tools/release/gen_sbom.py --out dist/SBOM.cdx.json
+      - name: Third-party licence texts
+        shell: bash
+        run: python -I tools/release/gen_licenses.py --out dist/THIRD_PARTY_LICENSES.txt
       - name: Package the portable archive
         shell: bash
         run: python -I tools/release/package_windows.py --version "$VERSION" --target-dir target/release --out dist/

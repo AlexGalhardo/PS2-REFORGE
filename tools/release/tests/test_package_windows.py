@@ -23,7 +23,7 @@ PE = b"MZ" + b"\x90\x00" * 64
 ROOT = f"ps2-reforge-{VERSION}"
 FULL = sorted(
 	["reforge.exe", "reforge-app.exe", "README-PORTABLE.txt", "LICENSE.md", "LICENSE-MIT", "LICENSE-APACHE",
-	 "LICENSE-GPL-3.0", "THIRD_PARTY_NOTICES.md", "SBOM.cdx.json", "MANIFEST.json"]
+	 "LICENSE-GPL-3.0", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_LICENSES.txt", "SBOM.cdx.json", "MANIFEST.json"]
 )
 
 
@@ -39,6 +39,8 @@ class PackageCase(unittest.TestCase):
 			capture_output=True, text=True, env=env, check=False,
 		)
 		assert res.returncode == 0, res.stderr
+		cls.licenses = base / "THIRD_PARTY_LICENSES.txt"
+		cls.licenses.write_text("licence texts", encoding="utf-8")
 
 	@classmethod
 	def tearDownClass(cls):
@@ -57,7 +59,7 @@ class PackageCase(unittest.TestCase):
 		self.tmp.cleanup()
 
 	def build(self, **kw):
-		args = dict(version=VERSION, target_dir=self.target, out=self.out, sbom=self.sbom, commit=COMMIT, epoch=EPOCH,
+		args = dict(version=VERSION, target_dir=self.target, out=self.out, sbom=self.sbom, licenses=self.licenses, commit=COMMIT, epoch=EPOCH,
 					rustc="rustc 0.0.0 (test)", rustflags="", repo=REPO_ROOT)
 		args.update(kw)
 		return pw.package(**args)
@@ -203,6 +205,12 @@ class Failures(PackageCase):
 		repo.mkdir()
 		with self.assertRaises(pw.PackageError):
 			self.build(repo=repo)
+
+
+	def test_missing_licenses(self):
+		with self.assertRaises(pw.PackageError) as cm:
+			self.build(licenses=self.dir / "nope.txt")
+		self.assertIn("gen_licenses.py", str(cm.exception))
 
 
 class Helpers(unittest.TestCase):

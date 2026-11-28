@@ -213,7 +213,8 @@ def check(meta, roots, notices_text, deny_path, require_sections=False):
 			findings.append(f"{name} {version}: cannot parse licence '{lic}': {err}")
 		entries = by_name.get(name)
 		if not entries:
-			findings.append(f"{name} {version}: missing from THIRD_PARTY_NOTICES.md")
+			hint = " (Slint, GPL-3.0-only option, ADR-0001: add a row with the licence of cargo metadata)" if SLINT_CRATE_RE.match(name) else ""
+			findings.append(f"{name} {version}: missing from THIRD_PARTY_NOTICES.md{hint}")
 			continue
 		match = [e for e in entries if e[0] is None or base_version(e[0]) == base_version(version)]
 		if not match:

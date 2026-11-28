@@ -1,7 +1,7 @@
 """Portable Windows archive (EPIC-017 D-2, D-7, D-18, TASK-316).
 
 package_windows.py --version X.Y.Z --target-dir target/release --out dist/
-                   [--sbom FILE] [--commit HASH] [--build]
+                   [--sbom FILE] [--licenses FILE] [--commit HASH] [--build]
 
 Stages ps2-reforge-X.Y.Z/ in a private temporary directory, checks the staged
 tree, writes a deterministic zip `ps2-reforge-X.Y.Z-windows-x64-portable.zip`
@@ -91,7 +91,8 @@ Source and licences
   Built from tag v{version}, commit {commit}.
   Source code: {REPO_URL}/tree/v{version}
   Licence texts: LICENSE.md, LICENSE-MIT, LICENSE-APACHE, LICENSE-GPL-3.0.
-  Third-party notices: THIRD_PARTY_NOTICES.md. Software bill of materials:
+  Third-party notices: THIRD_PARTY_NOTICES.md. Third-party licence texts:
+  THIRD_PARTY_LICENSES.txt. Software bill of materials:
   SBOM.cdx.json. Every file with its SHA-256: MANIFEST.json.
 """
 
@@ -108,7 +109,7 @@ def run(args, cwd=REPO):
 	return res.stdout.strip()
 
 
-def stage(root, version, target_dir, sbom, commit, repo, rustc, rustflags, epoch, statement):
+def stage(root, version, target_dir, sbom, licenses, commit, repo, rustc, rustflags, epoch, statement):
 	"""Create the ps2-reforge-X.Y.Z tree under root; return its path."""
 	top = pathlib.Path(root) / f"ps2-reforge-{version}"
 	top.mkdir()
@@ -128,6 +129,9 @@ def stage(root, version, target_dir, sbom, commit, repo, rustc, rustflags, epoch
 	if not pathlib.Path(sbom).is_file():
 		raise PackageError(f"SBOM {sbom} not found: run gen_sbom.py first")
 	shutil.copyfile(sbom, top / "SBOM.cdx.json")
+	if not pathlib.Path(licenses).is_file():
+		raise PackageError(f"{licenses} not found: run gen_licenses.py first")
+	shutil.copyfile(licenses, top / "THIRD_PARTY_LICENSES.txt")
 	(top / "README-PORTABLE.txt").write_text(portable_readme(version, commit, has_app, statement), encoding="utf-8", newline="\n")
 	files = []
 	for p in sorted(top.iterdir(), key=lambda q: q.name):
@@ -170,7 +174,7 @@ def run_check(target, allowlist=None):
 		raise PackageError("content check failed:\n" + res.stderr.strip())
 
 
-def package(version, target_dir, out, sbom, commit, epoch, rustc, rustflags, repo=REPO, allowlist=None):
+def package(version, target_dir, out, sbom, licenses, commit, epoch, rustc, rustflags, repo=REPO, allowlist=None):
 	if not VERSION_RE.match(version):
 		raise PackageError(f"version {version!r} is not X.Y.Z")
 	statement = pathlib.Path(HERE / "non_affiliation.txt").read_text(encoding="utf-8").strip()
@@ -178,7 +182,7 @@ def package(version, target_dir, out, sbom, commit, epoch, rustc, rustflags, rep
 	out.mkdir(parents=True, exist_ok=True)
 	zip_path = out / f"ps2-reforge-{version}-windows-x64-portable.zip"
 	with tempfile.TemporaryDirectory(prefix="reforge-stage-") as tmp:
-		top = stage(tmp, version, target_dir, sbom, commit, repo, rustc, rustflags, epoch, statement)
+		top = stage(tmp, version, target_dir, sbom, licenses, commit, repo, rustc, rustflags, epoch, statement)
 		run_check(tmp, allowlist)
 		tmp_zip = pathlib.Path(tmp) / "out.zip"
 		write_zip(top, tmp_zip, epoch)
@@ -195,6 +199,7 @@ def main(argv=None):
 	parser.add_argument("--target-dir", required=True, type=pathlib.Path)
 	parser.add_argument("--out", required=True, type=pathlib.Path)
 	parser.add_argument("--sbom", type=pathlib.Path)
+	parser.add_argument("--licenses", type=pathlib.Path)
 	parser.add_argument("--commit")
 	parser.add_argument("--build", action="store_true", help="run cargo build --release --locked first")
 	try:
@@ -218,7 +223,8 @@ def main(argv=None):
 		except (PackageError, OSError):
 			rustc = "unknown"
 		sbom = args.sbom or args.out / "SBOM.cdx.json"
-		zip_path = package(args.version, args.target_dir, args.out, sbom, commit, epoch, rustc, os.environ.get("RUSTFLAGS", ""))
+		licenses = args.licenses or args.out / "THIRD_PARTY_LICENSES.txt"
+		zip_path = package(args.version, args.target_dir, args.out, sbom, licenses, commit, epoch, rustc, os.environ.get("RUSTFLAGS", ""))
 	except (PackageError, OSError) as err:
 		print(f"package_windows: {err}", file=sys.stderr)
 		return 1

@@ -39,6 +39,8 @@ jobs:
       - name: Tag, version and changelog agreement, annotated tag on main
         shell: bash
         run: |
+          # checkout may leave a lightweight ref in place of an annotated tag
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
           python -I tools/release/check_version.py --tag "$TAG" --git-checks
           echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
           echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
@@ -65,6 +67,9 @@ jobs:
       - name: SBOM
         shell: bash
         run: python -I tools/release/gen_sbom.py --out dist/SBOM.cdx.json
+      - name: Third-party licence texts
+        shell: bash
+        run: python -I tools/release/gen_licenses.py --out dist/THIRD_PARTY_LICENSES.txt
       - name: Package the portable archive and check its content
         shell: bash
         run: |
@@ -123,6 +128,7 @@ jobs:
           path: dist
       - name: Re-run the version and content checks
         run: |
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
           python -I tools/release/check_version.py --tag "$TAG" --git-checks
           echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
       - name: Verify what the build job produced

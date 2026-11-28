@@ -2,12 +2,16 @@
 
 check_content.py <zip-or-directory> [--allowlist FILE] [--kind portable|tree]
 
-Allow-list first and fail closed. The archive is never extracted: only the
-entry list and the first 16 bytes of each entry are read. Exit 0 on pass,
+Allow-list first and fail closed. The archive is never extracted: the entry
+list, the first 16 bytes of each entry and a byte count are read. The sizes of
+the zip directory are not trusted: every file entry is decompressed in memory
+in chunks, never written to disk, and counted up to the per-file cap, so a zip
+that lies about its sizes is caught. Exit 0 on pass,
 1 on findings (one line each on stderr), 2 on a usage error.
 """
 
 import argparse
+import copy
 import os
 import pathlib
 import re
@@ -17,8 +21,10 @@ import sys
 import tomllib
 import unicodedata
 import zipfile
+import zlib
 
 HEAD_BYTES = 16
+CHUNK = 1 << 16
 RESERVED_DEVICES = {"con", "prn", "aux", "nul", "conin$", "conout$"} | {f"com{i}" for i in range(1, 10)} | {
 	f"lpt{i}" for i in range(1, 10)
 }
@@ -40,7 +46,7 @@ FILE_ATTRIBUTE_REPARSE_POINT = 0x400
 class Entry:
 	"""One archive member or staged file, with a lazy reader for its head."""
 
-	def __init__(self, name, size=0, csize=0, is_dir=False, is_link=False, encrypted=False, head=None):
+	def __init__(self, name, size=0, csize=0, is_dir=False, is_link=False, encrypted=False, head=None, measure=None):
 		self.name = name
 		self.size = size
 		self.csize = csize
@@ -48,6 +54,8 @@ class Entry:
 		self.is_link = is_link
 		self.encrypted = encrypted
 		self.head = head or (lambda: b"")
+		# measure(limit) -> bytes really produced, counting stops past limit
+		self.measure = measure
 
 
 def load_allowlist(path):
@@ -63,6 +71,20 @@ def zip_entries(path):
 			with zf.open(info) as fh:
 				return fh.read(HEAD_BYTES)
 
+		def measure(limit, info=info):
+			# a copy with an unbounded declared size makes zipfile read to the
+			# real end of the compressed stream instead of to the stated size
+			probe = copy.copy(info)
+			probe.file_size = 1 << 62
+			count = 0
+			with zf.open(probe) as fh:
+				while count <= limit:
+					chunk = fh.read(CHUNK)
+					if not chunk:
+						break
+					count += len(chunk)
+			return count
+
 		mode = (info.external_attr >> 16) & 0xFFFF
 		entries.append(Entry(
 			info.orig_filename,
@@ -72,6 +94,7 @@ def zip_entries(path):
 			is_link=stat.S_ISLNK(mode),
 			encrypted=bool(info.flag_bits & 0x1),
 			head=head,
+			measure=None if info.is_dir() else measure,
 		))
 	return zf, entries
 
@@ -158,9 +181,24 @@ def check_entries(entries, allow):
 	portable = allow["portable"]
 	deny = allow["deny"]
 	findings = []
+	measured = {}
+	total_cap = limits["max_total_bytes"]
+	running = 0
+	for e in entries:
+		if e.measure is None or e.is_link or e.encrypted:
+			continue
+		try:
+			actual = e.measure(min(limits["max_file_bytes"], total_cap - running))
+		except (OSError, zipfile.BadZipFile, RuntimeError, NotImplementedError, EOFError, zlib.error) as err:
+			findings.append(f"{e.name!r}: cannot decompress the entry: {err}")
+			continue
+		measured[id(e)] = actual
+		running += actual
+		if actual != e.size:
+			findings.append(f"{e.name!r}: declared size {e.size} but decompresses to {actual} bytes or more")
 	if len(entries) > limits["max_entries"]:
 		findings.append(f"<archive>: {len(entries)} entries exceed the cap of {limits['max_entries']}")
-	total = sum(e.size for e in entries)
+	total = sum(max(e.size, measured.get(id(e), 0)) for e in entries)
 	if total > limits["max_total_bytes"]:
 		findings.append(f"<archive>: {total} uncompressed bytes exceed the cap of {limits['max_total_bytes']}")
 
@@ -182,10 +220,11 @@ def check_entries(entries, allow):
 			findings.append(f"{name!r}: symbolic link or reparse point")
 		if e.encrypted:
 			findings.append(f"{name!r}: encrypted entry")
-		if e.size > limits["max_file_bytes"]:
-			findings.append(f"{name!r}: {e.size} bytes exceed the per-file cap")
-		if e.size >= limits["ratio_min_bytes"]:
-			if e.csize == 0 or e.size / e.csize > limits["max_ratio"]:
+		size = max(e.size, measured.get(id(e), 0))
+		if size > limits["max_file_bytes"]:
+			findings.append(f"{name!r}: {size} bytes exceed the per-file cap")
+		if size >= limits["ratio_min_bytes"]:
+			if e.csize == 0 or size / e.csize > limits["max_ratio"]:
 				findings.append(f"{name!r}: compression ratio above {limits['max_ratio']}")
 		reason = deny_reason(name, deny)
 		if reason:

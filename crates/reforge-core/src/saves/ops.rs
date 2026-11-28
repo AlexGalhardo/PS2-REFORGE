@@ -777,6 +777,17 @@ fn delete_file(
 	})
 }
 
+/// The newest backup that `list` would show as not damaged, for the hint of a refused run.
+pub(crate) fn newest_valid_backup(svc: &Services, game: &GameId) -> Option<BackupId> {
+	let scan = scan_saves(&svc.layout.saves_dir(game)).ok()?;
+	let mut backups = scan.backups;
+	backups.sort_by(|a, b| b.0.cmp(&a.0));
+	backups.into_iter().find_map(|(id, dir)| {
+		let manifest = BackupManifest::read(&dir, &id, game.as_str()).ok()?;
+		compare_dir(&dir, &manifest).ok().map(|_| id)
+	})
+}
+
 /// What a prune step did.
 #[derive(Debug, Default)]
 pub(crate) struct PruneReport {

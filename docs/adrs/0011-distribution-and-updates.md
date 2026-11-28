@@ -22,7 +22,7 @@ The project is bring-your-own-disc. Its most damaging possible mistake is shippi
 
 | Id | Topic | Decision |
 | --- | --- | --- |
-| Q-1 | Installer builder | Inno Setup, per user (`PrivilegesRequired=lowest`), after the re-verification of this record. The download is pinned to an exact version and verified by SHA-256 before use. The portable archive ships alone until then |
+| Q-1 | Installer builder | Inno Setup 7.1.1, per user (`PrivilegesRequired=lowest`). Fully resolved 2026-11-28: licence re-verified and recorded below, vendor purchase request noted neutrally. The download is pinned to an exact version and verified by SHA-256 before use. `TASK-324` is startable |
 | Q-2 | Offline installer | Not for now. The engine snapshot and the nine toolchain archives are downloaded and SHA-256 verified on the user's machine and are not distributed (ADR-0005). Reopening needs the redistribution review of EPIC-016 `TASK-305` rows set to `allowed` after counsel review, and a new owner decision |
 | Q-3 | Signing | Ship unsigned and labelled `unsigned`. Apply to the SignPath Foundation before the public phase. Apple Developer ID only if a macOS package is wanted. No credential is placed in a file, a log or a prompt |
 | Q-4 | Provenance | `actions/attest-build-provenance`, pinned by full SHA, in a job with only `id-token: write` and `attestations: write`. The attestation is never called a signature |

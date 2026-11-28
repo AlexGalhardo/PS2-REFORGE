@@ -40,7 +40,7 @@ class Licenses(unittest.TestCase):
 		b = self.crate("beta", {"LICENSE-MIT": b"Copyright A\nMIT text\n"})
 		c = self.crate("gamma", {"COPYING": b"other text\n"})
 		d = self.crate("delta", {}, lic="MIT OR Apache-2.0")
-		groups, missing = gl.collect(self.meta(a, b, c, d), ("reforge-cli",))
+		groups, missing = gl.collect(self.meta(a, b, c, d), ("reforge-cli",), {("delta", "1.0.0")})
 		self.assertEqual(len(groups), 2)
 		self.assertEqual(missing, [("delta", "1.0.0", "MIT OR Apache-2.0")])
 		text = gl.render(groups, missing)
@@ -48,6 +48,15 @@ class Licenses(unittest.TestCase):
 		self.assertIn("delta 1.0.0: MIT OR Apache-2.0", text)
 		self.assertNotIn("\r", text)
 		self.assertNotIn("no\n", text.replace("no licence", ""))
+
+	def test_crate_without_a_file_and_not_a_listed_gap_fails(self):
+		d = self.crate("delta", {})
+		with self.assertRaises(RuntimeError) as cm:
+			gl.collect(self.meta(d), ("reforge-cli",))
+		self.assertIn("licence_gaps.toml", str(cm.exception))
+
+	def test_listed_gaps_match_the_repository_file(self):
+		self.assertIn(("chd", "0.4.0"), gl.load_gaps())
 
 	def test_output_is_deterministic(self):
 		a = self.crate("alpha", {"LICENSE": b"x\n"})

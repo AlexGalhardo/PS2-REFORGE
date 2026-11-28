@@ -8,8 +8,9 @@ travel with the binaries. This collects the licence, copyright and notice
 files that every third-party crate of the release graph ships in its own
 package directory (the local cargo registry; no network), groups crates whose
 files are byte-identical and writes one plain text file. Crates that publish
-no such file are listed with their licence expression and the output says so:
-that is a known limit, never a silent omission. Standard library only.
+no such file fail the run unless licence_gaps.toml names that exact crate and
+version (an owner-accepted gap); accepted gaps are listed in the output with
+their licence expression and a warning. Standard library only.
 Exit 0 on success, 1 on a failed step, 2 on a usage error.
 """
 
@@ -21,9 +22,11 @@ import pathlib
 import re
 import subprocess
 import sys
+import tomllib
 
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parent.parent
+GAPS_FILE = HERE / "licence_gaps.toml"
 DEFAULT_ROOTS = ("reforge-cli", "reforge-app")
 NAME_RE = re.compile(r"^(LICEN[CS]E|COPYING|COPYRIGHT|NOTICE|UNLICEN[CS]E)([-_.].*)?$", re.I)
 MAX_FILE_BYTES = 262144
@@ -59,7 +62,12 @@ def licence_files(pkg_dir):
 	return found
 
 
-def collect(meta, roots):
+def load_gaps(path=GAPS_FILE):
+	data = tomllib.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+	return {(g["name"], g["version"]) for g in data.get("gap", [])}
+
+
+def collect(meta, roots, gaps=frozenset()):
 	"""(groups, missing): groups map the hash of a file text to its text and its crates."""
 	pkgs, _, _ = load_sbom_module().release_packages(meta, set(roots))
 	groups = {}
@@ -70,6 +78,8 @@ def collect(meta, roots):
 		pkg_dir = pathlib.Path(pkg["manifest_path"]).parent
 		files = licence_files(pkg_dir)
 		if not files:
+			if (pkg["name"], pkg["version"]) not in gaps:
+				raise RuntimeError(f"{pkg['name']} {pkg['version']}: no licence file in its package and not in licence_gaps.toml")
 			missing.append((pkg["name"], pkg["version"], pkg.get("license") or "no licence expression"))
 			continue
 		for fname, text in files:
@@ -111,14 +121,14 @@ def main(argv=None):
 	except SystemExit as err:
 		return 2 if err.code else 0
 	try:
-		groups, missing = collect(load_metadata(args.metadata), args.roots or DEFAULT_ROOTS)
+		groups, missing = collect(load_metadata(args.metadata), args.roots or DEFAULT_ROOTS, load_gaps())
 		if not groups:
 			raise RuntimeError("no licence file found for any third-party crate: is the cargo registry present?")
 		text = render(groups, missing)
 		args.out.parent.mkdir(parents=True, exist_ok=True)
 		with open(args.out, "w", encoding="utf-8", newline="\n") as fh:
 			fh.write(text)
-	except (OSError, RuntimeError, KeyError, ValueError, json.JSONDecodeError) as err:
+	except (OSError, RuntimeError, KeyError, ValueError, json.JSONDecodeError, tomllib.TOMLDecodeError) as err:
 		print(f"gen_licenses: {err}", file=sys.stderr)
 		return 1
 	for n, v, _ in missing:

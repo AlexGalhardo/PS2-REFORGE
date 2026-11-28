@@ -1,0 +1,29 @@
+# Crates whose published package carries no licence file (EPIC-017 D-20).
+# gen_licenses.py fails for any crate without a licence file that is not named
+# here with its exact version. Each entry is an owner-accepted gap: the licence
+# expression is in THIRD_PARTY_NOTICES.md and the SBOM, the copyright line is
+# not available offline. Observed 2026-11-28.
+
+[[gap]]
+name = "chd"
+version = "0.4.0"
+
+[[gap]]
+name = "crc-catalog"
+version = "2.5.0"
+
+[[gap]]
+name = "r-efi"
+version = "6.0.0"
+
+[[gap]]
+name = "zrip-core"
+version = "0.14.5"
+
+[[gap]]
+name = "zrip-decode"
+version = "0.8.23"
+
+[[gap]]
+name = "zrip-encode"
+version = "0.10.7"

@@ -120,6 +120,7 @@ pub struct RunRequest {
     pub disc: PrivateDisc,
     pub memory_card: PathBuf,       // under games/<GameId>/saves/
     pub options: RunOptions,        // backend, scale, fullscreen, widescreen, patches
+    pub settings_snapshot: Option<PathBuf>, // games/<GameId>/runtime-settings.json, typed (section 10.1)
 }
 
 pub struct BuildOutcome {
@@ -266,7 +267,7 @@ All children are started through one function from a `ProcessSpec`:
 | --- | --- |
 | Program and arguments | Built by the adapter; never through a shell string; paths passed as separate arguments |
 | Working directory | The engine root for build (script requirement), the build directory for run |
-| Environment | Cleared, then a short allow-list: system root and temp variables as the OS requires, `PATH` built from the toolchain directories only, `HOME` and temp directories pointing to a per-job scratch directory under `cache/`, `PS2APP_NO_UPDATE_CHECK=1`, `PS2_JOBS` from `engine.jobs`, `PS2_SCALE` from `run.scale`. The user's own `PS2_*` variables and proxy variables are not forwarded |
+| Environment | Cleared, then a short allow-list: system root and temp variables as the OS requires, `PATH` built from the toolchain directories only, `HOME` and temp directories pointing to a per-job scratch directory under `cache/`, `PS2APP_NO_UPDATE_CHECK=1`, `PS2_JOBS` from `engine.jobs`, `PS2_SCALE` from `run.scale`, `REFORGE_SETTINGS_SNAPSHOT` from `RunRequest::settings_snapshot` (a run only). The user's own `PS2_*` variables and proxy variables are not forwarded |
 | Standard input | Null |
 | Standard output and error | Two reader threads; lines capped at 64 KiB (excess truncated with a marker); log file capped (default 64 MiB, then truncated with a marker) |
 | Windows | Creation flags for no console window and a new process group |
@@ -378,6 +379,12 @@ with `PS2_SCALE` from `run.scale`. The optional `<elf>` argument is present only
 Behaviour: emit `RunStarted` with the process id; stream output into `logs/run-<JobId>.log` (capped); wait for exit; `RunExited { exit_code, duration_ms }`. Exit zero is success; non-zero is RF-ENGINE-021 (exit 22); termination requested by the caller is cancellation (exit 40). One run per memory card at a time (the engine allows only one user of a card file); core enforces it with the per-game lock. The runner may write beside the card (backup and quarantine copies); [SDD-040](040-core.md) accounts for them.
 
 The runner may compile newly seen code at run time with the toolchain, so the toolchain directories stay on the run `PATH`; this is the run-time path the spike did not exercise ([spike-s1.md](../research/spike-s1.md)).
+
+### 10.1 Run output
+
+For `run`, standard output and standard error stream to `logs/run-<JobId>.log` and carry guest and engine text, which is untrusted. The only structured lines are the in-game menu events of [EPIC-021](../plans/021-in-game-menu.md): standard output only, reserved prefix `@@reforge-overlay` at column 0 followed by one space and one JSON object, and the per-run token of the settings snapshot. They are routed before the log budget; an accepted line is written nowhere, and a rejected line is written to the log only in a redacted form (at most 256 bytes, the token and any run of 32 or more hexadecimal characters replaced by `<redacted>`, the first 20 per run). Prefixed lines never reach the `job.log` events. Prefixed lines are capped at 1,000 per second and 1 MiB per run (a line over 4,096 bytes is counted and not parsed); beyond a cap they are drained and counted, never parsed, and the run is never ended by them. Standard error is never parsed. The stage parser of section 9.3 is unchanged and applies to builds only.
+
+The snapshot `games/<GameId>/runtime-settings.json` (schema 1: the game id, a 128-bit token and the effective values with their source, no path and no game content) is written by the core before each run, created exclusively with owner-only permissions where the platform supports them, and removed when the run ends. Its absolute path reaches the runner only through the environment variable `REFORGE_SETTINGS_SNAPSHOT`, set from the typed request field; the runner ignores it unless it supports the in-game menu. The variable name is open question O-2 of EPIC-021 until the engine fork confirms it.
 
 ## 11. What is never used
 

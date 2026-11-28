@@ -17,3 +17,10 @@ toml = { version = "=1.2.3", default-features = false, features = ["std", "parse
 
 [dev-dependencies]
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
+tempfile = "=3.27.0"
+
+[[bin]]
+name = "reforge-fake-engine"
+path = "tests/support/fake_engine.rs"
+test = false
+doc = false

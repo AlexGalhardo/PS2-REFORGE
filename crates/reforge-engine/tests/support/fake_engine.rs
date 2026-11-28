@@ -1,0 +1,68 @@
+//! Fake engine used by the tests of `reforge-engine`; never distributed.
+//!
+//! The first argument selects a mode. It prints what the real port script prints
+//! (stage lines, rounds, the play line) and creates the files the script would.
+
+use std::io::Write as _;
+use std::process::ExitCode;
+
+fn stages(upto: u32) {
+	const TITLES: [&str; 6] = [
+		"disc",
+		"executable",
+		"machine code to C++",
+		"exploring",
+		"vector unit programs",
+		"builds",
+	];
+	for (i, title) in TITLES.iter().enumerate() {
+		let n = u32::try_from(i + 1).unwrap_or(0);
+		if n > upto {
+			break;
+		}
+		println!("== [{n}/6] {title}");
+	}
+}
+
+fn main() -> ExitCode {
+	let mut args = std::env::args().skip(1);
+	let mode = args.next().unwrap_or_default();
+	match mode.as_str() {
+		"success" => {
+			stages(6);
+			println!("[port] testing round 1 of at most 8");
+			println!("round 1: no new code, 0 new entry points, 0 new window images");
+			println!("boots SCUS_974.81");
+			println!("[port] ps2run exited with code 0");
+			println!("play: native/ps2run --disc disc.iso");
+			ExitCode::SUCCESS
+		}
+		"dump-env" => {
+			for (k, v) in std::env::vars_os() {
+				let k = k.to_string_lossy();
+				if k.starts_with('=') {
+					continue;
+				}
+				println!("ENV {k}={}", v.to_string_lossy());
+			}
+			ExitCode::SUCCESS
+		}
+		"huge-lines" => {
+			let big = "x".repeat(200 * 1024);
+			println!("{big}");
+			eprintln!("{big}");
+			println!("after the big line");
+			ExitCode::SUCCESS
+		}
+		"exit-code" => {
+			let code: u8 = args.next().and_then(|a| a.parse().ok()).unwrap_or(1);
+			println!("exiting");
+			let _ = std::io::stdout().flush();
+			ExitCode::from(code)
+		}
+		_ => {
+			eprintln!("unknown mode {mode:?}");
+			ExitCode::from(2)
+		}
+	}
+}

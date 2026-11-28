@@ -6,6 +6,7 @@ mod events;
 mod hash;
 mod output;
 mod pin;
+mod process;
 mod stage;
 mod types;
 
@@ -14,6 +15,9 @@ pub use error::EngineError;
 pub use events::{EngineEvent, EngineEventSink, LogStream, StageName, StageStatus};
 pub use output::{LineAssembler, MAX_LINE_BYTES, OutputItem, TRUNCATION_MARKER, classify};
 pub use pin::{EnginePin, PinSet, PinnedArchive};
+pub use process::{
+	ALLOWED_ENV, ProcessOutcome, ProcessSpec, SuperviseError, Supervision, supervise,
+};
 pub use stage::StageLine;
 pub use types::{
 	Backend, BuildId, BuildIdError, BuildOptions, BuildOutcome, BuildRequest, EngineDirs,

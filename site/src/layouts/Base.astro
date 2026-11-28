@@ -39,6 +39,7 @@ const canonicalUrl = new URL(withBase(withTrailingSlash(canonical ?? "/")), site
 		{noindex ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={canonicalUrl} />}
 		<meta property="og:site_name" content={site.name} />
 		<meta property="og:type" content="website" />
+		{!noindex && <meta property="og:url" content={canonicalUrl} />}
 		<meta property="og:title" content={title} />
 		<meta property="og:description" content={description} />
 		<meta name="twitter:card" content="summary" />

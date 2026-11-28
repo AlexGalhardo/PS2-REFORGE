@@ -1,8 +1,9 @@
 // Checks the built site: base path on every internal reference, no third-party host, no tracking words.
 import { BASE, DIST, pages, references } from "./html";
+import config from "../site.config.json";
 import { existsSync } from "node:fs";
 
-const ALLOWED_HOSTS = new Set(["github.com", "alexgalhardo.github.io", "rustup.rs"]);
+const ALLOWED_HOSTS = new Set(["github.com", new URL(config.origin).hostname, "rustup.rs"]);
 const failures: string[] = [];
 
 if (!existsSync(DIST)) {

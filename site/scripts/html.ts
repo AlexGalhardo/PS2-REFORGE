@@ -8,7 +8,7 @@ export const BASE = config.base;
 export const DIST = fileURLToPath(new URL("../dist", import.meta.url));
 
 export function walk(dir: string): string[] {
-	return readdirSync(dir).flatMap((name) => {
+	return readdirSync(dir).flatMap((name: string) => {
 		const path = join(dir, name);
 		return statSync(path).isDirectory() ? walk(path) : [path];
 	});

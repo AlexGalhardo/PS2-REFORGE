@@ -3,7 +3,7 @@
 	"compilerOptions": {
 		"jsx": "react-jsx",
 		"strict": true,
-		"baseUrl": ".",
+		"types": ["node"],
 		"paths": { "@/*": ["./src/*"] }
 	},
 	"include": [".astro/types.d.ts", "src/**/*", "scripts/**/*.ts"],

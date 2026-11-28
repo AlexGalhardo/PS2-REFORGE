@@ -2,6 +2,7 @@
 import Base from "@/layouts/Base.astro";
 import Footer from "@/components/Footer.astro";
 import Ladder from "@/components/landing/Ladder.astro";
+import Launcher from "@/components/landing/Launcher.astro";
 import Traces from "@/components/landing/Traces.astro";
 import Workbench from "@/components/landing/Workbench.astro";
 import { site, withBase } from "@/lib/site";
@@ -139,20 +140,22 @@ const promises = [
 			</p>
 		</section>
 
+		<section class="lp-section site-container" aria-labelledby="lp-launcher">
+			<div class="lp-head">
+				<h2 id="lp-launcher" class="lp-h2">A launcher for your library</h2>
+				<p>
+					Your games, their progress and every build in one window, usable with a keyboard or a gamepad. The launcher works and ships in v0.5.0,
+					which is still in progress. Games are not playable yet.
+				</p>
+			</div>
+			<Launcher />
+			<p class="lp-shots-note">Captures of the launcher with made-up data: the games, serials and results shown are not real.</p>
+		</section>
+
 		<section class="lp-section lp-split lp-split-wide site-container" aria-labelledby="lp-next">
 			<div class="lp-split-lead">
-				<h2 id="lp-next" class="lp-h2">Next: a launcher and a menu inside the game</h2>
-				<dl class="lp-next-list">
-					<div>
-						<dt>Desktop launcher</dt>
-						<dd>Your library and per-game settings in one window, usable with a keyboard or a gamepad.</dd>
-					</div>
-					<div>
-						<dt>F1 menu</dt>
-						<dd>Press F1 while a game runs to change the frame cap, resolution scale, audio and controls.</dd>
-					</div>
-				</dl>
-				<p>Both are in progress. Neither ships yet.</p>
+				<h2 id="lp-next" class="lp-h2">Next: a menu inside the game</h2>
+				<p>Press F1 while a game runs to change the frame cap, resolution scale, audio and controls. It is in progress and does not ship yet.</p>
 				<p class="lp-more">
 					<a href={withBase("/docs/in-game-menu/")}>About the in-game menu</a>
 				</p>

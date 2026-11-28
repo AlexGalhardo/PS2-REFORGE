@@ -570,6 +570,54 @@
 	}
 }
 
+/* ---------- Launcher captures ---------- */
+.lp-shots {
+	display: grid;
+	gap: 2.5rem 2rem;
+	margin-top: 3rem;
+}
+.lp-shot {
+	margin: 0;
+}
+.lp-shot-frame {
+	overflow: hidden;
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius-lg);
+	background: var(--surface-sunken);
+}
+.lp-shot-img {
+	display: block;
+	width: 100%;
+	height: auto;
+}
+/* One variant per theme; the hidden one is never fetched. */
+.lp-shot-dark {
+	display: none;
+}
+:root.dark .lp-shot-dark {
+	display: block;
+}
+:root.dark .lp-shot-light {
+	display: none;
+}
+.lp-shot figcaption,
+.lp-shots-note {
+	margin-top: 0.875rem;
+	color: var(--text-muted);
+	font-size: var(--text-sm);
+}
+.lp-shots-note {
+	margin-top: 2rem;
+}
+@media (min-width: 48rem) {
+	.lp-shots {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+	.lp-shot-hero {
+		grid-column: 1 / -1;
+	}
+}
+
 /* ---------- F1 menu sketch (placeholder until a real capture exists) ---------- */
 .lp-sketch {
 	margin: 0;

@@ -1,0 +1,7 @@
+# Catálogo da extensão do jogo de ritmo, português do Brasil. As chaves são as mesmas do en.toml.
+schema_version = 1
+
+"gh3.name" = "Extensão do jogo de ritmo para SLUS-21672"
+"gh3.notice.title" = "Aviso de direitos"
+"gh3.notice.rights" = "Antes de importar músicas: você precisa ter o direito de usar cada música, chart e arquivo de áudio que adicionar. Esta extensão não inclui músicas, charts nem áudio e não fornece nenhum. É uma ferramenta da comunidade para pacotes de músicas que você já possui ou tem licença para usar. Não é afiliada nem endossada pelos proprietários do jogo nem de qualquer música."
+"gh3.notice.accept_hint" = "Leia o aviso e aceite uma vez para este jogo. Uma nova versão do aviso pergunta de novo."

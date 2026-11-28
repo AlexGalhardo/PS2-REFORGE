@@ -1,0 +1,7 @@
+# Catalogue of the rhythm-title extension, English. Keys are stable; the pt-BR file has the same keys.
+schema_version = 1
+
+"gh3.name" = "Rhythm-title extension for SLUS-21672"
+"gh3.notice.title" = "Rights notice"
+"gh3.notice.rights" = "Before you import songs: you must have the right to use every song, chart and audio file you add. This extension ships no songs, charts or audio and provides none. It is a community tool for song packs that you already own or are licensed to use. It is not affiliated with or endorsed by the owners of the game or of any song."
+"gh3.notice.accept_hint" = "Read the notice, then accept it once for this game. A new version of the notice asks again."

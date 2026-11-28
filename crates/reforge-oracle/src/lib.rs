@@ -14,7 +14,7 @@
 //!   opcode exists in the codec).
 //! - [`checkpoint`]: [`MemoryRange`], [`Checkpoint`], [`CheckpointFile`].
 //! - [`source`] and [`snapshot`]: [`StateSource`], [`PineSource`],
-//!   [`SnapshotFileSource`] and the `RFSNAP1` file format.
+//!   [`SnapshotFileSource`] and the `RFSNAP2` file format.
 //! - [`diff`]: [`diff_ranges`], a bounded diff.
 //! - [`harness`] and [`report`]: [`Harness`], [`Stepper`], [`HarnessReport`]
 //!   and its metadata-only JSON.

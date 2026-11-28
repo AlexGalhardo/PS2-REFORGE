@@ -9,7 +9,7 @@ use std::io::{Read, Seek, SeekFrom};
 
 use chd::Chd;
 use chd::header::{Header, Version};
-use chd::map::MapEntry;
+use chd::map::{CompressionTypeV5, MapEntry};
 use chd::metadata::KnownMetadata;
 
 use crate::error::DiscError;
@@ -319,7 +319,37 @@ impl ChdSource {
 		})
 	}
 
-	fn decode_hunk(&mut self, hunk: u32) -> Result<Vec<u8>, DiscError> {
+	/// Follows SELF entries to the hunk that actually holds the data.
+	///
+	/// `chd` 0.4.0 resolves a SELF entry by recursing with no depth limit, so a map whose entry
+	/// points at itself or at a cycle overflows the stack (BUG-001). Writers only reference
+	/// earlier hunks, so every step must strictly decrease; that also bounds the loop. The
+	/// SELF0/SELF1 pseudo types are expanded to SELF while the map is read and never surface here.
+	fn resolve_self(&self, hunk: u32) -> Result<u32, DiscError> {
+		const BAD: DiscError = DiscError::ChdDecode("a hunk refers to itself or to a later hunk");
+		let mut current = hunk;
+		loop {
+			let Some(MapEntry::V5Compressed(e)) = self.chd.map().get_entry(current as usize) else {
+				return Ok(current);
+			};
+			match e.hunk_type() {
+				Ok(CompressionTypeV5::CompressionSelf) => {
+					let target = u32::try_from(e.block_offset()).map_err(|_| BAD)?;
+					if target >= current {
+						return Err(BAD);
+					}
+					current = target;
+				}
+				Ok(CompressionTypeV5::CompressionSelf0 | CompressionTypeV5::CompressionSelf1) => {
+					return Err(BAD);
+				}
+				_ => return Ok(current),
+			}
+		}
+	}
+
+	fn decode_hunk(&mut self, requested: u32) -> Result<Vec<u8>, DiscError> {
+		let hunk = self.resolve_self(requested)?;
 		let stored_end = match self.chd.map().get_entry(hunk as usize) {
 			Some(MapEntry::V5Compressed(e)) => {
 				e.block_offset().checked_add(u64::from(e.block_size()))
@@ -510,6 +540,54 @@ mod tests {
 		let image = open(&w, &dir).unwrap();
 		let e = image.read_file("SLUS_216.72", 1 << 20).unwrap_err();
 		assert_eq!(e.code(), Some("RF-DISC-005"));
+	}
+
+	fn self_ref_image(refs: &[(usize, usize)]) -> (Vec<u8>, ChdWriter) {
+		let iso = IsoBuilder::new().build();
+		let mut w = ChdWriter::new(iso.clone());
+		for &(h, t) in refs {
+			w = w.self_reference(h, t);
+		}
+		(iso, w)
+	}
+
+	// BUG-001: chd 0.4.0 follows SELF entries recursively without a limit, so before the
+	// wrapper checked them the first tests below overflowed the stack and aborted the binary.
+	#[test]
+	fn chd_self_reference_to_itself_is_rf_disc_005() {
+		let dir = tempfile::tempdir().unwrap();
+		let (_, w) = self_ref_image(&[(8, 8)]);
+		assert_eq!(open(&w, &dir).err().unwrap().code(), Some("RF-DISC-005"));
+	}
+
+	#[test]
+	fn chd_self_reference_cycle_is_rf_disc_005() {
+		let dir = tempfile::tempdir().unwrap();
+		let (_, w) = self_ref_image(&[(8, 9), (9, 8)]);
+		assert_eq!(open(&w, &dir).err().unwrap().code(), Some("RF-DISC-005"));
+	}
+
+	#[test]
+	fn chd_self_reference_to_a_later_hunk_is_rf_disc_005_on_export() {
+		let dir = tempfile::tempdir().unwrap();
+		let (_, w) = self_ref_image(&[(2, 3)]);
+		let image = open(&w, &dir).unwrap();
+		let e = image
+			.export_iso(&mut Vec::new(), &mut |_, _| {}, &AtomicBool::new(false))
+			.unwrap_err();
+		assert_eq!(e.code(), Some("RF-DISC-005"));
+	}
+
+	#[test]
+	fn chd_backward_self_reference_chain_still_reads() {
+		let dir = tempfile::tempdir().unwrap();
+		let (iso, w) = self_ref_image(&[(1, 0), (2, 1), (3, 2)]);
+		let image = open(&w, &dir).unwrap();
+		let mut out = Vec::new();
+		image
+			.export_iso(&mut out, &mut |_, _| {}, &AtomicBool::new(false))
+			.unwrap();
+		assert_eq!(out, iso);
 	}
 
 	#[test]

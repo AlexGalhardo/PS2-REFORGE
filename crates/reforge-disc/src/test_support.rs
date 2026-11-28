@@ -533,12 +533,54 @@ pub enum CdTrack {
 /// Wraps an ISO image in a minimal CHD version 5 with uncompressed hunks and no parent.
 ///
 /// Uncompressed hunks carry no checksum, so the file needs none beyond the header fields.
+/// [`ChdWriter::self_reference`] switches to a compressed map (the only map that can express
+/// SELF entries) in which every other hunk is stored uncompressed.
 #[derive(Debug, Clone)]
 pub struct ChdWriter {
 	iso: Vec<u8>,
 	units_per_hunk: usize,
 	cd: Option<CdTrack>,
 	corruptions: Vec<ChdCorruption>,
+	self_refs: Vec<(usize, usize)>,
+}
+
+/// CRC-16/IBM-3740, the checksum CHD keeps for every hunk and for the decoded map.
+fn crc16(data: &[u8]) -> u16 {
+	let mut crc = 0xffffu16;
+	for &b in data {
+		crc ^= u16::from(b) << 8;
+		for _ in 0..8 {
+			crc = if crc & 0x8000 != 0 {
+				(crc << 1) ^ 0x1021
+			} else {
+				crc << 1
+			};
+		}
+	}
+	crc
+}
+
+/// MSB-first bit packer for the compressed map.
+#[derive(Default)]
+struct Bits {
+	bytes: Vec<u8>,
+	used: usize,
+}
+
+impl Bits {
+	fn put(&mut self, value: u64, width: usize) {
+		for i in (0..width).rev() {
+			if self.used.is_multiple_of(8) {
+				self.bytes.push(0);
+			}
+			if (value >> i) & 1 == 1
+				&& let Some(last) = self.bytes.last_mut()
+			{
+				*last |= 0x80 >> (self.used % 8);
+			}
+			self.used += 1;
+		}
+	}
 }
 
 const CHD_HEADER_BYTES: usize = 124;
@@ -553,7 +595,16 @@ impl ChdWriter {
 			units_per_hunk: 2,
 			cd: None,
 			corruptions: Vec::new(),
+			self_refs: Vec::new(),
 		}
+	}
+
+	/// Makes hunk `hunk` a SELF reference to hunk `target` in a compressed map. May be called
+	/// repeatedly; the stored data of a referencing hunk is dropped from the file.
+	#[must_use]
+	pub fn self_reference(mut self, hunk: usize, target: usize) -> Self {
+		self.self_refs.push((hunk, target));
+		self
 	}
 
 	/// Units (sectors or frames) per hunk.
@@ -611,6 +662,82 @@ impl ChdWriter {
 			.collect()
 	}
 
+	fn hunks(&self, units: &[Vec<u8>], hunk_count: usize, unit_bytes: usize) -> Vec<Vec<u8>> {
+		(0..hunk_count)
+			.map(|hunk| {
+				let mut bytes = Vec::with_capacity(self.units_per_hunk * unit_bytes);
+				for u in 0..self.units_per_hunk {
+					match units.get(hunk * self.units_per_hunk + u) {
+						Some(unit) => bytes.extend_from_slice(unit),
+						None => bytes.resize(bytes.len() + unit_bytes, 0),
+					}
+				}
+				bytes
+			})
+			.collect()
+	}
+
+	fn map_len(&self, hunks: &[Vec<u8>], hunk_bytes: usize) -> usize {
+		if self.self_refs.is_empty() {
+			hunks.len() * 4
+		} else {
+			self.compressed_map(hunks, hunk_bytes, 0).len()
+		}
+	}
+
+	/// A V5 compressed map: types are Huffman coded with two one-bit codes (uncompressed 0,
+	/// SELF 1) and no run-length coding.
+	fn compressed_map(&self, hunks: &[Vec<u8>], hunk_bytes: usize, first_offset: u64) -> Vec<u8> {
+		let target_of = |i: usize| {
+			self.self_refs
+				.iter()
+				.rev()
+				.find(|(h, _)| *h == i)
+				.map(|&(_, t)| t)
+		};
+		let max_self = (0..hunks.len())
+			.filter_map(target_of)
+			.map(|t| t as u64)
+			.max()
+			.unwrap_or(0);
+		let self_bits = (max_self.bit_width() as usize).max(1);
+		let mut bits = Bits::default();
+		for node in 0..16 {
+			match node {
+				4 | 5 => bits.put(0x11, 8),
+				_ => bits.put(0, 4),
+			}
+		}
+		for i in 0..hunks.len() {
+			bits.put(u64::from(target_of(i).is_some()), 1);
+		}
+		let mut entries = Vec::new();
+		let mut offset = first_offset;
+		for (i, data) in hunks.iter().enumerate() {
+			let (kind, length, at, crc) = if let Some(t) = target_of(i) {
+				bits.put(t as u64, self_bits);
+				(5u8, 0u32, t as u64, 0u16)
+			} else {
+				let crc = crc16(data);
+				bits.put(u64::from(crc), 16);
+				offset += hunk_bytes as u64;
+				(4u8, u32_of(hunk_bytes), offset - hunk_bytes as u64, crc)
+			};
+			entries.push(kind);
+			entries.extend_from_slice(&length.to_be_bytes()[1..]);
+			entries.extend_from_slice(&at.to_be_bytes()[2..]);
+			entries.extend_from_slice(&crc.to_be_bytes());
+		}
+		let mut out = Vec::new();
+		out.extend_from_slice(&u32_of(bits.bytes.len()).to_be_bytes());
+		out.extend_from_slice(&first_offset.to_be_bytes()[2..]);
+		out.extend_from_slice(&crc16(&entries).to_be_bytes());
+		out.extend_from_slice(&[u8::try_from((hunk_bytes as u64).bit_width()).unwrap_or(0)]);
+		out.extend_from_slice(&[u8::try_from(self_bits).unwrap_or(0), 0, 0]);
+		out.extend_from_slice(&bits.bytes);
+		out
+	}
+
 	/// Produces the CHD bytes.
 	#[must_use]
 	pub fn build(&self) -> Vec<u8> {
@@ -641,8 +768,11 @@ impl ChdWriter {
 			entry.extend_from_slice(text.as_bytes());
 			entry
 		});
+		let hunks = self.hunks(&units, hunk_count, unit_bytes);
+		let compressed = !self.self_refs.is_empty();
 		let map_offset = CHD_HEADER_BYTES;
-		let meta_offset = map_offset + hunk_count * 4;
+		let map_len = self.map_len(&hunks, hunk_bytes);
+		let meta_offset = map_offset + map_len;
 		let meta_len = meta.as_ref().map_or(0, Vec::len);
 		let data_start = (meta_offset + meta_len).div_ceil(hunk_bytes) * hunk_bytes;
 
@@ -658,7 +788,7 @@ impl ChdWriter {
 		if self.corruptions.contains(&ChdCorruption::HugeLogicalBytes) {
 			put(&mut header, 32, &u64::MAX.to_be_bytes());
 		}
-		if self.corruptions.contains(&ChdCorruption::HugeCompressedMap) {
+		if compressed || self.corruptions.contains(&ChdCorruption::HugeCompressedMap) {
 			put(&mut header, 16, b"zlib");
 		}
 		put(&mut header, 40, &(map_offset as u64).to_be_bytes());
@@ -681,15 +811,19 @@ impl ChdWriter {
 
 		let first = u32_of(data_start / hunk_bytes);
 		let mut out = header;
-		for i in 0..hunk_count {
-			let entry = if i == 16 / self.units_per_hunk
-				&& self.corruptions.contains(&ChdCorruption::ImpossibleMap)
-			{
-				u32::MAX
-			} else {
-				first + u32_of(i)
-			};
-			out.extend_from_slice(&entry.to_be_bytes());
+		if compressed {
+			out.extend_from_slice(&self.compressed_map(&hunks, hunk_bytes, data_start as u64));
+		} else {
+			for i in 0..hunk_count {
+				let entry = if i == 16 / self.units_per_hunk
+					&& self.corruptions.contains(&ChdCorruption::ImpossibleMap)
+				{
+					u32::MAX
+				} else {
+					first + u32_of(i)
+				};
+				out.extend_from_slice(&entry.to_be_bytes());
+			}
 		}
 		if self.corruptions.contains(&ChdCorruption::HugeCompressedMap) {
 			put(&mut out, map_offset, &0xFFFF_FFF0u32.to_be_bytes());
@@ -698,15 +832,10 @@ impl ChdWriter {
 			out.extend_from_slice(&entry);
 		}
 		out.resize(data_start, 0);
-		for hunk in 0..hunk_count {
-			let mut bytes = Vec::with_capacity(hunk_bytes);
-			for u in 0..self.units_per_hunk {
-				match units.get(hunk * self.units_per_hunk + u) {
-					Some(unit) => bytes.extend_from_slice(unit),
-					None => bytes.resize(bytes.len() + unit_bytes, 0),
-				}
+		for (hunk, bytes) in hunks.iter().enumerate() {
+			if !self.self_refs.iter().any(|(h, _)| *h == hunk) {
+				out.extend_from_slice(bytes);
 			}
-			out.extend_from_slice(&bytes);
 		}
 		if self.corruptions.contains(&ChdCorruption::TruncatedHunks) {
 			out.truncate(out.len() - hunk_bytes / 2);

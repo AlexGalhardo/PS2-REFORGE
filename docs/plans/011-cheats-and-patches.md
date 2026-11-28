@@ -22,9 +22,9 @@
 | Status | `TODO` |
 | Depends on | `EPIC-007`, `EPIC-004`, `EPIC-005` (all integrated); the settings keys it relies on already exist in `reforge-core` |
 | Crates touched | `crates/reforge-core/` and `crates/reforge-cli/` only; exact paths in section 5.3 |
-| Branch | `epic/011-cheats-and-patches` from `release/v0.2.0` |
-| Target release | `v0.2.0` |
-| Wave | The `v0.2.0` train (later than Waves A and B of `v0.1.0`) |
+| Branch | `epic/011-cheats-and-patches` from `release/v0.4.0` |
+| Target release | `v0.4.0` |
+| Wave | The `v0.4.0` train |
 | Task identifier block | `TASK-170` to `TASK-189` (sixteen used: `TASK-170` to `TASK-185`) |
 
 ## 2. Objective
@@ -199,7 +199,7 @@ The caps below are proposed values for SDD-040 section 8.2 (which names a 1 MiB 
 | Error code for a rejected patch | `SDD-040` section 11 says `RF-LIB-010`; SDD-000 section 8.1 has no such code and wins | New area `PATCH` (section 6.1); `RF-LIB-010` stays unregistered and reserved for `EPIC-012` |
 | Approval of lookup candidates | `SDD-040` says the user approves each file before it is stored; `FR-CHEAT-007` says stored, disabled until reviewed | The PRD wins: stored disabled, enabling is the review step |
 | Engine mechanism | `SDD-030` section 9.2 (`--pnach` at build) versus section 10 (`--patches` at run) | Not decided here (B-2); the enabled set is mechanism-neutral |
-| Crates and release | The summary roadmap row lists `engine` and `v0.5.0` | This epic: core and cli, `v0.2.0`; the orchestrator updates the roadmap row |
+| Crates and release | The summary roadmap row lists `engine` and `v0.5.0` | This epic: core and cli, `v0.4.0`; the orchestrator updates the roadmap row |
 | Fixture marker | `FR-CHEAT-009` asks for a synthetic marker | The content format is not interpreted, so the marker is the file-name prefix `synthetic-`; fixtures exist only in test code |
 
 ## 7. Public contracts
@@ -319,7 +319,7 @@ No wall-clock budget at this stage, because every operation is bounded by the ca
 | AC-9 | Privacy | `cargo test -p reforge-core --test patches_core` | Pass; reports and bundles contain no patch data |
 | AC-10 | Contract and documentation | `cargo test -p reforge-core --test patches_contract` and `cargo doc -p reforge-core --no-deps` | Pass; no warnings |
 | AC-11 | Dependency and scope | `git diff <branch point>..HEAD --stat` and `git diff <branch point>..HEAD -- crates/reforge-core/Cargo.toml` | Paths limited to section 5.3; the manifest diff adds only `sha2 = { version = "=0.11.2", default-features = false }`; no other manifest changed |
-| AC-12 | No patch file and no `unsafe` | `git ls-files "*.pnach"`, then `git diff $(git merge-base release/v0.2.0 HEAD)..HEAD -- crates \| rg -n '^\+[^/]*\bunsafe\b'` | No output from either (the second exits 1 for no match) |
+| AC-12 | No patch file and no `unsafe` | `git ls-files "*.pnach"`, then `git diff $(git merge-base release/v0.4.0 HEAD)..HEAD -- crates \| rg -n '^\+[^/]*\bunsafe\b'` | No output from either (the second exits 1 for no match) |
 | AC-13 | No network code | `cargo tree -p reforge-core -e normal` | No HTTP, socket or TLS crate appears |
 
 ## 14. Required evidence

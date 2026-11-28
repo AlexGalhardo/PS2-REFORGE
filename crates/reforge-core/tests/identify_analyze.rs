@@ -248,6 +248,29 @@ fn analyze_writes_analysis_json_with_the_envelope() {
 }
 
 #[test]
+fn analyze_refuses_to_replace_a_newer_analysis_file() {
+	let env = default_env();
+	finish(env.core.library_add(&env.image).expect("add"));
+	let id = GameId::new("SLUS-21672").expect("id");
+	let path = env.core.layout().analysis_path(&id);
+	let newer = br#"{"schema_version":7,"game_id":"SLUS-21672","future":{"k":[1]}}"#;
+	fs::write(&path, newer).expect("plant");
+	let before = snapshot(&path);
+
+	let err = failure(env.core.analyze(&GameRef::Id(id.clone())).expect("submit"));
+	assert_eq!(err.code(), Some("RF-LIB-003"));
+	assert_unchanged(&path, &before);
+	assert_eq!(fs::read(&path).expect("read"), newer);
+	let siblings: Vec<_> = fs::read_dir(path.parent().expect("dir"))
+		.expect("dir")
+		.flatten()
+		.map(|e| e.file_name().to_string_lossy().into_owned())
+		.filter(|n| n.starts_with("analysis.json"))
+		.collect();
+	assert_eq!(siblings, ["analysis.json"], "no .bak or temp file");
+}
+
+#[test]
 fn analyze_refuses_an_image_that_changed_on_disk() {
 	let env = default_env();
 	finish(env.core.library_add(&env.image).expect("add"));

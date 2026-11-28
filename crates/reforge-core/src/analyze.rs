@@ -17,7 +17,7 @@ use crate::error::{CoreError, ErrorCode, HasErrorCode};
 use crate::identify::{absolute, image_sha256};
 use crate::records::{LibraryEntry, RECORD_POLICY};
 use crate::scheduler::{JobCtx, JobHandle, Settle};
-use crate::schema::write_versioned;
+use crate::schema::{read_version, write_versioned};
 use crate::state::{GameEvent, GameState, JobKind};
 use crate::time::utc_now;
 
@@ -152,6 +152,9 @@ fn run_analysis(
 fn analyze_once(svc: &Services, id: &GameId, ctx: &JobCtx<'_>) -> Result<Value, CoreError> {
 	let entry = svc.library.get(id)?;
 	let path = PathBuf::from(&entry.image_path);
+	let analysis_path = svc.layout.analysis_path(id);
+	// Checked first so a refusal costs no image read; checked again before the write.
+	refuse_newer_analysis(&analysis_path)?;
 	ctx.check_cancelled()?;
 	let image = DiscImage::open(&path, &DiscLimits::default()).map_err(|e| from_disc(&e))?;
 	let sha256 = image_sha256(&svc.layout, &image, &path, ctx)?;
@@ -193,7 +196,8 @@ fn analyze_once(svc: &Services, id: &GameId, ctx: &JobCtx<'_>) -> Result<Value, 
 		document.extend(blocks);
 	}
 	let document = Value::Object(document);
-	write_versioned(&svc.layout.analysis_path(id), &document, &RECORD_POLICY)?;
+	refuse_newer_analysis(&analysis_path)?;
+	write_versioned(&analysis_path, &document, &RECORD_POLICY)?;
 
 	if analysis.evidence.satisfied {
 		// C2 is measured evidence of a readable, well-formed boot executable.
@@ -206,6 +210,22 @@ fn analyze_once(svc: &Services, id: &GameId, ctx: &JobCtx<'_>) -> Result<Value, 
 		})?;
 	}
 	Ok(document)
+}
+
+/// `RF-LIB-003` when `path` holds a file written by a newer version (SDD-040 section 4.3).
+/// A missing or corrupt file is not refused: `analyze` regenerates it.
+fn refuse_newer_analysis(path: &Path) -> Result<(), CoreError> {
+	match read_version(path) {
+		Ok(found) if found > RECORD_POLICY.current => Err(CoreError::library(
+			ErrorCode::LIB_STORED_FILE,
+			"stored file was written by a newer version of the application",
+		)
+		.with_detail(format!(
+			"schema_version {found}, supported {}",
+			RECORD_POLICY.current
+		))),
+		_ => Ok(()),
+	}
 }
 
 /// Reads the `.IRX` files of the root directory, within the file, size and total caps.

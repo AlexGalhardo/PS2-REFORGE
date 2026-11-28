@@ -22,6 +22,7 @@
 | [0009](0009-cli-first-mcp-later.md) | CLI first, MCP server later | Accepted | Every GUI capability exists first in the CLI with JSON output; the MCP server is a thin later wrapper |
 | [0010](0010-slint-generated-unsafe.md) | `unsafe_code` lint level for the Slint application crate | Accepted | `reforge-app` alone uses `deny` instead of `forbid` because Slint-generated code cannot compile under `forbid`; own code stays free of `unsafe` |
 | [0011](0011-distribution-and-updates.md) | Distribution, signing and updates | Accepted | Portable Windows archive first, per-user Inno Setup installer after re-verification, unsigned and labelled, draft-only release; the update flow is EPIC-023 |
+| [0012](0012-launcher-auto-update.md) | Launcher auto-update | Proposed | Opt-in automatic update, off by default; a minisign signature over a small manifest is the one trust root, keys built in, applied at start by a journaled swap with rollback, no telemetry and no new HTTP crate |
 
 ## Deferred decisions
 

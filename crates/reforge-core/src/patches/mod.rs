@@ -10,9 +10,16 @@ mod index;
 mod limits;
 mod name;
 mod source;
+mod store;
+#[cfg(test)]
+mod testkit;
 mod validate;
 
 use std::fmt;
+
+use serde::Serialize;
+
+use crate::core::Services;
 
 pub use limits::{
 	MAX_CANDIDATES, MAX_INDEX_BYTES, MAX_LINE_BYTES, MAX_LOOKUP_BYTES, MAX_PATCH_BYTES,
@@ -113,3 +120,60 @@ impl fmt::Display for PatchRejection {
 }
 
 impl std::error::Error for PatchRejection {}
+
+/// Where a patch stands against its file and the game (EPIC-011 section 6.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PatchStatus {
+	/// The file matches its record and the record belongs to this game and disc version.
+	Ok,
+	/// The record was made for another game or another disc version.
+	Incompatible,
+	/// The file's size or SHA-256 differs from the record.
+	Changed,
+	/// The file is absent.
+	Missing,
+}
+
+impl PatchStatus {
+	/// `ok`, `incompatible`, `changed` or `missing`.
+	#[must_use]
+	pub fn as_str(self) -> &'static str {
+		match self {
+			Self::Ok => "ok",
+			Self::Incompatible => "incompatible",
+			Self::Changed => "changed",
+			Self::Missing => "missing",
+		}
+	}
+}
+
+/// The optional text fields of a patch being added.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NewPatch {
+	/// At most 200 characters of plain text.
+	pub description: String,
+	/// At most 100 characters of plain text.
+	pub author: String,
+}
+
+/// One stored patch as shown to a caller.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PatchView {
+	pub name: String,
+	pub status: PatchStatus,
+	pub enabled: bool,
+	pub size_bytes: u64,
+	pub sha256: String,
+	pub description: String,
+	pub author: String,
+	pub origin: String,
+	pub declared_crc: Option<String>,
+	pub disc_version: Option<String>,
+	pub added_at: String,
+}
+
+/// The patch operations of one opened data directory, from [`crate::Core::patches`].
+pub struct PatchesApi<'a> {
+	pub(crate) services: &'a Services,
+}

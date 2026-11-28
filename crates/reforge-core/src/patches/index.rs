@@ -16,8 +16,9 @@ use super::limits::{MAX_AUTHOR_CHARS, MAX_DESCRIPTION_CHARS};
 use super::name::{collision_key, validate_patch_name};
 use super::validate::validate_patch_text;
 use super::{MAX_INDEX_BYTES, MAX_PATCH_BYTES, MAX_PATCHES_PER_GAME, MAX_STORED_BYTES};
+use crate::atomic::{FileOps, RealFileOps, write_atomic_with};
 use crate::error::{CoreError, ErrorCode};
-use crate::schema::{Extra, SchemaPolicy, read_versioned, write_versioned};
+use crate::schema::{Extra, SchemaPolicy, read_versioned};
 use crate::time::utc_now;
 
 /// Current `schema_version` of `patches/index.json`.
@@ -95,9 +96,18 @@ impl PatchIndex {
 	/// # Errors
 	/// `RF-LIB-003` when a record is invalid (nothing is written); `RF-IO-005` on write failure.
 	pub(crate) fn save(&mut self, path: &Path) -> Result<(), CoreError> {
+		self.save_with(&RealFileOps, path)
+	}
+
+	/// [`PatchIndex::save`] over a chosen [`FileOps`], so a test can fail the write.
+	pub(crate) fn save_with(&mut self, ops: &dyn FileOps, path: &Path) -> Result<(), CoreError> {
 		self.updated_at = utc_now();
 		self.validate()?;
-		write_versioned(path, self, &INDEX_POLICY)
+		let mut bytes = serde_json::to_vec_pretty(self).map_err(|_| {
+			CoreError::storage(ErrorCode::IO_ATOMIC_WRITE, "record could not be serialised")
+		})?;
+		bytes.push(b'\n');
+		write_atomic_with(ops, path, &bytes)
 	}
 
 	/// Every rule of an index record, applied on load and before a write.

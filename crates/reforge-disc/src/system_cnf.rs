@@ -74,6 +74,14 @@ impl SystemCnf {
 			slot.get_or_insert_with(|| value.trim().to_owned());
 		}
 
+		Self::from_fields(boot2, version, video_mode)
+	}
+
+	fn from_fields(
+		boot2: Option<String>,
+		version: Option<String>,
+		video_mode: Option<String>,
+	) -> Result<Self, SystemCnfError> {
 		let boot2 = boot2.ok_or(SystemCnfError::MissingBoot2)?;
 		let boot_file = boot_file_name(&boot2)?;
 		let game_id = GameId::from_serial(&boot_file).map_err(SystemCnfError::InvalidSerial)?;
@@ -133,7 +141,8 @@ pub(crate) fn parse_system_cnf_capped(
 		));
 	}
 	let text = String::from_utf8_lossy(bytes);
-	let (mut lines, mut boot2, mut has_boot) = (0usize, None::<&str>, false);
+	let (mut lines, mut has_boot) = (0usize, false);
+	let (mut boot2, mut version, mut video_mode) = (None::<String>, None::<String>, None::<String>);
 	for line in text.split(['\r', '\n']).filter(|l| !l.is_empty()) {
 		lines += 1;
 		if lines > MAX_LINES || line.len() > MAX_LINE_BYTES {
@@ -149,26 +158,32 @@ pub(crate) fn parse_system_cnf_capped(
 				.as_str()
 			{
 				"BOOT2" => {
-					boot2.get_or_insert(value.trim());
+					boot2.get_or_insert_with(|| value.trim().to_owned());
+				}
+				"VER" => {
+					version.get_or_insert_with(|| value.trim().to_owned());
+				}
+				"VMODE" => {
+					video_mode.get_or_insert_with(|| value.trim().to_owned());
 				}
 				"BOOT" => has_boot = true,
 				_ => {}
 			}
 		}
 	}
-	let Some(boot2) = boot2 else {
+	let Some(boot2_text) = boot2.as_deref() else {
 		return Err(if has_boot {
 			DiscError::NotPs2Disc(NotPs2Reason::Ps1Disc)
 		} else {
 			DiscError::InvalidBootEntry("SYSTEM.CNF has no BOOT2 entry")
 		});
 	};
-	if !boot_name_is_plain(boot2) {
+	if !boot_name_is_plain(boot2_text) {
 		return Err(DiscError::InvalidBootEntry(
 			"boot name holds wildcard or path characters",
 		));
 	}
-	SystemCnf::parse(&text).map_err(|e| {
+	SystemCnf::from_fields(boot2, version, video_mode).map_err(|e| {
 		DiscError::InvalidBootEntry(match e {
 			SystemCnfError::MissingBoot2 => "SYSTEM.CNF has no BOOT2 entry",
 			SystemCnfError::UnsupportedBootDevice(_) => "BOOT2 is not a cdrom0 path",
@@ -195,6 +210,16 @@ fn boot_name_is_plain(boot2: &str) -> bool {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn a_mid_file_bom_line_is_the_one_validated_and_used() {
+		let t = "VER=1.00\n\u{feff}BOOT2 = cdrom0:\\SLUS_*.72\nBOOT2 = cdrom0:\\SLUS_216.72;1\n";
+		assert!(parse_system_cnf(t.as_bytes()).is_err());
+		let t =
+			"VER=1.00\n\u{feff}BOOT2 = cdrom0:\\SLUS_216.72;1\nBOOT2 = cdrom0:\\SCUS_974.81;1\n";
+		let cnf = parse_system_cnf(t.as_bytes()).unwrap();
+		assert_eq!(cnf.game_id.as_str(), "SLUS-21672");
+	}
 
 	#[test]
 	fn parses_typical_file() {

@@ -193,7 +193,7 @@ fn execute(
 		}),
 		"library remove" => {
 			// `--yes` was required by the parser, before the core was opened.
-			backend.library_remove(arg(0)?).map(|data| {
+			backend.library_remove(arg(0)?, inv.everything).map(|data| {
 				Done::Rendered(Rendered {
 					text: human::library_remove_text(&data),
 					data,

@@ -79,8 +79,11 @@ impl Backend for Fake {
 	fn library_list(&self) -> Result<Value, BackendError> {
 		self.doc.clone()
 	}
-	fn library_remove(&self, game: &str) -> Result<Value, BackendError> {
-		Ok(json!({ "removed": game }))
+	fn library_remove(&self, game: &str, everything: bool) -> Result<Value, BackendError> {
+		self.calls
+			.borrow_mut()
+			.push(format!("library_remove({game},{everything})"));
+		Ok(json!({ "removed": game, "everything": everything }))
 	}
 	fn identify(&self, _: &str, sink: &mut dyn EventSink) -> Result<(), BackendError> {
 		self.emit(sink)
@@ -765,4 +768,38 @@ fn saves_json_output_is_one_document() {
 	assert_eq!(got.len(), 1);
 	assert_eq!(got[0]["data"]["quick_saves"], "unavailable");
 	assert_eq!(r.err, "");
+}
+
+#[test]
+fn library_remove_passes_everything_to_the_backend_and_the_text_follows() {
+	let fake = Fake::new();
+	let r = exec(&["library", "remove", "SLUS-21672", "--yes"], &fake);
+	assert_eq!(r.status, ExitStatus::Success);
+	assert!(r.out.contains("saves, patches, mods and settings kept"));
+	let r = exec(
+		&["library", "remove", "SLUS-21672", "--everything", "--yes"],
+		&fake,
+	);
+	assert_eq!(r.status, ExitStatus::Success);
+	assert!(r.out.contains("everything stored for it"));
+	let r = exec(
+		&[
+			"--json",
+			"library",
+			"remove",
+			"SLUS-21672",
+			"--everything",
+			"--yes",
+		],
+		&fake,
+	);
+	assert_eq!(lines(&r.out)[0]["data"]["everything"], true);
+	assert_eq!(
+		*fake.calls.borrow(),
+		[
+			"library_remove(SLUS-21672,false)",
+			"library_remove(SLUS-21672,true)",
+			"library_remove(SLUS-21672,true)",
+		]
+	);
 }

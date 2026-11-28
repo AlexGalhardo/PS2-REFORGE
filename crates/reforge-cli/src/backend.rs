@@ -116,7 +116,9 @@ pub trait Backend {
 
 	fn library_list(&self) -> Result<Value, BackendError>;
 	fn library_show(&self, game: &str) -> Result<Value, BackendError>;
-	fn library_remove(&self, game: &str) -> Result<Value, BackendError>;
+	/// Removes the library entry; with `everything` also the game's saves, patches, mods,
+	/// settings and reports.
+	fn library_remove(&self, game: &str, everything: bool) -> Result<Value, BackendError>;
 	fn engine_status(&self) -> Result<Value, BackendError>;
 
 	fn patch_list(&self, game: &str) -> Result<Value, BackendError>;
@@ -198,6 +200,7 @@ macro_rules! unused_documents {
 		fn library_remove(
 			&self,
 			_: &str,
+			_: bool,
 		) -> Result<serde_json::Value, $crate::backend::BackendError> {
 			Err($crate::backend::BackendError::usage(
 				"unused: library remove",

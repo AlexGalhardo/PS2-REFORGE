@@ -251,7 +251,7 @@ mod tests {
 		fn library_show(&self, _: &str) -> Result<Value, BackendError> {
 			Err(BackendError::usage("unused", None))
 		}
-		fn library_remove(&self, _: &str) -> Result<Value, BackendError> {
+		fn library_remove(&self, _: &str, _: bool) -> Result<Value, BackendError> {
 			Err(BackendError::usage("unused", None))
 		}
 		fn engine_status(&self) -> Result<Value, BackendError> {

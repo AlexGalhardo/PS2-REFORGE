@@ -503,6 +503,7 @@ dependencies = [
 name = "reforge-engine"
 version = "0.1.0"
 dependencies = [
+ "proptest",
  "reforge-disc",
  "serde",
  "sha2",

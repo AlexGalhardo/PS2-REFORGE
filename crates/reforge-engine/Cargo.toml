@@ -14,3 +14,6 @@ reforge-disc = { path = "../reforge-disc" }
 serde = { version = "=1.0.229", default-features = false, features = ["derive", "std"] }
 sha2 = { version = "=0.11.2", default-features = false }
 toml = { version = "=1.2.3", default-features = false, features = ["std", "parse", "serde"] }
+
+[dev-dependencies]
+proptest = { version = "=1.12.0", default-features = false, features = ["std"] }

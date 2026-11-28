@@ -136,36 +136,38 @@ impl CurlSource {
 /// `--output` path and its working directory, so every occurrence of a known host path is
 /// replaced by its last component (SDD-000 section 7: no host paths in messages).
 fn curl_failure_detail(exit_code: Option<i32>, stderr: &[String], host_paths: &[&Path]) -> String {
-	let mut text = stderr
-		.iter()
-		.take(DETAIL_MAX_LINES)
-		.cloned()
-		.collect::<Vec<_>>()
-		.join(" | ");
 	let mut truncated = stderr.len() > DETAIL_MAX_LINES;
 	let mut paths: Vec<&Path> = host_paths.to_vec();
 	// Longest first, so a path is not partly rewritten through its own parent.
 	paths.sort_by_key(|p| std::cmp::Reverse(p.as_os_str().len()));
-	for p in paths {
-		let full = p.to_string_lossy();
-		if full.is_empty() || full == "." {
-			continue;
-		}
-		let name = p
-			.file_name()
-			.map_or_else(|| "<path>".to_owned(), |n| n.to_string_lossy().into_owned());
-		text = text.replace(full.as_ref(), &name);
-		// curl on Windows may print the path with the other separator.
-		let alt = if full.contains('\\') {
-			full.replace('\\', "/")
-		} else {
-			full.replace('/', "\\")
-		};
-		text = text.replace(&alt, &name);
-	}
-	// Safety net for paths no known value matched (for example one printed in another
-	// code page): drop every remaining absolute path token.
-	text = scrub_absolute_paths(&text);
+	let lines: Vec<String> = stderr
+		.iter()
+		.take(DETAIL_MAX_LINES)
+		.map(|line| {
+			let mut line = line.clone();
+			for p in &paths {
+				let full = p.to_string_lossy();
+				if full.is_empty() || full == "." {
+					continue;
+				}
+				let name = p
+					.file_name()
+					.map_or_else(|| "<path>".to_owned(), |n| n.to_string_lossy().into_owned());
+				line = line.replace(full.as_ref(), &name);
+				// curl on Windows may print the path with the other separator.
+				let alt = if full.contains('\\') {
+					full.replace('\\', "/")
+				} else {
+					full.replace('/', "\\")
+				};
+				line = line.replace(&alt, &name);
+			}
+			// Safety net for paths no known value matched (for example one printed in
+			// another code page): drop every remaining absolute path token.
+			scrub_absolute_paths(&line)
+		})
+		.collect();
+	let mut text = lines.join(" | ");
 	if text.len() > DETAIL_MAX_BYTES {
 		let mut cut = DETAIL_MAX_BYTES;
 		while !text.is_char_boundary(cut) {
@@ -183,39 +185,95 @@ fn curl_failure_detail(exit_code: Option<i32>, stderr: &[String], host_paths: &[
 const DETAIL_MAX_LINES: usize = 8;
 const DETAIL_MAX_BYTES: usize = 2048;
 
-/// Replaces every absolute path token (`X:\`, `X:/`, `\\?\`, `\\server`, or `/` followed by a
-/// path component) with `<path>`. A token starts at the beginning of the text or after
-/// whitespace, a quote or a bracket, so `https://host/x` and `and/or` are left alone. It
-/// runs to the next quote or `: ` (profile names may hold spaces) or the end of the text.
+/// Replaces every absolute path token (`X:\`, `X:/`, `\\?\`, `\\server`, `file://`, or `/`
+/// followed by a path component) with `<path>`, one line at a time. A token starts at the
+/// beginning of the line or after any character that is not a letter or digit (`error:/x`,
+/// a backtick, `{C:\x}`), except inside an `http://` or `https://` URL, which is left alone.
+/// It ends at a quote, `)`, `]`, `>`, `}`, a `: ` or the end of the line; a Unix path also
+/// ends at whitespace unless the next word still holds a separator (a name with a space).
 fn scrub_absolute_paths(text: &str) -> String {
-	let chars: Vec<char> = text.chars().collect();
-	let mut out = String::with_capacity(text.len());
+	text.lines().map(scrub_line).collect::<Vec<_>>().join("\n")
+}
+
+const TOKEN_END: &str = "'\")]>}";
+
+fn scrub_line(line: &str) -> String {
+	let chars: Vec<char> = line.chars().collect();
+	let mut out = String::with_capacity(line.len());
 	let mut i = 0;
 	while i < chars.len() {
-		let at_start = i == 0 || chars[i - 1].is_whitespace() || "'\"([<=,;".contains(chars[i - 1]);
-		if at_start && starts_absolute_path(&chars[i..]) {
-			while i < chars.len() {
-				let c = chars[i];
-				if c == '\'' || c == '"' || (c == ':' && chars.get(i + 1) == Some(&' ')) {
-					break;
-				}
+		let at_start = i == 0 || !chars[i - 1].is_alphanumeric();
+		if at_start
+			&& (starts_with_ci(&chars[i..], "http://") || starts_with_ci(&chars[i..], "https://"))
+		{
+			while i < chars.len() && !chars[i].is_whitespace() && !"'\"".contains(chars[i]) {
+				out.push(chars[i]);
 				i += 1;
 			}
-			out.push_str("<path>");
-		} else {
-			out.push(chars[i]);
-			i += 1;
+			continue;
+		}
+		match at_start.then(|| path_kind(&chars[i..])).flatten() {
+			Some(kind) => {
+				i = token_end(&chars, i, kind);
+				out.push_str("<path>");
+			}
+			None => {
+				out.push(chars[i]);
+				i += 1;
+			}
 		}
 	}
 	out
 }
 
-fn starts_absolute_path(s: &[char]) -> bool {
+fn starts_with_ci(s: &[char], prefix: &str) -> bool {
+	prefix.chars().count() <= s.len()
+		&& prefix
+			.chars()
+			.zip(s)
+			.all(|(p, c)| p.eq_ignore_ascii_case(c))
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum PathKind {
+	Windows,
+	Unix,
+}
+
+fn token_end(chars: &[char], start: usize, kind: PathKind) -> usize {
+	let mut i = start;
+	while i < chars.len() {
+		let c = chars[i];
+		if TOKEN_END.contains(c) || (c == ':' && chars.get(i + 1) == Some(&' ')) {
+			break;
+		}
+		if c.is_whitespace() && kind == PathKind::Unix && !next_word_has_separator(chars, i) {
+			break;
+		}
+		i += 1;
+	}
+	i
+}
+
+fn next_word_has_separator(chars: &[char], from: usize) -> bool {
+	chars[from..]
+		.iter()
+		.skip_while(|c| c.is_whitespace())
+		.take_while(|c| !c.is_whitespace() && !TOKEN_END.contains(**c))
+		.any(|c| matches!(c, '/' | '\\'))
+}
+
+fn path_kind(s: &[char]) -> Option<PathKind> {
+	if starts_with_ci(s, "file://") {
+		return Some(PathKind::Unix);
+	}
 	match s {
-		[d, ':', '\\' | '/', ..] if d.is_ascii_alphabetic() => true,
-		['\\', '\\', ..] => true,
-		['/', c, ..] => c.is_alphanumeric() || matches!(c, '.' | '_' | '-' | '~'),
-		_ => false,
+		[d, ':', '\\' | '/', ..] if d.is_ascii_alphabetic() => Some(PathKind::Windows),
+		['\\', '\\', ..] => Some(PathKind::Windows),
+		['/', c, ..] if c.is_alphanumeric() || matches!(c, '.' | '_' | '-' | '~') => {
+			Some(PathKind::Unix)
+		}
+		_ => None,
 	}
 }
 
@@ -581,6 +639,48 @@ mod tests {
 		assert!(text.contains("No such file"), "{text}");
 		assert!(text.contains("https://example.org/path"), "{text}");
 		assert!(text.contains("and/or"), "{text}");
+	}
+
+	#[test]
+	fn scrubber_catches_paths_glued_to_punctuation() {
+		let cases = [
+			("error:/home/alice/x", "alice"),
+			("file:///home/alice/x.part: err", "alice"),
+			("see `/home/alice/x`", "alice"),
+			("msg|/home/alice/x", "alice"),
+			(r"at{Z:\Users\alice}", "alice"),
+			(r"*Z:\Users\alice\x", "alice"),
+			(r"x>Z:\Users\alice\x", "alice"),
+			("file:Z:/Users/alice", "alice"),
+		];
+		for (input, secret) in cases {
+			let out = scrub_absolute_paths(input);
+			assert!(!out.contains(secret), "{input} -> {out}");
+			assert!(out.contains("<path>"), "{input} -> {out}");
+		}
+		let url = scrub_absolute_paths("see https://example.org/a/b and HTTP://h/x");
+		assert_eq!(url, "see https://example.org/a/b and HTTP://h/x");
+		assert!(scrub_absolute_paths("file:///home/alice/x.part: err").ends_with(": err"));
+	}
+
+	#[test]
+	fn scrubber_keeps_diagnostics_around_a_path() {
+		let out = scrub_absolute_paths("open /home/alice/x then more");
+		assert_eq!(out, "open <path> then more");
+		let out = scrub_absolute_paths(r"(Z:\Users\alice\x.part) denied");
+		assert_eq!(out, "(<path>) denied");
+		let out = scrub_absolute_paths("open /home/alice smith/x then more");
+		assert!(
+			!out.contains("smith") && out.ends_with("then more"),
+			"{out}"
+		);
+		let stderr = vec![
+			"first /home/alice/a".to_owned(),
+			"second line kept".to_owned(),
+		];
+		let text = curl_failure_detail(Some(1), &stderr, &[]);
+		assert!(text.contains("second line kept"), "{text}");
+		assert!(!text.contains("alice"), "{text}");
 	}
 
 	#[test]

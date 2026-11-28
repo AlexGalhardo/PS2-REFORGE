@@ -15,7 +15,7 @@ export function MobileNav({ groups, current }: { groups: NavGroup[]; current?: "
 		<Dialog.Root open={open} onOpenChange={setOpen}>
 			<Dialog.Trigger
 				aria-label={t.openNavigation}
-				className="inline-flex size-[44px] items-center justify-center rounded-lg text-muted transition-colors hover:bg-hover hover:text-fg sm:size-9 lg:hidden"
+				className="-ml-[15px] inline-flex size-[44px] items-center justify-center rounded-lg text-muted transition-colors hover:bg-hover hover:text-fg focus-visible:-outline-offset-2 sm:-ml-[11px] sm:size-9 lg:hidden"
 			>
 				<Menu aria-hidden className="size-[18px]" />
 			</Dialog.Trigger>

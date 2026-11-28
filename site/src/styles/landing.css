@@ -1,5 +1,5 @@
 /*
- * Adapted from stuarty/site (MIT, same author): the wide column, the alternating path and the zoom dialog.
+ * Adapted from stuarty/site (MIT, same author): the alternating path and the zoom dialog.
  * Landing page only (imported by src/pages/index.astro). Design system B has no forge accent, so the landing has its
  * own graphite and molten colours below, for both themes. The generated tokens stay as they are.
  * Text and button pairs are at least 4.5:1, also where they sit on the glow. The title gradient is too, on --bg
@@ -64,10 +64,6 @@
 }
 
 /* ---------- Layout and type ---------- */
-.lp-container {
-	width: min(100% - 60px, 1380px);
-	margin-inline: auto;
-}
 .lp-section {
 	padding-block: 88px;
 }
@@ -849,9 +845,6 @@ html:not(.dark) .lp-embers {
 }
 
 @media (max-width: 47.99rem) {
-	.lp-container {
-		width: calc(100% - 32px);
-	}
 	.lp-section,
 	.lp-yours {
 		padding-block: 64px;

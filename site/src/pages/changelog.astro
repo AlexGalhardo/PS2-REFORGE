@@ -1,28 +1,29 @@
 ---
-// Layout adapted from stuarty/site changelog (MIT, same author): a release index on the left, the releases on the right.
+// Adapted from stuarty/site changelog (MIT, same author). It has the layout of the docs: the same sidebar on the left,
+// the releases in the middle, and the index of releases on the right.
 import Base from "@/layouts/Base.astro";
 import ChangelogInline from "@/components/ChangelogInline.astro";
+import { Sidebar } from "@/components/sidebar";
 import { Toc } from "@/components/toc";
 import { readChangelog } from "@/lib/changelog";
+import { getNavGroups } from "@/lib/navigation";
 import { site } from "@/lib/site";
 import { ui } from "@/lib/ui-text";
 
 // A missing or malformed CHANGELOG.md throws here and fails the build; it never gives an empty page.
 const releases = readChangelog();
+const groups = await getNavGroups();
 const dated = (r: { version: string; date: string | null }): string => (r.date ? `${r.version} · ${r.date}` : r.version);
 const index = releases.map((r) => ({ id: r.version, text: dated(r), depth: 2 }));
 ---
 
 <Base title={ui.changelogTitle} description={ui.changelogDescription} canonical="/changelog" current="changelog">
-	<div class="site-container flex">
-		<aside
-			aria-label={ui.releases}
-			class="sticky top-(--header-h) hidden h-[calc(100dvh-var(--header-h))] w-56 shrink-0 overflow-y-auto py-8 pr-4 scroll-slim lg:block"
-		>
-			<Toc client:visible headings={index} label={ui.releases} />
+	<div class="site-container page-grid" data-page-grid>
+		<aside aria-label={ui.documentation} class="page-side page-side-nav py-8 pr-2 scroll-slim">
+			<Sidebar client:load groups={groups} pathname="/changelog" />
 		</aside>
-		<main id="content" class="min-w-0 flex-1 py-10 lg:pl-8 xl:max-w-4xl">
-			<header class="mb-8 max-w-[46rem]">
+		<main id="content" class="min-w-0 py-10">
+			<header class="text-measure mb-8">
 				<h1 class="text-3xl font-semibold tracking-tight text-fg sm:text-[2.125rem]">{ui.changelogTitle}</h1>
 				<p class="mt-3 text-lg leading-relaxed text-muted">{ui.changelogDescription}</p>
 				<p class="mt-3 text-sm text-faint">
@@ -33,7 +34,7 @@ const index = releases.map((r) => ({ id: r.version, text: dated(r), depth: 2 }))
 				</p>
 			</header>
 
-			<details class="mb-8 max-w-[46rem] rounded-lg border border-border bg-raised lg:hidden">
+			<details class="text-measure mb-8 rounded-lg border border-border bg-raised lg:hidden">
 				<summary class="min-h-11 cursor-pointer list-none px-4 py-2.5 text-sm font-semibold text-fg">{ui.jumpToRelease}</summary>
 				<ul class="max-h-64 overflow-y-auto border-t border-border px-2 py-2 text-sm scroll-slim">
 					{
@@ -93,5 +94,8 @@ const index = releases.map((r) => ({ id: r.version, text: dated(r), depth: 2 }))
 				}
 			</article>
 		</main>
+		<aside aria-label={ui.releases} class="page-side py-10 scroll-slim">
+			<Toc client:visible headings={index} label={ui.releases} />
+		</aside>
 	</div>
 </Base>

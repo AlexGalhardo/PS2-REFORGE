@@ -67,7 +67,7 @@ export function ThemeToggle() {
 				type="button"
 				aria-label={`${t.colorTheme}: ${t[current.label]}`}
 				onClick={() => setTheme(next.value)}
-				className="inline-flex size-[44px] items-center justify-center rounded-lg text-muted transition-colors hover:bg-hover hover:text-fg sm:hidden"
+				className="-mr-[14px] inline-flex size-[44px] items-center justify-center rounded-lg text-muted transition-colors hover:bg-hover hover:text-fg focus-visible:-outline-offset-2 sm:hidden"
 			>
 				<CurrentIcon aria-hidden className="size-[18px]" />
 			</button>

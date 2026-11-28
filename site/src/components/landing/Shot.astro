@@ -29,8 +29,8 @@ const style = [vars("p", screen.phone), crop ? vars("d", crop) : ""].filter(Bool
 const scale = crop ? 1280 / crop.w : 1;
 const phone = `(max-width: 47.99rem) ${Math.round((1280 / screen.phone.w) * 100)}vw`;
 const sizes = hero
-	? `${phone}, (min-width: 90rem) 1380px, 96vw`
-	: `${phone}, (max-width: 68.99rem) ${Math.round(94 * scale)}vw, ${Math.round(740 * scale)}px`;
+	? `${phone}, (min-width: 75rem) 1144px, calc(100vw - 3.5rem)`
+	: `${phone}, (max-width: 68.99rem) ${Math.round(94 * scale)}vw, ${Math.round(618 * scale)}px`;
 ---
 
 <button

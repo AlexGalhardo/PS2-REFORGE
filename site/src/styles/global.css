@@ -21,7 +21,7 @@
 	--color-on-accent: var(--text-on-accent);
 	--color-focus: var(--focus-ring);
 	--color-warning: var(--status-warning);
-	--font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+	--font-sans: "Inter", "Inter Fallback", ui-sans-serif, system-ui, sans-serif;
 	--font-mono: ui-monospace, "Liberation Mono", SFMono-Regular, Menlo, Consolas, monospace;
 	--radius-md: var(--radius-md);
 	--radius-lg: var(--radius-lg);
@@ -29,7 +29,11 @@
 
 :root {
 	--header-h: 3.5rem;
-	--site-container: 1200px;
+	/* The one width of the site: the header, every page and the footer use it through .site-container. */
+	--page-max: 1200px;
+	--page-gutter: 1rem;
+	/* The widest line of text in an article: about 65 to 80 characters. */
+	--text-measure: 37rem;
 	color-scheme: light;
 }
 
@@ -51,6 +55,18 @@
 
 html {
 	scroll-padding-top: calc(var(--header-h) + 1.5rem);
+	/* The scrollbar always has its space, so the header does not move between a short and a long page. */
+	scrollbar-gutter: stable;
+}
+
+/* Arial with the metrics of Inter, so the text barely moves when Inter loads. */
+@font-face {
+	font-family: "Inter Fallback";
+	src: local("Arial");
+	size-adjust: 107.06%;
+	ascent-override: 90.49%;
+	descent-override: 22.56%;
+	line-gap-override: 0%;
 }
 
 body {
@@ -72,16 +88,49 @@ body {
 	}
 }
 
+@media (min-width: 40rem) {
+	:root {
+		--page-gutter: 1.75rem;
+	}
+}
 .site-container {
 	width: 100%;
-	max-width: var(--site-container);
+	max-width: var(--page-max);
 	margin-inline: auto;
-	padding-inline: 1rem;
+	padding-inline: var(--page-gutter);
 }
-@media (min-width: 40rem) {
-	.site-container {
-		padding-inline: 1.75rem;
+
+/* The docs and the changelog: the sidebar starts at the left edge, the table of contents ends at the right edge. */
+.page-side {
+	display: none;
+}
+@media (min-width: 64rem) {
+	.page-grid {
+		display: grid;
+		grid-template-columns: 14rem minmax(0, 1fr) 10rem;
+		column-gap: 2rem;
 	}
+	.page-side {
+		display: block;
+		position: sticky;
+		top: var(--header-h);
+		height: calc(100dvh - var(--header-h));
+		overflow-y: auto;
+	}
+	/* The links have 10px of padding. This moves their text to the page edge and leaves 6px for the focus ring. */
+	.page-side-nav {
+		margin-left: -1rem;
+		padding-left: 0.375rem;
+	}
+}
+@media (min-width: 80rem) {
+	.page-grid {
+		grid-template-columns: 14rem minmax(0, 1fr) 12rem;
+	}
+}
+.text-measure,
+.prose :where(p, ul, ol, blockquote, h2, h3, h4) {
+	max-width: var(--text-measure);
 }
 
 .scroll-slim {
@@ -141,7 +190,6 @@ body {
 
 /* ---------- Documentation prose ---------- */
 .prose {
-	max-width: 46rem;
 	font-size: 1rem;
 	line-height: 1.7;
 	color: var(--text-secondary);

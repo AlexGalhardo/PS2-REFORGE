@@ -378,9 +378,11 @@ url = \"https://example.invalid/c.zip\""
 	}
 
 	#[test]
-	fn builtin_is_empty() {
-		assert_eq!(PinSet::builtin(), PinSet::default());
+	fn builtin_holds_only_the_pinned_fork_commit() {
+		assert_ne!(PinSet::builtin(), PinSet::default());
 		assert!(PinSet::builtin().lookup("native-recomp", COMMIT).is_err());
+		let pinned = "955a125621343c5dfbb08d3e9724fea4d6bfb299";
+		assert!(PinSet::builtin().lookup("native-recomp", pinned).is_ok());
 	}
 
 	#[test]

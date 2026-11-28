@@ -1,0 +1,291 @@
+//! `identify`, `library_add` and `analyze` on synthetic images and temporary data directories.
+
+#![expect(clippy::expect_used, reason = "test helpers fail loudly by design")]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::time::SystemTime;
+
+use reforge_analysis::test_support::ElfBuilder;
+use reforge_core::{Core, CoreOptions, GameId, GameRef, GameState, HasErrorCode, JobHandle};
+use reforge_disc::DiscImage;
+use reforge_disc::DiscLimits;
+use reforge_disc::test_support::IsoBuilder;
+use serde_json::Value;
+use tempfile::TempDir;
+
+struct Env {
+	_dir: TempDir,
+	core: Core,
+	image: PathBuf,
+}
+
+fn boot_elf() -> Vec<u8> {
+	ElfBuilder::new()
+		.exec_segment(0x0010_0000, &[0; 32])
+		.build()
+}
+
+fn env_with(iso: &[u8]) -> Env {
+	let dir = tempfile::tempdir().expect("temp dir");
+	let user = dir.path().join("user files");
+	fs::create_dir_all(&user).expect("user dir");
+	let image = user.join("my game.iso");
+	fs::write(&image, iso).expect("image");
+	let core = Core::open(CoreOptions {
+		data_dir: dir.path().join("data"),
+		offline: false,
+	})
+	.expect("open");
+	Env {
+		_dir: dir,
+		core,
+		image,
+	}
+}
+
+fn default_env() -> Env {
+	env_with(&IsoBuilder::new().boot_bytes(boot_elf()).build())
+}
+
+struct Snapshot {
+	bytes: Vec<u8>,
+	size: u64,
+	modified: SystemTime,
+}
+
+fn snapshot(path: &Path) -> Snapshot {
+	let meta = fs::metadata(path).expect("metadata");
+	Snapshot {
+		bytes: fs::read(path).expect("read"),
+		size: meta.len(),
+		modified: meta.modified().expect("mtime"),
+	}
+}
+
+fn assert_unchanged(path: &Path, before: &Snapshot) {
+	let after = snapshot(path);
+	assert_eq!(after.bytes, before.bytes, "content changed");
+	assert_eq!(after.size, before.size, "size changed");
+	assert_eq!(after.modified, before.modified, "modification time changed");
+}
+
+fn finish(handle: JobHandle) -> Value {
+	handle.wait().expect("job succeeds").0
+}
+
+fn failure(handle: JobHandle) -> reforge_core::CoreError {
+	handle.wait().expect_err("job fails")
+}
+
+fn independent_sha(path: &Path) -> String {
+	let image = DiscImage::open(path, &DiscLimits::default()).expect("open image");
+	image
+		.sha256(&mut |_, _| {}, &AtomicBool::new(false))
+		.expect("hash")
+		.as_str()
+		.to_owned()
+}
+
+#[test]
+fn identity_matches_the_builder_inputs() {
+	let env = default_env();
+	let identity = finish(env.core.identify(&env.image).expect("submit"));
+	assert_eq!(identity["schema_version"], 1);
+	assert_eq!(identity["game_id"], "SLUS-21672");
+	assert_eq!(identity["region"], "NTSC-U");
+	assert_eq!(identity["disc_version"], "1.00");
+	assert_eq!(identity["video_mode"], "NTSC");
+	assert_eq!(identity["media"], "cd");
+	assert_eq!(identity["boot_executable"]["name"], "SLUS_216.72");
+	assert_eq!(
+		identity["boot_executable"]["size_bytes"],
+		u64::try_from(boot_elf().len()).expect("fits")
+	);
+	assert_eq!(identity["image"]["format"], "iso");
+	assert_eq!(
+		identity["image"]["size_bytes"],
+		fs::metadata(&env.image).expect("meta").len()
+	);
+	assert_eq!(identity["image"]["sha256"], independent_sha(&env.image));
+	assert_eq!(identity["tool_version"], env!("CARGO_PKG_VERSION"));
+	assert!(
+		env.core.library().list().expect("list").is_empty(),
+		"identify alone must not admit the game"
+	);
+}
+
+#[test]
+fn bad_images_map_to_their_exit_codes() {
+	let not_ps2 = env_with(&IsoBuilder::new().without_system_cnf().build());
+	let err = failure(not_ps2.core.identify(&not_ps2.image).expect("submit"));
+	assert_eq!(err.code(), Some("RF-DISC-003"));
+	assert_eq!(err.exit_code(), 12);
+
+	let raw = env_with(&reforge_disc::test_support::deterministic_bytes(
+		7,
+		64 * 1024,
+	));
+	let err = failure(raw.core.identify(&raw.image).expect("submit"));
+	assert_eq!(err.code(), Some("RF-DISC-002"));
+	assert_eq!(err.exit_code(), 11);
+
+	let mut truncated = IsoBuilder::new().build();
+	truncated.truncate(2048 * 17);
+	let truncated = env_with(&truncated);
+	let err = failure(truncated.core.identify(&truncated.image).expect("submit"));
+	assert_eq!(err.exit_code(), 10, "{err}");
+}
+
+#[test]
+fn a_missing_image_is_an_io_failure_of_the_disc_layer() {
+	let env = default_env();
+	let err = failure(
+		env.core
+			.identify(&env.image.with_file_name("absent.iso"))
+			.expect("submit"),
+	);
+	assert_eq!(err.code(), Some("RF-DISC-001"));
+	assert_eq!(err.exit_code(), 10);
+}
+
+#[test]
+fn library_add_admits_the_game_and_refuses_a_duplicate() {
+	let env = default_env();
+	let added = finish(env.core.library_add(&env.image).expect("submit"));
+	assert_eq!(added["outcome"], "added");
+	assert_eq!(added["entry"]["game_id"], "SLUS-21672");
+	assert_eq!(added["entry"]["state"], "imported");
+
+	let id = GameId::new("SLUS-21672").expect("id");
+	let entry = env.core.library().get(&id).expect("entry");
+	assert_eq!(entry.image_sha256, independent_sha(&env.image));
+	assert!(env.core.layout().identity_path(&id).is_file());
+
+	let err = failure(env.core.library_add(&env.image).expect("submit"));
+	assert_eq!(err.code(), Some("RF-LIB-002"));
+}
+
+#[test]
+fn the_hash_cache_is_keyed_on_path_size_and_modification_time() {
+	let env = default_env();
+	finish(env.core.identify(&env.image).expect("submit"));
+	let cache = env.core.layout().cache_dir().join("hash-cache.json");
+	let text = fs::read_to_string(&cache).expect("cache written");
+	let real = independent_sha(&env.image);
+	let fake = "f".repeat(64);
+	assert!(text.contains(&real));
+
+	// An entry that still matches is trusted: proof that the image is not read again.
+	fs::write(&cache, text.replace(&real, &fake)).expect("tamper");
+	let hit = finish(env.core.identify(&env.image).expect("submit"));
+	assert_eq!(hit["image"]["sha256"], fake.as_str());
+
+	// A different size misses the cache and the real hash comes back.
+	let mut bytes = fs::read(&env.image).expect("read");
+	bytes.extend_from_slice(&[0; 2048]);
+	fs::write(&env.image, bytes).expect("grow");
+	let miss = finish(env.core.identify(&env.image).expect("submit"));
+	assert_eq!(miss["image"]["sha256"], independent_sha(&env.image));
+}
+
+#[test]
+fn analyze_of_an_unknown_game_is_not_found() {
+	let env = default_env();
+	let by_path = env.core.analyze(&GameRef::Path(env.image.clone()));
+	assert_eq!(
+		by_path.err().and_then(|e| e.code()),
+		Some("RF-LIB-001"),
+		"path not in the library"
+	);
+	let id = GameId::new("SLES-50001").expect("id");
+	let by_id = env.core.analyze(&GameRef::Id(id));
+	assert_eq!(by_id.err().and_then(|e| e.code()), Some("RF-LIB-001"));
+}
+
+#[test]
+fn analyze_writes_analysis_json_with_the_envelope() {
+	let env = default_env();
+	finish(env.core.library_add(&env.image).expect("add"));
+	let before = snapshot(&env.image);
+
+	// Both ways of naming the game reach the same entry.
+	let by_path = finish(
+		env.core
+			.analyze(&GameRef::Path(env.image.clone()))
+			.expect("submit"),
+	);
+	let id = GameId::new("SLUS-21672").expect("id");
+	let by_id = finish(env.core.analyze(&GameRef::Id(id.clone())).expect("submit"));
+	assert_eq!(by_path["game_id"], by_id["game_id"]);
+
+	let text = fs::read_to_string(env.core.layout().analysis_path(&id)).expect("analysis.json");
+	let stored: Value = serde_json::from_str(&text).expect("valid JSON");
+	assert_eq!(stored["schema_version"], 1);
+	assert_eq!(stored["game_id"], "SLUS-21672");
+	assert_eq!(stored["image_sha256"], independent_sha(&env.image));
+	assert_eq!(stored["tool_version"], env!("CARGO_PKG_VERSION"));
+	assert!(
+		stored["analyzed_at"]
+			.as_str()
+			.is_some_and(|t| t.ends_with('Z'))
+	);
+	for block in ["input", "elf", "segments", "instruction_stats", "evidence"] {
+		assert!(stored.get(block).is_some(), "missing block {block}");
+	}
+	assert_eq!(stored["evidence"]["satisfied"], true);
+	assert!(!text.contains("my game"), "no host path in analysis.json");
+
+	let entry = env.core.library().get(&id).expect("entry");
+	assert_eq!(entry.state, GameState::Imported);
+	assert_eq!(entry.compat_level.number(), 2, "C2 on satisfied evidence");
+	assert_unchanged(&env.image, &before);
+}
+
+#[test]
+fn analyze_refuses_an_image_that_changed_on_disk() {
+	let env = default_env();
+	finish(env.core.library_add(&env.image).expect("add"));
+	let mut bytes = fs::read(&env.image).expect("read");
+	bytes.extend_from_slice(&[1; 2048]);
+	fs::write(&env.image, bytes).expect("change");
+
+	let err = failure(
+		env.core
+			.analyze(&GameRef::Path(env.image.clone()))
+			.expect("submit"),
+	);
+	assert_eq!(err.code(), Some("RF-LIB-007"));
+	let id = GameId::new("SLUS-21672").expect("id");
+	assert_eq!(
+		env.core.library().get(&id).expect("entry").state,
+		GameState::Imported,
+		"a failed analysis leaves the game imported"
+	);
+}
+
+#[test]
+fn analyze_reports_a_malformed_executable_as_an_elf_error() {
+	let env = env_with(&IsoBuilder::new().boot_bytes(vec![0x55; 4096]).build());
+	finish(env.core.library_add(&env.image).expect("add"));
+	let err = failure(
+		env.core
+			.analyze(&GameRef::Path(env.image.clone()))
+			.expect("submit"),
+	);
+	assert_eq!(err.code(), Some("RF-ELF-001"));
+	assert_eq!(err.exit_code(), 10);
+	let id = GameId::new("SLUS-21672").expect("id");
+	let entry = env.core.library().get(&id).expect("entry");
+	assert_eq!(entry.last_error.as_deref(), Some("RF-ELF-001"));
+}
+
+#[test]
+fn identify_and_add_leave_the_image_untouched() {
+	let env = default_env();
+	let before = snapshot(&env.image);
+	finish(env.core.identify(&env.image).expect("submit"));
+	finish(env.core.library_add(&env.image).expect("submit"));
+	assert_unchanged(&env.image, &before);
+}

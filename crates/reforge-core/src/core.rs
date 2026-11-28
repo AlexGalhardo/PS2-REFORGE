@@ -2,6 +2,7 @@
 
 use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::atomic::cleanup_stale_temps;
 use crate::bus::{EventBus, Subscription};
@@ -35,13 +36,18 @@ pub struct OpenReport {
 	pub index_error: Option<CoreError>,
 }
 
+/// What the jobs of a [`Core`] share; jobs hold it through an `Arc` because they outlive the call.
+pub(crate) struct Services {
+	pub(crate) layout: DataDirLayout,
+	pub(crate) library: LibraryStore,
+	pub(crate) settings: SettingsStore,
+}
+
 /// One opened data directory.
 pub struct Core {
-	layout: DataDirLayout,
+	pub(crate) services: Arc<Services>,
 	bus: EventBus,
 	scheduler: Scheduler,
-	library: LibraryStore,
-	settings: SettingsStore,
 	report: OpenReport,
 	pub(crate) offline: bool,
 }
@@ -100,11 +106,13 @@ impl Core {
 		let bus = EventBus::new();
 		let scheduler = Scheduler::new(&layout, &bus);
 		Ok(Self {
-			layout,
+			services: Arc::new(Services {
+				layout,
+				library,
+				settings,
+			}),
 			bus,
 			scheduler,
-			library,
-			settings,
 			report: OpenReport {
 				stale_temps_removed,
 				index,
@@ -116,12 +124,12 @@ impl Core {
 
 	#[must_use]
 	pub fn data_dir(&self) -> &Path {
-		self.layout.root()
+		self.services.layout.root()
 	}
 
 	#[must_use]
 	pub fn layout(&self) -> &DataDirLayout {
-		&self.layout
+		&self.services.layout
 	}
 
 	/// A new subscription to every job event of this `Core`.
@@ -132,12 +140,12 @@ impl Core {
 
 	#[must_use]
 	pub fn library(&self) -> &LibraryStore {
-		&self.library
+		&self.services.library
 	}
 
 	#[must_use]
 	pub fn settings(&self) -> &SettingsStore {
-		&self.settings
+		&self.services.settings
 	}
 
 	#[must_use]

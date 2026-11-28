@@ -1,5 +1,7 @@
 //! Application logic shared by the command-line and graphical front ends.
 
+mod adapters;
+mod analyze;
 mod atomic;
 mod bus;
 mod compat;
@@ -7,6 +9,7 @@ mod core;
 mod doctor;
 mod error;
 mod events;
+mod identify;
 mod ids;
 mod layout;
 mod library;
@@ -20,6 +23,8 @@ mod state;
 mod table;
 mod time;
 
+pub use adapters::{from_disc, from_elf, from_engine};
+pub use analyze::GameRef;
 pub use atomic::{
 	FileOps, RealFileOps, STALE_TEMP_AGE, cleanup_stale_temps, write_atomic, write_atomic_with,
 };

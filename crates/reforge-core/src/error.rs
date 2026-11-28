@@ -79,6 +79,8 @@ pub enum CoreError {
 	Library(ErrorBody),
 	/// Job scheduling.
 	Scheduler(ErrorBody),
+	/// A failure of a lower crate (disc, analysis or engine) with its own registered code.
+	Lower(ErrorBody),
 	/// The job was cancelled; it has no code.
 	Cancelled,
 }
@@ -112,6 +114,12 @@ impl CoreError {
 		Self::Scheduler(body(code, message))
 	}
 
+	/// A failure reported by a lower crate; `code` is its registered code.
+	#[must_use]
+	pub fn lower(code: ErrorCode, message: impl Into<String>) -> Self {
+		Self::Lower(body(code, message))
+	}
+
 	/// Maps an I/O failure to `RF-IO-002`, `RF-IO-003` or `RF-IO-001`.
 	///
 	/// `context` names the operation and never a path of the user's.
@@ -128,8 +136,11 @@ impl CoreError {
 	/// Adds a detail string; a cancellation is returned unchanged.
 	#[must_use]
 	pub fn with_detail(mut self, detail: impl Into<String>) -> Self {
-		if let Self::Storage(b) | Self::Config(b) | Self::Library(b) | Self::Scheduler(b) =
-			&mut self
+		if let Self::Storage(b)
+		| Self::Config(b)
+		| Self::Library(b)
+		| Self::Scheduler(b)
+		| Self::Lower(b) = &mut self
 		{
 			b.detail = Some(detail.into());
 		}
@@ -140,7 +151,11 @@ impl CoreError {
 	#[must_use]
 	pub fn body(&self) -> Option<&ErrorBody> {
 		match self {
-			Self::Storage(b) | Self::Config(b) | Self::Library(b) | Self::Scheduler(b) => Some(b),
+			Self::Storage(b)
+			| Self::Config(b)
+			| Self::Library(b)
+			| Self::Scheduler(b)
+			| Self::Lower(b) => Some(b),
 			Self::Cancelled => None,
 		}
 	}

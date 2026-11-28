@@ -22,6 +22,8 @@ ulid = "=3.0.0"
 [dev-dependencies]
 proptest = "=1.12.0"
 tempfile = "=3.27.0"
+reforge-disc = { path = "../reforge-disc", features = ["test-support"] }
+reforge-analysis = { path = "../reforge-analysis", features = ["test-support"] }
 
 [[bin]]
 name = "lock_holder"

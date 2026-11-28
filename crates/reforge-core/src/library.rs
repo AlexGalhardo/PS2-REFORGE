@@ -244,6 +244,29 @@ impl LibraryStore {
 		Ok(next)
 	}
 
+	/// Changes the record fields that jobs own (build id, last error, compatibility level,
+	/// last played) under the library and game locks. The state is not touched; use
+	/// [`LibraryStore::set_state`] for that.
+	pub(crate) fn update_entry(
+		&self,
+		id: &GameId,
+		change: impl FnOnce(&mut LibraryEntry),
+	) -> Result<LibraryEntry, CoreError> {
+		let _library = self.locks.acquire(&LockName::Library)?;
+		let _game = self.locks.acquire(&LockName::Game(id.clone()))?;
+		let mut index = self.load_index()?;
+		let entry = index
+			.games
+			.iter_mut()
+			.find(|e| e.game_id == id.as_str())
+			.ok_or_else(|| not_found(id))?;
+		change(entry);
+		let updated = entry.clone();
+		index.updated_at = utc_now();
+		self.save_index(&index)?;
+		Ok(updated)
+	}
+
 	/// Removes a game from the library. The disc image is never touched.
 	///
 	/// # Errors

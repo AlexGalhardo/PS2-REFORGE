@@ -1,7 +1,7 @@
 // The downloads of the hero. A new release changes `version`; a new platform changes its entry here. Nothing else.
 import { site } from "@/lib/site";
 
-const version = "0.5.0";
+const version = "0.6.0";
 
 type Build =
 	| { arch: string; status: "available"; asset: string; kind: string }

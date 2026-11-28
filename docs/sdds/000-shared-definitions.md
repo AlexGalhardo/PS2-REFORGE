@@ -424,6 +424,15 @@ File `config.toml` in the data directory (global) and `games/<GameId>/settings.t
 | `video.vsync` | boolean | `true` | global and per game | Vertical sync |
 | `video.fps_limit` | integer, 0 or 20 to 360 | `0` | global and per game | Presentation cap. `0` matches the title rate; below the title rate it is not applied by the runtime; applied only when the runtime confirms the capability |
 | `video.frame_pacing` | enum `auto`, `late`, `early` | `"auto"` | global and per game | When the limiter waits relative to presenting |
+| `video.fps_floor` | integer, 0 or 15 to 120 | `0` | global and per game | Target for dynamic resolution; `0` is off. A non-zero value above a non-zero `video.fps_limit` is `RF-CFG-002` |
+| `video.dynamic_resolution` | boolean | `false` | global and per game | Allow the runtime to lower its internal scale to hold `video.fps_floor`; needs a non-zero `video.fps_floor`. The scale the runtime picks is never stored |
+| `video.min_scale` | integer, 50 to 100 | `50` | global and per game | Lowest internal scale dynamic resolution may use, percent of the launch scale |
+| `video.upscale` | enum `none`, `bilinear`, `fsr1` | `"none"` | global and per game | Final-image upscale pass |
+| `video.sharpness` | integer, 0 to 100 | `50` | global and per game | Sharpening amount of the upscale pass |
+| `video.texture_filter` | enum `native`, `bilinear` | `"native"` | global and per game | Texture filtering override |
+| `video.anisotropy` | enum `1`, `2`, `4`, `8`, `16` | `"1"` | global and per game | Anisotropic filtering, written as text; a number is `RF-CFG-002`. Applied only when the runtime reports support |
+| `video.msaa` | enum `off`, `2`, `4`, `8` | `"off"` | global and per game | Multisample anti-aliasing, written as text; a number is `RF-CFG-002`. Applied only when the runtime reports support; a change needs a restart |
+| `video.fxaa` | boolean | `false` | global and per game | Post-process anti-aliasing. Applied only when the runtime reports support |
 
 `reforge config unset` removes a stored value; the `scan` of `paths.library_dirs` runs only on an explicit `reforge library scan` or from the GUI, never as a side effect of another command.
 

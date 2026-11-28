@@ -359,6 +359,56 @@ const KEYS: &[KeyDef] = &[
 		Default::Text("auto"),
 		true,
 	),
+	key(
+		"video.fps_floor",
+		Kind::IntOrZero { min: 15, max: 120 },
+		Default::Int(0),
+		true,
+	),
+	key(
+		"video.dynamic_resolution",
+		Kind::Bool,
+		Default::Bool(false),
+		true,
+	),
+	key(
+		"video.min_scale",
+		Kind::Int { min: 50, max: 100 },
+		Default::Int(50),
+		true,
+	),
+	key(
+		"video.upscale",
+		Kind::Choice(&["none", "bilinear", "fsr1"]),
+		Default::Text("none"),
+		true,
+	),
+	key(
+		"video.sharpness",
+		Kind::Int { min: 0, max: 100 },
+		Default::Int(50),
+		true,
+	),
+	key(
+		"video.texture_filter",
+		Kind::Choice(&["native", "bilinear"]),
+		Default::Text("native"),
+		true,
+	),
+	// Numbers as text on purpose: the value is a label, and a number is refused as a type error.
+	key(
+		"video.anisotropy",
+		Kind::Choice(&["1", "2", "4", "8", "16"]),
+		Default::Text("1"),
+		true,
+	),
+	key(
+		"video.msaa",
+		Kind::Choice(&["off", "2", "4", "8"]),
+		Default::Text("off"),
+		true,
+	),
+	key("video.fxaa", Kind::Bool, Default::Bool(false), true),
 ];
 
 /// What a caller needs to know about one settings key (SDD-000 section 9.1).
@@ -1046,6 +1096,15 @@ mod registry {
 				"video.vsync",
 				"video.fps_limit",
 				"video.frame_pacing",
+				"video.fps_floor",
+				"video.dynamic_resolution",
+				"video.min_scale",
+				"video.upscale",
+				"video.sharpness",
+				"video.texture_filter",
+				"video.anisotropy",
+				"video.msaa",
+				"video.fxaa",
 			]
 		);
 		let dir = tempfile::tempdir().expect("tempdir");
@@ -1088,6 +1147,18 @@ mod registry {
 		assert_eq!(info("engine.kind").value_type, "text");
 		assert_eq!(info("run.fullscreen").value_type, "bool");
 		assert_eq!(info("run.scale").choices, [] as [&str; 0]);
+	}
+
+	#[test]
+	fn numbers_for_the_text_choices_are_a_type_error() {
+		for (key, n) in [("video.msaa", 4), ("video.anisotropy", 16)] {
+			let def = find(key).expect("key");
+			assert!(
+				def.validate(&json!(n), None).is_err(),
+				"{key} accepted a number"
+			);
+			assert!(def.validate(&json!(n.to_string()), None).is_ok());
+		}
 	}
 
 	#[test]
@@ -1272,7 +1343,7 @@ mod tests {
 	fn defaults_follow_the_registry() {
 		let rig = rig();
 		let all = store(&rig).list(None).expect("list");
-		assert_eq!(all.len(), 29);
+		assert_eq!(all.len(), 38);
 		assert!(all.iter().all(|r| r.source == Source::Default));
 		let by_key = |k: &str| all.iter().find(|r| r.key == k).expect("key").value.clone();
 		assert_eq!(by_key("paths.library_dirs"), json!([]));

@@ -752,6 +752,7 @@ fn run_work(
 
 #[cfg(test)]
 mod tests {
+	use std::sync::atomic::AtomicUsize;
 	use std::sync::mpsc::{Receiver, Sender, channel};
 	use std::sync::{Arc, Mutex};
 	use std::time::Duration;
@@ -1149,19 +1150,24 @@ mod tests {
 		let shared = &rig.scheduler.shared;
 		let id = JobId::new();
 		let (tx, rx) = channel();
+		let settled = Arc::new(AtomicUsize::new(0));
+		let counter = Arc::clone(&settled);
 		let job = Queued {
 			id: id.clone(),
 			kind: JobKind::Analyze,
 			game: Some(game(1)),
 			args: json!({ "mode": "test" }),
 			work: Box::new(|_| Ok(json!({}))),
-			settle: None,
+			settle: Some(Arc::new(move |_: &CoreError| {
+				counter.fetch_add(1, Ordering::SeqCst);
+			})),
 			cancel: Arc::new(AtomicBool::new(false)),
 			tx,
 		};
 		start_worker(shared, job, |_, _| Err(std::io::Error::other("no threads")));
 
 		assert!(rx.recv().expect("outcome").is_err());
+		assert_eq!(settled.load(Ordering::SeqCst), 1, "settled exactly once");
 		let events = drain_until_terminal(&sub, &id);
 		let names: Vec<_> = events.iter().map(|e| e.body.name()).collect();
 		assert_eq!(names, ["job.started", "job.failed"]);
@@ -1352,16 +1358,27 @@ mod tests {
 		// Another process is announcing for longer than this one is willing to wait.
 		let busy = crate::process::lock_registry(&rig.layout, Duration::from_millis(50))
 			.expect("registry");
+		let settled = Arc::new(AtomicUsize::new(0));
+		let counter = Arc::clone(&settled);
 		let handle = rig
 			.scheduler
-			.submit(JobKind::Run, Some(game(1)), move |_| {
-				flag.store(true, Ordering::SeqCst);
-				Ok(json!(1))
-			})
+			.submit_settled(
+				JobKind::Run,
+				Some(game(1)),
+				json!({}),
+				move |_| {
+					flag.store(true, Ordering::SeqCst);
+					Ok(json!(1))
+				},
+				Some(Arc::new(move |_: &CoreError| {
+					counter.fetch_add(1, Ordering::SeqCst);
+				})),
+			)
 			.expect("submit");
 		let id = handle.id().clone();
 		let err = handle.wait().expect_err("not announced");
 		drop(busy);
+		assert_eq!(settled.load(Ordering::SeqCst), 1, "settled exactly once");
 		assert_eq!(err.code(), Some("RF-LIB-006"));
 		assert!(!ran.load(Ordering::SeqCst), "the work must not run");
 		let events = drain_until_terminal(&sub, &id);

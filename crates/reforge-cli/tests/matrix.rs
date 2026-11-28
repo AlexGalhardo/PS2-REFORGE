@@ -15,6 +15,8 @@ mod fake_engine;
 #[path = "support/harness.rs"]
 #[allow(dead_code, reason = "shared helpers; each test file uses some")]
 mod harness;
+#[path = "support/held_lock.rs"]
+mod held_lock;
 #[path = "support/iso.rs"]
 #[allow(dead_code, reason = "shared helpers; each test file uses some")]
 mod iso;
@@ -476,4 +478,123 @@ read SYSTEM.CNF of the disc
 		privacy::violation(host, &[], &[], &leak).as_deref(),
 		Some("names a file of the disc")
 	);
+}
+
+/// The saves commands and their codes, with the real binary: every `RF-SAVE-*` code, the new
+/// `RF-IO-007`, and the codes saves reuse (`RF-LIB-006`, `RF-IO-004`, `RF-CFG-004`), each with
+/// the exit code of SDD-000 section 6.3 and its row in section 8.1.
+#[test]
+fn exit_codes_of_the_saves_commands_binary() {
+	let rig = Rig::new(true, false);
+	let image = rig.game_image();
+	assert_eq!(rig.binary(&["library", "add", &image]).code, 0);
+	let saves = rig.data().join("games").join(GAME).join("saves");
+	std::fs::create_dir_all(&saves).expect("saves dir");
+	std::fs::write(saves.join("card.ps2"), [7_u8; 64]).expect("card");
+
+	// Exit 1: RF-SAVE-001 (unknown backup, unknown name).
+	expect(
+		&rig,
+		Via::Binary,
+		&["saves", "restore", GAME, "20200101T000000Z", "--yes"],
+		1,
+		Some("RF-SAVE-001"),
+	);
+	expect(
+		&rig,
+		Via::Binary,
+		&["saves", "delete", GAME, "missing.bin", "--yes"],
+		1,
+		Some("RF-SAVE-001"),
+	);
+
+	// Exit 1: RF-SAVE-002 (the destination exists).
+	let existing = rig.image("existing.bin", b"mine");
+	expect(
+		&rig,
+		Via::Binary,
+		&["saves", "export", GAME, "card.ps2", &existing],
+		1,
+		Some("RF-SAVE-002"),
+	);
+
+	// Exit 1: RF-SAVE-003 (a backup that no longer matches its manifest).
+	let backup = rig.binary(&["--json", "saves", "backup", GAME]);
+	assert_eq!(backup.code, 0, "{}", backup.stderr);
+	let id = backup.last()["data"]["backup_id"]
+		.as_str()
+		.expect("id")
+		.to_owned();
+	std::fs::write(saves.join("backups").join(&id).join("card.ps2"), [8_u8; 64]).expect("tamper");
+	expect(
+		&rig,
+		Via::Binary,
+		&["saves", "restore", GAME, &id, "--yes"],
+		1,
+		Some("RF-SAVE-003"),
+	);
+
+	// Exit 30: RF-IO-007 (an empty source), RF-IO-004 (a destination inside the data directory).
+	let empty = rig.image("empty.bin", b"");
+	expect(
+		&rig,
+		Via::Binary,
+		&["saves", "import", GAME, &empty],
+		30,
+		Some("RF-IO-007"),
+	);
+	let inside = rig.data().join("inside.ps2");
+	let inside = inside.to_str().expect("utf-8 path");
+	expect(
+		&rig,
+		Via::Binary,
+		&["saves", "export", GAME, "card.ps2", inside],
+		30,
+		Some("RF-IO-004"),
+	);
+
+	// Exit 2: a restore or delete without --yes.
+	expect(
+		&rig,
+		Via::Binary,
+		&["saves", "restore", GAME, &id],
+		2,
+		Some("RF-CFG-004"),
+	);
+	expect(
+		&rig,
+		Via::Binary,
+		&["saves", "delete", GAME, "card.ps2"],
+		2,
+		Some("RF-CFG-004"),
+	);
+
+	// Exit 1: RF-LIB-006 while the game lock is held.
+	let held = held_lock::Held::new(&rig);
+	expect(
+		&rig,
+		Via::Binary,
+		&["saves", "backup", GAME],
+		1,
+		Some("RF-LIB-006"),
+	);
+	expect(
+		&rig,
+		Via::Binary,
+		&["library", "remove", GAME, "--everything", "--yes"],
+		1,
+		Some("RF-LIB-006"),
+	);
+	drop(held);
+
+	// An unknown game is RF-LIB-001 for every saves command.
+	for sub in ["list", "backup"] {
+		expect(
+			&rig,
+			Via::Binary,
+			&["saves", sub, "SLES-00001"],
+			1,
+			Some("RF-LIB-001"),
+		);
+	}
 }

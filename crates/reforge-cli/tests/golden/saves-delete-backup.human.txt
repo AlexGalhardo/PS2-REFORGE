@@ -1,0 +1,5 @@
+$ reforge saves delete SLUS-21672 backups/<BACKUP> --yes
+exit: 0
+--- stdout ---
+Deleted backups/<BACKUP>.
+--- stderr ---

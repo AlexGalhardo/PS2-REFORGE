@@ -45,6 +45,25 @@ fn timestamp(b: &[u8]) -> Option<(usize, String)> {
 	Some((end, "<TS>".to_owned()))
 }
 
+/// A backup identifier, `YYYYMMDDTHHMMSSZ` with an optional `-N`: its time is the time of the
+/// run, so it is replaced.
+fn backup_id(b: &[u8]) -> Option<(usize, String)> {
+	if !digits(b, 8) || b.get(8) != Some(&b'T') || !digits(&b[9..], 6) || b.get(15) != Some(&b'Z') {
+		return None;
+	}
+	let mut end = 16;
+	if b.get(end) == Some(&b'-') {
+		let n = b[end + 1..]
+			.iter()
+			.take_while(|c| c.is_ascii_digit())
+			.count();
+		if n > 0 {
+			end += 1 + n;
+		}
+	}
+	Some((end, "<BACKUP>".to_owned()))
+}
+
 fn job_id(b: &[u8]) -> Option<(usize, String)> {
 	let rest = b.strip_prefix(b"job-")?;
 	let id = rest
@@ -148,5 +167,8 @@ pub fn text(rig: &Rig, raw: &str) -> String {
 		}
 	}
 	let out = out.replace(env!("CARGO_PKG_VERSION"), "<VERSION>");
-	scan(&out, &[timestamp, job_id, build_id, duration, platform])
+	scan(
+		&out,
+		&[timestamp, job_id, build_id, backup_id, duration, platform],
+	)
 }

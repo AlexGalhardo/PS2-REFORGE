@@ -1,14 +1,20 @@
 ---
 title: Install
-description: How to get the program today, what you need, and what is planned for installers.
+description: How to get the program today, as a portable Windows archive or built from source.
 updated: 2026-11-28
 ---
 
-There is no release yet. For now the program is built from source.
+You can use the portable Windows archive or build from source. **No game is playable yet.**
 
-## What is planned
+## Portable archive (Windows x64)
 
-An installer with the program, the engine setup and automatic checks is planned. Until it exists, there is nothing to download from this site, and no download link will appear here before a real release does.
+1. Open the [releases page](https://github.com/AlexGalhardo/PS2-REFORGE/releases) and download the `windows-x64-portable.zip` file of the newest release that has one, together with its `SHA256SUMS`.
+2. Compare the checksum. In PowerShell: `Get-FileHash <file>.zip -Algorithm SHA256`.
+3. Extract the archive to a new folder. It holds `reforge-app.exe` (the launcher), `reforge.exe` (the command line) and the licence texts.
+
+The files are **not signed**, so Windows may show a SmartScreen warning. The archive has not been tested on a clean Windows profile yet. No game, BIOS or engine is inside it: the engine is a separate, verified download that you start ([Getting started](../getting-started/), step 4).
+
+An installer is planned and does not exist yet.
 
 ## Build from source
 
@@ -18,9 +24,10 @@ You need [rustup](https://rustup.rs/) and Git. The pinned toolchain is installed
 git clone https://github.com/AlexGalhardo/PS2-REFORGE.git
 cd PS2-REFORGE
 cargo build --release -p reforge-cli
+cargo build --release -p reforge-app
 ```
 
-The program is `target/release/reforge` (`reforge.exe` on Windows). Check that it works:
+The first command builds the command line, `target/release/reforge`. The second builds the launcher, `target/release/reforge-app` (on Windows both end in `.exe`). Check that the command line works:
 
 ```bash
 target/release/reforge --version

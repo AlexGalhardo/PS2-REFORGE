@@ -10,7 +10,7 @@
 <p align="center">
   <a href="https://github.com/AlexGalhardo/PS2-REFORGE/actions/workflows/ci.yml"><img src="https://github.com/AlexGalhardo/PS2-REFORGE/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/status-experimental-orange" alt="Status: experimental">
-  <a href="https://github.com/AlexGalhardo/PS2-REFORGE/releases/tag/v0.4.0"><img src="https://img.shields.io/badge/release-v0.4.0-blue" alt="Release: v0.4.0"></a>
+  <a href="https://github.com/AlexGalhardo/PS2-REFORGE/releases/tag/v0.5.0"><img src="https://img.shields.io/badge/release-v0.5.0-blue" alt="Release: v0.5.0"></a>
   <img src="https://img.shields.io/badge/target-Windows%2010%2F11%20x64-informational" alt="Target platform: Windows 10/11 x64">
   <a href="LICENSE.md"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-green" alt="License: MIT OR Apache-2.0"></a>
   <img src="https://img.shields.io/badge/rust-1.100.1-b7410e" alt="Rust toolchain 1.100.1">
@@ -24,7 +24,7 @@ PS2-REFORGE is a desktop platform, written in Rust, that turns a PlayStation 2 d
 
 <!-- markdownlint-disable MD028 -->
 > [!WARNING]
-> **Still experimental.** The command line can identify a disc, analyse its main executable and drive the build and run steps, but the real engine pin is still being set up and **nothing is playable yet**. The few results so far come from a spike with a third-party engine and are listed in the [compatibility matrix](docs/compatibility/matrix.md). No platform is declared supported until a real test on it passes.
+> **Still experimental.** The launcher and the command line can identify a disc, analyse its main executable and drive the build and run steps. The real engine can now be downloaded, verified and built, but no game has been tested with it through this project and **nothing is playable yet**. The few results so far come from a spike with a third-party engine and are listed in the [compatibility matrix](docs/compatibility/matrix.md). No platform is declared supported until a real test on it passes.
 
 > [!IMPORTANT]
 > **No game data is included.** You need your own disc and must make the image yourself. The project does not distribute, and will never distribute, disc images, BIOS, firmware, keys, game assets or recompiled game binaries. PS2-REFORGE is not affiliated with, endorsed by or sponsored by Sony Interactive Entertainment, any game publisher, or the owner of any console, game or emulator, and it uses no product name or mark as its own.
@@ -32,7 +32,7 @@ PS2-REFORGE is a desktop platform, written in Rust, that turns a PlayStation 2 d
 
 ## Install
 
-PS2-REFORGE is experimental: there is no installer yet and nothing is playable. You can build the `reforge` command line from source today; the desktop launcher is in progress. See the [installation guide](https://alexgalhardo.github.io/PS2-REFORGE/docs/install/) and the [command line reference](https://alexgalhardo.github.io/PS2-REFORGE/docs/cli/).
+PS2-REFORGE is experimental and nothing is playable yet. For Windows x64 there is a portable archive with the desktop launcher and the `reforge` command line on the [releases page](https://github.com/AlexGalhardo/PS2-REFORGE/releases). It is unsigned and has not been tested on a clean Windows profile yet. There is no installer; you can also build from source. See the [installation guide](https://alexgalhardo.github.io/PS2-REFORGE/docs/install/) and the [command line reference](https://alexgalhardo.github.io/PS2-REFORGE/docs/cli/).
 
 New here? Start with the [introduction](https://alexgalhardo.github.io/PS2-REFORGE/docs/introduction/) and the [getting started guide](https://alexgalhardo.github.io/PS2-REFORGE/docs/getting-started/).
 

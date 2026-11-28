@@ -6,7 +6,7 @@ updated: 2026-11-28
 
 PS2-REFORGE turns a PlayStation 2 disc image that you own into a native program that runs on your own PC. It does this by static recompilation: the game's machine code is translated ahead of time, instead of being emulated while you play.
 
-> **Status.** The project is in its foundation phase. The command line can identify a disc, analyse its main executable and drive the build steps, but **no game is playable yet**. Everything on this site that is not yet built is marked as planned.
+> **Status.** The project is experimental. The launcher and the command line can identify a disc, analyse its main executable and drive the build steps. The engine can be prepared on Windows, but **no game is playable yet**. Everything on this site that is not yet built is marked as planned.
 
 ## What it does
 

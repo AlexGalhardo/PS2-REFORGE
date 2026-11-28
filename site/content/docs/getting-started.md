@@ -42,11 +42,12 @@ Use the game's serial as printed by `library list`. The result is a metadata fil
 ## Step 4: prepare the engine
 
 ```bash
-reforge engine status
+reforge config set engine.commit 955a125621343c5dfbb08d3e9724fea4d6bfb299
 reforge engine prepare
+reforge engine status
 ```
 
-The engine and its tools are downloaded once, checked against pinned checksums, and kept in your data directory. This is the only step that needs the network. Add `--offline` to any command to forbid network use.
+The first command selects the pinned engine and is needed only once. Preparing the engine works on Windows x64 for now; expect about 2 GB on disk and several minutes. The engine and its tools are downloaded once, checked against pinned checksums, and kept in your data directory. This is the only step that needs the network. Add `--offline` to any command to forbid network use.
 
 ## Step 5: build and run
 

@@ -48,7 +48,7 @@ impl Core {
 	/// The run options the settings give for `game`.
 	///
 	/// # Errors
-	/// `RF-CFG-003` when a settings file is bad.
+	/// `RF-LIB-001` when the game directory is gone; `RF-CFG-003` when a settings file is bad.
 	pub fn run_options(&self, game: &GameId) -> Result<RunOptions, CoreError> {
 		let get = |key: &str| self.services.settings.get(key, Some(game)).map(|v| v.value);
 		Ok(RunOptions {

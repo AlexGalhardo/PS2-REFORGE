@@ -601,8 +601,22 @@ impl SettingsStore {
 	}
 
 	fn game_values(&self, game: Option<&GameId>) -> Result<Option<Values>, CoreError> {
-		game.map(|g| read_values(&self.layout.settings_path(g), true))
-			.transpose()
+		game.map(|g| {
+			self.require_game(g)?;
+			read_values(&self.layout.settings_path(g), true)
+		})
+		.transpose()
+	}
+
+	fn require_game(&self, game: &GameId) -> Result<(), CoreError> {
+		if self.layout.game_dir(game).is_dir() {
+			Ok(())
+		} else {
+			Err(CoreError::library(
+				ErrorCode::LIB_NOT_FOUND,
+				"game not found",
+			))
+		}
 	}
 
 	fn resolve(&self, def: &KeyDef, global: &Values, per_game: Option<&Values>) -> ResolvedValue {
@@ -644,7 +658,8 @@ impl SettingsStore {
 	/// The winning value of `key`; with `game`, per-game values take part.
 	///
 	/// # Errors
-	/// `RF-CFG-001` for an unknown key; `RF-CFG-003` or `RF-CFG-002` when a file is bad.
+	/// `RF-CFG-001` for an unknown key; `RF-LIB-001` when `game` is not in the library;
+	/// `RF-CFG-003` or `RF-CFG-002` when a file is bad.
 	pub fn get(&self, key: &str, game: Option<&GameId>) -> Result<ResolvedValue, CoreError> {
 		let def = find(key)?;
 		let global = read_values(&self.layout.config_path(), false)?;
@@ -655,7 +670,8 @@ impl SettingsStore {
 	/// Every key in registry order.
 	///
 	/// # Errors
-	/// `RF-CFG-003` or `RF-CFG-001`/`-002` when a file is bad.
+	/// `RF-LIB-001` when `game` is not in the library; `RF-CFG-003` or `RF-CFG-001`/`-002`
+	/// when a file is bad.
 	pub fn list(&self, game: Option<&GameId>) -> Result<Vec<ResolvedValue>, CoreError> {
 		let global = read_values(&self.layout.config_path(), false)?;
 		let per_game = self.game_values(game)?;
@@ -700,12 +716,7 @@ impl SettingsStore {
 					)
 					.with_detail(format!("key {}", def.name)));
 				}
-				if !self.layout.game_dir(g).is_dir() {
-					return Err(CoreError::library(
-						ErrorCode::LIB_NOT_FOUND,
-						"game not found",
-					));
-				}
+				self.require_game(g)?;
 				self.layout.settings_path(g)
 			}
 			None => self.layout.config_path(),

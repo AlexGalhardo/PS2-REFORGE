@@ -516,6 +516,155 @@ impl IopModuleBuilder {
 	}
 }
 
+fn read_u32(bytes: &[u8], at: usize) -> u32 {
+	bytes
+		.get(at..at.saturating_add(4))
+		.and_then(|s| <[u8; 4]>::try_from(s).ok())
+		.map_or(0, u32::from_le_bytes)
+}
+
+/// Malformed variants of a valid executable, each with the error code the
+/// analysis must report (or none when the file is valid but unusual).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostileElf {
+	/// Program header table starts near the end of the file.
+	PhTableBeyondFile,
+	/// Section header table starts near the end of the file.
+	ShTableBeyondFile,
+	/// Program header offset is `u32::MAX`.
+	PhOffsetOverflow,
+	/// Section header count is 65535.
+	ShnumHuge,
+	/// Program header count is 257.
+	PhnumOverLimit,
+	/// Program header entry size is zero.
+	ZeroPhentsize,
+	/// Section header entry size is 39.
+	BadShentsize,
+	/// A segment has `filesz > memsz`.
+	FileSizeGreaterThanMemSize,
+	/// A segment's data starts near the end of the file.
+	SegmentBeyondFile,
+	/// A segment's file offset is `u32::MAX`.
+	SegmentOffsetOverflow,
+	/// A segment's address range wraps past 4 GiB.
+	SegmentAddressOverflow,
+	/// A section claims far more bytes than the file has.
+	SectionBeyondFile,
+	/// The section name string table has no final terminator.
+	UnterminatedNames,
+	/// The name table index is outside the section table.
+	BadShstrndx,
+	/// 64-bit class byte.
+	WrongClass,
+	/// Big-endian data byte.
+	WrongEndian,
+	/// Machine other than MIPS.
+	WrongMachine,
+	/// Magic number damaged.
+	BadMagic,
+	/// File cut inside the header.
+	TruncatedHeader,
+	/// Entry point outside every segment; valid, yields a warning.
+	EntryOutsideSegments,
+}
+
+impl HostileElf {
+	/// Every case.
+	pub const ALL: [HostileElf; 20] = [
+		Self::PhTableBeyondFile,
+		Self::ShTableBeyondFile,
+		Self::PhOffsetOverflow,
+		Self::ShnumHuge,
+		Self::PhnumOverLimit,
+		Self::ZeroPhentsize,
+		Self::BadShentsize,
+		Self::FileSizeGreaterThanMemSize,
+		Self::SegmentBeyondFile,
+		Self::SegmentOffsetOverflow,
+		Self::SegmentAddressOverflow,
+		Self::SectionBeyondFile,
+		Self::UnterminatedNames,
+		Self::BadShstrndx,
+		Self::WrongClass,
+		Self::WrongEndian,
+		Self::WrongMachine,
+		Self::BadMagic,
+		Self::TruncatedHeader,
+		Self::EntryOutsideSegments,
+	];
+
+	/// Error code the analysis must return, `None` when it must succeed.
+	#[must_use]
+	pub fn expected_code(self) -> Option<&'static str> {
+		match self {
+			Self::BadMagic => Some("RF-ELF-001"),
+			Self::WrongClass | Self::WrongEndian | Self::WrongMachine => Some("RF-ELF-002"),
+			Self::PhTableBeyondFile
+			| Self::ShTableBeyondFile
+			| Self::PhOffsetOverflow
+			| Self::ZeroPhentsize
+			| Self::BadShentsize
+			| Self::TruncatedHeader => Some("RF-ELF-003"),
+			Self::ShnumHuge
+			| Self::PhnumOverLimit
+			| Self::FileSizeGreaterThanMemSize
+			| Self::SegmentBeyondFile
+			| Self::SegmentOffsetOverflow
+			| Self::SegmentAddressOverflow
+			| Self::SectionBeyondFile
+			| Self::UnterminatedNames
+			| Self::BadShstrndx => Some("RF-ELF-004"),
+			Self::EntryOutsideSegments => None,
+		}
+	}
+
+	/// Builds the file.
+	#[must_use]
+	pub fn build(self) -> Vec<u8> {
+		let mut b = ElfBuilder::new()
+			.exec_segment(0x0010_0000, &[asm::nop(); 8])
+			.data_segment(0x0020_0000, &[1, 2, 3, 4], 12)
+			.section(".text", SHT_PROGBITS, 6, 0x0010_0000, &[0; 8])
+			.build();
+		let len = len32(&b);
+		let shoff = read_u32(&b, offsets::SHOFF) as usize;
+		let shnum = read_u32(&b, offsets::SHNUM) & 0xffff;
+		let strtab_header = shoff + 40 * (shnum as usize - 1);
+		let ok = match self {
+			Self::PhTableBeyondFile => patch_u32(&mut b, offsets::PHOFF, len - 8),
+			Self::ShTableBeyondFile => patch_u32(&mut b, offsets::SHOFF, len - 8),
+			Self::PhOffsetOverflow => patch_u32(&mut b, offsets::PHOFF, u32::MAX),
+			Self::ShnumHuge => patch_u16(&mut b, offsets::SHNUM, u16::MAX),
+			Self::PhnumOverLimit => patch_u16(&mut b, offsets::PHNUM, 257),
+			Self::ZeroPhentsize => patch_u16(&mut b, offsets::PHENTSIZE, 0),
+			Self::BadShentsize => patch_u16(&mut b, offsets::SHENTSIZE, 39),
+			Self::FileSizeGreaterThanMemSize => patch_u32(&mut b, 52 + 16, 0x1000),
+			Self::SegmentBeyondFile => patch_u32(&mut b, 52 + 4, len - 4),
+			Self::SegmentOffsetOverflow => patch_u32(&mut b, 52 + 4, u32::MAX),
+			Self::SegmentAddressOverflow => patch_u32(&mut b, 52 + 8, 0xffff_fff0),
+			Self::SectionBeyondFile => patch_u32(&mut b, shoff + 40 + 20, 0x10_0000),
+			Self::UnterminatedNames => {
+				let off = read_u32(&b, strtab_header + 16) as usize;
+				let size = read_u32(&b, strtab_header + 20) as usize;
+				b.get_mut(off + size - 1).map(|x| *x = b'x').is_some()
+			}
+			Self::BadShstrndx => patch_u16(&mut b, offsets::SHSTRNDX, 200),
+			Self::WrongClass => b.get_mut(4).map(|x| *x = 2).is_some(),
+			Self::WrongEndian => b.get_mut(5).map(|x| *x = 2).is_some(),
+			Self::WrongMachine => patch_u16(&mut b, offsets::MACHINE, 62),
+			Self::BadMagic => b.get_mut(1).map(|x| *x = b'X').is_some(),
+			Self::TruncatedHeader => {
+				b.truncate(30);
+				true
+			}
+			Self::EntryOutsideSegments => patch_u32(&mut b, offsets::ENTRY, 0x0900_0000),
+		};
+		debug_assert!(ok, "hostile patch out of range");
+		b
+	}
+}
+
 /// A rich synthetic executable with its module file, for golden, privacy and
 /// contract tests.
 #[derive(Debug, Clone)]

@@ -4,7 +4,8 @@
 //! load-state opcode: the request type of [`crate::wire`] has no such variant,
 //! and a test scans the public method names of this module and of the codec.
 
-use std::io::Write;
+use std::io::{self, Read, Write};
+use std::time::Instant;
 
 use crate::OracleError;
 use crate::transport::{self, Connection, Endpoint, Timeouts};
@@ -18,6 +19,25 @@ pub const MAX_BLOCK_LEN: u32 = 16 * 1024 * 1024;
 /// A connected, read-only PINE client.
 pub struct PineClient {
 	conn: Connection,
+	exchange_limit: std::time::Duration,
+	/// Set after any failed exchange: leftover bytes may desynchronise the
+	/// stream, so the connection is never reused.
+	broken: bool,
+}
+
+/// Reader that fails once an overall deadline has passed.
+struct DeadlineReader<'a> {
+	conn: &'a mut Connection,
+	deadline: Instant,
+}
+
+impl Read for DeadlineReader<'_> {
+	fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+		if Instant::now() >= self.deadline {
+			return Err(io::ErrorKind::TimedOut.into());
+		}
+		self.conn.read(buf)
+	}
 }
 
 fn unexpected() -> OracleError {
@@ -31,23 +51,48 @@ impl PineClient {
 	///
 	/// [`OracleError::Transport`] or [`OracleError::Setup`] from the transport.
 	pub fn connect(endpoint: &Endpoint, timeouts: &Timeouts) -> Result<Self, OracleError> {
-		Ok(Self::from_connection(transport::connect(
-			endpoint, timeouts,
-		)?))
+		Ok(Self::from_connection(
+			transport::connect(endpoint, timeouts)?,
+			timeouts.exchange,
+		))
 	}
 
-	/// Wraps an already open connection.
+	/// Wraps an already open connection; `exchange_limit` bounds one whole
+	/// request and answer.
 	#[must_use]
-	pub const fn from_connection(conn: Connection) -> Self {
-		Self { conn }
+	pub const fn from_connection(conn: Connection, exchange_limit: std::time::Duration) -> Self {
+		Self {
+			conn,
+			exchange_limit,
+			broken: false,
+		}
 	}
 
 	/// Sends one message and decodes its answer.
 	fn exchange(&mut self, requests: &[Request]) -> Result<Vec<Reply>, OracleError> {
+		if self.broken {
+			return Err(OracleError::Transport(
+				"connection is unusable after an earlier failure".into(),
+			));
+		}
+		let result = self.exchange_inner(requests);
+		if result.is_err() {
+			self.broken = true;
+		}
+		result
+	}
+
+	fn exchange_inner(&mut self, requests: &[Request]) -> Result<Vec<Reply>, OracleError> {
 		let bytes = encode_batch(requests)?;
 		self.conn.write_all(&bytes)?;
 		self.conn.flush()?;
-		let answer = read_message(&mut self.conn)?;
+		let mut reader = DeadlineReader {
+			conn: &mut self.conn,
+			deadline: Instant::now()
+				.checked_add(self.exchange_limit)
+				.unwrap_or_else(|| Instant::now() + std::time::Duration::from_hours(8760)),
+		};
+		let answer = read_message(&mut reader)?;
 		let replies = decode_reply(requests, &answer)?;
 		if replies.len() == requests.len() {
 			Ok(replies)

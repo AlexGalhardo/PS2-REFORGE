@@ -74,6 +74,9 @@ pub struct Timeouts {
 	pub read: Duration,
 	/// Timeout of every write.
 	pub write: Duration,
+	/// Hard limit for one whole request and answer, so that a peer dripping
+	/// bytes just under the read timeout cannot stall a caller forever.
+	pub exchange: Duration,
 }
 
 impl Default for Timeouts {
@@ -82,6 +85,7 @@ impl Default for Timeouts {
 			connect: Duration::from_secs(2),
 			read: Duration::from_secs(5),
 			write: Duration::from_secs(5),
+			exchange: Duration::from_secs(30),
 		}
 	}
 }

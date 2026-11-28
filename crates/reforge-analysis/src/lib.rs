@@ -2,12 +2,14 @@
 
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
+mod classify;
 mod elf;
 mod error;
 mod limits;
 mod reader;
 mod warning;
 
+pub use classify::{InstructionClass, classify_word};
 pub use elf::{EM_MIPS, ElfHeader, ElfInfo, SectionInfo, SegmentInfo, parse_elf};
 pub use error::ElfError;
 pub use limits::AnalysisLimits;

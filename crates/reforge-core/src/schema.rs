@@ -15,7 +15,7 @@ use serde_json::{Map, Value};
 
 use crate::atomic::write_atomic;
 use crate::error::{CoreError, ErrorCode};
-use crate::scan::is_link;
+use crate::scan::{is_link, is_same_file};
 
 /// Unknown fields of a record, to be flattened into it: `#[serde(flatten)] extra: Extra`.
 pub type Extra = Map<String, Value>;
@@ -147,7 +147,7 @@ pub fn read_regular_capped(path: &Path, cap: u64) -> Result<Vec<u8>, CoreError> 
 	}
 	let file = options.open(path).map_err(|e| read_error(&e))?;
 	let opened = file.metadata().map_err(|e| read_error(&e))?;
-	if is_link(&opened) || !opened.file_type().is_file() {
+	if is_link(&opened) || !is_same_file(&meta, &opened) || !opened.file_type().is_file() {
 		return Err(corrupt("not a regular file"));
 	}
 	let mut bytes = Vec::new();

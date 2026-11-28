@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use super::names::fold;
 use crate::error::{CoreError, ErrorCode};
-use crate::scan::is_link;
+use crate::scan::{is_link, is_same_file};
 use crate::user_path::{PathUse, screen};
 
 /// The `FILE_FLAG_OPEN_REPARSE_POINT` of Windows: open a reparse point as itself.
@@ -147,15 +147,8 @@ fn open_regular_with(
 	after_precheck();
 	let file = options.open(path).map_err(|e| open_error(&e))?;
 	let opened = file.metadata().map_err(|e| open_error(&e))?;
-	if is_link(&opened) {
+	if is_link(&opened) || !is_same_file(&meta, &opened) {
 		return Err(invalid_file(PLACEHOLDER_HINT));
-	}
-	#[cfg(unix)]
-	{
-		use std::os::unix::fs::MetadataExt;
-		if (meta.dev(), meta.ino()) != (opened.dev(), opened.ino()) {
-			return Err(invalid_file(PLACEHOLDER_HINT));
-		}
 	}
 	if !opened.is_file() {
 		return Err(invalid_file("not a regular file"));

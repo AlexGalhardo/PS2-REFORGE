@@ -9,6 +9,19 @@ use crate::contract::{EngineKind, EngineRef, is_lower_hex};
 use crate::error::EngineError;
 use crate::hash::sha256_hex;
 
+/// Which engine script consumes a toolchain archive.
+///
+/// Not part of the canonical toolchain bytes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ArchiveStage {
+	/// Used by the engine's portable toolchain script.
+	#[default]
+	Portable,
+	/// Fetched by the engine's setup script (libraries).
+	Setup,
+}
+
 /// A pinned archive (snapshot or toolchain).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -25,6 +38,9 @@ pub struct PinnedArchive {
 	/// Expected size; required (non-zero) when `url` is set, since it bounds the download.
 	#[serde(default)]
 	pub size_bytes: u64,
+	/// Script group that consumes the archive; `portable` when absent.
+	#[serde(default)]
+	pub stage: ArchiveStage,
 }
 
 /// One engine pin: a fork commit plus its toolchain archives.
@@ -114,6 +130,12 @@ impl EnginePin {
 			}
 		}
 		Ok(())
+	}
+
+	/// The first 12 digits of the commit: the engine directory name and the asset name part.
+	#[must_use]
+	pub fn short_commit(&self) -> &str {
+		self.commit.get(..12).unwrap_or(&self.commit)
 	}
 
 	/// Canonical bytes of the toolchain tables: object keys sorted, no insignificant whitespace.

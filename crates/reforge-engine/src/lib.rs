@@ -55,7 +55,7 @@ pub use launcher::{
 };
 pub use native::{NativeRecompEngine, engine_for};
 pub use output::{LineAssembler, MAX_LINE_BYTES, OutputItem, TRUNCATION_MARKER, classify};
-pub use pin::{EnginePin, PinSet, PinnedArchive};
+pub use pin::{ArchiveStage, EnginePin, PinSet, PinnedArchive};
 pub use prepare::{
 	ArtifactSource, CurlSource, Extractor, FileSource, SystemTarExtractor, validate_listing,
 	validate_member_path,

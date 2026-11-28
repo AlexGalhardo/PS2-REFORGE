@@ -727,6 +727,7 @@ mod tests {
 			url: url.map(str::to_owned),
 			sha256: "0".repeat(64),
 			size_bytes: size,
+			stage: crate::pin::ArchiveStage::default(),
 		}
 	}
 

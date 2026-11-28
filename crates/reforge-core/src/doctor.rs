@@ -203,6 +203,18 @@ fn check_images(entries: &Entries) -> DoctorCheck {
 	from_problems("images-present", false, &missing)
 }
 
+/// The code and the fixed meaning of an error, never its message or detail: those can carry
+/// key names, parser text or paths the user supplied.
+fn static_text(e: &CoreError) -> String {
+	let Some(code) = e.code() else {
+		return "check failed".to_owned();
+	};
+	match crate::table::lookup(code) {
+		Some(info) => format!("{code}: {}", info.meaning),
+		None => code.to_owned(),
+	}
+}
+
 fn check_stale_files(core: &Core) -> (DoctorCheck, DoctorCheck) {
 	let temps = match scan_stale_temps(core.layout().root(), STALE_TEMP_AGE) {
 		Ok(found) if found.is_empty() => check("stale-temp-files", CheckStatus::Ok, None),
@@ -211,7 +223,7 @@ fn check_stale_files(core: &Core) -> (DoctorCheck, DoctorCheck) {
 			CheckStatus::Warn,
 			Some(format!("{} stale temporary file(s)", found.len())),
 		),
-		Err(e) => check("stale-temp-files", CheckStatus::Fail, Some(e.to_string())),
+		Err(e) => check("stale-temp-files", CheckStatus::Fail, Some(static_text(&e))),
 	};
 	let mut stale_markers = 0usize;
 	if let Ok(dir) = fs::read_dir(core.layout().locks_dir()) {
@@ -241,7 +253,7 @@ fn check_stale_files(core: &Core) -> (DoctorCheck, DoctorCheck) {
 fn check_settings(core: &Core) -> DoctorCheck {
 	match core.settings().list(None) {
 		Ok(_) => check("settings-files", CheckStatus::Ok, None),
-		Err(e) => check("settings-files", CheckStatus::Fail, Some(e.to_string())),
+		Err(e) => check("settings-files", CheckStatus::Fail, Some(static_text(&e))),
 	}
 }
 
@@ -285,7 +297,7 @@ impl Core {
 			Err(e) => check(
 				"data-dir-writable",
 				CheckStatus::Fail,
-				Some(e.body().map_or_else(String::new, |b| b.message.clone())),
+				Some(static_text(&e)),
 			),
 		};
 		let (temps, locks) = check_stale_files(self);

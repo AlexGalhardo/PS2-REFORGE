@@ -375,3 +375,50 @@ proptest! {
 		}
 	}
 }
+
+#[test]
+fn doctor_messages_carry_no_user_supplied_text() {
+	let bs = char::from(92u8);
+	let win = format!("C:{bs}Users{bs}someone{bs}secret");
+	let secrets = [
+		win.as_str(),
+		"/home/someone/secret",
+		"someone",
+		"zzz-malformed-text",
+	];
+	let nl = char::from(10u8);
+	let configs = [
+		format!("'{win}' = 1{nl}"),
+		format!("'/home/someone/secret' = 2{nl}"),
+		format!("[run]{nl}scale = \"zzz-malformed-text\"{nl}"),
+		format!("[run]{nl}zzz-malformed-text = 1{nl}[/home/someone/secret]{nl}"),
+		format!("[run{nl}scale = 'someone{nl}"),
+	];
+	for config in configs {
+		let tmp = tempfile::tempdir().expect("tempdir");
+		let core = Core::open(options(tmp.path())).expect("open");
+		fs::write(core.layout().config_path(), &config).expect("config");
+
+		let report = core.doctor_bundle().expect("bundle");
+		let settings = check(&report, "settings-files");
+		assert_eq!(settings.status, CheckStatus::Fail, "config: {config:?}");
+		let message = settings.message.clone().expect("message");
+		assert!(message.starts_with("RF-"), "message: {message}");
+		assert!(!message.contains('('), "detail leaked: {message}");
+
+		let mut texts: Vec<String> = report
+			.checks
+			.iter()
+			.filter_map(|c| c.message.clone())
+			.collect();
+		let bundle = report.bundle_path.expect("bundle path");
+		for entry in fs::read_dir(&bundle).expect("bundle dir").flatten() {
+			texts.push(fs::read_to_string(entry.path()).expect("file"));
+		}
+		for text in texts {
+			for secret in secrets {
+				assert!(!text.contains(secret), "{secret:?} leaked in {text:?}");
+			}
+		}
+	}
+}

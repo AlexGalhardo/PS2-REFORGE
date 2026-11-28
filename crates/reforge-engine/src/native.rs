@@ -394,7 +394,14 @@ fn run_layout(dirs: &EngineDirs, build_dir: &Path, game: &str) -> Result<RunLayo
 /// (an absolute or UNC path would replace the engine root in `join`).
 fn confined_executable(exe: &str) -> Option<PathBuf> {
 	let path = Path::new(exe);
-	let plain = path.components().all(|c| matches!(c, Component::Normal(_)));
+	// A drive prefix or a backslash is a plain component on Unix, so reject them by name:
+	// the manifest must hold the same portable relative path on every platform.
+	let plain = path.components().all(|c| match c {
+		Component::Normal(name) => name
+			.to_str()
+			.is_some_and(|n| !n.contains(':') && !n.contains('\\')),
+		_ => false,
+	});
 	(plain && path.components().next().is_some()).then(|| path.to_path_buf())
 }
 

@@ -107,7 +107,8 @@ impl LibraryStore {
 			};
 			let identity_path = self.layout.identity_path(&id);
 			// A folder without identity.json is user data of a removed game, not a game.
-			if !identity_path.exists() {
+			// A link, even a broken one, is an identity file in the way, not an absent one.
+			if fs::symlink_metadata(&identity_path).is_err() {
 				continue;
 			}
 			let identity: Result<IdentityRecord, CoreError> =
@@ -405,6 +406,7 @@ mod tests {
 	use crate::process::lock_registry;
 	use crate::records::{BootExecutable, ImageInfo};
 	use crate::schema::MAX_STORED_READ;
+	use crate::schema::read_regular_capped;
 	use std::time::Duration;
 
 	const SHA_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -666,6 +668,11 @@ mod tests {
 		let file = File::create(layout.analysis_path(&id)).expect("create");
 		file.set_len(MAX_STORED_READ * 1024).expect("sparse");
 		assert_c1_for_both(&store, &layout);
+		let refused = read_regular_capped(&layout.analysis_path(&id), MAX_STORED_READ);
+		assert!(
+			refused.is_err(),
+			"the helper itself refuses the sparse file"
+		);
 	}
 
 	#[test]
@@ -738,6 +745,71 @@ mod tests {
 				entries: 1,
 				skipped: 1
 			}
+		);
+	}
+
+	#[test]
+	fn a_rebuild_does_not_follow_a_junction_in_place_of_analysis() {
+		let (dir, layout, store) = setup();
+		two_games(&store);
+		let real = dir.path().join("elsewhere");
+		fs::create_dir(&real).expect("real");
+		fs::write(
+			real.join("analysis.json"),
+			serde_json::to_vec(&good_doc()).expect("json"),
+		)
+		.expect("doc");
+		let id = GameId::new("SLUS-21672").expect("id");
+		let made = crate::test_links::try_dir_link(&real, &layout.analysis_path(&id));
+		if !crate::test_links::link_made_or_skip(made) {
+			return;
+		}
+		assert_c1_for_both(&store, &layout);
+	}
+
+	#[test]
+	fn a_rebuild_counts_a_broken_identity_link_as_skipped() {
+		let (dir, layout, store) = setup();
+		two_games(&store);
+		let id = GameId::new("SCUS-97481").expect("id");
+		fs::remove_file(layout.identity_path(&id)).expect("rm");
+		if try_symlink(&dir.path().join("missing.json"), &layout.identity_path(&id)).is_none() {
+			return;
+		}
+		fs::write(layout.library_path(), b"x").expect("corrupt");
+		fs::remove_file(layout.root().join("library.json.bak")).expect("rm bak");
+		assert_eq!(
+			store.recover_index().expect("recover"),
+			RecoveryOutcome::Rebuilt {
+				entries: 1,
+				skipped: 1
+			}
+		);
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn a_rebuild_does_not_block_on_a_fifo_in_place_of_analysis() {
+		let (dir, layout, store) = setup();
+		two_games(&store);
+		let id = GameId::new("SLUS-21672").expect("id");
+		let made = std::process::Command::new("mkfifo")
+			.arg(layout.analysis_path(&id))
+			.status()
+			.expect("mkfifo runs");
+		assert!(made.success(), "mkfifo failed");
+		let (tx, rx) = std::sync::mpsc::channel();
+		std::thread::spawn(move || {
+			let _keep = dir;
+			let _ = tx.send(rebuilt_levels(&store, &layout));
+		});
+		// A regression blocks in open(2) forever; the timeout turns that into a failure.
+		let levels = rx
+			.recv_timeout(std::time::Duration::from_secs(20))
+			.expect("the rebuild must not block on a FIFO");
+		assert_eq!(
+			levels,
+			[("SCUS-97481".to_owned(), 1), ("SLUS-21672".to_owned(), 1)]
 		);
 	}
 

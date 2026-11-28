@@ -5,7 +5,7 @@
 //! file, the original bytes are kept as `<name>.bak.v<N>`. Records keep fields they do not
 //! know through a flattened [`Extra`] map, so a rewrite never drops them.
 
-use std::fs::{self, File};
+use std::fs::{self, OpenOptions};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -15,6 +15,7 @@ use serde_json::{Map, Value};
 
 use crate::atomic::write_atomic;
 use crate::error::{CoreError, ErrorCode};
+use crate::scan::is_link;
 
 /// Unknown fields of a record, to be flattened into it: `#[serde(flatten)] extra: Extra`.
 pub type Extra = Map<String, Value>;
@@ -112,23 +113,44 @@ pub fn read_versioned<T: DeserializeOwned>(
 }
 
 /// Reads at most `cap` bytes of `path`, which must be a regular file: a symbolic link, a
-/// FIFO, a device or a directory is refused without being opened, and a longer file is
+/// Windows reparse point, a FIFO, a device or a directory is refused, and a longer file is
 /// refused rather than truncated.
+///
+/// The type is checked before the open (so a FIFO is not opened in the normal case) and
+/// again on the opened handle. On Windows the open uses `FILE_FLAG_OPEN_REPARSE_POINT`, so
+/// a link swapped in after the first check is opened itself, never followed, and the second
+/// check refuses it.
+///
+/// Residual (Unix): std offers no `O_NOFOLLOW` or `O_NONBLOCK` without `libc` or a
+/// hard-coded per-target constant, so a FIFO swapped in between the check and the open can
+/// block the open, and a link swapped in is followed before the handle check refuses a
+/// non-regular target. Both need write access to the user's own data directory.
 ///
 /// # Errors
 /// `RF-LIB-003` for a refused file; an `RF-IO-*` code when it cannot be read.
 pub fn read_regular_capped(path: &Path, cap: u64) -> Result<Vec<u8>, CoreError> {
 	let meta = fs::symlink_metadata(path).map_err(|e| read_error(&e))?;
-	if !meta.file_type().is_file() {
+	if is_link(&meta) || !meta.file_type().is_file() {
 		return Err(corrupt("not a regular file"));
 	}
 	if meta.len() > cap {
 		return Err(corrupt("file is larger than the read limit"));
 	}
+	let mut options = OpenOptions::new();
+	options.read(true);
+	#[cfg(windows)]
+	{
+		use std::os::windows::fs::OpenOptionsExt;
+		const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+		options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+	}
+	let file = options.open(path).map_err(|e| read_error(&e))?;
+	let opened = file.metadata().map_err(|e| read_error(&e))?;
+	if is_link(&opened) || !opened.file_type().is_file() {
+		return Err(corrupt("not a regular file"));
+	}
 	let mut bytes = Vec::new();
-	File::open(path)
-		.map_err(|e| read_error(&e))?
-		.take(cap.saturating_add(1))
+	file.take(cap.saturating_add(1))
 		.read_to_end(&mut bytes)
 		.map_err(|e| read_error(&e))?;
 	if bytes.len() as u64 > cap {
@@ -436,5 +458,40 @@ mod tests {
 			code(read_regular_capped(dir.path(), 100)),
 			Some("RF-LIB-003")
 		);
+	}
+
+	#[test]
+	fn the_capped_read_refuses_a_sparse_file_above_the_cap_without_reading_it() {
+		let (_dir, path) = put("");
+		let file = fs::OpenOptions::new()
+			.write(true)
+			.open(&path)
+			.expect("open");
+		file.set_len(MAX_STORED_READ * 1024).expect("sparse");
+		assert_eq!(
+			code(read_regular_capped(&path, MAX_STORED_READ)),
+			Some("RF-LIB-003")
+		);
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn the_capped_read_refuses_a_fifo_without_blocking() {
+		let dir = tempfile::tempdir().expect("tempdir");
+		let fifo = dir.path().join("record.json");
+		let made = std::process::Command::new("mkfifo")
+			.arg(&fifo)
+			.status()
+			.expect("mkfifo runs");
+		assert!(made.success(), "mkfifo failed");
+		let (tx, rx) = std::sync::mpsc::channel();
+		std::thread::spawn(move || {
+			let _ = tx.send(code(read_regular_capped(&fifo, 100)));
+		});
+		// A regression blocks in open(2) forever; the timeout turns that into a failure.
+		let got = rx
+			.recv_timeout(std::time::Duration::from_secs(10))
+			.expect("the read of a FIFO must not block");
+		assert_eq!(got, Some("RF-LIB-003"));
 	}
 }

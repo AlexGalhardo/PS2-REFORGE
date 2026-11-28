@@ -1,0 +1,25 @@
+---
+import { site, withBase } from "@/lib/site";
+
+const links = [
+	{ href: withBase("/docs/introduction/"), label: "Documentation" },
+	{ href: withBase("/docs/compatibility/"), label: "Compatibility" },
+	{ href: `${site.repo}/blob/main/CONTRIBUTING.md`, label: "Contributing" },
+	{ href: `${site.repo}/blob/main/SECURITY.md`, label: "Security" },
+	{ href: site.repo, label: "GitHub" },
+	{ href: withBase("/docs/legal/"), label: "Legal" },
+];
+---
+
+<footer class="mt-24 border-t border-border bg-subtle">
+	<div class="site-container py-10">
+		<nav aria-label="Footer" class="flex flex-wrap gap-x-6 gap-y-2 text-sm font-medium">
+			{links.map((l) => <a class="text-muted underline-offset-4 hover:text-fg hover:underline" href={l.href}>{l.label}</a>)}
+		</nav>
+		<p class="mt-6 max-w-3xl text-sm text-faint">
+			PS2-REFORGE is a codename and an independent open source project. It is not affiliated with, endorsed by or sponsored by Sony
+			Interactive Entertainment or any game publisher. PlayStation, PS2 and game titles are trademarks of their owners. The project
+			distributes no games, no BIOS and no game assets: you bring a disc you own.
+		</p>
+	</div>
+</footer>

@@ -1,4 +1,189 @@
 ---
+import Base from "@/layouts/Base.astro";
+import { levels } from "@/lib/levels";
+import { site, withBase } from "@/lib/site";
+
+const steps = [
+	{ n: "1", title: "Identify", text: "Read your disc image and show its serial, region and boot file.", cmd: "reforge identify game.iso" },
+	{ n: "2", title: "Analyse", text: "Examine the main executable and keep metadata only.", cmd: "reforge analyze SCUS-97481" },
+	{ n: "3", title: "Rebuild", text: "Translate the game ahead of time into code for your PC.", cmd: "reforge build SCUS-97481" },
+	{ n: "4", title: "Run", text: "Start the rebuilt program like any other application.", cmd: "reforge run SCUS-97481" },
+];
+
+const features = [
+	{
+		title: "Bring your own disc",
+		text: "You make the image from a disc you own. The project never ships games, BIOS files or game assets.",
+		href: "/docs/legal/",
+		link: "Read the legal notice",
+	},
+	{
+		title: "Local and private",
+		text: "Everything runs on your machine. No telemetry, and one flag forbids all network use.",
+		href: "/docs/install/",
+		link: "See how to install",
+	},
+	{
+		title: "Honest compatibility",
+		text: "Ten levels, each with the evidence it needs. A result only counts when it is measured.",
+		href: "/docs/compatibility/",
+		link: "Read the levels",
+	},
+];
 ---
-<!doctype html>
-<html lang="en"><head><meta charset="utf-8" /><title>PS2-REFORGE</title></head><body><h1>PS2-REFORGE</h1></body></html>
+
+<Base title="PS2-REFORGE: rebuild your own PS2 disc as a native PC program">
+	<main id="content">
+		<section class="relative overflow-hidden border-b border-border">
+			<div
+				aria-hidden="true"
+				class="pointer-events-none absolute inset-0 -z-10"
+				style="background: radial-gradient(60rem 28rem at 70% -10%, color-mix(in oklab, var(--accent-default) 14%, transparent), transparent 70%)"
+			>
+			</div>
+			<div class="site-container py-20 sm:py-28">
+				<p class="inline-flex items-center gap-2 rounded-full border border-border-strong bg-raised px-3 py-1 text-sm font-medium text-muted">
+					<span aria-hidden="true" class="size-2 rounded-full bg-warning"></span>
+					Foundation phase: not playable yet
+				</p>
+				<h1 class="mt-6 max-w-3xl text-4xl font-semibold tracking-tight sm:text-6xl sm:leading-[1.05]">
+					Rebuild your own PS2 disc as a native PC program.
+				</h1>
+				<p class="mt-6 max-w-2xl text-lg text-muted">
+					PS2-REFORGE translates a disc image you own, ahead of time, into a program that runs on your machine, and keeps your
+					library, settings and compatibility reports in one place. Open source, written in Rust.
+				</p>
+				<div class="mt-10 flex flex-wrap gap-3">
+					<a
+						href={withBase("/docs/getting-started/")}
+						class="inline-flex min-h-11 items-center rounded-lg bg-accent px-5 text-sm font-semibold text-on-accent transition-colors hover:bg-accent-hover"
+					>
+						Get started
+					</a>
+					<a
+						href={site.repo}
+						target="_blank"
+						rel="noreferrer"
+						class="inline-flex min-h-11 items-center rounded-lg border border-border-strong bg-raised px-5 text-sm font-semibold text-fg transition-colors hover:bg-hover"
+					>
+						View on GitHub
+					</a>
+				</div>
+			</div>
+		</section>
+
+		<section class="site-container pt-20" aria-labelledby="how">
+			<h2 id="how" class="text-2xl font-semibold tracking-tight sm:text-3xl">How it works</h2>
+			<p class="mt-2 max-w-2xl text-muted">Four steps, one command each. Every step reads your image and never changes it.</p>
+			<ol class="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+				{steps.map((s) => (
+					<li class="reveal flex flex-col rounded-xl border border-border bg-raised p-5">
+						<span class="flex size-8 items-center justify-center rounded-full bg-accent-soft text-sm font-semibold text-accent">{s.n}</span>
+						<h3 class="mt-4 text-lg font-semibold">{s.title}</h3>
+						<p class="mt-1 flex-1 text-sm text-muted">{s.text}</p>
+						<code class="mt-4 block overflow-x-auto rounded-md border border-border bg-subtle px-2.5 py-2 font-mono text-xs whitespace-nowrap">{s.cmd}</code>
+					</li>
+				))}
+			</ol>
+		</section>
+
+		<section class="site-container pt-24" aria-labelledby="features">
+			<h2 id="features" class="text-2xl font-semibold tracking-tight sm:text-3xl">Built on a few firm rules</h2>
+			<div class="mt-10 grid gap-4 md:grid-cols-3">
+				{features.map((f) => (
+					<article class="reveal flex flex-col rounded-xl border border-border bg-raised p-6">
+						<h3 class="text-lg font-semibold">{f.title}</h3>
+						<p class="mt-2 flex-1 text-sm text-muted">{f.text}</p>
+						<a class="mt-5 text-sm font-semibold text-accent underline-offset-4 hover:underline" href={withBase(f.href)}>{f.link}</a>
+					</article>
+				))}
+			</div>
+		</section>
+
+		<section class="site-container pt-24" aria-labelledby="levels">
+			<h2 id="levels" class="text-2xl font-semibold tracking-tight sm:text-3xl">The compatibility ladder</h2>
+			<p class="mt-2 max-w-2xl text-muted">
+				From "not tested" to "full compatibility". Each level needs its evidence and includes the ones before it.
+			</p>
+			<ul class="mt-8 flex flex-wrap gap-2" aria-label="Compatibility levels">
+				{levels.map((l) => (
+					<li>
+						<span class={`chip chip-${l.code.toLowerCase()}`}>
+							<span aria-hidden="true">{l.glyph}</span>
+							<b>{l.code}</b>
+							{l.name}
+						</span>
+					</li>
+				))}
+			</ul>
+			<p class="mt-6">
+				<a class="text-sm font-semibold text-accent underline-offset-4 hover:underline" href={withBase("/docs/compatibility/")}>
+					What each level needs
+				</a>
+			</p>
+		</section>
+
+		<section class="site-container pt-24" aria-labelledby="menu">
+			<div class="grid items-center gap-10 lg:grid-cols-2">
+				<div>
+					<p class="text-sm font-semibold text-accent">Planned</p>
+					<h2 id="menu" class="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">Press F1 to tune the game</h2>
+					<p class="mt-3 text-muted">
+						An in-game menu opens over the running game: frame rate and frame times, resolution scale and upscaling, audio, and
+						controls. It works with a keyboard or a gamepad and says plainly when an option is not available.
+					</p>
+					<p class="mt-5">
+						<a class="text-sm font-semibold text-accent underline-offset-4 hover:underline" href={withBase("/docs/in-game-menu/")}>
+							About the menu
+						</a>
+					</p>
+				</div>
+				<figure
+					class="rounded-xl border border-dashed border-border-strong bg-subtle p-6"
+					aria-label="Placeholder for a screenshot of the in-game menu"
+				>
+					<div class="grid grid-cols-[7rem_1fr] gap-4 text-sm">
+						<ul class="space-y-1 text-muted">
+							<li class="rounded-md bg-accent-soft px-2 py-1 font-medium text-fg">Performance</li>
+							<li class="px-2 py-1">Graphics</li>
+							<li class="px-2 py-1">Audio</li>
+							<li class="px-2 py-1">Controls</li>
+							<li class="px-2 py-1">System</li>
+						</ul>
+						<div class="space-y-3 text-muted">
+							<div class="flex justify-between border-b border-border pb-2"><span>FPS counter</span><span>On</span></div>
+							<div class="flex justify-between border-b border-border pb-2"><span>Frame cap</span><span>60</span></div>
+							<div class="flex justify-between border-b border-border pb-2"><span>Vsync</span><span>Adaptive</span></div>
+						</div>
+					</div>
+					<figcaption class="mt-5 text-xs text-faint">Placeholder sketch. A real screenshot replaces it when the feature exists.</figcaption>
+				</figure>
+			</div>
+		</section>
+
+		<section class="site-container pt-24" aria-labelledby="cta">
+			<div class="rounded-2xl border border-border bg-raised p-8 text-center sm:p-12">
+				<h2 id="cta" class="text-2xl font-semibold tracking-tight sm:text-3xl">Follow the work</h2>
+				<p class="mx-auto mt-3 max-w-xl text-muted">
+					The code, the plans and the results are public. Read the docs, open an issue or send a compatibility report.
+				</p>
+				<div class="mt-8 flex flex-wrap justify-center gap-3">
+					<a
+						href={site.repo}
+						target="_blank"
+						rel="noreferrer"
+						class="inline-flex min-h-11 items-center rounded-lg bg-accent px-5 text-sm font-semibold text-on-accent transition-colors hover:bg-accent-hover"
+					>
+						Star on GitHub
+					</a>
+					<a
+						href={withBase("/docs/introduction/")}
+						class="inline-flex min-h-11 items-center rounded-lg border border-border-strong px-5 text-sm font-semibold text-fg transition-colors hover:bg-hover"
+					>
+						Read the docs
+					</a>
+				</div>
+			</div>
+		</section>
+	</main>
+</Base>

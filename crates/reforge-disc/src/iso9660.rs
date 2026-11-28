@@ -142,14 +142,19 @@ pub(crate) fn check_extent(extent: Extent, total_sectors: u64) -> Result<(), Dis
 	Ok(())
 }
 
-/// True for the Windows device names (`CON`, `PRN`, `AUX`, `NUL`, `COM0`-`COM9`, `LPT0`-`LPT9`,
-/// including the superscript digits Windows also treats as devices), which Windows resolves to
-/// a device whatever the extension and whatever trailing dots or spaces follow the stem.
+/// True for the Windows device names (`CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`,
+/// `CLOCK$`, `COM0`-`COM9`, `LPT0`-`LPT9`, including the superscript digits Windows also
+/// treats as devices), which Windows resolves to a device whatever the extension and whatever
+/// trailing dots or spaces follow the stem. Mirrored by `is_windows_device_name` in
+/// reforge-engine; both are checked against one fixed table.
 fn is_reserved_device_name(name: &str) -> bool {
 	let stem = name.split('.').next().unwrap_or("");
 	let stem = stem.trim_end_matches([' ', '.']);
-	let upper = stem.to_uppercase();
-	if matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL") {
+	let upper = stem.to_ascii_uppercase();
+	if matches!(
+		upper.as_str(),
+		"CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$" | "CLOCK$"
+	) {
 		return true;
 	}
 	let mut chars = upper.chars();
@@ -403,6 +408,53 @@ mod dir {
 		assert_eq!(entry_name(b"SLUS_216.72;1").as_deref(), Some("SLUS_216.72"));
 		assert_eq!(entry_name(b"...").as_deref(), Some("..."));
 		assert_eq!(entry_name(b"A.B.C").as_deref(), Some("A.B.C"));
+	}
+
+	/// Keep byte-identical with the same table in the other crate (reforge-engine
+	/// `prepare.rs` and reforge-disc `iso9660.rs`): the crates share no code, so this
+	/// table is what keeps their device-name rules in step.
+	const DEVICE_NAME_TABLE: &[(&str, bool)] = &[
+		("CON", true),
+		("con", true),
+		("Prn.txt", true),
+		("AUX.tar.gz", true),
+		("NUL", true),
+		("nul.", true),
+		("CON .TXT", true),
+		("CON  ", true),
+		("CON. .", true),
+		("CONIN$", true),
+		("conout$.x", true),
+		("CLOCK$", true),
+		("COM0", true),
+		("COM1", true),
+		("COM9.BIN", true),
+		("LPT0", true),
+		("lpt9.txt", true),
+		("COM\u{b9}", true),
+		("LPT\u{b2}.TXT", true),
+		("COM\u{b3}", true),
+		("CONSOLE", false),
+		("COM10", false),
+		("COM\u{b9}\u{b2}", false),
+		("COM", false),
+		("LPT", false),
+		("COMA", false),
+		("NULL.TXT", false),
+		("A.CON", false),
+		("PRNT", false),
+		("AUXILIARY", false),
+		("CONIN", false),
+		("CLOCK", false),
+		(".CON", false),
+		("", false),
+	];
+
+	#[test]
+	fn device_name_rules_match_the_shared_table() {
+		for (name, reserved) in DEVICE_NAME_TABLE {
+			assert_eq!(is_reserved_device_name(name), *reserved, "{name:?}");
+		}
 	}
 
 	#[test]

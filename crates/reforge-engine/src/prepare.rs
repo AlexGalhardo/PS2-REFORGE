@@ -212,15 +212,12 @@ fn scrub_line(line: &str) -> String {
 			}
 			continue;
 		}
-		match at_start.then(|| path_kind(&chars[i..])).flatten() {
-			Some(kind) => {
-				i = token_end(&chars, i, kind);
-				out.push_str("<path>");
-			}
-			None => {
-				out.push(chars[i]);
-				i += 1;
-			}
+		if let Some(kind) = at_start.then(|| path_kind(&chars[i..])).flatten() {
+			i = token_end(&chars, i, kind);
+			out.push_str("<path>");
+		} else {
+			out.push(chars[i]);
+			i += 1;
 		}
 	}
 	out
@@ -388,18 +385,21 @@ pub fn validate_member_path(member: &str) -> Result<(), EngineError> {
 	Ok(())
 }
 
-/// Reserved Windows device names, with or without an extension, in any case.
+/// Reserved Windows device names, with or without an extension, in any case: `CON`, `PRN`,
+/// `AUX`, `NUL`, `CONIN$`, `CONOUT$`, `CLOCK$`, and `COM`/`LPT` followed by a digit `0`-`9` or
+/// a superscript `1`-`3`. The stem is the text before the first dot with trailing dots and
+/// spaces removed (Windows ignores them, so `CON .txt` is the console). Mirrored by
+/// `is_reserved_device_name` in reforge-disc; both are checked against one fixed table.
 fn is_windows_device_name(component: &str) -> bool {
-	// Windows ignores spaces between the stem and the extension dot (`CON .txt`).
 	let stem = component
 		.split('.')
 		.next()
 		.unwrap_or_default()
-		.trim_end_matches(' ')
+		.trim_end_matches([' ', '.'])
 		.to_ascii_uppercase();
 	matches!(
 		stem.as_str(),
-		"CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+		"CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$" | "CLOCK$"
 	) || stem
 		.strip_prefix("COM")
 		.or_else(|| stem.strip_prefix("LPT"))
@@ -407,7 +407,7 @@ fn is_windows_device_name(component: &str) -> bool {
 			let mut it = n.chars();
 			matches!(
 				(it.next(), it.next()),
-				(Some('1'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}'), None)
+				(Some('0'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}'), None)
 			)
 		})
 }
@@ -895,6 +895,11 @@ mod tests {
 			"a/nul..txt",
 			"aux  .x",
 			"prn . .y",
+			"com0.txt",
+			"LPT0",
+			"a/CLOCK$",
+			"CONIN$",
+			"conout$.x",
 		] {
 			assert_eq!(
 				validate_member_path(m).unwrap_err().code(),
@@ -911,13 +916,60 @@ mod tests {
 			"./scripts/port.sh",
 			"console/x",
 			"com10",
-			"com0.txt",
 			"lpt/x",
+			"clock/x",
 		] {
 			validate_member_path(m).unwrap();
 		}
 		assert!(validate_listing(&[]).is_err());
 		assert!(validate_listing(&["ok".into(), "../bad".into()]).is_err());
+	}
+
+	/// Keep byte-identical with the same table in the other crate (reforge-engine
+	/// `prepare.rs` and reforge-disc `iso9660.rs`): the crates share no code, so this
+	/// table is what keeps their device-name rules in step.
+	const DEVICE_NAME_TABLE: &[(&str, bool)] = &[
+		("CON", true),
+		("con", true),
+		("Prn.txt", true),
+		("AUX.tar.gz", true),
+		("NUL", true),
+		("nul.", true),
+		("CON .TXT", true),
+		("CON  ", true),
+		("CON. .", true),
+		("CONIN$", true),
+		("conout$.x", true),
+		("CLOCK$", true),
+		("COM0", true),
+		("COM1", true),
+		("COM9.BIN", true),
+		("LPT0", true),
+		("lpt9.txt", true),
+		("COM\u{b9}", true),
+		("LPT\u{b2}.TXT", true),
+		("COM\u{b3}", true),
+		("CONSOLE", false),
+		("COM10", false),
+		("COM\u{b9}\u{b2}", false),
+		("COM", false),
+		("LPT", false),
+		("COMA", false),
+		("NULL.TXT", false),
+		("A.CON", false),
+		("PRNT", false),
+		("AUXILIARY", false),
+		("CONIN", false),
+		("CLOCK", false),
+		(".CON", false),
+		("", false),
+	];
+
+	#[test]
+	fn device_name_rules_match_the_shared_table() {
+		for (name, reserved) in DEVICE_NAME_TABLE {
+			assert_eq!(is_windows_device_name(name), *reserved, "{name:?}");
+		}
 	}
 
 	#[test]

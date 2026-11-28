@@ -4,11 +4,6 @@
 //! event, and validates it with that table so that an impossible change is refused with
 //! `RF-LIB-006` instead of being invented.
 
-#![cfg_attr(
-	not(test),
-	expect(dead_code, reason = "used by Core::report in TASK-098")
-)]
-
 use crate::compat::CompatLevel;
 use crate::error::CoreError;
 use crate::state::{GameEvent, GameState, next_state};

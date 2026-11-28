@@ -20,8 +20,10 @@ pub use evidence::{
 	MAX_EVIDENCE_RECORDS, NewEvidence,
 };
 pub use levels::AnalysisFacts;
+pub(crate) use levels::plain_word;
 pub use markdown::render_markdown;
 pub use privacy::{MAX_RUN_SUMMARIES, ReportMeta, build_report, render_json};
+pub(crate) use state_map::plan_transition;
 pub use types::{
 	AnalysisSummary, BuildSummary, CompatReport, DiscInfo, Environment, FirstFailing, FrameTime,
 	KnownIssue, LevelRecord, Method, REPORT_SCHEMA_VERSION, RunSummary,

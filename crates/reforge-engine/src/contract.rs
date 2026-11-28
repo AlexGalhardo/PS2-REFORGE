@@ -4,6 +4,10 @@ use std::sync::atomic::AtomicBool;
 
 use crate::error::EngineError;
 use crate::events::EngineEventSink;
+use crate::types::{
+	BuildOutcome, BuildRequest, EngineDirs, EngineStatus, PrepareRequest, RunOutcome, RunRequest,
+	VerifyReport,
+};
 
 /// Version of the adapter contract, recorded in every build manifest.
 pub const ENGINE_CONTRACT_VERSION: u32 = 1;
@@ -84,9 +88,74 @@ pub struct RunCtx<'a> {
 	pub offline: bool,
 }
 
+/// A recompilation engine driven as a separate process (SDD-030).
+///
+/// Every operation reports through `ctx.sink`, honours `ctx.cancel` and
+/// returns exactly one outcome; no event is emitted after it returns.
+pub trait Engine: Send + Sync {
+	/// Identity of this engine.
+	fn reference(&self) -> EngineRef;
+
+	/// Reports the preparation state without hashing.
+	///
+	/// # Errors
+	///
+	/// Returns [`EngineError`] when the state cannot be read.
+	fn status(&self, dirs: &EngineDirs) -> Result<EngineStatus, EngineError>;
+
+	/// Places the pinned snapshot and toolchain, verifying every hash.
+	///
+	/// # Errors
+	///
+	/// Returns [`EngineError`] on a hash mismatch, unsafe archive, offline refusal or I/O failure.
+	fn prepare(
+		&self,
+		req: &PrepareRequest,
+		dirs: &EngineDirs,
+		ctx: &mut RunCtx<'_>,
+	) -> Result<EngineStatus, EngineError>;
+
+	/// Re-hashes the prepared tree, emitting one result per item.
+	///
+	/// # Errors
+	///
+	/// Returns [`EngineError`] when the engine is not prepared or a file cannot be read.
+	fn verify(&self, dirs: &EngineDirs, ctx: &mut RunCtx<'_>) -> Result<VerifyReport, EngineError>;
+
+	/// Recompiles a game, emitting stage events and writing `build-manifest.json`.
+	///
+	/// # Errors
+	///
+	/// Returns [`EngineError`] when preconditions fail, the script fails or the build is cancelled.
+	fn build(
+		&self,
+		req: &BuildRequest,
+		dirs: &EngineDirs,
+		ctx: &mut RunCtx<'_>,
+	) -> Result<BuildOutcome, EngineError>;
+
+	/// Starts a built game and waits for it to exit.
+	///
+	/// # Errors
+	///
+	/// Returns [`EngineError::RunFailed`] when the runner cannot start or exits non-zero.
+	fn run(
+		&self,
+		req: &RunRequest,
+		dirs: &EngineDirs,
+		ctx: &mut RunCtx<'_>,
+	) -> Result<RunOutcome, EngineError>;
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn engine_trait_is_object_safe() {
+		fn takes(_: &dyn Engine) {}
+		let _ = takes;
+	}
 
 	#[test]
 	fn kind_round_trips() {

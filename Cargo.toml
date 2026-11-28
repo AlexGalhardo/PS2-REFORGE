@@ -18,3 +18,7 @@ unwrap_used = "deny"
 expect_used = "deny"
 panic = "deny"
 todo = "deny"
+
+[profile.release]
+# SDD-010 section 6.3: arithmetic on untrusted disc and executable data must not wrap silently (D-025).
+overflow-checks = true

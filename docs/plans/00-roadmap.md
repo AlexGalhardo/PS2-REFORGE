@@ -3,9 +3,9 @@
 ## Summary
 
 - The order of the work: ten numbered phases, twenty epics, what each depends on, what runs side by side, what blocks, and which epic delivers each requirement of the first release. One epic is one file of this folder (`NNN-<slug>.md`, format of `templates/epic.md`).
-- The first release train is `release/v0.1.0`: milestone M1a, the vertical slice through the command line (identify, analyse, prepare the engine, build, run, report), with no GUI. Milestone M1b, the GUI import and build flow, is blocked on the GUI design gate (a maintainer choice among three visual directions); no GUI work is scheduled before it and `reforge-app` does not exist yet.
+- The first release train is `release/v0.1.0`: milestone M1a, the vertical slice through the command line (identify, analyse, prepare the engine, build, run, report), with no GUI. Milestone M1b, the GUI import and build flow, is unblocked: the GUI design gate was resolved on 2026-11-28 (model B with model A as TV mode) and EPIC-008 is detailed; `reforge-app` does not exist yet.
 - Wave A (parallel, disjoint crates): EPIC-002 `reforge-disc`, EPIC-003 `reforge-analysis`, EPIC-004 `reforge-engine`, EPIC-007 delivery 1 `reforge-core`, EPIC-005 delivery 1 `reforge-cli`. Wave B follows Wave A and has an internal order (section 6.2).
-- Detailed epics: 001 (done), 002 to 007, 014. Summary-form epics: 008 to 013 and 015 to 020. The eight detailed epics carry 106 tasks, 97 of them still to do (`TASK-001` to `TASK-132`, blocks in section 5).
+- Detailed epics: 001 (done), 002 to 009, 014 (008 detailed on 2026-11-28 after the GUI design gate). Summary-form epics: 010 to 013 and 015 to 020. The eight detailed epics carry 106 tasks, 97 of them still to do (`TASK-001` to `TASK-132`, blocks in section 5).
 - Nothing here claims that code exists beyond the foundation workspace (28 passing tests). No platform is claimed as supported; "supported" means proven by a real test on that platform.
 
 ## 1. How the work runs
@@ -41,7 +41,7 @@ Phases 0 and 1 are the only ones with scheduled epics. Epics are added to later 
 | Milestone | Content | Release train | Epics |
 | --- | --- | --- | --- |
 | M1a | Vertical slice from the CLI: identify, analyse, library, engine, build, run, report, config, doctor; God of War II as the reference title | `release/v0.1.0` | 001 to 007 (and 016 for the real pin) |
-| M1b | GUI import and build flow over the same core | `release/v0.2.0` (planned) | 008; blocked on the GUI design gate |
+| M1b | GUI import and build flow over the same core | `release/v0.4.0` (planned) | 008 delivery 1 (model B desktop shell); the A TV mode is delivery 2 |
 | M2 | Library and settings (global and per game), controller navigation, accessibility | planned `v0.3.0` | 009, 013, 018 |
 | M3 | Saves management | planned `v0.4.0` | 010 |
 | M4 | Cheats and patches from user-supplied files | planned `v0.5.0` | 011 |
@@ -62,7 +62,7 @@ Owner roles follow the senior profiles of the agent workflow. Sizes: S up to one
 | [EPIC-005](005-cli.md) | Command-line interface | 1 | M1a | P0 | M | Rust systems | 001; delivery 2: 007 delivery 2, 006 | `reforge-cli` | DONE (delivery 1 integrated 2026-11-28, `848d778` to `01ec224`; delivery 2 `42d44b4` to `7e50d91` and `93ac2c8` to `b31a74f`) | v0.1.0 |
 | [EPIC-006](006-compatibility-report.md) | Compatibility report | 1 | M1a | P1 | M | Rust systems | 007 delivery 2 | `reforge-core` (report module) | DONE (2026-11-28, `7979c1d` to `611a861`) | v0.1.0 |
 | [EPIC-007](007-library-store-and-jobs.md) | Library store and jobs | 1 | M1a | P0 | L | Rust systems | 001; delivery 2: 002, 003, 004 | `reforge-core` | DONE (2026-11-28; delivery 1 `af61542` to `975c164`, delivery 2 `0361c96` to `cbb8f17`) | v0.1.0 |
-| [EPIC-008](008-gui-shell-import-build-flow.md) | GUI shell with import and build flow | 1 | M1b | P0 for M1b | L | Slint UI | 005, 006, 007, GUI design gate | `reforge-app` (new) | BLOCKED (GUI design gate) | v0.2.0 |
+| [EPIC-008](008-gui-shell-import-build-flow.md) | GUI shell with import and build flow | 1 | M1b | P0 for M1b | L | Slint UI | 005, 006, 007, GUI design gate | `reforge-app` (new) | TODO (detailed 2026-11-28; gate B-2 resolved; tasks `TASK-210` to `TASK-225`, `TASK-226` to `TASK-229` reserved; waits for plan section 6.3 and owner questions Q-1 to Q-11 only for the reserved tasks) | v0.4.0 |
 | [EPIC-009](009-settings.md) | Settings | 2 | M2 | P1 | M | Rust systems, Slint UI | 007, 004, 005; GUI parts 008 | core, cli (app after the GUI gate) | DONE for the library and CLI parts (2026-11-28, `release/v0.2.0`, `c143ab8` to `523886a`); TASK-204 to TASK-209 blocked (D-033, SDD-030 O-10, GUI) | v0.2.0 (library and CLI); GUI later |
 | [EPIC-010](010-saves.md) | Saves | 2 | M3 | P2 | M | Rust systems | 007, 004, 005 | core, cli | TODO (detailed plan approved 2026-11-28 by specialist-security after five rounds, `aed972f`, last notes fixed by the orchestrator) | v0.4.0 |
 | [EPIC-011](011-cheats-and-patches.md) | Cheats and patches | 2 | M4 | P2 | L | Rust systems | 007, 004, 005 | core, cli | TODO (detailed plan approved 2026-11-28 by specialist-security after five rounds, `9e73af3`; library and CLI parts) | v0.4.0 |
@@ -96,7 +96,8 @@ Task identifiers are globally unique and never reused.
 | 010 | `TASK-150` to `TASK-169` | reserved | plan blocked (D-035) |
 | 011 | `TASK-170` to `TASK-189` | reserved | plan blocked (D-034) |
 | 009 | `TASK-190` to `TASK-209` | 14 (`190` to `203`); `204` to `209` reserved, blocked | integrated in `release/v0.2.0` |
-| 008, 012, 013, 015 to 020 | from `TASK-210` upward, blocks of 20 (`TASK-210` to `TASK-369` for these eight epics) | 0 | assigned when each detailed epic is written |
+| 008 | `TASK-210` to `TASK-229` | 16 (`210` to `225`); `226` to `229` reserved, waiting | delivery 1; delivery 2 (TV mode) takes the next free block when detailed |
+| 012, 013, 015 to 020 | from `TASK-230` upward, blocks of 20 | 0 | assigned when each detailed epic is written |
 | 021 | `TASK-370` to `TASK-389` | 20 (all) | `370` to `384` launcher half; `385` to `389` runtime half, BLOCKED on B-1 |
 
 ## 6. Dependencies, critical path and parallelism
@@ -201,6 +202,9 @@ Versions observed on the crates.io index on 2026-11-28 as the latest stable rele
 | `clap` | 4.6.10 | not used (hand-written parser kept, EPIC-005 D-1) |
 | `proptest` (dev) | 1.12.0 | 002, 003, 004, 007, 014 |
 | `tempfile` (dev) | 3.27.0 | 002, 004, 005, 007, 014 |
+| `slint` | 1.19.1 (published 2026-11-24, observed 2026-11-28 on crates.io); exact pin `=1.19.1`, owner-approved for `reforge-app` only, used under GPLv3 (ADR-0001) | 008 |
+| `slint-build` (build) | 1.19.1, same pin | 008 |
+| `i-slint-backend-testing` (dev) | 1.19.1, same pin; not yet approved (EPIC-008 question Q-7) | 008 |
 
 ## 8. Blockers and decisions needed
 
@@ -209,7 +213,7 @@ Record format as in `.agents/rules/plans.md`: reason, options, recommendation. A
 | Id | Blocker | Affects | Options | Recommendation |
 | --- | --- | --- | --- | --- |
 | B-1 | The fork of the engine does not exist as a pinned artifact: no fork location, snapshot archive hash or toolchain hashes are fixed, so `PinSet::builtin()` is empty and a real `engine prepare` cannot run | EPIC-004 (real use), EPIC-016, the v0.1.0 smoke check | Create the fork and record the pin (EPIC-016); or pin the upstream commit of spike S1 temporarily with the maintainers' own hashes | Maintainers create the fork first (ADR-0003); until then all engine behaviour is tested with the fake engine |
-| B-2 | GUI design gate: the maintainers must choose among three visual directions (console experience, modern gaming launcher, technical recompilation studio) | EPIC-008 and everything that depends on it (M1b, M2 screens) | Choose one, reject all, or combine | Review the three directions when produced; M1a does not wait |
+| B-2 | GUI design gate: the maintainers must choose among three visual directions (console experience, modern gaming launcher, technical recompilation studio) | EPIC-008 and everything that depends on it (M1b, M2 screens) | Choose one, reject all, or combine | RESOLVED 2026-11-28 by the owner: model B (Shelf) is the product, model A (Arena) is the TV and gamepad mode on the same tokens and components, plus model C's status line and evidence ladder (`docs/design/`). `slint` approved at the latest stable release with an exact pin, only in `reforge-app` (and `slint-build`); see EPIC-008 section 6.2 |
 | B-3 | Interrupt handling (`FR-CLI-009`): a Ctrl-C handler needs `unsafe` (forbidden) or a crate outside the allow-list | EPIC-005 | Add a reviewed dependency; accept default process termination plus start-up recovery (SDD-050 section 4.4) | Accept start-up recovery for v0.1.0 and review a small dependency for v0.2.0; mark `FR-CLI-009` as partly open |
 | B-4 | Reading the reference emulator's savestates needs a zip and decompression dependency outside the allow-list | EPIC-014 (excluded from its scope), EPIC-015 | Approve a crate after review; own minimal reader; memory comparison through the live protocol only | Use the live protocol only until a need is shown |
 | B-5 | Download and archive handling for `prepare`: system `curl` and `tar` (planned) versus Rust crates (SDD-030 O-5) | EPIC-004 real downloads | Keep system tools; approve an HTTP and archive crate | Keep system tools for v0.1.0; their command lines are tested, execution is a local smoke check |

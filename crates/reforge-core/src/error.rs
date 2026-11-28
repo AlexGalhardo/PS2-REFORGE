@@ -21,6 +21,9 @@ impl ErrorCode {
 	pub const LIB_CONFLICT: Self = Self("RF-LIB-006");
 	pub const LIB_IMAGE_CHANGED: Self = Self("RF-LIB-007");
 	pub const LIB_IMAGE_NOT_RECORDED: Self = Self("RF-LIB-008");
+	pub const SAVE_NOT_FOUND: Self = Self("RF-SAVE-001");
+	pub const SAVE_EXISTS: Self = Self("RF-SAVE-002");
+	pub const SAVE_BACKUP_MISMATCH: Self = Self("RF-SAVE-003");
 	pub const CFG_UNKNOWN_KEY: Self = Self("RF-CFG-001");
 	pub const CFG_INVALID_VALUE: Self = Self("RF-CFG-002");
 	pub const CFG_PARSE: Self = Self("RF-CFG-003");
@@ -31,6 +34,7 @@ impl ErrorCode {
 	pub const IO_ESCAPE: Self = Self("RF-IO-004");
 	pub const IO_ATOMIC_WRITE: Self = Self("RF-IO-005");
 	pub const IO_DATA_DIR: Self = Self("RF-IO-006");
+	pub const IO_VALIDATION: Self = Self("RF-IO-007");
 	pub const NET_DISABLED: Self = Self("RF-NET-001");
 	pub const NET_FAILED: Self = Self("RF-NET-002");
 	pub const NET_TLS: Self = Self("RF-NET-003");
@@ -235,7 +239,7 @@ mod tests {
 	#[test]
 	fn error_table_matches_sdd_registry() {
 		let sdd = registry_codes_from_sdd();
-		assert_eq!(sdd.len(), 49, "section 8.1 should list 49 codes");
+		assert_eq!(sdd.len(), 53, "section 8.1 should list 53 codes");
 		let table: Vec<&str> = ERROR_TABLE.iter().map(|e| e.code).collect();
 		assert_eq!(table, sdd.iter().map(String::as_str).collect::<Vec<_>>());
 	}
@@ -276,6 +280,10 @@ mod tests {
 		for n in 1..=6 {
 			assert_eq!(exit_code_for(&format!("RF-PATCH-00{n}")), Some(1));
 		}
+		assert_eq!(exit_code_for("RF-IO-007"), Some(30));
+		for code in ["RF-SAVE-001", "RF-SAVE-002", "RF-SAVE-003"] {
+			assert_eq!(exit_code_for(code), Some(1), "{code}");
+		}
 		assert_eq!(exit_code_for("RF-NOPE-001"), None);
 	}
 
@@ -290,6 +298,9 @@ mod tests {
 			ErrorCode::LIB_CONFLICT,
 			ErrorCode::LIB_IMAGE_CHANGED,
 			ErrorCode::LIB_IMAGE_NOT_RECORDED,
+			ErrorCode::SAVE_NOT_FOUND,
+			ErrorCode::SAVE_EXISTS,
+			ErrorCode::SAVE_BACKUP_MISMATCH,
 			ErrorCode::CFG_UNKNOWN_KEY,
 			ErrorCode::CFG_INVALID_VALUE,
 			ErrorCode::CFG_PARSE,
@@ -300,6 +311,7 @@ mod tests {
 			ErrorCode::IO_ESCAPE,
 			ErrorCode::IO_ATOMIC_WRITE,
 			ErrorCode::IO_DATA_DIR,
+			ErrorCode::IO_VALIDATION,
 			ErrorCode::NET_DISABLED,
 			ErrorCode::NET_FAILED,
 			ErrorCode::NET_TLS,

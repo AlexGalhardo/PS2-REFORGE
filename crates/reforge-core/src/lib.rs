@@ -22,6 +22,7 @@ mod records;
 mod recovery;
 mod report;
 mod run;
+mod scan;
 mod scheduler;
 mod schema;
 mod settings;
@@ -61,6 +62,11 @@ pub use report::{
 	LevelEvaluation, LevelRecord, MAX_EVIDENCE_LINE, MAX_EVIDENCE_RECORDS, MAX_RUN_SUMMARIES,
 	Method, NewEvidence, REPORT_SCHEMA_VERSION, ReportInput, ReportMeta, RunSummary, build_report,
 	evaluate_levels, render_json, render_markdown,
+};
+pub use scan::{
+	Class, EntryKind, Listing, SCAN_MAX_DIRECTORIES, SCAN_MAX_ENTRIES, SCAN_MAX_IDENTIFIED,
+	SCAN_MAX_REPORTED_SKIPS, SCAN_NAME_CEILING, ScanEntry, SkipKind, classify, is_link, kind_of,
+	resolve_library_dir, scan_candidates,
 };
 pub use scheduler::{JobCtx, JobHandle, JobResult, Scheduler};
 pub use schema::{Extra, Migration, SchemaPolicy, read_version, read_versioned, write_versioned};

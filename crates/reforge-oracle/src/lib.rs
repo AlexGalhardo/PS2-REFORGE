@@ -4,6 +4,7 @@
 //! Reports hold addresses, lengths and counts only, never memory contents.
 
 mod error;
+pub mod wire;
 
 pub use error::OracleError;
 

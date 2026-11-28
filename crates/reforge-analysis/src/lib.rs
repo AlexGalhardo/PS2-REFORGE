@@ -1,5 +1,21 @@
-//! Boot executable analysis: ELF header reading with bounds checking.
+//! Static analysis of a PS2 boot executable.
+//!
+//! [`analyze_boot_executable`] takes the bytes of an ELF32 little-endian MIPS
+//! executable (and optionally IOP module files) and returns an [`Analysis`]:
+//! header facts, segments, sections, per-class instruction counts, kernel-call
+//! stubs, an IOP module inventory with SHA-256 fingerprints, candidate
+//! vector-unit regions and the C2 evidence criteria. [`Analysis::to_json_pretty`]
+//! renders the metadata-only blocks of `analysis.json`.
+//!
+//! The crate reads bytes and returns counts, addresses and short names. It
+//! never returns code bytes, instruction words or disassembly, executes
+//! nothing, bounds every table by [`AnalysisLimits`] and has no `unsafe`.
+//! Hostile input produces an [`ElfError`], never a panic.
+//!
+//! Synthetic fixtures live behind the `test-support` feature in
+//! `test_support`.
 
+#![deny(missing_docs)]
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
 mod analysis;

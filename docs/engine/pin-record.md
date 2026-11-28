@@ -79,8 +79,10 @@ Only after both numbers match are the URL, size and hash copied into `crates/ref
 | Item | Value |
 | --- | --- |
 | URL | `https://github.com/AlexGalhardo/ps2-reforge-engine/releases/download/reforge-base-955a125/ps2-reforge-engine-955a12562134.tar.gz` |
-| Size | pending publication check (expected 1576484 bytes) |
-| SHA-256 | pending publication check (expected value of section 2.1) |
+| Size | 1576484 bytes |
+| SHA-256 | `09c55b930f2e4913d13588c30be1201c35857322e62d5c12b618a30e1c99caa6` |
+| Published | 2026-11-28; annotated tag `reforge-base-955a125` on `955a125621343c5dfbb08d3e9724fea4d6bfb299`; anonymous re-download matched size and hash |
+| Tar check | the gunzipped asset equals `git archive --format=tar --prefix=ps2-reforge-engine-955a125/ 955a125...` byte for byte (tar SHA-256 `e723da215a4bb7a420cc081ed17d7e49f97ad32afb7ebf8cfac6b3818092bdc3`) |
 
 ## 3. Backup bundle
 
@@ -92,7 +94,7 @@ git bundle verify "$OUT/ps2-reforge-engine-955a125.bundle"   # must report: is o
 sha256sum "$OUT/ps2-reforge-engine-955a125.bundle"
 ```
 
-First bundle: 3271785 bytes, SHA-256 `03cd70b9c4527caac3d6c9b64ba10b9dfdc23a32b80c1759fa83cf477cfc4c14`, `git bundle verify` reported a complete history. The bundle bytes depend on the repository state at creation time; its hash is a record of that copy, not a pin. The bundle is kept by the maintainers and is not published.
+First bundle: 3271785 bytes, SHA-256 `03cd70b9c4527caac3d6c9b64ba10b9dfdc23a32b80c1759fa83cf477cfc4c14`, `git bundle verify` reported a complete history. The bundle bytes depend on the repository state at creation time; its hash is a record of that copy, not a pin. It was taken from the `reforge/base` branch before the tag existed (the same commit). The bundle is kept by the maintainers and is not published.
 
 Recovery: clone from the bundle, run section 2.1 on commit `955a125...`, and check that the SHA-256 equals the pin. If it differs, replace the pin through the update procedure of `docs/engine/upstream-sync.md`; never edit a pin in place.
 

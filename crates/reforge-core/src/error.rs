@@ -70,6 +70,7 @@ pub struct ErrorBody {
 
 /// Failure of a core operation.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum CoreError {
 	/// Files, directories, atomic writes.
 	Storage(ErrorBody),

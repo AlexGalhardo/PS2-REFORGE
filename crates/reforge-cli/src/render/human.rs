@@ -56,9 +56,9 @@ impl Style {
 /// U+2028..U+202E, the U+2060..U+206F invisible operators, BOM, interlinear annotation, Kaithi
 /// and Shorthand format controls, musical format controls, Egyptian hieroglyph format controls
 /// U+13430..U+1343F, the tag block U+E0000..U+E00FF and U+E01F0..U+E0FFF), the Hangul fillers
-/// (U+115F, U+1160, U+3164, U+FFA0), the unassigned default-ignorable U+FFF0..U+FFF8, and the
+/// (U+115F, U+1160, U+3164, U+FFA0), the Khmer inherent vowels U+17B4..U+17B5, the unassigned default-ignorable U+FFF0..U+FFF8, and the
 /// line and paragraph separators. Kept as ordinary text: variation selectors U+FE00..U+FE0F and
-/// U+E0100..U+E01EF, and the combining grapheme joiner U+034F, which belong to legitimate text.
+/// U+E0100..U+E01EF, the Mongolian variation selectors U+180B..U+180D and U+180F, and the combining grapheme joiner U+034F, which belong to legitimate text.
 /// ZWNJ and ZWJ (U+200C, U+200D) are escaped like the other zero-width characters.
 fn is_invisible_format(c: char) -> bool {
 	matches!(
@@ -71,6 +71,7 @@ fn is_invisible_format(c: char) -> bool {
 			| '\u{0890}'..='\u{0891}'
 			| '\u{08E2}'
 			| '\u{115F}'..='\u{1160}'
+			| '\u{17B4}'..='\u{17B5}'
 			| '\u{180E}'
 			| '\u{200B}'..='\u{200F}'
 			| '\u{2028}'..='\u{202E}'
@@ -93,33 +94,40 @@ fn needs_escape(c: char) -> bool {
 	c.is_control() || is_invisible_format(c)
 }
 
-/// Makes text safe for a terminal: control characters (escape sequences, carriage returns, NUL),
-/// bidirectional controls, zero-width and other invisible format characters (see
-/// [`is_invisible_format`] for the exact set) are written in their escaped form (`\u{202e}`), so
-/// hostile text cannot move the cursor, recolour output or spoof a row.
+/// Makes text safe for a terminal: control characters (escape sequences, line feeds, carriage
+/// returns, NUL), bidirectional controls, zero-width and other invisible format characters (see
+/// [`is_invisible_format`] for the exact set) are each written as `\u{<lowercase hex>}` (a line
+/// feed is `\u{a}`), so hostile text cannot move the cursor, recolour output or spoof a row.
 ///
-/// To keep an escape unambiguous, a literal backslash is written as `\` when it is followed by
-/// `u{` or by a character that is itself escaped; a typed `\u{202e}` therefore shows as
-/// `\u{202e}`, unlike a real U+202E. Other backslashes (Windows paths) are left unchanged. The
-/// result is plain visible text, so its `chars().count()` is its displayed width.
+/// `\u{...}` is the only escape form. To keep the output reversible, a run of literal backslashes
+/// is written with every backslash doubled when the run is followed by `u{` (typed text) or by a
+/// character that is itself escaped; any other run (Windows paths such as `Z:\temp\new` or
+/// `\\server\share`) is left unchanged. Decoding: before a `u{`, an even run of backslashes is
+/// typed text (halve it) and an odd run means its last backslash opens an escape. A typed
+/// `\u{202e}` therefore shows as `\\u{202e}`, unlike a real U+202E (`\u{202e}`).
+///
+/// The result is plain visible text, but `chars().count()` is only an approximation of its
+/// displayed width: East Asian wide characters take two columns and combining marks none.
 #[must_use]
 pub fn sanitize(text: &str) -> String {
 	let mut out = String::with_capacity(text.len());
-	let mut chars = text.chars();
+	let mut chars = text.chars().peekable();
 	while let Some(c) = chars.next() {
 		if needs_escape(c) {
-			out.extend(c.escape_default());
+			let _ = write!(out, "\\u{{{:x}}}", u32::from(c));
 		} else if c == '\\' {
-			let rest = chars.clone();
-			let next_escaped = rest.clone().next().is_some_and(needs_escape);
-			let next_is_u_brace = {
-				let mut r = rest;
-				r.next() == Some('u') && r.next() == Some('{')
-			};
-			out.push('\\');
-			if next_escaped || next_is_u_brace {
-				out.push('\\');
+			let mut run = 1usize;
+			while chars.next_if_eq(&'\\').is_some() {
+				run += 1;
 			}
+			let mut ahead = chars.clone();
+			let doubled = match ahead.next() {
+				Some(next) if needs_escape(next) => true,
+				Some('u') => ahead.next() == Some('{'),
+				_ => false,
+			};
+			let count = if doubled { run * 2 } else { run };
+			out.extend(std::iter::repeat_n('\\', count));
 		} else {
 			out.push(c);
 		}
@@ -702,15 +710,57 @@ mod tests {
 
 	#[test]
 	fn sanitize_distinguishes_typed_escape_text_from_a_real_character() {
-		let typed = sanitize(r"A\u{202e}B");
-		let real = sanitize("A\u{202E}B");
-		assert_eq!(typed, r"A\\u{202e}B");
-		assert_eq!(real, r"A\u{202e}B");
-		assert_ne!(typed, real);
-		// A typed backslash right before a real character must not look like a typed escape.
-		let backslash_then_real = sanitize("A\\\u{202E}B");
-		assert_eq!(backslash_then_real, r"A\\u{202e}B".replacen('\\', r"\\", 1));
-		assert_ne!(backslash_then_real, typed);
+		assert_eq!(sanitize(r"A\u{202e}B"), r"A\\u{202e}B");
+		assert_eq!(sanitize("A\u{202E}B"), r"A\u{202e}B");
+	}
+
+	#[test]
+	fn sanitize_is_injective_over_backslash_runs() {
+		let bs = |n: usize| "\\".repeat(n);
+		let mut seen = std::collections::HashMap::new();
+		for n in 0..=4 {
+			let typed = format!("{}u{{202e}}", bs(n));
+			let real = format!("{}\u{202E}", bs(n));
+			let typed_out = sanitize(&typed);
+			let real_out = sanitize(&real);
+			assert_eq!(
+				typed_out,
+				format!("{}u{{202e}}", bs(if n == 0 { 0 } else { 2 * n }))
+			);
+			assert_eq!(real_out, format!("{}u{{202e}}", bs(2 * n + 1)));
+			assert_eq!(seen.insert(typed_out, typed), None);
+			assert_eq!(seen.insert(real_out, real), None);
+		}
+		let plain: [(&str, &str); 6] = [
+			("\n", r"\u{a}"),
+			("\\n", "\\n"),
+			("\r\t", r"\u{d}\u{9}"),
+			(r"Z:\temp\new", r"Z:\temp\new"),
+			(r"\server\share", r"\server\share"),
+			("a\\", "a\\"),
+		];
+		for (input, expected) in plain {
+			assert_eq!(sanitize(input), expected, "input {input:?}");
+		}
+	}
+
+	#[test]
+	fn sanitize_escapes_a_real_line_feed_distinctly_from_typed_backslash_n() {
+		assert_eq!(sanitize("a\nb"), r"a\u{a}b");
+		assert_eq!(sanitize(r"a\nb"), r"a\nb");
+	}
+
+	#[test]
+	fn sanitize_escapes_khmer_inherent_vowels() {
+		assert_eq!(sanitize("a\u{17B4}\u{17B5}b"), r"a\u{17b4}\u{17b5}b");
+	}
+
+	#[test]
+	fn sanitize_keeps_mongolian_variation_selectors() {
+		for c in ['\u{180B}', '\u{180C}', '\u{180D}', '\u{180F}'] {
+			let text = format!("a{c}b");
+			assert_eq!(sanitize(&text), text, "U+{:X}", c as u32);
+		}
 	}
 
 	#[test]
@@ -1023,7 +1073,7 @@ mod tests {
 		assert_eq!(text.lines().count(), 1);
 		assert!(!text.contains('\x1b'));
 		assert!(!text.contains('\r'));
-		assert!(text.contains("\\u{1b}[2J\\rname\\nnext"));
+		assert!(text.contains("\\u{1b}[2J\\u{d}name\\u{a}next"));
 	}
 
 	#[test]

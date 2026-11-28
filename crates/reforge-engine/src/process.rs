@@ -7,11 +7,11 @@ use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::atomic::AtomicBool;
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::events::LogStream;
 use crate::output::LineAssembler;
@@ -112,6 +112,12 @@ pub enum SuperviseError {
 	Spawn(String),
 	/// The log or pid record could not be written, or waiting failed.
 	Io(String),
+	/// The caller set the cancellation flag; the process tree was terminated.
+	Cancelled,
+	/// The wall-clock budget ran out; the process tree was terminated.
+	WallClock(Duration),
+	/// The output exceeded the byte budget; the process tree was terminated.
+	LogBudget(u64),
 }
 
 impl std::fmt::Display for SuperviseError {
@@ -119,6 +125,9 @@ impl std::fmt::Display for SuperviseError {
 		match self {
 			Self::Spawn(d) => write!(f, "could not start the program: {d}"),
 			Self::Io(d) => write!(f, "supervision i/o failure: {d}"),
+			Self::Cancelled => f.write_str("cancelled"),
+			Self::WallClock(d) => write!(f, "wall-clock budget of {} s exceeded", d.as_secs()),
+			Self::LogBudget(n) => write!(f, "output exceeded {n} bytes"),
 		}
 	}
 }
@@ -134,7 +143,7 @@ pub struct Supervision<'a> {
 	pub log_path: Option<&'a Path>,
 	/// Set by the caller to cancel.
 	pub cancel: &'a AtomicBool,
-	/// Process id record, removed when the child is gone.
+	/// Process id record, `{pid, started_unix}`, removed when the child is gone.
 	pub pid_record: Option<&'a Path>,
 }
 
@@ -145,15 +154,12 @@ pub struct ProcessOutcome {
 	pub exit_code: Option<i32>,
 	/// Wall time from spawn to exit.
 	pub duration: Duration,
-	/// True when the log hit its byte budget.
-	pub log_truncated: bool,
 }
 
 struct LogWriter {
 	out: Option<BufWriter<File>>,
 	budget: u64,
 	written: u64,
-	truncated: bool,
 }
 
 impl LogWriter {
@@ -174,36 +180,34 @@ impl LogWriter {
 			out,
 			budget,
 			written: 0,
-			truncated: false,
 		})
 	}
 
-	fn line(&mut self, line: &str) -> Result<(), SuperviseError> {
-		let Some(out) = self.out.as_mut() else {
-			return Ok(());
-		};
-		if self.truncated {
-			return Ok(());
-		}
+	/// Records a line; returns `Ok(true)` when the budget is exceeded.
+	fn line(&mut self, line: &str) -> Result<bool, SuperviseError> {
 		let need = u64::try_from(line.len())
 			.unwrap_or(u64::MAX)
 			.saturating_add(1);
 		if self.written.saturating_add(need) > self.budget {
-			self.truncated = true;
-			writeln!(out, "[log truncated at {} bytes]", self.budget)
-				.map_err(|e| SuperviseError::Io(format!("log write: {e}")))?;
-			return Ok(());
+			if let Some(out) = self.out.as_mut() {
+				writeln!(out, "[log truncated at {} bytes]", self.budget)
+					.map_err(|e| SuperviseError::Io(format!("log write: {e}")))?;
+			}
+			return Ok(true);
 		}
 		self.written += need;
-		writeln!(out, "{line}").map_err(|e| SuperviseError::Io(format!("log write: {e}")))
+		if let Some(out) = self.out.as_mut() {
+			writeln!(out, "{line}").map_err(|e| SuperviseError::Io(format!("log write: {e}")))?;
+		}
+		Ok(false)
 	}
 
-	fn finish(mut self) -> Result<bool, SuperviseError> {
+	fn finish(&mut self) -> Result<(), SuperviseError> {
 		if let Some(out) = self.out.as_mut() {
 			out.flush()
 				.map_err(|e| SuperviseError::Io(format!("log flush: {e}")))?;
 		}
-		Ok(self.truncated)
+		Ok(())
 	}
 }
 
@@ -239,13 +243,88 @@ fn spawn_reader<R: Read + Send + 'static>(
 	})
 }
 
+const POLL: Duration = Duration::from_millis(50);
+const GRACE: Duration = Duration::from_secs(5);
+const PIPE_DRAIN: Duration = Duration::from_secs(2);
+
+fn run_utility(program: &str, args: &[&str]) {
+	// Termination is best effort: the utility fails when the process is already gone.
+	let _ = Command::new(program)
+		.args(args)
+		.stdin(Stdio::null())
+		.stdout(Stdio::null())
+		.stderr(Stdio::null())
+		.status();
+}
+
+fn wait_up_to(child: &mut Child, limit: Duration) -> Option<ExitStatus> {
+	let end = Instant::now() + limit;
+	loop {
+		match child.try_wait() {
+			Ok(Some(st)) => return Some(st),
+			Ok(None) => {}
+			Err(_) => return None,
+		}
+		if Instant::now() >= end {
+			return None;
+		}
+		thread::sleep(Duration::from_millis(20));
+	}
+}
+
+/// Terminates the child and every process it started, then reaps it.
+///
+/// Windows: `taskkill /T /F` (immediate). Unix: `SIGTERM` to the process group, up to
+/// five seconds of grace, then `SIGKILL`. Both use the system utility because the crate
+/// forbids `unsafe`; neither survives a crash of the host itself (roadmap B-6).
+fn terminate_tree(child: &mut Child) {
+	let pid = child.id().to_string();
+	#[cfg(windows)]
+	{
+		run_utility("taskkill", &["/PID", &pid, "/T", "/F"]);
+	}
+	#[cfg(unix)]
+	{
+		let group = format!("-{pid}");
+		run_utility("kill", &["-s", "TERM", "--", &group]);
+		if wait_up_to(child, GRACE).is_none() {
+			run_utility("kill", &["-s", "KILL", "--", &group]);
+		}
+		// Stragglers of the group that ignored the first signal.
+		run_utility("kill", &["-s", "KILL", "--", &group]);
+	}
+	if wait_up_to(child, GRACE).is_none() {
+		// Last resort for the direct child only.
+		let _ = child.kill();
+		let _ = child.wait();
+	}
+}
+
+fn write_pid_record(path: &Path, pid: u32) -> Result<(), SuperviseError> {
+	if let Some(parent) = path.parent() {
+		fs::create_dir_all(parent)
+			.map_err(|e| SuperviseError::Io(format!("pid record directory: {e}")))?;
+	}
+	let started = SystemTime::now()
+		.duration_since(UNIX_EPOCH)
+		.map_or(0, |d| d.as_secs());
+	fs::write(
+		path,
+		format!("{{\"pid\":{pid},\"started_unix\":{started}}}\n"),
+	)
+	.map_err(|e| SuperviseError::Io(format!("pid record: {e}")))
+}
+
 /// Runs `spec` to completion, handing each output line to `on_line`.
 ///
-/// `on_spawn` receives the process id right after the start.
+/// `on_spawn` receives the process id right after the start. The cancellation flag is
+/// polled every 50 ms; cancellation, the wall-clock budget and the output byte budget
+/// terminate the whole process tree before the matching error is returned.
 ///
 /// # Errors
 ///
-/// Returns [`SuperviseError`] when the program cannot start or the log cannot be written.
+/// Returns [`SuperviseError`] when the program cannot start, the log cannot be written,
+/// or the run was cancelled or exceeded a limit.
 pub fn supervise(
 	spec: &ProcessSpec,
 	sup: &Supervision<'_>,
@@ -260,6 +339,12 @@ pub fn supervise(
 	let mut child = cmd
 		.spawn()
 		.map_err(|e| SuperviseError::Spawn(e.to_string()))?;
+	if let Some(p) = sup.pid_record
+		&& let Err(e) = write_pid_record(p, child.id())
+	{
+		terminate_tree(&mut child);
+		return Err(e);
+	}
 	on_spawn(child.id());
 	let (tx, rx) = mpsc::sync_channel(1024);
 	let mut readers = Vec::new();
@@ -270,29 +355,83 @@ pub fn supervise(
 		readers.push(spawn_reader(err, LogStream::Stderr, tx.clone()));
 	}
 	drop(tx);
-	let mut failure = None;
-	for (stream, line) in &rx {
-		if let Err(e) = log.line(&line) {
-			failure = Some(e);
+
+	let deadline = started + sup.limits.wall_clock;
+	let mut failure: Option<SuperviseError> = None;
+	let mut status: Option<ExitStatus> = None;
+	let mut exited_at: Option<Instant> = None;
+	let mut drained = false;
+	loop {
+		if sup.cancel.load(Ordering::SeqCst) {
+			failure = Some(SuperviseError::Cancelled);
 			break;
 		}
-		on_line(stream, &line);
+		if Instant::now() >= deadline {
+			failure = Some(SuperviseError::WallClock(sup.limits.wall_clock));
+			break;
+		}
+		if status.is_none() {
+			match child.try_wait() {
+				Ok(Some(st)) => {
+					status = Some(st);
+					exited_at = Some(Instant::now());
+				}
+				Ok(None) => {}
+				Err(e) => {
+					failure = Some(SuperviseError::Io(format!("wait: {e}")));
+					break;
+				}
+			}
+		}
+		if status.is_some() && drained {
+			break;
+		}
+		if let Some(t) = exited_at
+			&& t.elapsed() > PIPE_DRAIN
+		{
+			// A surviving descendant keeps the pipes open; stop waiting for them.
+			break;
+		}
+		if drained {
+			thread::sleep(Duration::from_millis(20));
+			continue;
+		}
+		match rx.recv_timeout(POLL) {
+			Ok((stream, line)) => match log.line(&line) {
+				Ok(false) => on_line(stream, &line),
+				Ok(true) => {
+					failure = Some(SuperviseError::LogBudget(sup.limits.log_bytes));
+					break;
+				}
+				Err(e) => {
+					failure = Some(e);
+					break;
+				}
+			},
+			Err(mpsc::RecvTimeoutError::Timeout) => {}
+			Err(mpsc::RecvTimeoutError::Disconnected) => drained = true,
+		}
+	}
+	if failure.is_some() {
+		terminate_tree(&mut child);
 	}
 	drop(rx);
-	let status = child
-		.wait()
-		.map_err(|e| SuperviseError::Io(format!("wait: {e}")))?;
-	for r in readers {
-		// A reader only ends by returning; a panic would be a bug in this module.
-		let _ = r.join();
+	if drained || failure.is_some() {
+		for r in readers {
+			// A reader only ends by returning; a panic would be a bug in this module.
+			let _ = r.join();
+		}
 	}
+	if let Some(p) = sup.pid_record {
+		let _ = fs::remove_file(p);
+	}
+	let flushed = log.finish();
 	if let Some(e) = failure {
 		return Err(e);
 	}
-	let log_truncated = log.finish()?;
+	flushed?;
 	Ok(ProcessOutcome {
-		exit_code: status.code(),
+		exit_code: status.and_then(|st| st.code()),
 		duration: started.elapsed(),
-		log_truncated,
 	})
 }

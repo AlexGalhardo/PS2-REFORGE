@@ -4,7 +4,8 @@
 //! (stage lines, rounds, the play line) and creates the files the script would.
 
 use std::io::Write as _;
-use std::process::ExitCode;
+use std::process::{Command, ExitCode};
+use std::time::{Duration, Instant};
 
 fn stages(upto: u32) {
 	const TITLES: [&str; 6] = [
@@ -52,6 +53,52 @@ fn main() -> ExitCode {
 			println!("{big}");
 			eprintln!("{big}");
 			println!("after the big line");
+			ExitCode::SUCCESS
+		}
+		"hang" => {
+			println!("hanging");
+			let _ = std::io::stdout().flush();
+			// Bounded so that a failed test cannot leave a process behind.
+			std::thread::sleep(Duration::from_secs(120));
+			ExitCode::SUCCESS
+		}
+		"flood" => {
+			let line = "f".repeat(1000);
+			let end = Instant::now() + Duration::from_secs(60);
+			while Instant::now() < end {
+				if writeln!(std::io::stdout(), "{line}").is_err() {
+					break;
+				}
+			}
+			ExitCode::SUCCESS
+		}
+		"spawn-child" => {
+			let marker = args.next().unwrap_or_default();
+			let me = std::env::current_exe().map_err(|_| ()).and_then(|exe| {
+				Command::new(exe)
+					.args(["heartbeat", &marker])
+					.spawn()
+					.map_err(|_| ())
+			});
+			if me.is_err() {
+				return ExitCode::from(3);
+			}
+			println!("child started");
+			let _ = std::io::stdout().flush();
+			std::thread::sleep(Duration::from_secs(120));
+			ExitCode::SUCCESS
+		}
+		"heartbeat" => {
+			let marker = args.next().unwrap_or_default();
+			let end = Instant::now() + Duration::from_secs(60);
+			let mut n = 0_u64;
+			while Instant::now() < end {
+				n += 1;
+				if std::fs::write(&marker, n.to_string()).is_err() {
+					return ExitCode::from(4);
+				}
+				std::thread::sleep(Duration::from_millis(50));
+			}
 			ExitCode::SUCCESS
 		}
 		"exit-code" => {

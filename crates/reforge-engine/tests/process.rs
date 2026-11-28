@@ -138,7 +138,7 @@ fn log_is_written_and_truncated_at_the_budget() {
 		ProcessLimits::default(),
 		Some(&log),
 	);
-	assert!(!out.log_truncated);
+	assert_eq!(out.exit_code, Some(0));
 	let text = std::fs::read_to_string(&log).unwrap();
 	assert!(text.contains("== [1/6] disc"));
 
@@ -146,8 +146,21 @@ fn log_is_written_and_truncated_at_the_budget() {
 		log_bytes: 100,
 		..ProcessLimits::default()
 	};
-	let (out, _) = run(&spec(dir.path(), &["success"]), small, Some(&log));
-	assert!(out.log_truncated);
+	let cancel = AtomicBool::new(false);
+	let sup = Supervision {
+		limits: small,
+		log_path: Some(&log),
+		cancel: &cancel,
+		pid_record: None,
+	};
+	let err = supervise(
+		&spec(dir.path(), &["success"]),
+		&sup,
+		&mut |_| {},
+		&mut |_, _| {},
+	)
+	.unwrap_err();
+	assert_eq!(err, reforge_engine::SuperviseError::LogBudget(100));
 	let text = std::fs::read_to_string(&log).unwrap();
 	assert!(text.contains("[log truncated at 100 bytes]"));
 	assert!(text.len() < 200);

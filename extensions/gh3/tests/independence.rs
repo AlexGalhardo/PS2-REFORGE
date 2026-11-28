@@ -133,55 +133,112 @@ fn dependencies_are_allow_listed_and_pinned_like_the_core() {
 	assert_eq!(core_path, 1);
 }
 
-fn lock_packages(path: &Path) -> BTreeMap<String, Vec<(String, Option<String>, bool)>> {
-	let lock = read_table(path);
-	let mut out: BTreeMap<String, Vec<(String, Option<String>, bool)>> = BTreeMap::new();
+/// `(version, checksum, source)` of every locked package, by name.
+type Locked = BTreeMap<String, Vec<(String, Option<String>, Option<String>)>>;
+
+fn parse_lock(text: &str) -> Locked {
+	let lock: Table = text.parse().expect("valid lock");
+	let mut out: Locked = BTreeMap::new();
 	for pkg in lock
 		.get("package")
 		.and_then(Value::as_array)
 		.expect("packages")
 	{
-		let name = pkg
-			.get("name")
-			.and_then(Value::as_str)
-			.expect("name")
-			.to_owned();
-		let version = pkg
-			.get("version")
-			.and_then(Value::as_str)
-			.expect("version")
-			.to_owned();
-		let checksum = pkg
-			.get("checksum")
-			.and_then(Value::as_str)
-			.map(str::to_owned);
-		let from_registry = pkg.get("source").is_some();
-		out.entry(name)
-			.or_default()
-			.push((version, checksum, from_registry));
+		let field = |key: &str| pkg.get(key).and_then(Value::as_str).map(str::to_owned);
+		out.entry(field("name").expect("name")).or_default().push((
+			field("version").expect("version"),
+			field("checksum"),
+			field("source"),
+		));
 	}
 	out
 }
 
-#[test]
-fn extension_lock_is_a_subset_of_the_root_lock() {
-	let own = lock_packages(&ext_dir().join("Cargo.lock"));
-	let root = lock_packages(&repo_root().join("Cargo.lock"));
-	assert!(own.len() > 10, "the extension lock looks empty");
-	for (name, versions) in &own {
-		for (version, checksum, from_registry) in versions {
-			if name == "reforge-gh3" || !from_registry {
+/// Registry and git packages of `own` that `root` does not lock with the same version,
+/// checksum and source. Path packages (the extension itself, `reforge-core`) are skipped.
+fn missing_from_root(own: &Locked, root: &Locked) -> Vec<String> {
+	let mut missing = Vec::new();
+	for (name, versions) in own {
+		for (version, checksum, source) in versions {
+			if source.is_none() {
 				continue;
 			}
 			let found = root.get(name).is_some_and(|candidates| {
 				candidates
 					.iter()
-					.any(|(v, c, _)| v == version && c == checksum)
+					.any(|(v, c, s)| v == version && c == checksum && s == source)
 			});
-			assert!(
-				found,
-				"{name} {version} is not in the root lock with the same checksum"
-			);
+			if !found {
+				missing.push(format!("{name} {version}"));
+			}
 		}
 	}
+	missing
+}
+
+#[test]
+fn extension_lock_is_a_subset_of_the_root_lock() {
+	let own = parse_lock(&fs::read_to_string(ext_dir().join("Cargo.lock")).expect("own lock"));
+	let root = parse_lock(&fs::read_to_string(repo_root().join("Cargo.lock")).expect("root lock"));
+	assert!(own.len() > 10, "the extension lock looks empty");
+	assert!(
+		own.values()
+			.flatten()
+			.any(|(_, _, source)| source.is_some()),
+		"the extension lock holds no registry package: the check would compare nothing"
+	);
+	let missing = missing_from_root(&own, &root);
+	assert!(
+		missing.is_empty(),
+		"not in the root lock with the same version, checksum and source: {missing:?}"
+	);
+}
+
+#[test]
+fn the_subset_check_fails_on_a_package_the_root_lock_lacks() {
+	let registry = "registry+https://github.com/rust-lang/crates.io-index";
+	let lock = |extra: &str| {
+		format!(
+			"version = 4
+[[package]]
+name = \"a\"
+version = \"1.0.0\"
+source = \"{registry}\"
+checksum = \"aa\"
+{extra}"
+		)
+	};
+	let root = parse_lock(&lock(""));
+	assert_eq!(
+		missing_from_root(&parse_lock(&lock("")), &root),
+		Vec::<String>::new()
+	);
+	let unknown = "[[package]]
+name = \"b\"
+version = \"1.0.0\"
+source = \"registry+x\"
+checksum = \"bb\"
+";
+	assert_eq!(
+		missing_from_root(&parse_lock(&lock(unknown)), &root),
+		["b 1.0.0"]
+	);
+	let other_version = lock("").replace("1.0.0", "1.0.1");
+	assert_eq!(
+		missing_from_root(&parse_lock(&other_version), &root),
+		["a 1.0.1"]
+	);
+	let other_sum = lock("").replace("\"aa\"", "\"zz\"");
+	assert_eq!(
+		missing_from_root(&parse_lock(&other_sum), &root),
+		["a 1.0.0"]
+	);
+	let other_source = lock("").replace(
+		"registry+https://github.com/rust-lang/crates.io-index",
+		"git+https://example.invalid/x",
+	);
+	assert_eq!(
+		missing_from_root(&parse_lock(&other_source), &root),
+		["a 1.0.0"]
+	);
 }

@@ -299,20 +299,81 @@ fn codes_match_the_plan_registry_line() {
 	assert_eq!(documented, ours);
 }
 
+/// The plan still announces SDD-000 section 8.4 as the home of the codes.
+fn plan_announces_section_8_4() -> bool {
+	repo_file("docs/plans/020-gh3-extension.md").contains("a new section 8.4")
+}
+
 #[test]
-fn codes_match_sdd_section_8_4_when_the_orchestrator_has_added_it() {
+fn codes_match_sdd_section_8_4_or_the_plan_registry_until_it_lands() {
 	let sdd = repo_file("docs/sdds/000-shared-definitions.md");
+	let ours: Vec<String> = GhCode::ALL.iter().map(|c| c.as_str().to_owned()).collect();
 	let Some(start) = sdd.find("### 8.4") else {
-		eprintln!("SDD-000 section 8.4 is not present yet (orchestrator addition, plan 6.6)");
+		// Section 8.4 is an orchestrator addition (plan 6.6). Until it exists the plan's
+		// registry line is the only source, so the comparison must not pass by omission:
+		// the plan has to still announce 8.4, and its line has to match the code table.
+		assert!(
+			plan_announces_section_8_4(),
+			"SDD-000 has no section 8.4 and the plan no longer announces it: the codes have no registry"
+		);
+		let plan = repo_file("docs/plans/020-gh3-extension.md");
+		let line = plan
+			.lines()
+			.find(|l| l.starts_with("A song id is"))
+			.expect("the registry line of section 6.4");
+		let mut documented = gh_codes_in(line);
+		documented.sort();
+		assert_eq!(documented, ours);
 		return;
 	};
 	let section: String = sdd[start..]
 		.lines()
-		.take_while(|l| !l.starts_with("## ") || l.starts_with("### 8.4"))
+		.enumerate()
+		.take_while(|(i, l)| *i == 0 || (!l.starts_with("## ") && !l.starts_with("### ")))
+		.map(|(_, l)| l)
 		.collect::<Vec<_>>()
 		.join("\n");
 	let mut documented = gh_codes_in(&section);
 	documented.sort();
-	let ours: Vec<String> = GhCode::ALL.iter().map(|c| c.as_str().to_owned()).collect();
-	assert_eq!(documented, ours);
+	assert_eq!(
+		documented, ours,
+		"SDD-000 section 8.4 and the code table differ"
+	);
+}
+
+#[test]
+fn levels_that_are_not_exactly_a_level_name_never_offer_the_extension() {
+	let dir = tempfile::tempdir().expect("tempdir");
+	let layout = layout(dir.path());
+	let g = game();
+	write_library(&layout, vec![entry(support::GAME, Some(LATEST))]);
+	for bad in [
+		" C6", "C6 ", "C6\n", "C 6", "C06", "C+6", "", "C", "C6C7", "C\u{661}", "C16", "C-6",
+	] {
+		write_report(
+			&layout,
+			&g,
+			LATEST,
+			report_json(support::GAME, LATEST, bad).as_bytes(),
+		);
+		let report = check(&layout, &g);
+		assert!(
+			matches!(report.gate, Gate::Blocked { .. }),
+			"{bad:?} gave {:?}",
+			report.gate
+		);
+	}
+	for body in [
+		r#"{"game_id":"SLUS-21672","build_id":"bld-20260102T000000Z-bbbbbbbb","level":6}"#,
+		r#"{"game_id":"SLUS-21672","build_id":"bld-20260102T000000Z-bbbbbbbb","level":null}"#,
+		r#"{"game_id":"SLUS-21672","build_id":"bld-20260102T000000Z-bbbbbbbb","level":{"C":6}}"#,
+		r#"[{"game_id":"SLUS-21672"}]"#,
+	] {
+		write_report(&layout, &g, LATEST, body.as_bytes());
+		assert_eq!(
+			blocked_with(&layout),
+			LevelUnavailable::ReportMalformed,
+			"{body}"
+		);
+	}
 }

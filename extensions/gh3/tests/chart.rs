@@ -325,7 +325,7 @@ fn byte_cap_has_a_boundary_at_and_past_it() {
 	// Lines of spaces stay under the line cap and the line cap, so only the byte cap bites.
 	let mut text = HEAD.to_owned();
 	let filler = " ".repeat(CHART_MAX_LINE_BYTES - 1);
-	while text.len() + filler.len() + 1 <= CHART_MAX_BYTES {
+	while text.len() + filler.len() < CHART_MAX_BYTES {
 		text.push_str(&filler);
 		text.push('\n');
 	}

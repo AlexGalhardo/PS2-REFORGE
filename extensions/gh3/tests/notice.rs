@@ -158,3 +158,55 @@ fn a_stale_lock_file_does_not_block_the_next_writer() {
 	assert!(lock.is_file(), "the lock file stays after the writer ends");
 	accept(&layout, &g).expect("a leftover lock file is not a held lock");
 }
+
+#[test]
+fn the_portuguese_notice_states_the_rights_and_the_non_affiliation() {
+	let text = notice_text("pt-BR").expect("text");
+	assert!(text.contains("direito de usar"), "{text}");
+	assert!(text.contains("não inclui músicas"), "{text}");
+	assert!(text.contains("Não é afiliada nem endossada"), "{text}");
+}
+
+#[test]
+fn a_config_that_is_not_a_regular_file_is_an_error_never_an_acceptance() {
+	let dir = tempfile::tempdir().expect("tempdir");
+	let layout = layout(dir.path());
+	let g = game();
+	accept(&layout, &g).expect("accept");
+	let config = ext_dir(&layout, &g).expect("dir").join("config.toml");
+	let good = fs::read(&config).expect("config");
+
+	fs::remove_file(&config).expect("remove");
+	fs::create_dir(&config).expect("a directory in its place");
+	assert!(accepted_version(&layout, &g).is_err());
+	assert!(is_accepted(&layout, &g).is_err());
+	assert!(require_accepted(&layout, &g).is_err());
+	assert!(accept(&layout, &g).is_err());
+	fs::remove_dir(&config).expect("remove dir");
+
+	let real = config.with_file_name("real.toml");
+	fs::write(&real, &good).expect("real");
+	if support::link_made_or_skip(support::symlink_file(&real, &config)) {
+		assert!(is_accepted(&layout, &g).is_err(), "a link is not followed");
+		assert!(require_accepted(&layout, &g).is_err());
+	}
+}
+
+#[test]
+fn a_held_lock_stops_a_second_writer_with_an_error() {
+	let dir = tempfile::tempdir().expect("tempdir");
+	let layout = layout(dir.path());
+	let g = game();
+	accept(&layout, &g).expect("accept");
+	let ext = ext_dir(&layout, &g).expect("dir");
+	let held = reforge_gh3::ext_data::ExtLock::acquire(&ext).expect("first writer");
+	let config = ext.join("config.toml");
+	fs::remove_file(&config).expect("remove");
+	assert!(accept(&layout, &g).is_err(), "the lock is held");
+	assert!(
+		!config.exists(),
+		"nothing was written while the lock was held"
+	);
+	drop(held);
+	accept(&layout, &g).expect("free again");
+}

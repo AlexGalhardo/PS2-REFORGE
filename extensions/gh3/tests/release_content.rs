@@ -95,15 +95,18 @@ fn magic_kind(head: &[u8]) -> Option<&'static str> {
 	}
 }
 
-fn files_under(root: &Path, out: &mut Vec<PathBuf>) {
-	for entry in fs::read_dir(root).expect("read dir") {
+/// Every file under `dir`. Only the top-level `target` (build output) and `.git` are skipped;
+/// a folder of that name deeper in the tree is scanned like any other.
+fn files_under(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) {
+	for entry in fs::read_dir(dir).expect("read dir") {
 		let path = entry.expect("entry").path();
 		let name = path
 			.file_name()
 			.map_or_default(|n| n.to_string_lossy().into_owned());
 		if path.is_dir() {
-			if name != "target" && name != ".git" {
-				files_under(&path, out);
+			let top_level = path.parent() == Some(root);
+			if !(top_level && (name == "target" || name == ".git")) {
+				files_under(root, &path, out);
 			}
 		} else {
 			out.push(path);
@@ -114,7 +117,7 @@ fn files_under(root: &Path, out: &mut Vec<PathBuf>) {
 /// Every finding in the tree at `root`, as `relative path: reason`.
 fn scan(root: &Path) -> Vec<String> {
 	let mut files = Vec::new();
-	files_under(root, &mut files);
+	files_under(root, root, &mut files);
 	let mut findings = Vec::new();
 	for path in files {
 		let relative = path
@@ -176,7 +179,7 @@ fn scan(root: &Path) -> Vec<String> {
 
 fn copy_tree(from: &Path, to: &Path) {
 	let mut files = Vec::new();
-	files_under(from, &mut files);
+	files_under(from, from, &mut files);
 	for file in files {
 		let target = to.join(file.strip_prefix(from).expect("inside"));
 		fs::create_dir_all(target.parent().expect("parent")).expect("dirs");
@@ -343,4 +346,36 @@ fn whole_word_matching() {
 	assert!(has_word("(logo)", "logo"));
 	assert!(!has_word("catalogo", "logo"));
 	assert!(!has_word("logos", "logo"));
+}
+
+#[test]
+fn a_file_of_exactly_one_mebibyte_passes_and_a_hidden_target_folder_is_scanned() {
+	let copy = tempfile::tempdir().expect("tempdir");
+	copy_tree(&tree(), copy.path());
+	let exact = copy.path().join("tests").join("exact.txt");
+	fs::File::create(&exact)
+		.and_then(|f| f.set_len(MAX_FILE_BYTES))
+		.expect("sparse");
+	assert_eq!(scan(copy.path()), Vec::<String>::new(), "1 MiB is allowed");
+	fs::remove_file(&exact).expect("remove");
+
+	// A song hidden in a folder called `target` or `.git` below the top level is still found.
+	for folder in ["target", ".git"] {
+		let nested = copy.path().join("tests").join(folder);
+		fs::create_dir_all(&nested).expect("dir");
+		fs::write(nested.join("x.ogg"), b"harmless text").expect("add");
+		let findings = scan(copy.path());
+		assert!(
+			findings
+				.iter()
+				.any(|f| f == &format!("tests/{folder}/x.ogg: audio by extension")),
+			"{folder}: {findings:?}"
+		);
+		fs::remove_dir_all(&nested).expect("remove");
+	}
+	// The top-level build output is not part of the tree.
+	let build = copy.path().join("target");
+	fs::create_dir_all(&build).expect("dir");
+	fs::write(build.join("x.ogg"), b"harmless text").expect("add");
+	assert_eq!(scan(copy.path()), Vec::<String>::new());
 }

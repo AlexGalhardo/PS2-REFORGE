@@ -136,6 +136,10 @@ jobs:
             echo "the root workspace contains the extension"
             exit 1
           fi
+      - name: Install the window-stack packages reforge-app links on Linux (EPIC-008)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libxcb1-dev libxcursor-dev libxrandr-dev libxi-dev libegl1-mesa-dev libgl1-mesa-dev
+      - name: Fetch every locked package for the offline metadata test
+        run: cargo fetch --locked
       - name: Remove the extension directory
         run: rm -rf extensions
       - run: cargo test --workspace --locked

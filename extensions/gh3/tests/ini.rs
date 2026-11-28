@@ -1,5 +1,7 @@
 //! The `song.ini` reader (TASK-414). Every input is built here; nothing is a real song.
 
+use std::fmt::Write as _;
+
 use proptest::prelude::*;
 use reforge_gh3::limits::{INI_MAX_BYTES, INI_MAX_LINE_BYTES, INI_MAX_LINES};
 use reforge_gh3::{GhCode, GhError, PackRejection, Reason, SongMeta, parse_song_ini};
@@ -223,6 +225,78 @@ fn messages_never_carry_input_text() {
 			assert!(!text.contains("SENTINEL"), "{text}");
 		}
 	}
+}
+
+#[test]
+fn key_and_header_name_bounds() {
+	let key = |n: usize| format!("[song]\nname = a\n{} = 1\n", "k".repeat(n));
+	assert_eq!(ok(&key(64)).ignored, 1);
+	assert_eq!(reason(&key(65)), Reason::BadKey);
+	let header = |n: usize| format!("[{}]\n[song]\nname = a\n", "h".repeat(n));
+	assert!(parse_song_ini(header(64).as_bytes()).is_ok());
+	assert_eq!(reason(&header(65)), Reason::BadSectionHeader);
+	assert_eq!(reason("[so ng!]\n"), Reason::BadSectionHeader);
+	assert_eq!(reason("[a\u{e9}]\n"), Reason::BadSectionHeader);
+}
+
+#[test]
+fn the_text_cap_counts_characters_not_bytes() {
+	let many = "\u{e9}".repeat(128);
+	assert_eq!(ok(&format!("[song]\nname = {many}\n")).name, many);
+	assert_eq!(
+		reason(&format!("[song]\nname = {many}\u{e9}\n")),
+		Reason::TextTooLong
+	);
+	for field in ["artist", "album", "genre", "year", "charter"] {
+		let text = format!("[song]\nname = a\n{field} = {}\n", "a".repeat(129));
+		assert_eq!(reason(&text), Reason::TextTooLong, "{field}");
+	}
+}
+
+#[test]
+fn digit_count_and_range_boundaries() {
+	let delay = |v: &str| format!("[song]\nname = a\ndelay = {v}\n");
+	assert_eq!(ok(&delay("0000060000")).delay_ms, Some(60000));
+	assert_eq!(ok(&delay("-0")).delay_ms, Some(0));
+	assert_eq!(reason(&delay("00000060000")), Reason::BadNumber);
+	assert_eq!(reason(&delay("-")), Reason::BadNumber);
+	assert_eq!(reason(&delay("- 5")), Reason::BadNumber);
+	let length = |v: &str| format!("[song]\nname = a\nsong_length = {v}\n");
+	assert_eq!(ok(&length("0")).length_ms, Some(0));
+	assert_eq!(ok(&length("86400000")).length_ms, Some(86_400_000));
+	// Ten digits that overflow u32 are out of range, not a panic.
+	assert_eq!(reason(&length("9999999999")), Reason::NumberOutOfRange);
+	assert_eq!(reason(&length("4294967296")), Reason::NumberOutOfRange);
+	// Unicode digits are not ASCII digits.
+	assert_eq!(reason(&length("\u{661}\u{662}")), Reason::BadNumber);
+}
+
+#[test]
+fn keys_count_per_section_and_only_the_song_section_is_read() {
+	let meta = ok("[other]\nname = no\nx = 1\n[song]\nname = yes\nx = 2\n");
+	assert_eq!(meta.name, "yes");
+	assert_eq!(meta.ignored, 3);
+	assert_eq!(
+		reason("[other]\nname = only here\n"),
+		Reason::MissingName,
+		"a name outside [song] is not the song name"
+	);
+	assert_eq!(reason("[other]\nx = 1\nx = 2\n"), Reason::DuplicateKey);
+}
+
+#[test]
+fn worst_case_inputs_are_refused_or_read_quickly() {
+	let started = std::time::Instant::now();
+	let headers = "[a]\n".repeat(INI_MAX_LINES);
+	assert_eq!(reason(&headers), Reason::DuplicateSection);
+	let mut distinct = String::from("[song]\nname = a\n");
+	for i in 0..INI_MAX_LINES - 2 {
+		writeln!(distinct, "k{i} = {}", "v".repeat(100)).expect("write");
+	}
+	assert_eq!(ok(&distinct).ignored as usize, INI_MAX_LINES - 2);
+	let bracket = "[".repeat(INI_MAX_LINE_BYTES);
+	assert_eq!(reason(&bracket), Reason::BadSectionHeader);
+	assert!(started.elapsed() < std::time::Duration::from_secs(10));
 }
 
 proptest! {

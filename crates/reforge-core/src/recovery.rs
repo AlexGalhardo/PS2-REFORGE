@@ -112,7 +112,16 @@ impl LibraryStore {
 				read_versioned(&identity_path, &RECORD_POLICY);
 			match identity {
 				Ok(record) if record.game_id == id.as_str() => {
-					index.games.push(entry_from(&record)?);
+					let mut entry = entry_from(&record)?;
+					if analysis_proves_c2(&self.layout, &id, &record) {
+						entry.compat_level = CompatLevel::new(2).map_err(|_| {
+							CoreError::library(
+								ErrorCode::LIB_STORED_FILE,
+								"internal compatibility level",
+							)
+						})?;
+					}
+					index.games.push(entry);
 				}
 				_ => skipped += 1,
 			}
@@ -120,6 +129,19 @@ impl LibraryStore {
 		index.games.sort_by(|a, b| a.game_id.cmp(&b.game_id));
 		Ok((index, skipped))
 	}
+}
+
+/// C2 evidence (SDD-000 section 6): an `analysis.json` for the same image hash whose
+/// `evidence.satisfied` is true. An unreadable, newer or mismatching file proves nothing and
+/// leaves the entry at C1. Higher levels need build and run records with an engine
+/// reference and are not derived here.
+fn analysis_proves_c2(layout: &DataDirLayout, id: &GameId, identity: &IdentityRecord) -> bool {
+	let Ok(doc) = read_versioned::<Value>(&layout.analysis_path(id), &RECORD_POLICY) else {
+		return false;
+	};
+	doc.get("game_id").and_then(Value::as_str) == Some(id.as_str())
+		&& doc.get("image_sha256").and_then(Value::as_str) == Some(identity.image.sha256.as_str())
+		&& doc.pointer("/evidence/satisfied").and_then(Value::as_bool) == Some(true)
 }
 
 fn entry_from(record: &IdentityRecord) -> Result<LibraryEntry, CoreError> {
@@ -509,6 +531,63 @@ mod tests {
 			names(layout.root())
 				.iter()
 				.any(|n| n.starts_with("library.json.corrupt-"))
+		);
+	}
+
+	fn plant_analysis(layout: &DataDirLayout, game: &str, sha: &str, satisfied: bool) {
+		let id = GameId::new(game).expect("id");
+		let doc = json!({
+			"schema_version": 1,
+			"game_id": game,
+			"image_sha256": sha,
+			"evidence": { "satisfied": satisfied },
+		});
+		fs::write(
+			layout.analysis_path(&id),
+			serde_json::to_vec(&doc).expect("json"),
+		)
+		.expect("analysis");
+	}
+
+	fn rebuilt_levels(store: &LibraryStore, layout: &DataDirLayout) -> Vec<(String, u8)> {
+		fs::write(layout.library_path(), b"x").expect("corrupt");
+		let _ = fs::remove_file(layout.root().join("library.json.bak"));
+		store.recover_index().expect("recover");
+		store
+			.list()
+			.expect("list")
+			.into_iter()
+			.map(|e| (e.game_id, e.compat_level.number()))
+			.collect()
+	}
+
+	#[test]
+	fn a_rebuild_keeps_c2_when_a_matching_satisfied_analysis_exists() {
+		let (_dir, layout, store) = setup();
+		two_games(&store);
+		plant_analysis(&layout, "SLUS-21672", SHA_A, true);
+		assert_eq!(
+			rebuilt_levels(&store, &layout),
+			[("SCUS-97481".to_owned(), 1), ("SLUS-21672".to_owned(), 2)]
+		);
+	}
+
+	#[test]
+	fn a_rebuild_ignores_an_analysis_that_proves_nothing_for_the_recorded_image() {
+		let (_dir, layout, store) = setup();
+		two_games(&store);
+		// Other image, evidence not satisfied, and an unreadable file: none is C2 evidence.
+		plant_analysis(&layout, "SLUS-21672", SHA_B, true);
+		plant_analysis(&layout, "SCUS-97481", SHA_B, false);
+		assert_eq!(
+			rebuilt_levels(&store, &layout),
+			[("SCUS-97481".to_owned(), 1), ("SLUS-21672".to_owned(), 1)]
+		);
+		let id = GameId::new("SCUS-97481").expect("id");
+		fs::write(layout.analysis_path(&id), b"not json").expect("garbage");
+		assert_eq!(
+			rebuilt_levels(&store, &layout),
+			[("SCUS-97481".to_owned(), 1), ("SLUS-21672".to_owned(), 1)]
 		);
 	}
 

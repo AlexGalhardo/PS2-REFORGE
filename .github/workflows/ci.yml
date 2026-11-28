@@ -227,12 +227,12 @@ jobs:
           python3 -I tools/release/gen_sbom.py --out dist/SBOM.cdx.json
           python3 -I tools/release/gen_licenses.py --out dist/THIRD_PARTY_LICENSES.txt
           python3 -I tools/release/package_macos.py --version "$ws" --target-dir target/release --out dist --adhoc-sign
-          python3 -I tools/release/check_content_macos.py "dist/ps2-reforge-$ws-macos-arm64.zip" --require-seal
+          python3 -I tools/release/check_content_macos.py "dist/ps2-reforge-$ws-macos-arm64-portable.zip" --require-seal
           echo "WS_VERSION=$ws" >> "$GITHUB_ENV"
       - name: The unpacked bundle verifies with Apple's tools
         run: |
           mkdir unpacked
-          ditto -x -k "dist/ps2-reforge-$WS_VERSION-macos-arm64.zip" unpacked
+          ditto -x -k "dist/ps2-reforge-$WS_VERSION-macos-arm64-portable.zip" unpacked
           app="unpacked/ps2-reforge-$WS_VERSION/PS2-REFORGE.app"
           test -x "$app/Contents/MacOS/reforge-app"
           test -x "unpacked/ps2-reforge-$WS_VERSION/reforge"
@@ -244,3 +244,245 @@ jobs:
           "unpacked/ps2-reforge-$WS_VERSION/reforge" --version
           # Informational: Gatekeeper's verdict on the unnotarised bundle (rejected is expected).
           spctl --assess --type execute --verbose=4 "$app" || echo "spctl verdict above is expected: not notarised"
+
+  # EPIC-024: Linux on the oldest listed fixed images, so that the glibc floor is the lowest
+  # that GitHub offers (ubuntu-22.04: glibc 2.35). The arm64 image runs the code natively.
+  linux:
+    name: linux (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      TARGET: ${{ matrix.target }}
+      EXPECT_UNAME: ${{ matrix.uname }}
+      CPU: ${{ matrix.cpu }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x64
+            runner: ubuntu-22.04
+            uname: x86_64
+            cpu: x64
+          - target: linux-arm64
+            runner: ubuntu-22.04-arm
+            uname: aarch64
+            cpu: arm64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Machine
+        run: |
+          uname -m
+          cat /etc/os-release
+          ldd --version | head -1
+          test "$(uname -m)" = "$EXPECT_UNAME"
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup toolchain install --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install the window-stack packages reforge-app links on Linux (EPIC-008)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libxcb1-dev libxcursor-dev libxrandr-dev libxi-dev libegl1-mesa-dev libgl1-mesa-dev
+      - name: Fetch every locked package for the offline metadata test
+        run: cargo fetch --locked
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - name: Release build of both binaries
+        run: cargo build --release --locked -p reforge-cli -p reforge-app
+      - name: Both binaries print the workspace version
+        run: |
+          ws=$(grep -m1 '^version' Cargo.toml | sed 's/^[^"]*"\([^"]*\)".*/\1/')
+          for bin in reforge reforge-app; do
+            out=$("target/release/$bin" --version)
+            echo "$bin: $out"
+            case "$out" in
+              *"$ws"*) ;;
+              *) echo "$bin does not report $ws"; exit 1 ;;
+            esac
+          done
+      - name: ELF header, libraries it needs, and the glibc floor
+        run: |
+          python3 -I tools/release/check_exe.py --kind elf --cpu "$CPU" target/release/reforge target/release/reforge-app
+          floor=$(tr -d '[:space:]' < tools/release/linux-glibc-minimum.txt)
+          for bin in reforge reforge-app; do
+            f="target/release/$bin"
+            file "$f"
+            echo "== libraries $bin"
+            readelf -d "$f" | grep NEEDED || true
+            max=$(objdump -T "$f" | grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/^GLIBC_//' | sort -V | tail -1)
+            echo "$bin needs glibc $max at most; the recorded floor is $floor"
+            test -n "$max"
+            top=$(printf '%s\n%s\n' "$max" "$floor" | sort -V | tail -1)
+            test "$top" = "$floor"
+          done
+      - name: Tests of the portable release tools on the Python versions the project supports
+        run: |
+          for minor in 3.12 3.14; do
+            py=$(ls -d /opt/hostedtoolcache/Python/$minor.*/*/bin/python3 | sort -V | tail -1)
+            echo "== $py"
+            "$py" -I -m unittest discover -s tools/release/tests -p "test_exe_formats.py"
+            "$py" -I -m unittest discover -s tools/release/tests -p "test_check_exe.py"
+            "$py" -I -m unittest discover -s tools/release/tests -p "test_package_portable.py"
+          done
+      # A dry run of the packaging, not a release: nothing is uploaded.
+      - name: Packaging dry run
+        run: |
+          py=$(ls -d /opt/hostedtoolcache/Python/3.14.*/*/bin/python3 | sort -V | tail -1)
+          ws=$(grep -m1 '^version' Cargo.toml | sed 's/^[^"]*"\([^"]*\)".*/\1/')
+          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          "$py" -I tools/release/gen_sbom.py --out dist/SBOM.cdx.json
+          "$py" -I tools/release/gen_licenses.py --out dist/THIRD_PARTY_LICENSES.txt
+          "$py" -I tools/release/package_portable.py --target "$TARGET" --version "$ws" --target-dir target/release --out dist
+          "$py" -I tools/release/check_content_portable.py "dist/ps2-reforge-$ws-$TARGET-portable.tar.gz" --target "$TARGET"
+          mkdir unpacked
+          tar -xzf "dist/ps2-reforge-$ws-$TARGET-portable.tar.gz" -C unpacked
+          "unpacked/ps2-reforge-$ws/reforge" --version
+
+  # EPIC-024: Windows on ARM64, natively on the fixed windows-11-arm image.
+  windows-arm64:
+    name: windows (arm64)
+    runs-on: windows-11-arm
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Machine
+        run: |
+          echo "PROCESSOR_ARCHITECTURE=$PROCESSOR_ARCHITECTURE"
+          test "$PROCESSOR_ARCHITECTURE" = ARM64
+      - name: Install toolchain from rust-toolchain.toml
+        run: |
+          rustup toolchain install --profile minimal
+          rustc -vV
+          rustc -vV | grep -q '^host: aarch64-pc-windows-msvc'
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Fetch every locked package for the offline metadata test
+        run: cargo fetch --locked
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - name: Release build of both binaries
+        run: cargo build --release --locked -p reforge-cli -p reforge-app
+      - name: Both binaries print the workspace version
+        run: |
+          ws=$(grep -m1 '^version' Cargo.toml | sed 's/^[^"]*"\([^"]*\)".*/\1/')
+          for bin in reforge reforge-app; do
+            out=$("target/release/$bin.exe" --version)
+            echo "$bin: $out"
+            case "$out" in
+              *"$ws"*) ;;
+              *) echo "$bin does not report $ws"; exit 1 ;;
+            esac
+          done
+      - name: PE header says ARM64
+        run: python -I tools/release/check_exe.py --kind pe --cpu arm64 target/release/reforge.exe target/release/reforge-app.exe
+      - name: Tests of the portable release tools
+        run: |
+          python -I -m unittest discover -s tools/release/tests -p "test_exe_formats.py"
+          python -I -m unittest discover -s tools/release/tests -p "test_check_exe.py"
+          python -I -m unittest discover -s tools/release/tests -p "test_package_portable.py"
+      # A dry run of the packaging, not a release: nothing is uploaded.
+      - name: Packaging dry run
+        run: |
+          ws=$(grep -m1 '^version' Cargo.toml | sed 's/^[^"]*"\([^"]*\)".*/\1/')
+          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          python -I tools/release/gen_sbom.py --out dist/SBOM.cdx.json
+          python -I tools/release/gen_licenses.py --out dist/THIRD_PARTY_LICENSES.txt
+          python -I tools/release/package_portable.py --target windows-arm64 --version "$ws" --target-dir target/release --out dist
+          python -I tools/release/check_content_portable.py "dist/ps2-reforge-$ws-windows-arm64-portable.zip" --target windows-arm64
+          mkdir unpacked
+          powershell -NoProfile -Command "Expand-Archive -LiteralPath dist/ps2-reforge-$ws-windows-arm64-portable.zip -DestinationPath unpacked"
+          "unpacked/ps2-reforge-$ws/reforge.exe" --version
+
+  # EPIC-024: macOS on Intel, natively on the fixed macos-15-intel image. The Rust linker does not
+  # sign x86_64 programs by itself, so the signature checks of the arm64 job do not apply to the
+  # raw build; the packaging step signs ad hoc and its result is verified.
+  macos-intel:
+    name: macos (intel)
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Machine
+        run: |
+          uname -m
+          sw_vers
+          xcodebuild -version
+          test "$(uname -m)" = x86_64
+      - name: Deployment target from its one file
+        run: |
+          target=$(tr -d '[:space:]' < tools/release/macos-deployment-target.txt)
+          case "$target" in
+            [0-9]*.[0-9]*) ;;
+            *) echo "bad deployment target: $target"; exit 1 ;;
+          esac
+          echo "MACOSX_DEPLOYMENT_TARGET=$target" >> "$GITHUB_ENV"
+      - name: Install toolchain from rust-toolchain.toml
+        run: |
+          rustup toolchain install --profile minimal
+          rustc -vV | grep -q '^host: x86_64-apple-darwin'
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Fetch every locked package for the offline metadata test
+        run: cargo fetch --locked
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - name: Release build of both binaries
+        run: cargo build --release --locked -p reforge-cli -p reforge-app
+      - name: Both binaries print the workspace version
+        run: |
+          ws=$(grep -m1 '^version' Cargo.toml | sed 's/^[^"]*"\([^"]*\)".*/\1/')
+          for bin in reforge reforge-app; do
+            out=$("target/release/$bin" --version)
+            echo "$bin: $out"
+            case "$out" in
+              *"$ws"*) ;;
+              *) echo "$bin does not report $ws"; exit 1 ;;
+            esac
+          done
+      - name: Mach-O architecture and minimum macOS (Apple tools and the project reader)
+        run: |
+          for bin in reforge reforge-app; do
+            f="target/release/$bin"
+            file "$f"
+            file "$f" | grep -q "Mach-O 64-bit executable x86_64"
+            minos=$(otool -l "$f" | awk '/LC_BUILD_VERSION/{seen=1} seen && $1=="minos"{print $2; exit}')
+            echo "minos=$minos expected=$MACOSX_DEPLOYMENT_TARGET"
+            test "$minos" = "$MACOSX_DEPLOYMENT_TARGET"
+          done
+          python3 -I tools/release/check_macho.py --cpu x86_64 --no-signature-required target/release/reforge target/release/reforge-app
+      - name: Tests of the macOS release tools
+        run: |
+          python3 -I -m unittest discover -s tools/release/tests -p "test_macho.py"
+          python3 -I -m unittest discover -s tools/release/tests -p "test_package_macos.py"
+          python3 -I -m unittest discover -s tools/release/tests -p "test_check_content_macos.py"
+      # A dry run of the packaging, not a release: nothing is uploaded.
+      - name: Packaging dry run (ad-hoc signed, not notarised)
+        run: |
+          ws=$(grep -m1 '^version' Cargo.toml | sed 's/^[^"]*"\([^"]*\)".*/\1/')
+          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          python3 -I tools/release/gen_sbom.py --out dist/SBOM.cdx.json
+          python3 -I tools/release/gen_licenses.py --out dist/THIRD_PARTY_LICENSES.txt
+          python3 -I tools/release/package_macos.py --version "$ws" --arch x86_64 --target-dir target/release --out dist --adhoc-sign
+          python3 -I tools/release/check_content_macos.py "dist/ps2-reforge-$ws-macos-x64-portable.zip" --arch x86_64 --require-seal
+          echo "WS_VERSION=$ws" >> "$GITHUB_ENV"
+      - name: The unpacked bundle verifies with Apple tools
+        run: |
+          mkdir unpacked
+          ditto -x -k "dist/ps2-reforge-$WS_VERSION-macos-x64-portable.zip" unpacked
+          app="unpacked/ps2-reforge-$WS_VERSION/PS2-REFORGE.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign --verify --strict --verbose=2 "unpacked/ps2-reforge-$WS_VERSION/reforge"
+          codesign -dv "$app" 2>&1 | tee bundle-sig.txt
+          grep -q "Signature=adhoc" bundle-sig.txt
+          plutil -lint "$app/Contents/Info.plist"
+          "unpacked/ps2-reforge-$WS_VERSION/reforge" --version

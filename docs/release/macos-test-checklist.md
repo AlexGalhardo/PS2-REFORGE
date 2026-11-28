@@ -16,8 +16,8 @@ Replace `X.Y.Z` with the version under test. Status of the build under test: exp
 
 | Step | Action | Pass when |
 | --- | --- | --- |
-| 1.1 | From the release page download `ps2-reforge-X.Y.Z-macos-arm64.zip` and `SHA256SUMS` | both files are there |
-| 1.2 | Terminal: `cd ~/Downloads`, then `shasum -a 256 ps2-reforge-X.Y.Z-macos-arm64.zip` | the number equals the line for this file in `SHA256SUMS` |
+| 1.1 | From the release page download `ps2-reforge-X.Y.Z-macos-arm64-portable.zip` and `SHA256SUMS` | both files are there |
+| 1.2 | Terminal: `cd ~/Downloads`, then `shasum -a 256 ps2-reforge-X.Y.Z-macos-arm64-portable.zip` | the number equals the line for this file in `SHA256SUMS` |
 | 1.3 | Double-click the zip (Archive Utility) | a folder `ps2-reforge-X.Y.Z` appears with `PS2-REFORGE.app`, `reforge` and the documents |
 | 1.4 | Open `README-MACOS.txt` | it says experimental, untested on real hardware, ad hoc, not notarised |
 

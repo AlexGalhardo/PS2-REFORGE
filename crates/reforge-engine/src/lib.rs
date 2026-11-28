@@ -6,10 +6,14 @@ mod error;
 mod events;
 mod hash;
 mod launcher;
+mod native;
 mod output;
 mod pin;
 mod process;
 mod stage;
+mod stages;
+#[cfg(feature = "test-support")]
+pub mod test_support;
 mod types;
 
 pub use contract::{ENGINE_CONTRACT_VERSION, Engine, EngineKind, EngineRef, RunCtx};
@@ -21,6 +25,7 @@ pub use launcher::FakeLauncher;
 pub use launcher::{
 	Launcher, PortScriptLauncher, RUNNER_STEM, runner_relative_path, toolchain_dirs,
 };
+pub use native::NativeRecompEngine;
 pub use output::{LineAssembler, MAX_LINE_BYTES, OutputItem, TRUNCATION_MARKER, classify};
 pub use pin::{EnginePin, PinSet, PinnedArchive};
 pub use process::{

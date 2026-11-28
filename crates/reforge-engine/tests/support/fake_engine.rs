@@ -25,17 +25,60 @@ fn stages(upto: u32) {
 	}
 }
 
+fn create_artifacts(game: &str) -> std::io::Result<()> {
+	let native = format!("build/native-{game}");
+	std::fs::create_dir_all(&native)?;
+	std::fs::write(
+		format!("{native}/ps2run{}", std::env::consts::EXE_SUFFIX),
+		format!(
+			"fake runner for {game}
+"
+		),
+	)?;
+	std::fs::create_dir_all(format!("generated/{game}"))?;
+	std::fs::write(
+		format!("generated/{game}/code.cpp"),
+		"// generated
+",
+	)?;
+	std::fs::create_dir_all(format!("games/{game}"))?;
+	std::fs::write(
+		format!("games/{game}/game.cfg"),
+		"synthetic
+",
+	)
+}
+
+#[expect(clippy::too_many_lines, reason = "one match arm per fake mode")]
 fn main() -> ExitCode {
 	let mut args = std::env::args().skip(1);
 	let mode = args.next().unwrap_or_default();
 	match mode.as_str() {
-		"success" => {
+		"success" | "no-artifacts" | "no-stage-6" | "fail-stage-3" => {
+			let game = args.next().unwrap_or_default();
+			let iso = args.next().unwrap_or_default();
+			if !iso.is_empty() && !std::path::Path::new(&iso).is_file() {
+				eprintln!("disc source {iso} does not exist");
+				return ExitCode::from(6);
+			}
+			if mode == "fail-stage-3" {
+				stages(3);
+				eprintln!("error: translator crashed");
+				return ExitCode::from(1);
+			}
+			if mode == "no-stage-6" {
+				stages(5);
+				return ExitCode::SUCCESS;
+			}
 			stages(6);
 			println!("[port] testing round 1 of at most 8");
 			println!("round 1: no new code, 0 new entry points, 0 new window images");
 			println!("boots SCUS_974.81");
 			println!("[port] ps2run exited with code 0");
 			println!("play: native/ps2run --disc disc.iso");
+			if !game.is_empty() && mode == "success" && create_artifacts(&game).is_err() {
+				return ExitCode::from(7);
+			}
 			ExitCode::SUCCESS
 		}
 		"dump-env" => {

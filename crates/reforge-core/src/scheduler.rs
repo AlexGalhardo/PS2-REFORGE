@@ -503,21 +503,28 @@ fn dispatch(shared: &Arc<Shared>) {
 }
 
 fn spawn_worker(shared: &Arc<Shared>, job: Queued) {
+	start_worker(shared, job, |name, run| {
+		thread::Builder::new().name(name).spawn(run).map(drop)
+	});
+}
+
+/// Starts `job` through `spawn`; a failed start ends the job as failed, with its real kind.
+fn start_worker<S>(shared: &Arc<Shared>, job: Queued, spawn: S)
+where
+	S: FnOnce(String, Box<dyn FnOnce() + Send>) -> std::io::Result<()>,
+{
 	// Kept outside the closure: a failed spawn drops the closure and the job's work with it.
 	let id = job.id.clone();
 	let game = job.game.clone();
+	let kind = job.kind;
+	let args = job.args.clone();
 	let tx = job.tx.clone();
 	let worker_shared = Arc::clone(shared);
-	let spawned = thread::Builder::new()
-		.name(format!("reforge-{}", id.as_str()))
-		.spawn(move || run_job(&worker_shared, job));
-	if spawned.is_err() {
+	let name = format!("reforge-{}", id.as_str());
+	if spawn(name, Box::new(move || run_job(&worker_shared, job))).is_err() {
 		let err = CoreError::scheduler(ErrorCode::IO_GENERIC, "could not start a worker thread");
 		let emitter = Emitter::new(shared, &id, game.as_ref());
-		emitter.emit(EventBody::JobStarted {
-			kind: JobKind::Report,
-			args: json!({}),
-		});
+		emitter.emit(EventBody::JobStarted { kind, args });
 		finish_failed(&emitter, &err, 0);
 		shared.lock().jobs.remove(&id);
 		let _ = tx.send(Err(err));
@@ -1026,6 +1033,37 @@ mod tests {
 		let rig = rig();
 		let err = rig.scheduler.cancel(&JobId::new()).expect_err("unknown");
 		assert_eq!(err.code(), Some("RF-LIB-005"));
+	}
+
+	#[test]
+	fn a_worker_that_fails_to_start_reports_the_real_kind_and_args() {
+		let rig = rig();
+		let sub = rig.bus.subscribe();
+		let shared = &rig.scheduler.shared;
+		let id = JobId::new();
+		let (tx, rx) = channel();
+		let job = Queued {
+			id: id.clone(),
+			kind: JobKind::Analyze,
+			game: Some(game(1)),
+			args: json!({ "mode": "test" }),
+			work: Box::new(|_| Ok(json!({}))),
+			cancel: Arc::new(AtomicBool::new(false)),
+			tx,
+		};
+		start_worker(shared, job, |_, _| Err(std::io::Error::other("no threads")));
+
+		assert!(rx.recv().expect("outcome").is_err());
+		let events = drain_until_terminal(&sub, &id);
+		let names: Vec<_> = events.iter().map(|e| e.body.name()).collect();
+		assert_eq!(names, ["job.started", "job.failed"]);
+		match &events[0].body {
+			EventBody::JobStarted { kind, args } => {
+				assert_eq!(*kind, JobKind::Analyze);
+				assert_eq!(args, &json!({ "mode": "test" }));
+			}
+			other => panic!("unexpected {other:?}"),
+		}
 	}
 
 	#[test]

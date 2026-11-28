@@ -1,0 +1,377 @@
+//! `Core::open` and `doctor` on temporary data directories with synthetic records.
+
+#![expect(clippy::expect_used, reason = "test helpers fail loudly by design")]
+
+use std::fs::{self, File};
+use std::path::Path;
+use std::time::{Duration, SystemTime};
+
+use proptest::prelude::*;
+use reforge_core::{
+	BootExecutable, CheckStatus, Core, CoreOptions, DataDirLayout, DoctorReport, Extra, GameId,
+	HasErrorCode, IdentityRecord, ImageInfo, RecoveryOutcome, SettingsStore,
+};
+
+const SHA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const GAME: &str = "SLUS-21672";
+
+fn options(dir: &Path) -> CoreOptions {
+	CoreOptions {
+		data_dir: dir.to_path_buf(),
+		offline: false,
+	}
+}
+
+fn identity() -> IdentityRecord {
+	IdentityRecord {
+		schema_version: 1,
+		game_id: GAME.to_owned(),
+		region: "NTSC-U".to_owned(),
+		disc_version: None,
+		media: "dvd".to_owned(),
+		boot_executable: BootExecutable {
+			name: "SLUS_216.72".to_owned(),
+			size_bytes: 1024,
+		},
+		video_mode: None,
+		image: ImageInfo {
+			format: "iso".to_owned(),
+			size_bytes: 4096,
+			sha256: SHA.to_owned(),
+		},
+		identified_at: "2026-11-28T12:00:00Z".to_owned(),
+		tool_version: "0.1.0".to_owned(),
+		serial_raw: None,
+		volume_id: None,
+		extra: Extra::new(),
+	}
+}
+
+fn check<'a>(report: &'a DoctorReport, id: &str) -> &'a reforge_core::DoctorCheck {
+	report
+		.checks
+		.iter()
+		.find(|c| c.id == id)
+		.expect("check present")
+}
+
+fn game_id() -> GameId {
+	GameId::new(GAME).expect("valid id")
+}
+
+#[test]
+fn open_on_an_empty_directory_creates_the_layout() {
+	let tmp = tempfile::tempdir().expect("tempdir");
+	let root = tmp.path().join("fresh").join("data");
+	let core = Core::open(options(&root)).expect("open");
+	assert_eq!(core.data_dir(), root);
+	for sub in ["games", "logs", "diagnostics", "cache/locks"] {
+		assert!(root.join(sub).is_dir(), "{sub}");
+	}
+	assert!(!root.join(".reforge-write-probe").exists());
+	let report = core.open_report();
+	assert_eq!(report.stale_temps_removed, 0);
+	assert_eq!(report.index, RecoveryOutcome::NotNeeded);
+	assert!(report.index_error.is_none());
+	assert_eq!(core.library().list().expect("list").len(), 0);
+	let doctor = core.doctor().expect("doctor");
+	assert_eq!(doctor.failures, 0);
+	assert_eq!(doctor.warnings, 0);
+}
+
+#[test]
+fn open_on_a_path_that_is_a_file_is_rf_io_006() {
+	let tmp = tempfile::tempdir().expect("tempdir");
+	let file = tmp.path().join("not-a-directory");
+	fs::write(&file, b"x").expect("write");
+	let err = Core::open(options(&file)).err().expect("must fail");
+	assert_eq!(err.code(), Some("RF-IO-006"));
+	assert_eq!(err.exit_code(), 30);
+}
+
+#[cfg(unix)]
+#[test]
+fn open_on_a_read_only_directory_is_rf_io_006() {
+	use std::os::unix::fs::PermissionsExt;
+
+	let tmp = tempfile::tempdir().expect("tempdir");
+	let root = tmp.path().join("ro");
+	fs::create_dir(&root).expect("mkdir");
+	fs::set_permissions(&root, fs::Permissions::from_mode(0o500)).expect("chmod");
+	let writable_anyway = File::create(root.join("probe")).is_ok();
+	let result = Core::open(options(&root));
+	fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).expect("restore");
+	if writable_anyway {
+		return; // running as a user that ignores permissions
+	}
+	assert_eq!(result.err().expect("must fail").code(), Some("RF-IO-006"));
+}
+
+#[test]
+fn open_removes_stale_temporary_files_and_keeps_fresh_ones() {
+	let tmp = tempfile::tempdir().expect("tempdir");
+	Core::open(options(tmp.path())).expect("first open");
+	let old = tmp.path().join("games").join(".library.json.tmp-1-1");
+	let fresh = tmp.path().join("games").join(".library.json.tmp-1-2");
+	for path in [&old, &fresh] {
+		fs::write(path, b"partial").expect("write");
+	}
+	let hour_ago = SystemTime::now() - Duration::from_secs(3600);
+	File::options()
+		.write(true)
+		.open(&old)
+		.expect("open")
+		.set_modified(hour_ago)
+		.expect("set mtime");
+	let core = Core::open(options(tmp.path())).expect("second open");
+	assert_eq!(core.open_report().stale_temps_removed, 1);
+	assert!(!old.exists());
+	assert!(fresh.exists());
+}
+
+#[test]
+fn open_repairs_a_corrupt_index() {
+	let tmp = tempfile::tempdir().expect("tempdir");
+	{
+		let core = Core::open(options(tmp.path())).expect("open");
+		core.library()
+			.add(&identity(), "/images/a.iso")
+			.expect("add");
+	}
+	fs::write(tmp.path().join("library.json"), b"{ not json").expect("corrupt");
+	let core = Core::open(options(tmp.path())).expect("reopen");
+	assert!(matches!(
+		core.open_report().index,
+		RecoveryOutcome::Rebuilt { entries: 1, .. } | RecoveryOutcome::RestoredFromBackup
+	));
+	assert_eq!(core.library().list().expect("list").len(), 1);
+}
+
+#[test]
+fn a_newer_index_does_not_stop_open_and_doctor_reports_it() {
+	let tmp = tempfile::tempdir().expect("tempdir");
+	Core::open(options(tmp.path())).expect("first open");
+	let index = tmp.path().join("library.json");
+	let newer = br#"{"schema_version":99,"updated_at":"x","games":[]}"#;
+	fs::write(&index, newer).expect("plant");
+
+	let core = Core::open(options(tmp.path())).expect("open still succeeds");
+	let err = core.open_report().index_error.as_ref().expect("recorded");
+	assert_eq!(err.code(), Some("RF-LIB-003"));
+	assert_eq!(fs::read(&index).expect("read"), newer, "file untouched");
+	assert_eq!(
+		core.library().list().expect_err("refused").code(),
+		Some("RF-LIB-003")
+	);
+
+	let report = core.doctor().expect("doctor does not fail");
+	let versions = check(&report, "schema-versions");
+	assert_eq!(versions.status, CheckStatus::Fail);
+	assert!(
+		versions
+			.message
+			.as_deref()
+			.is_some_and(|m| m.contains("library.json"))
+	);
+	assert!(report.failures >= 1);
+}
+
+#[test]
+fn doctor_reports_a_planted_newer_identity_as_a_failure() {
+	let tmp = tempfile::tempdir().expect("tempdir");
+	let core = Core::open(options(tmp.path())).expect("open");
+	let image = tmp.path().join("disc.iso");
+	fs::write(&image, b"synthetic").expect("image");
+	core.library()
+		.add(&identity(), &image.to_string_lossy())
+		.expect("add");
+	assert_eq!(core.doctor().expect("doctor").failures, 0);
+
+	let path = core.layout().identity_path(&game_id());
+	let text = fs::read_to_string(&path).expect("read");
+	fs::write(
+		&path,
+		text.replacen("\"schema_version\": 1", "\"schema_version\": 99", 1),
+	)
+	.expect("plant");
+	let report = core.doctor().expect("doctor");
+	let versions = check(&report, "schema-versions");
+	assert_eq!(versions.status, CheckStatus::Fail);
+	assert!(
+		versions
+			.message
+			.as_deref()
+			.is_some_and(|m| m.contains("games/SLUS-21672/identity.json") && m.contains("99")),
+		"{versions:?}"
+	);
+	assert_eq!(report.failures, 1);
+}
+
+#[test]
+fn doctor_reports_a_missing_image_as_a_warning() {
+	let tmp = tempfile::tempdir().expect("tempdir");
+	let core = Core::open(options(tmp.path())).expect("open");
+	let image = tmp.path().join("gone.iso");
+	core.library()
+		.add(&identity(), &image.to_string_lossy())
+		.expect("add");
+	let report = core.doctor().expect("doctor");
+	assert_eq!(check(&report, "images-present").status, CheckStatus::Warn);
+	assert_eq!(report.failures, 0);
+	assert_eq!(report.warnings, 1);
+
+	fs::write(&image, b"synthetic").expect("image");
+	let report = core.doctor().expect("doctor");
+	assert_eq!(check(&report, "images-present").status, CheckStatus::Ok);
+}
+
+#[test]
+fn doctor_reports_index_drift_stale_files_and_stale_markers() {
+	let tmp = tempfile::tempdir().expect("tempdir");
+	let core = Core::open(options(tmp.path())).expect("open");
+	let image = tmp.path().join("disc.iso");
+	fs::write(&image, b"synthetic").expect("image");
+	core.library()
+		.add(&identity(), &image.to_string_lossy())
+		.expect("add");
+
+	// An index entry whose identity file vanished is a failure.
+	fs::remove_file(core.layout().identity_path(&game_id())).expect("remove");
+	let report = core.doctor().expect("doctor");
+	assert_eq!(check(&report, "index-consistent").status, CheckStatus::Fail);
+
+	// A stale temporary file and a marker of a finished job are warnings.
+	let stale = tmp.path().join("games").join(".x.json.tmp-9-9");
+	fs::write(&stale, b"partial").expect("write");
+	File::options()
+		.write(true)
+		.open(&stale)
+		.expect("open")
+		.set_modified(SystemTime::now() - Duration::from_secs(3600))
+		.expect("mtime");
+	let job = reforge_core::JobId::new();
+	fs::write(
+		core.layout()
+			.locks_dir()
+			.join(format!("{}.cancel", job.as_str())),
+		b"",
+	)
+	.expect("marker");
+	let report = core.doctor().expect("doctor");
+	assert_eq!(check(&report, "stale-temp-files").status, CheckStatus::Warn);
+	assert_eq!(check(&report, "stale-locks").status, CheckStatus::Warn);
+	assert_eq!(check(&report, "platform").status, CheckStatus::Ok);
+}
+
+#[test]
+fn the_bundle_holds_no_image_path_and_no_host_path() {
+	let tmp = tempfile::tempdir().expect("tempdir");
+	let core = Core::open(options(tmp.path())).expect("open");
+	let image = tmp.path().join("secret-image-name.iso");
+	core.library()
+		.add(&identity(), &image.to_string_lossy())
+		.expect("add");
+	let library_dir = tmp.path().join("my-private-library");
+	core.settings()
+		.set("paths.library_dirs", &library_dir.to_string_lossy(), None)
+		.expect("set");
+
+	let report = core.doctor_bundle().expect("bundle");
+	let bundle = report.bundle_path.expect("bundle path");
+	let bundle = Path::new(&bundle);
+	assert!(bundle.starts_with(tmp.path().join("diagnostics")));
+	let names: Vec<_> = fs::read_dir(bundle)
+		.expect("read dir")
+		.flatten()
+		.map(|e| e.file_name().to_string_lossy().into_owned())
+		.collect();
+	assert_eq!(names, ["summary.json"]);
+
+	let text = fs::read_to_string(bundle.join("summary.json")).expect("summary");
+	let parsed: serde_json::Value = serde_json::from_str(&text).expect("json");
+	assert_eq!(parsed["schema_version"], 1);
+	assert_eq!(parsed["games"][0]["game_id"], GAME);
+	let root = tmp.path().to_string_lossy().into_owned();
+	let escaped = root.replace('\\', "\\\\");
+	for needle in [
+		root.as_str(),
+		escaped.as_str(),
+		"secret-image-name",
+		"my-private-library",
+		".iso",
+		"\\\\",
+		SHA,
+	] {
+		assert!(!text.contains(needle), "bundle leaks {needle:?}");
+	}
+	assert!(text.contains("\"run.scale\""));
+	assert!(!text.contains("paths.library_dirs"));
+
+	// A second bundle in the same second does not overwrite the first.
+	let second = core.doctor_bundle().expect("second bundle");
+	assert_ne!(second.bundle_path.as_deref(), bundle.to_str());
+}
+
+#[test]
+fn offline_option_forces_network_settings_off() {
+	let tmp = tempfile::tempdir().expect("tempdir");
+	let core = Core::open(CoreOptions {
+		data_dir: tmp.path().to_path_buf(),
+		offline: true,
+	})
+	.expect("open");
+	let r = core
+		.settings()
+		.get("network.allow_toolchain_download", None)
+		.expect("get");
+	assert_eq!(r.value, serde_json::json!(false));
+	assert_eq!(r.source.as_str(), "flag");
+}
+
+proptest! {
+	#![proptest_config(ProptestConfig::with_cases(64))]
+
+	#[test]
+	fn arbitrary_keys_and_values_never_panic_the_settings_parser(
+		key in ".{0,40}",
+		value in ".{0,80}",
+		known in prop::sample::select(vec![
+			"paths.library_dirs", "engine.kind", "engine.commit", "engine.jobs",
+			"network.allow_toolchain_download", "network.allow_patch_lookup",
+			"run.backend", "run.scale", "run.fullscreen", "ui.language", "ui.theme",
+		]),
+	) {
+		let tmp = tempfile::tempdir().expect("tempdir");
+		let layout = DataDirLayout::new(tmp.path());
+		layout.ensure_dirs().expect("layout");
+		let store = SettingsStore::with_env(&layout, false, None).expect("store");
+		for k in [key.as_str(), known] {
+			if let Err(e) = store.set(k, &value, None) {
+				prop_assert!(matches!(e.code(), Some("RF-CFG-001" | "RF-CFG-002")), "{e}");
+			}
+			let _ = store.get(k, None);
+		}
+		// Whatever was stored, the file reads back.
+		prop_assert!(store.list(None).is_ok());
+	}
+
+	#[test]
+	fn arbitrary_file_contents_never_panic_the_settings_reader(
+		bytes in prop::collection::vec(any::<u8>(), 0..200),
+		text in ".{0,120}",
+	) {
+		let tmp = tempfile::tempdir().expect("tempdir");
+		let layout = DataDirLayout::new(tmp.path());
+		layout.ensure_dirs().expect("layout");
+		let store = SettingsStore::with_env(&layout, false, None).expect("store");
+		for content in [bytes, text.into_bytes()] {
+			fs::write(layout.config_path(), content).expect("write");
+			if let Err(e) = store.list(None) {
+				prop_assert!(
+					matches!(e.code(), Some("RF-CFG-001" | "RF-CFG-002" | "RF-CFG-003")),
+					"{e}"
+				);
+			}
+		}
+	}
+}

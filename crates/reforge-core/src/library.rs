@@ -70,6 +70,15 @@ impl LibraryStore {
 		Ok(store)
 	}
 
+	/// A store without the repair step of [`LibraryStore::open`], for `Core::open` and
+	/// `doctor`, which must work when the index cannot be repaired (for example a newer schema).
+	pub(crate) fn unchecked(layout: &DataDirLayout) -> Self {
+		Self {
+			layout: layout.clone(),
+			locks: LockManager::new(layout),
+		}
+	}
+
 	/// The same store with another lock timeout, for callers that must not wait.
 	#[must_use]
 	pub fn with_lock_timeout(mut self, timeout: Duration) -> Self {

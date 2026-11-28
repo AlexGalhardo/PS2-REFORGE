@@ -20,6 +20,7 @@ toml = "=1.2.3"
 ulid = "=3.0.0"
 
 [dev-dependencies]
+proptest = "=1.12.0"
 tempfile = "=3.27.0"
 
 [[bin]]

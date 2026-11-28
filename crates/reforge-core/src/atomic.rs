@@ -191,8 +191,17 @@ pub(crate) fn cleanup_stale_temps_older_than(
 	root: &Path,
 	age: Duration,
 ) -> Result<usize, CoreError> {
+	let removed = scan_stale_temps(root, age)?
+		.into_iter()
+		.filter(|p| fs::remove_file(p).is_ok())
+		.count();
+	Ok(removed)
+}
+
+/// Lists temporary files of the writer older than `age` under `root`, without removing them.
+pub(crate) fn scan_stale_temps(root: &Path, age: Duration) -> Result<Vec<PathBuf>, CoreError> {
 	let now = SystemTime::now();
-	let mut removed = 0;
+	let mut found = Vec::new();
 	let mut pending = vec![root.to_path_buf()];
 	while let Some(dir) = pending.pop() {
 		let entries = match fs::read_dir(&dir) {
@@ -214,13 +223,13 @@ pub(crate) fn cleanup_stale_temps_older_than(
 					.ok()
 					.and_then(|m| now.duration_since(m).ok())
 					.is_some_and(|d| d > age);
-				if old && fs::remove_file(&path).is_ok() {
-					removed += 1;
+				if old {
+					found.push(path);
 				}
 			}
 		}
 	}
-	Ok(removed)
+	Ok(found)
 }
 
 fn is_temp_name(name: &OsString) -> bool {

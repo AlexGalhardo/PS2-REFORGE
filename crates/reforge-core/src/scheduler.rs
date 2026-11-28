@@ -449,7 +449,7 @@ fn cancel(shared: &Arc<Shared>, id: &JobId) -> Result<(), CoreError> {
 		dispatch(shared);
 		return Ok(());
 	}
-	if log_is_unfinished(shared, id) {
+	if log_is_unfinished(&shared.layout, id) {
 		create_private_dir(&shared.layout.locks_dir())
 			.and_then(|()| File::create(shared.marker_path(id)).map(drop))
 			.map_err(|e| CoreError::from_io(&e, "write cancel marker"))?;
@@ -458,11 +458,9 @@ fn cancel(shared: &Arc<Shared>, id: &JobId) -> Result<(), CoreError> {
 	Err(not_found())
 }
 
-fn log_is_unfinished(shared: &Shared, id: &JobId) -> bool {
-	let path = shared
-		.layout
-		.logs_dir()
-		.join(format!("{}.jsonl", id.as_str()));
+/// True when the job's log exists and holds no terminal event.
+pub(crate) fn log_is_unfinished(layout: &DataDirLayout, id: &JobId) -> bool {
+	let path = layout.logs_dir().join(format!("{}.jsonl", id.as_str()));
 	let Ok(text) = fs::read_to_string(path) else {
 		return false;
 	};

@@ -1,0 +1,152 @@
+//! `Core`: the object the command line and the graphical front end both call.
+
+use std::fs::{self, OpenOptions};
+use std::path::{Path, PathBuf};
+
+use crate::atomic::cleanup_stale_temps;
+use crate::bus::{EventBus, Subscription};
+use crate::error::{CoreError, ErrorCode, HasErrorCode};
+use crate::layout::DataDirLayout;
+use crate::library::LibraryStore;
+use crate::recovery::RecoveryOutcome;
+use crate::scheduler::Scheduler;
+use crate::settings::SettingsStore;
+
+/// Name of the file `Core::open` and `doctor` create and remove to test writing.
+const PROBE_NAME: &str = ".reforge-write-probe";
+
+/// How to open a data directory.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoreOptions {
+	pub data_dir: PathBuf,
+	/// `--offline`: forces every network setting to false.
+	pub offline: bool,
+}
+
+/// What [`Core::open`] did while opening.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenReport {
+	/// Temporary files of interrupted writes that were removed.
+	pub stale_temps_removed: usize,
+	/// What happened to `library.json`.
+	pub index: RecoveryOutcome,
+	/// Set when the index cannot be used and was left untouched, for example because a newer
+	/// version wrote it. `Core::open` still succeeds so that `doctor` can explain it.
+	pub index_error: Option<CoreError>,
+}
+
+/// One opened data directory.
+pub struct Core {
+	layout: DataDirLayout,
+	bus: EventBus,
+	scheduler: Scheduler,
+	library: LibraryStore,
+	settings: SettingsStore,
+	report: OpenReport,
+	pub(crate) offline: bool,
+}
+
+pub(crate) fn data_dir_error(detail: impl Into<String>) -> CoreError {
+	CoreError::storage(
+		ErrorCode::IO_DATA_DIR,
+		"data directory cannot be created or is not writable",
+	)
+	.with_detail(detail)
+}
+
+/// Creates and removes a small file in `root`.
+pub(crate) fn probe_writable(root: &Path) -> Result<(), CoreError> {
+	let probe = root.join(PROBE_NAME);
+	OpenOptions::new()
+		.write(true)
+		.create(true)
+		.truncate(true)
+		.open(&probe)
+		.map_err(|e| data_dir_error(format!("write probe: {}", e.kind())))?;
+	fs::remove_file(&probe).map_err(|e| data_dir_error(format!("write probe: {}", e.kind())))
+}
+
+impl Core {
+	/// Opens `options.data_dir`: creates the layout, checks that it can be written, removes
+	/// stale temporary files, and repairs a corrupt library index.
+	///
+	/// An index written by a newer version is left alone and reported in
+	/// [`OpenReport::index_error`]; library calls then fail with `RF-LIB-003`.
+	///
+	/// # Errors
+	/// `RF-IO-006` when the directory cannot be created or written; `RF-CFG-002` when
+	/// `REFORGE_OFFLINE` is invalid; `RF-IO-*` when the index cannot be repaired.
+	pub fn open(options: CoreOptions) -> Result<Self, CoreError> {
+		let layout = DataDirLayout::new(options.data_dir);
+		layout.ensure_dirs().map_err(|e| {
+			if e.code() == Some(ErrorCode::IO_DATA_DIR.as_str()) {
+				e
+			} else {
+				data_dir_error(e.detail().unwrap_or("create directories").to_owned())
+			}
+		})?;
+		probe_writable(layout.root())?;
+		let stale_temps_removed = cleanup_stale_temps(layout.root())?;
+
+		let settings = SettingsStore::new(&layout, options.offline)?;
+		let library = LibraryStore::unchecked(&layout);
+		let (index, index_error) = match library.recover_index() {
+			Ok(outcome) => (outcome, None),
+			Err(e) if e.code() == Some(ErrorCode::LIB_STORED_FILE.as_str()) => {
+				(RecoveryOutcome::NotNeeded, Some(e))
+			}
+			Err(e) => return Err(e),
+		};
+		let bus = EventBus::new();
+		let scheduler = Scheduler::new(&layout, &bus);
+		Ok(Self {
+			layout,
+			bus,
+			scheduler,
+			library,
+			settings,
+			report: OpenReport {
+				stale_temps_removed,
+				index,
+				index_error,
+			},
+			offline: options.offline,
+		})
+	}
+
+	#[must_use]
+	pub fn data_dir(&self) -> &Path {
+		self.layout.root()
+	}
+
+	#[must_use]
+	pub fn layout(&self) -> &DataDirLayout {
+		&self.layout
+	}
+
+	/// A new subscription to every job event of this `Core`.
+	#[must_use]
+	pub fn subscribe(&self) -> Subscription {
+		self.bus.subscribe()
+	}
+
+	#[must_use]
+	pub fn library(&self) -> &LibraryStore {
+		&self.library
+	}
+
+	#[must_use]
+	pub fn settings(&self) -> &SettingsStore {
+		&self.settings
+	}
+
+	#[must_use]
+	pub fn scheduler(&self) -> &Scheduler {
+		&self.scheduler
+	}
+
+	#[must_use]
+	pub fn open_report(&self) -> &OpenReport {
+		&self.report
+	}
+}

@@ -3,6 +3,8 @@
 mod atomic;
 mod bus;
 mod compat;
+mod core;
+mod doctor;
 mod error;
 mod events;
 mod ids;
@@ -23,6 +25,8 @@ pub use atomic::{
 };
 pub use bus::{DEFAULT_BLOCK_TIMEOUT, DEFAULT_CAPACITY, EventBus, PROGRESS_INTERVAL, Subscription};
 pub use compat::{CompatLevel, CompatLevelError};
+pub use core::{Core, CoreOptions, OpenReport};
+pub use doctor::{CheckStatus, DoctorCheck, DoctorReport};
 pub use error::{CoreError, ErrorBody, ErrorCode, HasErrorCode};
 pub use events::{
 	EVENT_SCHEMA_VERSION, Event, EventBody, FinishState, LogLevel, LogSource, StageStatus,

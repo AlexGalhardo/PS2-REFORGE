@@ -3,9 +3,14 @@
 
 use std::process::{Command, Output};
 
+/// Every run gets its own data directory: wired commands open it, and a test must never touch
+/// the real one.
 fn reforge(args: &[&str]) -> Output {
+	let dir = tempfile::tempdir().unwrap();
 	Command::new(env!("CARGO_BIN_EXE_reforge"))
 		.args(args)
+		.env("REFORGE_DATA_DIR", dir.path().join("data"))
+		.env_remove("REFORGE_OFFLINE")
 		.output()
 		.unwrap()
 }
@@ -49,25 +54,15 @@ fn help_lists_every_command() {
 
 #[test]
 fn unimplemented_commands_fail_explicitly() {
-	for args in [
-		&["identify", "disc.iso"][..],
-		&["analyze", "disc.iso"],
-		&["library", "list"],
-		&["engine", "status"],
-		&["build", "SLUS-21672"],
-		&["run", "SLUS-21672", "--build", "bld-x"],
-		&["report", "SLUS-21672"],
-		&["config", "list"],
-		&["--json", "doctor"],
-	] {
-		let out = reforge(args);
-		assert_eq!(out.status.code(), Some(1), "{args:?}");
-		assert!(
-			text(&out.stderr).contains("RF-CLI-001: command not implemented yet"),
-			"{args:?}"
-		);
-		assert!(out.stdout.is_empty(), "{args:?}");
-	}
+	// Only `report` is still interim: it waits for the report module of the core.
+	let args = &["report", "SLUS-21672"][..];
+	let out = reforge(args);
+	assert_eq!(out.status.code(), Some(1), "{args:?}");
+	assert!(
+		text(&out.stderr).contains("RF-CLI-001: command not implemented yet"),
+		"{args:?}"
+	);
+	assert!(out.stdout.is_empty(), "{args:?}");
 }
 
 #[test]

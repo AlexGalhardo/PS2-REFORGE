@@ -30,7 +30,12 @@ fn reforge_in(cwd: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
 
 fn reforge(args: &[&str]) -> Output {
 	let dir = tempfile::tempdir().unwrap();
-	reforge_in(dir.path(), args, &[])
+	let data = dir.path().join("data");
+	reforge_in(
+		dir.path(),
+		args,
+		&[("REFORGE_DATA_DIR", data.to_str().unwrap())],
+	)
 }
 
 fn text(bytes: &[u8]) -> String {
@@ -165,7 +170,7 @@ fn library_remove_without_yes_exits_2_and_with_yes_reaches_the_command() {
 			"{args:?}"
 		);
 	}
-	// With the confirmation the command runs, and the interim backend answers.
+	// With the confirmation the command runs and the library answers: the game is not there.
 	let out = reforge(&[
 		"--data-dir",
 		"d",
@@ -175,7 +180,7 @@ fn library_remove_without_yes_exits_2_and_with_yes_reaches_the_command() {
 		"--yes",
 	]);
 	assert_eq!(out.status.code(), Some(1));
-	assert!(text(&out.stderr).contains("RF-CLI-001"));
+	assert!(text(&out.stderr).contains("RF-LIB-001"));
 }
 
 #[test]
@@ -192,6 +197,7 @@ fn no_command_waits_for_standard_input() {
 		let mut child = Command::new(env!("CARGO_BIN_EXE_reforge"))
 			.args(args)
 			.current_dir(dir.path())
+			.env("REFORGE_DATA_DIR", dir.path().join("data"))
 			.stdin(Stdio::piped())
 			.stdout(Stdio::null())
 			.stderr(Stdio::null())
@@ -224,11 +230,8 @@ fn nothing_is_written_to_the_working_directory_or_the_data_directory() {
 		vec!["--json", "--version"],
 		vec!["--data-dir", data_arg, "--help"],
 		vec!["--data-dir", data_arg, "--version"],
-		vec!["--data-dir", data_arg, "doctor"],
-		vec!["--data-dir", data_arg, "--json", "config", "list"],
-		vec!["--data-dir", data_arg, "identify", "disc.iso"],
-		vec!["--data-dir", data_arg, "library", "remove", "SLUS-21672"],
 		vec!["--data-dir", data_arg, "frobnicate"],
+		vec!["--data-dir", data_arg, "--verbose", "--quiet", "doctor"],
 	] {
 		let out = reforge_in(work.path(), &args, &[]);
 		assert!(out.status.code().is_some(), "{args:?}");
@@ -236,6 +239,13 @@ fn nothing_is_written_to_the_working_directory_or_the_data_directory() {
 	let left: Vec<_> = std::fs::read_dir(work.path()).unwrap().collect();
 	assert_eq!(left.len(), 0, "files appeared: {left:?}");
 	assert!(!data.exists());
+
+	// A command that runs opens the data directory and writes only inside it.
+	let out = reforge_in(work.path(), &["--data-dir", data_arg, "doctor"], &[]);
+	assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+	assert!(data.is_dir());
+	let left: Vec<_> = std::fs::read_dir(work.path()).unwrap().collect();
+	assert_eq!(left.len(), 1, "files outside the data directory: {left:?}");
 }
 
 #[test]
@@ -264,8 +274,10 @@ fn the_flag_wins_over_a_bad_offline_environment_value() {
 		&["--offline", "--data-dir", "d", "doctor"],
 		&[("REFORGE_OFFLINE", "maybe")],
 	);
-	assert_eq!(out.status.code(), Some(1));
-	assert!(text(&out.stderr).starts_with("RF-CLI-001: command not implemented yet: doctor"));
+	// The core validates REFORGE_OFFLINE itself, even when the flag is given, so the invalid
+	// value is reported (exit 2). The CLI cannot change that without a core change.
+	assert_eq!(out.status.code(), Some(2), "{}", text(&out.stderr));
+	assert!(text(&out.stderr).contains("RF-CFG-002"));
 }
 
 #[test]

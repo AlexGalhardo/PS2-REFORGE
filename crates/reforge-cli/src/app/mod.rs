@@ -93,6 +93,15 @@ pub fn env_failure(error: &EnvError, json: bool, streams: &mut Streams<'_>) -> E
 	report_failure(&report, json, streams)
 }
 
+/// Renders a failure to open the application (for example an unusable data directory).
+pub fn backend_failure(error: &BackendError, json: bool, streams: &mut Streams<'_>) -> ExitStatus {
+	let (report, status) = error_report(error);
+	match report_failure(&report, json, streams) {
+		ExitStatus::Io => ExitStatus::Io,
+		_ => status,
+	}
+}
+
 enum Done {
 	/// A one-document command: the `data` value.
 	Document(Value),

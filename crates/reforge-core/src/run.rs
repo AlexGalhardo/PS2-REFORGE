@@ -48,11 +48,15 @@ impl Core {
 	/// The run options the settings give for `game`.
 	///
 	/// # Errors
-	/// `RF-LIB-001` when the game directory is gone; `RF-CFG-003` when a settings file is bad.
+	/// `RF-LIB-001` when the game directory is gone; `RF-CFG-002` when `run.backend` is not
+	/// available on this platform; `RF-CFG-003` when a settings file is bad.
 	pub fn run_options(&self, game: &GameId) -> Result<RunOptions, CoreError> {
-		let get = |key: &str| self.services.settings.get(key, Some(game)).map(|v| v.value);
+		let settings = &self.services.settings;
+		let get = |key: &str| settings.get(key, Some(game)).map(|v| v.value);
+		let backend = settings.get("run.backend", Some(game))?;
+		settings.require_backend_available(&backend)?;
 		Ok(RunOptions {
-			backend: backend_of(get("run.backend")?.as_str().unwrap_or("auto")),
+			backend: backend_of(backend.value.as_str().unwrap_or("auto")),
 			scale: get("run.scale")?
 				.as_u64()
 				.and_then(|n| u32::try_from(n).ok())

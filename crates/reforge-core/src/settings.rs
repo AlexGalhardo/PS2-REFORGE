@@ -638,6 +638,22 @@ impl SettingsStore {
 		}
 	}
 
+	/// Checks that a resolved `run.backend` can be used on this platform. Loading a file does
+	/// not check it (a file may come from another machine); the place that uses the value does.
+	/// Any other key passes.
+	///
+	/// # Errors
+	/// `RF-CFG-002` when the backend is not available here.
+	pub fn require_backend_available(&self, resolved: &ResolvedValue) -> Result<(), CoreError> {
+		if resolved.key != "run.backend" {
+			return Ok(());
+		}
+		match resolved.value.as_str() {
+			Some(b) if self.platform.supports_backend(b) => Ok(()),
+			_ => Err(find(&resolved.key)?.invalid("backend not available on this platform")),
+		}
+	}
+
 	fn require_game(&self, game: &GameId) -> Result<(), CoreError> {
 		if self.layout.game_dir(game).is_dir() {
 			Ok(())

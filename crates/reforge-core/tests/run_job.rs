@@ -676,3 +676,59 @@ fn a_history_line_that_cannot_be_written_does_not_replace_the_engine_outcome() {
 	);
 	assert_eq!(events.last().expect("last")["event"], "job.finished");
 }
+
+/// A backend the host cannot use, and one it can.
+fn unavailable_backend() -> &'static str {
+	if cfg!(target_os = "macos") {
+		"dx12"
+	} else {
+		"metal"
+	}
+}
+
+fn available_backend() -> &'static str {
+	if cfg!(target_os = "windows") {
+		"dx12"
+	} else if cfg!(target_os = "macos") {
+		"metal"
+	} else {
+		"vulkan"
+	}
+}
+
+fn write_backend(env: &Env, backend: &str) {
+	fs::write(
+		env.core.layout().config_path(),
+		format!("[run]\nbackend = \"{backend}\"\n"),
+	)
+	.expect("hand-edited config");
+}
+
+#[test]
+fn backend_unavailable_on_this_host_fails_the_run_before_the_engine() {
+	let env = env(true);
+	write_backend(&env, unavailable_backend());
+	let before = env.engine.runs_started.load(Ordering::SeqCst);
+	let Err(err) = env.core.run(&game(&env), None) else {
+		panic!("the run must be refused before a job starts");
+	};
+	assert_eq!(err.code(), Some("RF-CFG-002"));
+	assert_eq!(env.engine.runs_started.load(Ordering::SeqCst), before);
+	assert!(runs_lines(&env).is_empty(), "no run was recorded");
+	// The file stays readable: listing does not check the platform.
+	let listed = env.core.settings().list(None).expect("list works");
+	let backend = listed.iter().find(|r| r.key == "run.backend").expect("key");
+	assert_eq!(backend.value, json!(unavailable_backend()));
+	// The game is not left busy.
+	assert_ne!(state(&env), GameState::Running);
+}
+
+#[test]
+fn backend_auto_and_an_available_one_run() {
+	let env = env(true);
+	for backend in ["auto", available_backend()] {
+		write_backend(&env, backend);
+		let (result, _) = run_once(&env);
+		result.expect("run succeeds");
+	}
+}

@@ -117,6 +117,17 @@ pub struct SavesListing {
 	pub truncated: bool,
 }
 
+/// The result of [`SavesApi::export`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ExportSummary {
+	/// The save file that was copied.
+	pub name: String,
+	/// Size in bytes.
+	pub size: u64,
+	/// Lower-case hexadecimal SHA-256 of the copy.
+	pub sha256: String,
+}
+
 /// The result of [`SavesApi::backup`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct BackupSummary {
@@ -195,6 +206,28 @@ fn backup_entry(game: &GameId, id: BackupId, dir: &std::path::Path) -> SaveEntry
 }
 
 impl SavesApi<'_> {
+	/// Copies the save file `name` out to `destination`, a path the user chose.
+	///
+	/// The destination is screened first (`RF-IO-004` for UNC, device and NT-namespace forms
+	/// on Windows), must lie outside the data directory, and is created without replacing
+	/// anything unless `overwrite` is set. Without `overwrite` the commit is create-new
+	/// (a hard link, or an exclusive placeholder where links are refused); that fallback is
+	/// not atomic, and a crash can leave a partial file at the destination, which is
+	/// recognised as a short file and deleted by the user.
+	///
+	/// # Errors
+	/// `RF-IO-004`, `RF-LIB-001`, `RF-LIB-006` (while the game is in use), `RF-SAVE-001`
+	/// (unknown name), `RF-SAVE-002` (the destination exists), `RF-IO-007`, `RF-IO-003`.
+	pub fn export(
+		&self,
+		game: &GameId,
+		name: &str,
+		destination: &std::path::Path,
+		overwrite: bool,
+	) -> Result<ExportSummary, CoreError> {
+		ops::export(self.svc, game, name, destination, overwrite)
+	}
+
 	/// Backs up every save file now, then applies the retention limit.
 	///
 	/// Takes the game lock with a zero timeout, so it is refused while any job holds it. The

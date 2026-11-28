@@ -90,7 +90,7 @@ pub use report::{
 pub use saves::SavesFaults;
 pub use saves::{
 	BackupFile, BackupId, BackupInfo, BackupReason, BackupSummary, CARD_FILE, CardPolicy,
-	MAX_BACKUP_BYTES, MAX_BACKUP_FILES, MAX_MANIFEST_BYTES, MAX_SAVE_FILE_BYTES,
+	ExportSummary, MAX_BACKUP_BYTES, MAX_BACKUP_FILES, MAX_MANIFEST_BYTES, MAX_SAVE_FILE_BYTES,
 	MAX_SCANNED_ENTRIES, SaveEntry, SaveKind, SavesApi, SavesListing,
 };
 pub use scheduler::{JobCtx, JobHandle, JobResult, Scheduler};

@@ -58,6 +58,8 @@ pub enum Corruption {
 	ManyEntries(u32),
 	/// Adds root files whose names hold a slash, a backslash, NUL and a control byte, plus `GOOD.TXT`.
 	SeparatorNames,
+	/// The root directory extent is this many sectors longer, all zero (zero-length records).
+	ZeroRecordStorm(u32),
 }
 
 #[derive(Debug, Clone, Default)]
@@ -227,6 +229,7 @@ impl IsoBuilder {
 	pub fn build(&self) -> Vec<u8> {
 		let mut root = self.root.clone();
 		let mut broken_boot = false;
+		let mut storm = 0usize;
 		for c in &self.corruptions {
 			match *c {
 				Corruption::DirectoryLoop => {
@@ -238,6 +241,7 @@ impl IsoBuilder {
 					});
 				}
 				Corruption::ExtentBeyondEnd => broken_boot = true,
+				Corruption::ZeroRecordStorm(n) => storm = n as usize,
 				Corruption::ManyEntries(n) => {
 					for i in 0..n {
 						root.files.push((format!("E{i:07}"), Vec::new()));
@@ -261,6 +265,7 @@ impl IsoBuilder {
 		}
 		let mut layout = Layout::default();
 		layout.flatten(&root, 0);
+		layout.root_extra_sectors = storm;
 		if broken_boot && self.include_boot {
 			layout.broken_file = Some(root.files.len().saturating_sub(1));
 		}
@@ -308,6 +313,7 @@ struct Layout {
 	dirs: Vec<FlatDir>,
 	files: Vec<(Vec<u8>, usize)>,
 	broken_file: Option<usize>,
+	root_extra_sectors: usize,
 	end: usize,
 }
 
@@ -376,8 +382,10 @@ impl Layout {
 
 	fn assign(&mut self, first_free: usize) {
 		let mut next = first_free;
+		let mut extra = self.root_extra_sectors;
 		for dir in &mut self.dirs {
-			dir.sectors = pack(&Self::lens(dir)).1;
+			dir.sectors = pack(&Self::lens(dir)).1 + extra;
+			extra = 0;
 			dir.extent = next;
 			next += dir.sectors;
 		}
@@ -483,7 +491,8 @@ fn apply(img: &mut [u8], c: Corruption) {
 		Corruption::DirectoryLoop
 		| Corruption::ExtentBeyondEnd
 		| Corruption::ManyEntries(_)
-		| Corruption::SeparatorNames => {}
+		| Corruption::SeparatorNames
+		| Corruption::ZeroRecordStorm(_) => {}
 		Corruption::MissingTerminator => {
 			for lba in 17..80 {
 				let at = lba * SECTOR;

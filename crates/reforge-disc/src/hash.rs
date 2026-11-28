@@ -231,4 +231,40 @@ mod tests {
 		assert!("abc".parse::<Sha256Hex>().is_err());
 		assert!(format!("{}g", &ABC[..63]).parse::<Sha256Hex>().is_err());
 	}
+
+	struct Zeros {
+		left: u64,
+		largest_buffer: usize,
+	}
+
+	impl Read for Zeros {
+		fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+			self.largest_buffer = self.largest_buffer.max(buf.len());
+			let n = usize::try_from(self.left)
+				.unwrap_or(usize::MAX)
+				.min(buf.len());
+			buf[..n].fill(0);
+			self.left -= n as u64;
+			Ok(n)
+		}
+	}
+
+	#[test]
+	fn memory_stays_at_one_buffer_for_a_64_mib_stream() {
+		let total = 64 * 1024 * 1024;
+		let mut r = Zeros {
+			left: total,
+			largest_buffer: 0,
+		};
+		let (_, done) = hash_reader(
+			&mut r,
+			total,
+			BUFFER_BYTES,
+			&mut |_, _| {},
+			&AtomicBool::new(false),
+		)
+		.unwrap();
+		assert_eq!(done, total);
+		assert_eq!(r.largest_buffer, BUFFER_BYTES);
+	}
 }

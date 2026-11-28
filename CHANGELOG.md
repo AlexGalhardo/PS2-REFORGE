@@ -13,10 +13,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - The human output of `identify`, `analyze`, `library list` and `library add` follows the layouts of SDD-050 sections 6.1 to 6.3 (rows, a summary block and a table) instead of aligned JSON values; JSON output is unchanged.
+- Human output writes every escaped character as `\u{hex}` (a real line feed shows as `\u{a}`) and doubles a run of backslashes before `u{` or before an escaped character, so typed text can no longer pass for an escaped character; more invisible characters are escaped.
 - Human output escapes bidirectional controls, zero-width and other invisible format characters (including the byte order mark and the soft hyphen) in the same `\u{..}` form as control characters, so a hostile title or path cannot reorder a row; column widths count the escaped text.
 - The human output of `library show` and `library remove` follows SDD-050 section 6.3 (rows and one summary line); JSON output is unchanged.
 - `reforge --json --help` prints one JSON document; an empty image argument or a directory given as an image is `RF-DISC-001` (exit 10) with a clear message instead of an I/O error (exit 30).
 - Library updates made inside jobs honour the configured lock timeout instead of always waiting 10 seconds; so does the index recovery when a data directory is opened.
+- The library index, its backup, process records and report inputs are read only as regular files of at most 8 MiB, without following links or reparse points; a linked or oversized `library.json` is moved aside and the index restored or rebuilt; an oversized report input is refused instead of truncated.
+- Executable analysis treats a `SHT_NOBITS` section-name table as empty instead of reading file bytes for it.
 - The index rebuild reads each game's identity and analysis files only as regular files of at most 8 MiB and never writes a migration back; a refused identity is skipped and counted, a refused analysis gives no level C2.
 - A library index rebuilt from the per-game files keeps level C2 for a game whose analysis matches the recorded image and has satisfied evidence.
 - Tests: the oracle privacy guard's source walk has unit tests for its error paths, bounds and links; the analysis tests state what the rejected IOP candidate test guards and pin the cut of an unterminated module name; the fake engine replaces its heartbeat marker atomically, which removes an intermittent failure of the cancellation test.

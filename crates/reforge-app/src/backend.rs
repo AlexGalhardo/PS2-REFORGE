@@ -92,6 +92,12 @@ impl CoreBackend {
 	pub fn core(&self) -> &Core {
 		&self.core
 	}
+
+	/// A second subscription, for tests that watch the events the application sees.
+	#[must_use]
+	pub fn subscribe_for_test(&self) -> Subscription {
+		self.core.subscribe()
+	}
 }
 
 impl Backend for CoreBackend {

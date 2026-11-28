@@ -2,6 +2,7 @@
 
 #![cfg_attr(not(test), deny(clippy::indexing_slicing))]
 
+mod analysis;
 mod classify;
 mod elf;
 mod error;
@@ -13,6 +14,10 @@ mod syscall;
 mod vu;
 mod warning;
 
+pub use analysis::{
+	Analysis, AnalysisInput, ElfSummary, Evidence, EvidenceCriteria, InputInfo,
+	analyze_boot_executable,
+};
 pub use classify::{InstructionClass, classify_word};
 pub use elf::{EM_MIPS, ElfHeader, ElfInfo, SectionInfo, SegmentInfo, parse_elf};
 pub use error::ElfError;

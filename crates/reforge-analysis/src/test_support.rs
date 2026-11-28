@@ -516,6 +516,114 @@ impl IopModuleBuilder {
 	}
 }
 
+/// A rich synthetic executable with its module file, for golden, privacy and
+/// contract tests.
+#[derive(Debug, Clone)]
+pub struct RichFixture {
+	/// The executable bytes.
+	pub executable: Vec<u8>,
+	/// Name of the caller-supplied module file.
+	pub module_name: &'static str,
+	/// Bytes of the caller-supplied module file.
+	pub module: Vec<u8>,
+}
+
+fn noise_pairs(pairs: usize) -> Vec<u8> {
+	let mut state = 0x9e37_79b9_7f4a_7c15u64;
+	let mut out = Vec::new();
+	for i in 0..pairs {
+		let pair = if i % 2 == 0 {
+			if (i / 2) % 5 == 4 {
+				0x4000_02ff_8000_033c_u64
+			} else {
+				0x0000_02ff_8000_033c_u64
+			}
+		} else {
+			state ^= state << 13;
+			state ^= state >> 7;
+			state ^= state << 17;
+			state | (1 << 62) | 1
+		};
+		out.extend_from_slice(&pair.to_le_bytes());
+	}
+	out
+}
+
+/// Builds the rich fixture: sections, stubs of both shapes, call and return
+/// words, MMI and coprocessor words, a data island, an embedded IOP module, a
+/// vector-unit-like region and a section named as vector-unit data.
+#[must_use]
+pub fn rich_fixture() -> RichFixture {
+	use asm::{A0, RA, V0, V1, ZERO};
+	let base = 0x0010_0000;
+	let mut code: Vec<u32> = vec![
+		asm::nop(),
+		asm::addiu(29, 29, -32),
+		asm::sw(RA, 29, 28),
+		asm::jal(base + 0x80),
+		asm::nop(),
+		asm::jal(base + 0x80),
+		asm::nop(),
+		asm::jal(base + 0x90),
+		asm::nop(),
+		asm::lw(RA, 29, 28),
+		asm::addiu(29, 29, 32),
+		asm::jr(RA),
+		asm::nop(),
+		asm::addiu(V1, ZERO, -60),
+		asm::syscall(),
+		asm::jr(RA),
+		asm::nop(),
+		asm::ori(V1, ZERO, 0x3c),
+		asm::syscall(),
+		asm::jr(RA),
+		asm::nop(),
+		asm::addiu(V1, ZERO, 7),
+		asm::jr(RA),
+		asm::syscall(),
+		asm::syscall(),
+		asm::jalr(RA, V0),
+		asm::nop(),
+		asm::jr(V0),
+		asm::nop(),
+		asm::beq(A0, ZERO, 2),
+		asm::nop(),
+		0x7000_0000,
+		0x7000_0208,
+		0x4002_6000,
+		0x4600_0000,
+		0x4a00_0000,
+		0x7800_0000,
+		0x7c00_0000,
+		0xd000_0000,
+	];
+	code.extend([0x7400_0000; 8]);
+	while code.len() < 0x90 / 4 + 4 {
+		code.push(asm::nop());
+	}
+	let module = IopModuleBuilder::new("example_drv", 0x0200)
+		.text(&[asm::nop(); 8])
+		.data(&[9, 8, 7, 6])
+		.build();
+	let embedded = IopModuleBuilder::new("example_mod", 0x0102)
+		.text(&[asm::addiu(V0, ZERO, 1); 16])
+		.build();
+	let executable = ElfBuilder::new()
+		.exec_segment(base, &code)
+		.data_segment(0x0020_0000, &[1, 2, 3, 4, 5, 6, 7, 8], 4096)
+		.section(".text", SHT_PROGBITS, 6, base, &[0; 16])
+		.section(".data", SHT_PROGBITS, 3, 0x0020_0000, &[0; 8])
+		.section(".vudata", SHT_PROGBITS, 2, 0, &[0x5a; 64])
+		.blob(&embedded)
+		.blob(&noise_pairs(128))
+		.build();
+	RichFixture {
+		executable,
+		module_name: "EXAMPLE.IRX",
+		module,
+	}
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;

@@ -9,11 +9,6 @@
 //! version is `major << 8 | minor`. Everything about that layout lives in
 //! [`layout`]; the test builder uses the same constants.
 
-#![cfg_attr(
-	not(test),
-	expect(dead_code, reason = "module inventory is wired up in TASK-039")
-)]
-
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use sha2::{Digest, Sha256};

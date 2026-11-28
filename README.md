@@ -16,7 +16,7 @@
   <img src="https://img.shields.io/badge/rust-1.99.0-b7410e" alt="Rust toolchain 1.99.0">
 </p>
 
-<p align="center"><a href="https://alexgalhardo.github.io/ps2-reforge/">Website and documentation</a></p>
+<p align="center"><a href="https://alexgalhardo.github.io/PS2-REFORGE/">Website and documentation</a></p>
 
 ---
 
@@ -58,7 +58,7 @@ cargo run -p reforge-cli -- identify path/to/game.iso
 cargo run -p reforge-cli -- doctor
 ```
 
-The binary is called `reforge`. Every command prints plain text, or a JSON document with `--json`. The commands and exit codes are described in [SDD-050](docs/sdds/050-cli.md) and on the [website](https://alexgalhardo.github.io/ps2-reforge/docs/cli/).
+The binary is called `reforge`. Every command prints plain text, or a JSON document with `--json`. The commands and exit codes are described in [SDD-050](docs/sdds/050-cli.md) and on the [website](https://alexgalhardo.github.io/PS2-REFORGE/docs/cli/).
 
 ## Repository layout
 

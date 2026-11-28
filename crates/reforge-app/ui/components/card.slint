@@ -11,6 +11,7 @@ export component Card inherits Rectangle {
 	accessible-label: root.title;
 	preferred-height: layout.preferred-height;
 	layout := VerticalLayout {
+		alignment: start;
 		padding: Metrics.space-4;
 		spacing: Metrics.space-3;
 		if root.title != "": Text {

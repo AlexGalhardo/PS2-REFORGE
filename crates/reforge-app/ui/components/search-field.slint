@@ -27,10 +27,12 @@ export component SearchField inherits Rectangle {
 		padding-right: Metrics.space-3;
 		spacing: Metrics.space-2;
 		Rectangle {
+			horizontal-stretch: 1;
 			input := TextInput {
 				enabled: root.enabled;
 				width: parent.width;
-				y: (parent.height - self.height) / 2;
+				height: parent.height;
+				vertical-alignment: center;
 				color: Palette.text-primary;
 				font-family: Type.body-family;
 				font-size: Type.body-size;
@@ -61,6 +63,9 @@ export component SearchField inherits Rectangle {
 			}
 			Text {
 				visible: input.text == "";
+				width: parent.width;
+				height: parent.height;
+				horizontal-alignment: left;
 				text: root.placeholder;
 				color: Palette.text-muted;
 				vertical-alignment: center;

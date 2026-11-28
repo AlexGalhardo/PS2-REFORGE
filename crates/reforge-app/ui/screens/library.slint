@@ -235,6 +235,8 @@ export component LibraryScreen inherits Rectangle {
 						HorizontalLayout {
 							spacing: Metrics.space-4;
 							alignment: start;
+							padding-top: Metrics.space-1;
+							padding-left: Metrics.space-1;
 							for g[column] in tile-row.tiles: GameTile {
 								game: g;
 								focused: grid-focus.has-focus && Ui.cursor == tile-row.first-index + column;

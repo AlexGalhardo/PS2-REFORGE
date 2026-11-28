@@ -6,6 +6,7 @@ export component FactList inherits Rectangle {
 	in property <[Fact]> facts;
 	preferred-height: layout.preferred-height;
 	layout := VerticalLayout {
+		alignment: start;
 		spacing: Metrics.space-2;
 		for fact in root.facts: HorizontalLayout {
 			spacing: Metrics.space-3;

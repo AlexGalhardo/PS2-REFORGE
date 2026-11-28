@@ -93,8 +93,8 @@ Task identifiers are globally unique and never reused.
 | 006 | `TASK-090` to `TASK-099` | 10 | Wave B2 |
 | 007 | `TASK-100` to `TASK-119` | 15 (`100` to `114`) | `100` to `111` Wave A; `112` to `114` B1 |
 | 014 | `TASK-120` to `TASK-139` | 13 (`120` to `132`) | integrated in `release/v0.2.0` |
-| 010 | `TASK-150` to `TASK-169` | reserved | plan blocked (D-035) |
-| 011 | `TASK-170` to `TASK-189` | reserved | plan blocked (D-034) |
+| 010 | `TASK-150` to `TASK-169` | 20 (all) | detailed plan, approved |
+| 011 | `TASK-170` to `TASK-189` | 16 (`170` to `185`); `186` to `189` reserved | detailed plan, approved; core and CLI parts implemented on `epic/011-cheats-and-patches`, under review |
 | 009 | `TASK-190` to `TASK-209` | 14 (`190` to `203`); `204` to `209` reserved, blocked | integrated in `release/v0.2.0` |
 | 008 | `TASK-210` to `TASK-229` | 17 (`210` to `226`); `227` to `229` reserved, waiting | delivery 1; delivery 2 (TV mode) takes the next free block when detailed |
 | 012 | `TASK-230` to `TASK-249` | 18 (`230` to `247`); `248` and `249` reserved, blocked | detailed plan; `v0.6.0` train |
@@ -102,7 +102,7 @@ Task identifiers are globally unique and never reused.
 | 016 | `TASK-290` to `TASK-309` | 0 | assigned, not yet detailed |
 | 017 | `TASK-310` to `TASK-329` | 0 | assigned, not yet detailed |
 | 019 | `TASK-350` to `TASK-369` | 16 (`350` to `365`) | detailed plan; after the GUI gate |
-| 020 | `TASK-390` to `TASK-409` | 0 | assigned on 2026-11-28 after 021 took `TASK-370` to `TASK-389`; not yet detailed |
+| 020 | `TASK-410` to `TASK-429` | 0 | moved from `TASK-390` to `TASK-409`, which EPIC-022 (website) uses; not yet detailed |
 | 021 | `TASK-370` to `TASK-389` | 20 (all) | `370` to `384` launcher half; `385` to `389` runtime half, BLOCKED on B-1 |
 | 013 | `TASK-250` to `TASK-269` | 20 (all) | `250` to `260`, `262`, `264`, `265`, `267`, `268`, `269` (CLI commands) startable; `261` waits for EPIC-021; `263`, `266` wait for the gamepad crate decision (Q-1); the real-hardware checklist has no task id |
 | 018 | `TASK-330` to `TASK-349` | 19 (`330` to `348`); `349` reserved | `330` to `343`, `345` and `348` startable; `344` waits for EPIC-021; `346` and `347` are manual sessions on Windows 11 |

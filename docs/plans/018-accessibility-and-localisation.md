@@ -26,7 +26,7 @@
 | Branch | `epic/018-accessibility-localisation` from the active release branch |
 | Target release | planned `v0.5.0` (planning label; the roadmap row said `v0.3.0` before the GUI gate) |
 | Wave | To be set by the orchestrator |
-| Task identifier block | `TASK-330` to `TASK-349` (`TASK-330` to `TASK-348` used, `TASK-349` reserved). Roadmap assignment: `008` `TASK-210` to `TASK-229`, `012` `TASK-230` to `TASK-249`, `013` `TASK-250` to `TASK-269`, `015` `TASK-270` to `TASK-289`, `016` `TASK-290` to `TASK-309`, `017` `TASK-310` to `TASK-329`, `018` this block, `019` `TASK-350` to `TASK-369`, `021` `TASK-370` to `TASK-389`, `020` `TASK-390` to `TASK-409` |
+| Task identifier block | `TASK-330` to `TASK-349` (`TASK-330` to `TASK-348` used, `TASK-349` reserved). Roadmap assignment: `008` `TASK-210` to `TASK-229`, `012` `TASK-230` to `TASK-249`, `013` `TASK-250` to `TASK-269`, `015` `TASK-270` to `TASK-289`, `016` `TASK-290` to `TASK-309`, `017` `TASK-310` to `TASK-329`, `018` this block, `019` `TASK-350` to `TASK-369`, `021` `TASK-370` to `TASK-389`, `020` `TASK-410` to `TASK-429` |
 
 ## 2. Objective
 

@@ -148,8 +148,10 @@ impl Core {
 		})?;
 		probe_writable(layout.root())?;
 		let stale_temps_removed = cleanup_stale_temps(layout.root())?;
-		let processes: Arc<dyn ProcessOps> =
-			deps.processes.unwrap_or_else(|| Arc::new(SystemProcessOps));
+		let processes: Arc<dyn ProcessOps> = deps
+			.processes
+			.clone()
+			.unwrap_or_else(|| Arc::new(SystemProcessOps));
 
 		let settings = SettingsStore::new(&layout, options.offline)?;
 		let library = LibraryStore::unchecked(&layout);
@@ -161,9 +163,66 @@ impl Core {
 			Err(e) => return Err(e),
 		};
 		let interrupted_jobs = recover_jobs(&layout, processes.as_ref(), &library);
+		Ok(Self::assemble(
+			layout,
+			settings,
+			deps,
+			OpenReport {
+				stale_temps_removed,
+				index,
+				index_error,
+				interrupted_jobs,
+			},
+			options.offline,
+		))
+	}
+
+	/// Opens a data directory for `doctor` only.
+	///
+	/// Like [`Core::open`], and when that fails with `RF-IO-006` on a directory that exists,
+	/// a `Core` that changes nothing: it skips the write probe, the stale-temporary clean-up
+	/// and every recovery, so `doctor` can report the failed `data-dir-writable` check
+	/// (SDD-050 section 6.9). Every other command keeps requiring a writable directory.
+	///
+	/// # Errors
+	/// As [`Core::open`], except `RF-IO-006` for a directory that exists but is not writable.
+	pub fn open_for_doctor(options: CoreOptions) -> Result<Self, CoreError> {
+		let root = options.data_dir.clone();
+		let offline = options.offline;
+		match Self::open(options) {
+			Err(e) if e.code() == Some(ErrorCode::IO_DATA_DIR.as_str()) && root.is_dir() => {
+				let layout = DataDirLayout::new(root);
+				let settings = SettingsStore::new(&layout, offline)?;
+				Ok(Self::assemble(
+					layout,
+					settings,
+					CoreDeps::default(),
+					OpenReport {
+						stale_temps_removed: 0,
+						index: RecoveryOutcome::NotNeeded,
+						index_error: None,
+						interrupted_jobs: Vec::new(),
+					},
+					offline,
+				))
+			}
+			other => other,
+		}
+	}
+
+	fn assemble(
+		layout: DataDirLayout,
+		settings: SettingsStore,
+		deps: CoreDeps,
+		report: OpenReport,
+		offline: bool,
+	) -> Self {
+		let processes: Arc<dyn ProcessOps> =
+			deps.processes.unwrap_or_else(|| Arc::new(SystemProcessOps));
+		let library = LibraryStore::unchecked(&layout);
 		let bus = EventBus::new();
 		let scheduler = Scheduler::with_processes(&layout, &bus, processes);
-		Ok(Self {
+		Self {
 			services: Arc::new(Services {
 				layout,
 				library,
@@ -173,14 +232,9 @@ impl Core {
 			}),
 			bus,
 			scheduler,
-			report: OpenReport {
-				stale_temps_removed,
-				index,
-				index_error,
-				interrupted_jobs,
-			},
-			offline: options.offline,
-		})
+			report,
+			offline,
+		}
 	}
 
 	#[must_use]

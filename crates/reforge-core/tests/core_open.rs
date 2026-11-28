@@ -208,6 +208,96 @@ fn doctor_reports_a_planted_newer_identity_as_a_failure() {
 }
 
 #[test]
+fn doctor_reports_a_corrupt_per_game_settings_file() {
+	let tmp = tempfile::tempdir().expect("tempdir");
+	let core = Core::open(options(tmp.path())).expect("open");
+	let image = tmp.path().join("disc.iso");
+	fs::write(&image, b"synthetic").expect("image");
+	core.library()
+		.add(&identity(), &image.to_string_lossy())
+		.expect("add");
+	assert_eq!(core.doctor().expect("doctor").failures, 0);
+
+	fs::write(
+		core.layout().settings_path(&game_id()),
+		"this is = = not toml",
+	)
+	.expect("plant");
+	let report = core.doctor().expect("doctor");
+	assert_eq!(check(&report, "settings-files").status, CheckStatus::Fail);
+	assert_eq!(report.failures, 1);
+}
+
+#[test]
+fn doctor_reports_a_newer_analysis_file() {
+	let tmp = tempfile::tempdir().expect("tempdir");
+	let core = Core::open(options(tmp.path())).expect("open");
+	let image = tmp.path().join("disc.iso");
+	fs::write(&image, b"synthetic").expect("image");
+	core.library()
+		.add(&identity(), &image.to_string_lossy())
+		.expect("add");
+	let path = core.layout().analysis_path(&game_id());
+	fs::write(&path, br#"{"schema_version":7}"#).expect("plant");
+	let report = core.doctor().expect("doctor");
+	let versions = check(&report, "schema-versions");
+	assert_eq!(versions.status, CheckStatus::Fail);
+	assert!(
+		versions
+			.message
+			.as_deref()
+			.is_some_and(|m| m.contains("games/SLUS-21672/analysis.json") && m.contains('7')),
+		"{versions:?}"
+	);
+}
+
+/// A directory where the write probe goes makes the data directory unwritable for
+/// `Core::open` on every platform, without changing permissions.
+fn block_writes(root: &Path) {
+	fs::create_dir_all(root).expect("root");
+	Core::open(options(root)).expect("first open creates the layout");
+	fs::create_dir(root.join(".reforge-write-probe")).expect("block");
+}
+
+#[test]
+fn doctor_runs_on_a_data_directory_that_cannot_be_written() {
+	let tmp = tempfile::tempdir().expect("tempdir");
+	block_writes(tmp.path());
+	assert_eq!(
+		Core::open(options(tmp.path()))
+			.err()
+			.expect("open fails")
+			.code(),
+		Some("RF-IO-006"),
+		"other commands still need a writable directory"
+	);
+
+	let core = Core::open_for_doctor(options(tmp.path())).expect("diagnostic open");
+	let report = core.doctor().expect("doctor");
+	assert_eq!(
+		check(&report, "data-dir-writable").status,
+		CheckStatus::Fail
+	);
+	assert!(report.failures >= 1);
+}
+
+#[test]
+fn open_for_doctor_still_refuses_a_path_that_is_not_a_directory() {
+	let tmp = tempfile::tempdir().expect("tempdir");
+	let file = tmp.path().join("not-a-directory");
+	fs::write(&file, b"x").expect("write");
+	let err = Core::open_for_doctor(options(&file)).err().expect("fails");
+	assert_eq!(err.code(), Some("RF-IO-006"));
+}
+
+#[test]
+fn open_for_doctor_on_a_writable_directory_behaves_like_open() {
+	let tmp = tempfile::tempdir().expect("tempdir");
+	let core = Core::open_for_doctor(options(tmp.path())).expect("open");
+	assert_eq!(core.doctor().expect("doctor").failures, 0);
+}
+
+#[test]
 fn doctor_reports_a_missing_image_as_a_warning() {
 	let tmp = tempfile::tempdir().expect("tempdir");
 	let core = Core::open(options(tmp.path())).expect("open");

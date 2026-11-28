@@ -162,6 +162,14 @@ fn check_schema_versions(core: &Core, folders: &[String]) -> DoctorCheck {
 				&format!("games/{name}/identity.json"),
 				RECORD_SCHEMA_VERSION,
 			));
+			let analysis = core.layout().analysis_path(&id);
+			if analysis.exists() {
+				problems.extend(version_problem(
+					&analysis,
+					&format!("games/{name}/analysis.json"),
+					RECORD_SCHEMA_VERSION,
+				));
+			}
 		}
 	}
 	from_problems("schema-versions", true, &problems)
@@ -250,9 +258,20 @@ fn check_stale_files(core: &Core) -> (DoctorCheck, DoctorCheck) {
 	(temps, locks)
 }
 
-fn check_settings(core: &Core) -> DoctorCheck {
-	match core.settings().list(None) {
-		Ok(_) => check("settings-files", CheckStatus::Ok, None),
+fn check_settings(core: &Core, folders: &[String]) -> DoctorCheck {
+	let mut result = core.settings().list(None).map(drop);
+	for name in folders {
+		if result.is_err() {
+			break;
+		}
+		if let Ok(id) = name.parse::<crate::GameId>()
+			&& core.layout().settings_path(&id).exists()
+		{
+			result = core.settings().list(Some(&id)).map(drop);
+		}
+	}
+	match result {
+		Ok(()) => check("settings-files", CheckStatus::Ok, None),
 		Err(e) => check("settings-files", CheckStatus::Fail, Some(static_text(&e))),
 	}
 }
@@ -304,7 +323,7 @@ impl Core {
 		let checks = vec![
 			writable,
 			check_schema_versions(self, &folders),
-			check_settings(self),
+			check_settings(self, &folders),
 			check_index(&entries, &folders),
 			check_images(&entries),
 			temps,

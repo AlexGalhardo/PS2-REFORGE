@@ -242,18 +242,16 @@ fn stage_chd(
 		.map_err(|e| io_error(&e, "create the private image copy"))?;
 	let file = TempFile(path);
 	let mut input = File::open(original).map_err(|e| io_error(&e, "read the image"))?;
-	let mut buffer = vec![0_u8; 1 << 20];
-	loop {
-		ctx.check_cancelled()?;
-		let n = input
-			.read(&mut buffer)
-			.map_err(|e| io_error(&e, "read the image"))?;
-		if n == 0 {
-			break;
-		}
-		out.write_all(&buffer[..n])
-			.map_err(|e| io_error(&e, "write the private image copy"))?;
+	let meta = input
+		.metadata()
+		.map_err(|e| io_error(&e, "read the image"))?;
+	// A FIFO or device has no size to bound the copy by and a read on it cannot be cancelled.
+	if !meta.is_file() {
+		forget_hash(&svc.layout, original);
+		return Err(image_changed());
 	}
+	let size = meta.len();
+	bounded_copy(&mut input, &mut out, size, || ctx.check_cancelled())?;
 	out.sync_all()
 		.map_err(|e| io_error(&e, "flush the private image copy"))?;
 	drop(out);
@@ -266,6 +264,44 @@ fn stage_chd(
 		return Err(image_changed());
 	}
 	Ok(StagedChd { image, _file: file })
+}
+
+/// Copies `input` to `out` in chunks, exactly `limit` bytes (the size seen when the file was
+/// opened). A file that has more or fewer bytes than that changed under us and is refused with
+/// `RF-LIB-007`, so a hostile swapped file cannot fill the disk. `check` runs before every
+/// chunk and ends the copy with its error.
+fn bounded_copy(
+	input: &mut impl Read,
+	out: &mut impl Write,
+	limit: u64,
+	mut check: impl FnMut() -> Result<(), CoreError>,
+) -> Result<u64, CoreError> {
+	let mut buffer = vec![0_u8; 1 << 20];
+	let mut copied = 0_u64;
+	loop {
+		check()?;
+		let remaining = limit - copied;
+		// One byte more than the bound is read at the end to detect growth.
+		let want = usize::try_from(remaining.saturating_add(1))
+			.map_or(buffer.len(), |w| w.min(buffer.len()));
+		let n = input
+			.read(&mut buffer[..want])
+			.map_err(|e| io_error(&e, "read the image"))?;
+		if n == 0 {
+			break;
+		}
+		if n as u64 > remaining {
+			return Err(image_changed());
+		}
+		out.write_all(&buffer[..n])
+			.map_err(|e| io_error(&e, "write the private image copy"))?;
+		copied += n as u64;
+	}
+	if copied == limit {
+		Ok(copied)
+	} else {
+		Err(image_changed())
+	}
 }
 
 fn write_copy(
@@ -554,5 +590,73 @@ mod tests {
 		fs::create_dir(&folder).expect("dir");
 		assert!(remove_sealed(&folder).is_err());
 		assert!(folder.is_dir());
+	}
+
+	/// Yields `len` bytes of `0xAB`, however long the caller keeps reading.
+	struct Endless(u64);
+
+	impl Read for Endless {
+		fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+			let n = buf.len().min(usize::try_from(self.0).unwrap_or(usize::MAX));
+			buf[..n].fill(0xAB);
+			self.0 -= n as u64;
+			Ok(n)
+		}
+	}
+
+	struct Counting(u64);
+
+	impl Write for Counting {
+		fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+			self.0 += buf.len() as u64;
+			Ok(buf.len())
+		}
+
+		fn flush(&mut self) -> std::io::Result<()> {
+			Ok(())
+		}
+	}
+
+	#[test]
+	fn the_copy_of_a_file_of_the_expected_size_is_complete() {
+		let mut out = Counting(0);
+		let copied =
+			bounded_copy(&mut Endless(3 << 20), &mut out, 3 << 20, || Ok(())).expect("copy");
+		assert_eq!((copied, out.0), (3 << 20, 3 << 20));
+	}
+
+	#[test]
+	fn a_file_that_grows_past_the_size_seen_at_open_is_refused_before_filling_the_disk() {
+		let mut out = Counting(0);
+		// The file claimed 1 MiB at open and keeps producing 64 MiB.
+		let err = bounded_copy(&mut Endless(64 << 20), &mut out, 1 << 20, || Ok(()))
+			.expect_err("refused");
+		assert_eq!(err.code(), Some("RF-LIB-007"));
+		assert!(out.0 <= (1 << 20) + (1 << 20), "wrote {} bytes", out.0);
+	}
+
+	#[test]
+	fn a_file_that_shrinks_during_the_copy_is_refused() {
+		let mut out = Counting(0);
+		let err =
+			bounded_copy(&mut Endless(1 << 20), &mut out, 2 << 20, || Ok(())).expect_err("refused");
+		assert_eq!(err.code(), Some("RF-LIB-007"));
+	}
+
+	#[test]
+	fn the_copy_stops_when_cancelled() {
+		let mut out = Counting(0);
+		let mut calls = 0;
+		let err = bounded_copy(&mut Endless(8 << 20), &mut out, 8 << 20, || {
+			calls += 1;
+			if calls > 2 {
+				Err(CoreError::Cancelled)
+			} else {
+				Ok(())
+			}
+		})
+		.expect_err("cancelled");
+		assert!(matches!(err, CoreError::Cancelled));
+		assert_eq!(out.0, 2 << 20);
 	}
 }

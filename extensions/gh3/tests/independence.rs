@@ -130,11 +130,7 @@ fn dependencies_are_allow_listed_and_pinned_like_the_core() {
 			);
 		}
 	}
-	assert_eq!(core_core_count(core_path), 1);
-}
-
-fn core_core_count(n: usize) -> usize {
-	n
+	assert_eq!(core_path, 1);
 }
 
 fn lock_packages(path: &Path) -> BTreeMap<String, Vec<(String, Option<String>, bool)>> {

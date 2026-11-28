@@ -46,6 +46,53 @@ fn remove_dir_if_present(path: &Path) -> Result<(), EngineError> {
 	}
 }
 
+/// Locations a helper program is taken from; never the working directory, the extraction
+/// destination or a `PATH` search. System32 is excluded for `bash` (it is the WSL launcher).
+fn trusted_candidates(name: &str) -> Vec<PathBuf> {
+	let mut out = Vec::new();
+	if cfg!(windows) {
+		let env_dir = |var: &str| {
+			std::env::var_os(var)
+				.map(PathBuf::from)
+				.filter(|p| p.is_absolute())
+		};
+		if name == "bash" {
+			for var in ["ProgramFiles", "ProgramW6432"] {
+				if let Some(pf) = env_dir(var) {
+					out.push(pf.join("Git").join("bin").join("bash.exe"));
+					out.push(pf.join("Git").join("usr").join("bin").join("bash.exe"));
+				}
+			}
+		} else if let Some(root) = env_dir("SystemRoot") {
+			out.push(root.join("System32").join(format!("{name}.exe")));
+		}
+	} else {
+		for dir in ["/usr/bin", "/bin", "/usr/local/bin"] {
+			out.push(Path::new(dir).join(name));
+		}
+	}
+	out
+}
+
+/// First existing candidate, else the first one (absolute, so a missing tool is a clear
+/// start failure and never a search); an absolute last resort when nothing is known.
+fn resolve_in(candidates: &[PathBuf], name: &str) -> PathBuf {
+	candidates
+		.iter()
+		.find(|c| c.is_file())
+		.or_else(|| candidates.first())
+		.cloned()
+		.unwrap_or_else(|| {
+			let root = if cfg!(windows) { "C:/" } else { "/" };
+			Path::new(root).join("reforge-missing-tool").join(name)
+		})
+}
+
+/// Absolute path of a helper program (`curl`, `tar`, `bash`) from the trusted locations.
+pub(crate) fn trusted_program(name: &str) -> PathBuf {
+	resolve_in(&trusted_candidates(name), name)
+}
+
 impl NativeRecompEngine {
 	/// Creates an engine for a validated pin and a launcher, using the system `curl` and
 	/// `tar` to obtain and unpack archives.
@@ -57,8 +104,8 @@ impl NativeRecompEngine {
 		Self::with_parts(
 			pin,
 			launcher,
-			Box::new(CurlSource::new("curl".into())),
-			Box::new(SystemTarExtractor::new("tar".into())),
+			Box::new(CurlSource::new(trusted_program("curl"))),
+			Box::new(SystemTarExtractor::new(trusted_program("tar"))),
 		)
 	}
 
@@ -516,6 +563,45 @@ pub fn engine_for(kind: &str, commit: &str, pins: &PinSet) -> Result<Box<dyn Eng
 	// The bash location comes from the toolchain once the fork exists (roadmap B-1).
 	Ok(Box::new(NativeRecompEngine::new(
 		pin,
-		Box::new(PortScriptLauncher::new("bash".into())),
+		Box::new(PortScriptLauncher::new(trusted_program("bash"))),
 	)?))
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn helper_programs_resolve_to_absolute_paths() {
+		for name in ["curl", "tar", "bash"] {
+			let p = trusted_program(name);
+			assert!(p.is_absolute(), "{name}: {}", p.display());
+		}
+	}
+
+	#[test]
+	fn windows_bash_is_never_taken_from_system32() {
+		for c in trusted_candidates("bash") {
+			assert!(c.is_absolute());
+			assert!(
+				!c.to_string_lossy()
+					.to_ascii_lowercase()
+					.contains("system32")
+			);
+		}
+	}
+
+	#[test]
+	fn resolution_prefers_an_existing_file_and_falls_back_to_an_absolute_path() {
+		let dir = tempfile::tempdir().unwrap();
+		let missing = dir.path().join("missing");
+		let present = dir.path().join("present");
+		fs::write(&present, "").unwrap();
+		assert_eq!(
+			resolve_in(&[missing.clone(), present.clone()], "x"),
+			present
+		);
+		assert_eq!(resolve_in(std::slice::from_ref(&missing), "x"), missing);
+		assert!(resolve_in(&[], "x").is_absolute());
+	}
 }

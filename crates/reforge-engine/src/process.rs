@@ -63,8 +63,16 @@ impl ProcessSpec {
 	///
 	/// # Errors
 	///
-	/// Returns a message when a `PATH` directory cannot be joined.
+	/// Returns a message when the program is not an absolute path (a relative name would be
+	/// searched in the application directory or the working directory) or when a `PATH`
+	/// directory cannot be joined.
 	pub fn command(&self) -> Result<Command, String> {
+		if !self.program.is_absolute() {
+			return Err(format!(
+				"the program must be given by absolute path: {}",
+				self.program.display()
+			));
+		}
 		let mut cmd = Command::new(&self.program);
 		cmd.args(&self.args)
 			.current_dir(&self.cwd)
@@ -322,10 +330,11 @@ fn wait_up_to(child: &mut Child, limit: Duration) -> Option<ExitStatus> {
 /// be recycled even after the child was reaped.
 #[cfg(windows)]
 fn signal_tree(child: &Child) -> Result<(), String> {
-	let taskkill = std::env::var_os("SystemRoot").map_or_else(
-		|| PathBuf::from("taskkill"),
-		|root| Path::new(&root).join("System32").join("taskkill.exe"),
-	);
+	let root = std::env::var_os("SystemRoot")
+		.map(PathBuf::from)
+		.filter(|r| r.is_absolute())
+		.ok_or_else(|| "SystemRoot is not an absolute path; cannot locate taskkill".to_string())?;
+	let taskkill = root.join("System32").join("taskkill.exe");
 	run_utility(&taskkill, &["/PID", &child.id().to_string(), "/T", "/F"])
 }
 
@@ -584,7 +593,11 @@ mod tests {
 
 	fn spec() -> ProcessSpec {
 		ProcessSpec {
-			program: "program".into(),
+			program: if cfg!(windows) {
+				"C:/tools/program.exe".into()
+			} else {
+				"/tools/program".into()
+			},
 			args: Vec::new(),
 			cwd: ".".into(),
 			path_dirs: vec!["tools".into()],
@@ -620,6 +633,16 @@ mod tests {
 			host_forwarded,
 			cfg!(windows) && std::env::var_os("SYSTEMROOT").is_some()
 		);
+	}
+
+	#[test]
+	fn a_relative_program_is_refused() {
+		for p in ["program", "./program", "bin/program"] {
+			let mut s = spec();
+			s.program = p.into();
+			let err = s.command().unwrap_err();
+			assert!(err.contains("absolute"), "{err}");
+		}
 	}
 
 	#[test]

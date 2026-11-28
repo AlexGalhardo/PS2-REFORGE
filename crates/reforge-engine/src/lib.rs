@@ -10,6 +10,7 @@ mod manifest;
 mod native;
 mod output;
 mod pin;
+mod prepared;
 mod process;
 mod stage;
 mod stages;
@@ -29,6 +30,7 @@ pub use launcher::{
 pub use native::NativeRecompEngine;
 pub use output::{LineAssembler, MAX_LINE_BYTES, OutputItem, TRUNCATION_MARKER, classify};
 pub use pin::{EnginePin, PinSet, PinnedArchive};
+pub use prepared::RECORD_FILE;
 pub use process::{
 	ALLOWED_ENV, LogOverflow, ProcessOutcome, ProcessSpec, SuperviseError, Supervision, supervise,
 };

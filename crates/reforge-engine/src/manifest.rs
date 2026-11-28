@@ -183,7 +183,7 @@ pub(crate) fn rfc3339_utc(secs: u64) -> String {
 	)
 }
 
-fn now_rfc3339() -> String {
+pub(crate) fn now_rfc3339() -> String {
 	rfc3339_utc(
 		SystemTime::now()
 			.duration_since(UNIX_EPOCH)

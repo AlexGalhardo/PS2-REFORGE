@@ -11,9 +11,13 @@ use crate::events::{EngineEvent, StageName};
 use crate::launcher::{Launcher, RunLayout, runner_relative_path};
 use crate::manifest::{BuildEnd, MANIFEST_FILE, finalize_outputs, write_manifest};
 use crate::pin::EnginePin;
+use crate::prepared::{compute_status, read_record, verify_tree};
 use crate::process::{LogOverflow, ProcessOutcome, SuperviseError, Supervision, supervise};
 use crate::stages::BuildTracker;
-use crate::types::{BuildOutcome, BuildRequest, EngineDirs, ProcessLimits, RunOutcome, RunRequest};
+use crate::types::{
+	BuildOutcome, BuildRequest, EngineDirs, EngineState, EngineStatus, ProcessLimits, RunOutcome,
+	RunRequest, VerifyReport,
+};
 
 /// The native recompilation engine, driven as a separate process.
 pub struct NativeRecompEngine {
@@ -66,14 +70,52 @@ impl NativeRecompEngine {
 		&self.engine_ref
 	}
 
-	/// Cheap precondition for a build: the engine tree is in place.
-	fn require_prepared(dirs: &EngineDirs) -> Result<(), EngineError> {
-		if dirs.engine_root.join("scripts").join("port.sh").is_file() {
-			Ok(())
-		} else {
-			Err(EngineError::NotPrepared(
-				"engine snapshot is not in place".into(),
-			))
+	/// Reports the preparation state without hashing.
+	///
+	/// # Errors
+	///
+	/// Returns [`EngineError::Io`] when the engine directory cannot be read.
+	pub fn status(&self, dirs: &EngineDirs) -> Result<EngineStatus, EngineError> {
+		compute_status(&dirs.engine_root, &self.engine_ref)
+	}
+
+	/// Re-hashes the recorded tree, emitting one `VerifyResult` per item.
+	///
+	/// A failing check leaves a marker so that `status` reports `Drifted` until
+	/// `prepare` repairs the tree.
+	///
+	/// # Errors
+	///
+	/// Returns [`EngineError::NotPrepared`] without a record and [`EngineError::Cancelled`]
+	/// when cancelled.
+	pub fn verify(
+		&self,
+		dirs: &EngineDirs,
+		ctx: &mut RunCtx<'_>,
+	) -> Result<VerifyReport, EngineError> {
+		verify_tree(&dirs.engine_root, ctx)
+	}
+
+	/// Cheap precondition of build and run: the record matches this engine and the tree is intact.
+	fn require_prepared(&self, dirs: &EngineDirs) -> Result<(), EngineError> {
+		if let Some(rec) = read_record(&dirs.engine_root)?
+			&& rec.engine_ref.commit != self.engine_ref.commit
+		{
+			return Err(EngineError::UnknownEngine(
+				"the prepared commit differs from the requested one".into(),
+			));
+		}
+		match self.status(dirs)?.state {
+			EngineState::Prepared => Ok(()),
+			EngineState::NotPrepared => Err(EngineError::NotPrepared(
+				"the engine has not been prepared".into(),
+			)),
+			EngineState::Partial => Err(EngineError::NotPrepared(
+				"the preparation is incomplete or stale".into(),
+			)),
+			EngineState::Drifted => Err(EngineError::NotPrepared(
+				"the engine tree no longer matches its record; prepare again".into(),
+			)),
 		}
 	}
 
@@ -90,7 +132,7 @@ impl NativeRecompEngine {
 		dirs: &EngineDirs,
 		ctx: &mut RunCtx<'_>,
 	) -> Result<BuildOutcome, EngineError> {
-		Self::require_prepared(dirs)?;
+		self.require_prepared(dirs)?;
 		req.disc.validate()?;
 		let started = Instant::now();
 		let game = req.game_id.as_str();
@@ -303,7 +345,7 @@ impl NativeRecompEngine {
 		dirs: &EngineDirs,
 		ctx: &mut RunCtx<'_>,
 	) -> Result<RunOutcome, EngineError> {
-		Self::require_prepared(dirs)?;
+		self.require_prepared(dirs)?;
 		req.disc.validate()?;
 		let game = req.game_id.as_str();
 		confine_memory_card(dirs, game, &req.memory_card)?;

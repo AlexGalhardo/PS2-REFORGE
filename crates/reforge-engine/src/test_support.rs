@@ -15,8 +15,10 @@ use crate::error::EngineError;
 use crate::events::{EngineEvent, EngineEventSink};
 use crate::hash::sha256_hex;
 use crate::launcher::FakeLauncher;
+use crate::manifest::now_rfc3339;
 use crate::native::NativeRecompEngine;
 use crate::pin::{EnginePin, PinSet};
+use crate::prepared::{EngineRefRecord, PreparedRecord, SnapshotRecord, scan_tree, write_record};
 use crate::types::{
 	BuildId, BuildOptions, BuildRequest, EngineDirs, PrivateDisc, ProcessLimits, RunOptions,
 	RunRequest,
@@ -141,6 +143,20 @@ size_bytes = 0
 			sha256_hex(b"toolchain")
 		))?;
 		let pin = pins.lookup("native-recomp", FAKE_COMMIT)?.clone();
+		write_record(
+			&engine_root,
+			&PreparedRecord {
+				schema_version: 1,
+				engine_ref: EngineRefRecord::of(&pin.engine_ref()?),
+				prepared_at: now_rfc3339(),
+				snapshot: SnapshotRecord {
+					sha256: sha256_hex(b"snapshot"),
+					tree: scan_tree(&engine_root)?,
+				},
+				toolchain: Vec::new(),
+				tools: Vec::new(),
+			},
+		)?;
 		let build_id = BuildId::from_parts("20261128T140307Z", FAKE_COMMIT)
 			.map_err(|e| EngineError::UnknownEngine(e.to_string()))?;
 		Ok(Self {

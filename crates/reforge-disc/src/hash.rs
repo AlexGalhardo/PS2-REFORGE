@@ -1,7 +1,7 @@
 //! Streaming SHA-256 of image bytes.
 
 use std::fmt;
-use std::io::{ErrorKind, Read};
+use std::io::{ErrorKind, Read, Write};
 use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -76,6 +76,30 @@ pub(crate) fn hash_reader(
 	progress: &mut dyn FnMut(u64, u64),
 	cancel: &AtomicBool,
 ) -> Result<(Sha256Hex, u64), DiscError> {
+	pump(
+		reader,
+		None,
+		total,
+		buffer_bytes,
+		progress,
+		cancel,
+		DiscError::HashRead,
+	)
+}
+
+/// Streams `reader` through SHA-256, optionally copying every buffer to `sink` first.
+///
+/// `read_error` maps a read failure to the error the caller wants; a sink failure is
+/// `RF-DISC-001`. The digest covers exactly the bytes handed to the sink.
+pub(crate) fn pump(
+	reader: &mut dyn Read,
+	mut sink: Option<&mut dyn Write>,
+	total: u64,
+	buffer_bytes: usize,
+	progress: &mut dyn FnMut(u64, u64),
+	cancel: &AtomicBool,
+	read_error: fn(ErrorKind) -> DiscError,
+) -> Result<(Sha256Hex, u64), DiscError> {
 	let mut hasher = Sha256::new();
 	let mut buf = vec![0u8; buffer_bytes.max(1)];
 	let (mut done, mut last_report) = (0u64, Instant::now());
@@ -87,9 +111,14 @@ pub(crate) fn hash_reader(
 			Ok(0) => break,
 			Ok(n) => n,
 			Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-			Err(e) => return Err(DiscError::HashRead(e.kind())),
+			Err(e) => return Err(read_error(e.kind())),
 		};
-		hasher.update(buf.get(..n).unwrap_or_default());
+		let chunk = buf.get(..n).unwrap_or_default();
+		if let Some(out) = sink.as_mut() {
+			out.write_all(chunk)
+				.map_err(|e| DiscError::io(&e, "writing the exported image"))?;
+		}
+		hasher.update(chunk);
 		done += n as u64;
 		if last_report.elapsed() >= PROGRESS_INTERVAL {
 			progress(done, total);

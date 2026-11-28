@@ -2,13 +2,14 @@
 
 use std::cell::RefCell;
 use std::fs::{File, OpenOptions};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::time::SystemTime;
 
 use crate::error::DiscError;
 use crate::error::NotPs2Reason;
-use crate::hash::{BUFFER_BYTES, Sha256Hex, hash_reader};
+use crate::hash::{BUFFER_BYTES, Sha256Hex, hash_reader, pump};
 use crate::identity::{BootExecutable, CD_MAX_SECTORS, Identity, Media, Region};
 use crate::iso9660::{Pvd, RawEntry, check_extent, read_dir, read_pvd, resolve};
 use crate::limits::DiscLimits;
@@ -47,6 +48,15 @@ fn not_found() -> DiscError {
 		kind: std::io::ErrorKind::NotFound,
 		context: "looking up a path on the disc",
 	}
+}
+
+/// Result of [`DiscImage::export_iso`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExportReport {
+	/// Bytes handed to the writer.
+	pub bytes_written: u64,
+	/// SHA-256 of exactly those bytes.
+	pub sha256: Sha256Hex,
 }
 
 /// A disc image opened read-only.
@@ -259,6 +269,44 @@ impl DiscImage {
 		}
 		self.ensure_unchanged(&file)?;
 		Ok(hex)
+	}
+
+	/// Writes the logical disc as a plain ISO to `out`, hashing the written bytes.
+	///
+	/// The destination is chosen by the caller; nothing is created next to the source.
+	///
+	/// # Errors
+	///
+	/// `RF-DISC-001` for a failing source or destination or an image that changed while
+	/// copying, [`DiscError::Cancelled`] when `cancel` is set.
+	pub fn export_iso(
+		&self,
+		out: &mut dyn Write,
+		progress: &mut dyn FnMut(u64, u64),
+		cancel: &AtomicBool,
+	) -> Result<ExportReport, DiscError> {
+		let mut file = open_read_only(&self.path)?;
+		self.ensure_unchanged(&file)?;
+		let (sha256, written) = pump(
+			&mut file,
+			Some(out),
+			self.file_size,
+			BUFFER_BYTES,
+			progress,
+			cancel,
+			|kind| DiscError::Io {
+				kind,
+				context: "reading the image for export",
+			},
+		)?;
+		if written != self.file_size {
+			return Err(changed());
+		}
+		self.ensure_unchanged(&file)?;
+		Ok(ExportReport {
+			bytes_written: written,
+			sha256,
+		})
 	}
 
 	fn ensure_unchanged(&self, file: &File) -> Result<(), DiscError> {
@@ -526,5 +574,115 @@ mod tests {
 			.sha256(&mut |_, _| {}, &AtomicBool::new(false))
 			.unwrap_err();
 		assert_eq!(e.code(), Some("RF-DISC-001"));
+	}
+
+	struct FailAfter(usize);
+
+	impl Write for FailAfter {
+		fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+			if self.0 == 0 {
+				return Err(std::io::Error::other("disk full at /secret/place"));
+			}
+			let n = buf.len().min(self.0);
+			self.0 -= n;
+			Ok(n)
+		}
+
+		fn flush(&mut self) -> std::io::Result<()> {
+			Ok(())
+		}
+	}
+
+	#[test]
+	fn export_iso_copies_bytes_and_hashes_what_it_wrote() {
+		let dir = tempfile::tempdir().unwrap();
+		let img = IsoBuilder::new().file("A.BIN", vec![3; 100_000]).build();
+		let p = write(dir.path(), "e.iso", &img);
+		let d = DiscImage::open(&p, &DiscLimits::default()).unwrap();
+		let mut out = Vec::new();
+		let mut last = (0, 0);
+		let report = d
+			.export_iso(&mut out, &mut |a, b| last = (a, b), &AtomicBool::new(false))
+			.unwrap();
+		assert_eq!(out, img);
+		assert_eq!(report.bytes_written, img.len() as u64);
+		let hashed = d.sha256(&mut |_, _| {}, &AtomicBool::new(false)).unwrap();
+		assert_eq!(report.sha256, hashed);
+		assert_eq!(last, (img.len() as u64, img.len() as u64));
+		let e = d
+			.export_iso(&mut Vec::new(), &mut |_, _| {}, &AtomicBool::new(true))
+			.unwrap_err();
+		assert_eq!(e, DiscError::Cancelled);
+	}
+
+	#[test]
+	fn export_iso_write_failure_is_rf_disc_001_without_paths() {
+		let dir = tempfile::tempdir().unwrap();
+		let p = write(dir.path(), "w.iso", &IsoBuilder::new().build());
+		let d = DiscImage::open(&p, &DiscLimits::default()).unwrap();
+		let e = d
+			.export_iso(
+				&mut FailAfter(1000),
+				&mut |_, _| {},
+				&AtomicBool::new(false),
+			)
+			.unwrap_err();
+		assert_eq!(e.code(), Some("RF-DISC-001"));
+		assert!(!e.to_string().contains("secret"));
+	}
+
+	#[test]
+	fn export_iso_detects_a_source_modified_meanwhile() {
+		let dir = tempfile::tempdir().unwrap();
+		let p = write(dir.path(), "m.iso", &IsoBuilder::new().build());
+		let mut d = DiscImage::open(&p, &DiscLimits::default()).unwrap();
+		d.modified = Some(SystemTime::UNIX_EPOCH);
+		let e = d
+			.export_iso(&mut Vec::new(), &mut |_, _| {}, &AtomicBool::new(false))
+			.unwrap_err();
+		assert_eq!(e.code(), Some("RF-DISC-001"));
+	}
+
+	struct Tamper {
+		path: PathBuf,
+		hit: bool,
+		write_open_allowed: Option<bool>,
+	}
+
+	impl Write for Tamper {
+		fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+			if !self.hit {
+				self.hit = true;
+				let opened = OpenOptions::new().append(true).open(&self.path);
+				self.write_open_allowed = Some(opened.is_ok());
+				if let Ok(mut f) = opened {
+					f.write_all(&[9; 64])?;
+				}
+			}
+			Ok(buf.len())
+		}
+
+		fn flush(&mut self) -> std::io::Result<()> {
+			Ok(())
+		}
+	}
+
+	#[test]
+	fn export_iso_reacts_to_a_second_handle_writing_during_the_copy() {
+		let dir = tempfile::tempdir().unwrap();
+		let p = write(dir.path(), "t.iso", &IsoBuilder::new().build());
+		let d = DiscImage::open(&p, &DiscLimits::default()).unwrap();
+		let mut tamper = Tamper {
+			path: p,
+			hit: false,
+			write_open_allowed: None,
+		};
+		let result = d.export_iso(&mut tamper, &mut |_, _| {}, &AtomicBool::new(false));
+		match tamper.write_open_allowed {
+			// Windows denies writers while the image is open, so the copy completes untouched.
+			Some(false) => assert!(result.is_ok()),
+			Some(true) => assert_eq!(result.unwrap_err().code(), Some("RF-DISC-001")),
+			None => panic!("the sink was never written"),
+		}
 	}
 }

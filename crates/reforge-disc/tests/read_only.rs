@@ -49,6 +49,11 @@ mod suite {
 		ok += usize::from(image.read_file("SLUS_216.72", 1 << 20).is_ok());
 		ok += usize::from(image.read_file("MISSING", 1 << 20).is_ok());
 		ok += usize::from(image.sha256(&mut |_, _| {}, &cancel).is_ok());
+		ok += usize::from(
+			image
+				.export_iso(&mut Vec::new(), &mut |_, _| {}, &cancel)
+				.is_ok(),
+		);
 		let _ = (image.format(), image.file_size(), image.logical_sectors());
 		ok
 	}
@@ -72,7 +77,7 @@ mod suite {
 		let ok = check("valid", &IsoBuilder::new().build());
 		assert_eq!(
 			ok, 6,
-			"open, identify, list_dir, two read_file and sha256 succeed"
+			"open, identify, list_dir, two read_file, sha256 and export succeed"
 		);
 	}
 

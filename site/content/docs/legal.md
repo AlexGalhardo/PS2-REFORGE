@@ -22,7 +22,7 @@ The rebuilt program is created on your machine from your disc and stays there. T
 
 ## Trademarks and affiliation
 
-PS2-REFORGE is not affiliated with, endorsed by or sponsored by Sony Interactive Entertainment or any game publisher. PlayStation, PS2 and game titles are trademarks of their owners and appear on this site only as plain text to describe compatibility. The site uses no console or game logos, controller symbols or game art.
+REFORGEON is not affiliated with, endorsed by or sponsored by Sony Interactive Entertainment or any game publisher. PlayStation, PS2 and game titles are trademarks of their owners and appear on this site only as plain text to describe compatibility. The site uses no console or game logos, controller symbols or game art.
 
 ## Privacy
 
@@ -38,6 +38,6 @@ Laws about copying and circumvention differ by country. This notice is not legal
 
 ## Licence of the code
 
-The libraries are licensed `MIT OR Apache-2.0`; the desktop application (`reforge-app`) is GPL-3.0, because it uses Slint under Slint's GPL-3.0 option. See the [repository](https://github.com/AlexGalhardo/PS2-REFORGE) for the licence files.
+The libraries are licensed `MIT OR Apache-2.0`; the desktop application (`reforge-app`) is GPL-3.0, because it uses Slint under Slint's GPL-3.0 option. See the [repository](https://github.com/AlexGalhardo/reforgeon) for the licence files.
 
-The open source projects that this software was built with, or learned from, are credited in [CREDITS.md](https://github.com/AlexGalhardo/PS2-REFORGE/blob/main/CREDITS.md) in the repository.
+The open source projects that this software was built with, or learned from, are credited in [CREDITS.md](https://github.com/AlexGalhardo/reforgeon/blob/main/CREDITS.md) in the repository.

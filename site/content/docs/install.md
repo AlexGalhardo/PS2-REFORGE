@@ -8,7 +8,7 @@ You can use the portable Windows archive or build from source. **No game is play
 
 ## Portable archive (Windows x64)
 
-1. Open the [releases page](https://github.com/AlexGalhardo/PS2-REFORGE/releases) and download the `windows-x64-portable.zip` file of the newest release that has one, together with its `SHA256SUMS`.
+1. Open the [releases page](https://github.com/AlexGalhardo/reforgeon/releases) and download the `windows-x64-portable.zip` file of the newest release that has one, together with its `SHA256SUMS`.
 2. Compare the checksum. In PowerShell: `Get-FileHash <file>.zip -Algorithm SHA256`.
 3. Extract the archive to a new folder. It holds `reforge-app.exe` (the launcher), `reforge.exe` (the command line) and the licence texts.
 
@@ -21,8 +21,8 @@ An installer is planned and does not exist yet.
 You need [rustup](https://rustup.rs/) and Git. The pinned toolchain is installed on first use.
 
 ```bash
-git clone https://github.com/AlexGalhardo/PS2-REFORGE.git
-cd PS2-REFORGE
+git clone https://github.com/AlexGalhardo/reforgeon.git
+cd reforgeon
 cargo build --release -p reforge-cli
 cargo build --release -p reforge-app
 ```

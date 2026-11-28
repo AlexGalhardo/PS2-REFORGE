@@ -5,6 +5,7 @@
 //! evidence record that someone else produced and `Core::attest` validated. Reports hold
 //! metadata only (SDD-040 section 10).
 
+mod attest;
 mod evidence;
 mod levels;
 mod types;

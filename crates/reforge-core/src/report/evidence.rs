@@ -13,6 +13,7 @@ use reforge_engine::BuildId;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::attest::validate_content;
 use super::types::{Method, level_text};
 use crate::build::ManifestEngine;
 use crate::compat::CompatLevel;
@@ -132,8 +133,8 @@ fn invalid(detail: impl Into<String>) -> CoreError {
 pub(crate) fn validate_record(
 	level: CompatLevel,
 	kind: EvidenceKind,
-	_evidence: &Value,
-	_notes: Option<&str>,
+	evidence: &Value,
+	notes: Option<&str>,
 ) -> Result<(), CoreError> {
 	if level.number() != kind.level_number() {
 		return Err(invalid(format!(
@@ -142,7 +143,7 @@ pub(crate) fn validate_record(
 			kind.level_number()
 		)));
 	}
-	Ok(())
+	validate_content(kind, evidence, notes).map_err(invalid)
 }
 
 impl EvidenceStore {

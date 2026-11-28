@@ -91,6 +91,13 @@ fn an_invalid_level_or_kind_is_rejected_and_nothing_is_written() {
 		.append(&record(4, EvidenceKind::Unsupported))
 		.expect_err("unsupported at C4");
 	assert_eq!(err.code(), Some("RF-CFG-002"));
+	// Content that would not support C4: every sampled frame is black.
+	let mut black = record(4, EvidenceKind::FirstFrame);
+	black.evidence = json!({"frames_sampled": 120, "non_black_frames": 0, "aborted": false});
+	assert_eq!(
+		store.append(&black).expect_err("black").code(),
+		Some("RF-CFG-002")
+	);
 	// A record of another game.
 	let mut other = record(4, EvidenceKind::FirstFrame);
 	other.game_id = "SLES-12345".into();

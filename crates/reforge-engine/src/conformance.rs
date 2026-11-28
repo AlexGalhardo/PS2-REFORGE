@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use crate::contract::{Engine, RunCtx};
 use crate::error::EngineError;
 use crate::events::{EngineEvent, StageStatus};
-use crate::process::ALLOWED_ENV;
+use crate::process::{ALLOWED_ENV, SYSTEM_ENV};
 use crate::test_support::CollectingSink;
 use crate::types::{BuildRequest, EngineDirs, RunRequest};
 
@@ -227,7 +227,11 @@ fn env_checks<E: Engine>(fx: &Fixture<E>, out: &mut Vec<String>) {
 		};
 		seen += 1;
 		let name = rest.split('=').next().unwrap_or_default();
-		if !ALLOWED_ENV.iter().any(|a| a.eq_ignore_ascii_case(name)) {
+		if !ALLOWED_ENV
+			.iter()
+			.chain(SYSTEM_ENV)
+			.any(|a| a.eq_ignore_ascii_case(name))
+		{
 			out.push(format!("environment variable {name} reached the child"));
 		}
 	}

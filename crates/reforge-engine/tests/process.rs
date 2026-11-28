@@ -4,8 +4,8 @@ use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
 use reforge_engine::{
-	ALLOWED_ENV, LogOverflow, LogStream, MAX_LINE_BYTES, ProcessLimits, ProcessSpec, Supervision,
-	TRUNCATION_MARKER, supervise,
+	ALLOWED_ENV, LogOverflow, LogStream, MAX_LINE_BYTES, ProcessLimits, ProcessSpec, SYSTEM_ENV,
+	Supervision, TRUNCATION_MARKER, supervise,
 };
 
 const FAKE: &str = env!("CARGO_BIN_EXE_reforge-fake-engine");
@@ -79,7 +79,10 @@ fn environment_is_scrubbed_to_the_allow_list() {
 	assert!(vars.len() > 3);
 	for (k, _) in &vars {
 		assert!(
-			ALLOWED_ENV.iter().any(|a| a.eq_ignore_ascii_case(k)),
+			ALLOWED_ENV
+				.iter()
+				.chain(SYSTEM_ENV)
+				.any(|a| a.eq_ignore_ascii_case(k)),
 			"unexpected variable {k}"
 		);
 		assert!(!k.contains("PROXY"), "{k}");
@@ -97,6 +100,28 @@ fn environment_is_scrubbed_to_the_allow_list() {
 	assert_eq!(get("TEMP"), Some(scratch.as_str()));
 	let tools = dir.path().join("tools").to_string_lossy().into_owned();
 	assert_eq!(get("PATH"), Some(tools.as_str()));
+}
+
+/// The control for [`SYSTEM_ENV`]: `supervise` is not involved, so whatever this child
+/// sees was added by the system.
+#[test]
+fn the_system_adds_exactly_the_listed_variables_to_an_empty_environment() {
+	let output = std::process::Command::new(FAKE)
+		.arg("dump-env")
+		.env_clear()
+		.output()
+		.unwrap();
+	assert!(output.status.success(), "{:?}", output.status);
+	let text = String::from_utf8(output.stdout).unwrap();
+	let seen: Vec<&str> = text
+		.lines()
+		.filter_map(|l| l.strip_prefix("ENV "))
+		.collect();
+	let expected: Vec<String> = SYSTEM_ENV
+		.iter()
+		.map(|name| format!("{name}=ARM64"))
+		.collect();
+	assert_eq!(seen, expected);
 }
 
 #[test]

@@ -41,6 +41,15 @@ pub const ALLOWED_ENV: [&str; 14] = [
 	"REFORGE_SETTINGS_SNAPSHOT",
 ];
 
+/// Variables the operating system adds to every child, even to one started with an empty
+/// environment. They are fixed by the system, so they carry nothing from the host
+/// environment. A test starts such a child and compares the exact list.
+pub const SYSTEM_ENV: &[&str] = if cfg!(all(windows, target_arch = "aarch64")) {
+	&["PROCESSOR_ARCHITECTURE"]
+} else {
+	&[]
+};
+
 /// How to start one child process.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProcessSpec {

@@ -324,21 +324,35 @@ fn wait_up_to(child: &mut Child, limit: Duration) -> Option<ExitStatus> {
 	}
 }
 
-/// Asks the whole tree to stop; `Err` carries what could not be signalled.
+/// Why the tree could not be signalled.
+#[derive(Debug)]
+enum SignalFailure {
+	/// The signalling utility could not be located, so nothing was sent to the tree.
+	Unavailable(String),
+	/// The utility ran and reported a failure (for example because the tree is gone).
+	Failed(String),
+}
+
+/// Asks the whole tree to stop.
 ///
 /// Windows: `taskkill /T /F` (immediate). The child handle stays open, so the pid cannot
 /// be recycled even after the child was reaped.
 #[cfg(windows)]
-fn signal_tree(child: &Child) -> Result<(), String> {
+fn signal_tree(child: &Child) -> Result<(), SignalFailure> {
 	let root = std::env::var_os("SystemRoot")
 		.map(PathBuf::from)
 		.filter(|r| r.is_absolute())
-		.ok_or_else(|| "SystemRoot is not an absolute path; cannot locate taskkill".to_string())?;
+		.ok_or_else(|| {
+			SignalFailure::Unavailable(
+				"SystemRoot is not an absolute path; cannot locate taskkill".to_string(),
+			)
+		})?;
 	let taskkill = root.join("System32").join("taskkill.exe");
 	run_utility(&taskkill, &["/PID", &child.id().to_string(), "/T", "/F"])
+		.map_err(SignalFailure::Failed)
 }
 
-/// Asks the whole tree to stop; `Err` carries what could not be signalled.
+/// Asks the whole tree to stop.
 ///
 /// Unix: `SIGTERM` to the process group, a fixed [`TERM_GRACE`] wait during which the
 /// leader is not reaped (an unreaped zombie leader keeps the group id reserved, so the
@@ -346,12 +360,14 @@ fn signal_tree(child: &Child) -> Result<(), String> {
 /// reaps the leader afterwards. `kill` is the system utility at an absolute path because
 /// the crate forbids `unsafe`.
 #[cfg(unix)]
-fn signal_tree(child: &Child) -> Result<(), String> {
+fn signal_tree(child: &Child) -> Result<(), SignalFailure> {
 	let kill = ["/bin/kill", "/usr/bin/kill"]
 		.into_iter()
 		.map(Path::new)
 		.find(|p| p.is_file())
-		.ok_or_else(|| "no kill utility at /bin/kill or /usr/bin/kill".to_owned())?;
+		.ok_or_else(|| {
+			SignalFailure::Unavailable("no kill utility at /bin/kill or /usr/bin/kill".to_owned())
+		})?;
 	let group = format!("-{}", child.id());
 	let term = run_utility(kill, &["-s", "TERM", "--", &group]);
 	let end = Instant::now() + TERM_GRACE;
@@ -361,11 +377,13 @@ fn signal_tree(child: &Child) -> Result<(), String> {
 	let hard = run_utility(kill, &["-s", "KILL", "--", &group]);
 	match (term, hard) {
 		(Ok(()), Ok(())) => Ok(()),
-		(t, h) => Err([t.err(), h.err()]
-			.into_iter()
-			.flatten()
-			.collect::<Vec<_>>()
-			.join("; ")),
+		(t, h) => Err(SignalFailure::Failed(
+			[t.err(), h.err()]
+				.into_iter()
+				.flatten()
+				.collect::<Vec<_>>()
+				.join("; "),
+		)),
 	}
 }
 
@@ -382,16 +400,20 @@ fn signal_tree(child: &Child) -> Result<(), String> {
 fn terminate_tree(child: &mut Child, leader_reaped: bool) -> Result<(), String> {
 	let mut problems = Vec::new();
 	if cfg!(windows) || !leader_reaped {
-		if let Err(e) = signal_tree(child) {
-			problems.push(e);
+		let signal = signal_tree(child);
+		let utility_ran = !matches!(signal, Err(SignalFailure::Unavailable(_)));
+		match signal {
+			Ok(()) => {}
+			Err(SignalFailure::Unavailable(e) | SignalFailure::Failed(e)) => problems.push(e),
 		}
 		if !problems.is_empty() {
 			// The direct child at least: the leader is still unreaped here on Unix.
 			let _ = child.kill();
 		}
 		if wait_up_to(child, GRACE).is_some() {
-			// A utility that fails because the tree is already gone is not a problem.
-			if cfg!(windows) {
+			// A utility that ran and failed because the tree is already gone is not a
+			// problem; one that could not be located never reached the descendants.
+			if cfg!(windows) && utility_ran {
 				problems.clear();
 			}
 		} else {

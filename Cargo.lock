@@ -525,7 +525,9 @@ dependencies = [
 name = "reforge-oracle"
 version = "0.2.0"
 dependencies = [
+ "serde",
  "tempfile",
+ "toml",
 ]
 
 [[package]]

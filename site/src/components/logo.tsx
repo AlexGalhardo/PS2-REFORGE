@@ -12,8 +12,8 @@ export function Logo() {
 		<Link href="/" aria-label={t.logoLabel} className="flex shrink-0 items-center rounded-md max-sm:min-h-[44px]">
 			<img
 				src={withBase("/brand/logo-light.png")}
-				alt="PS2-REFORGE"
-				width={397}
+				alt="REFORGEON"
+				width={390}
 				height={96}
 				loading="lazy"
 				decoding="async"
@@ -21,8 +21,8 @@ export function Logo() {
 			/>
 			<img
 				src={withBase("/brand/logo-dark.png")}
-				alt="PS2-REFORGE"
-				width={397}
+				alt="REFORGEON"
+				width={390}
 				height={96}
 				loading="lazy"
 				decoding="async"

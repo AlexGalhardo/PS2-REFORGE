@@ -5,7 +5,7 @@ import config from "../../site.config.json";
 const base = import.meta.env.BASE_URL.replace(/\/$/, "");
 
 export const site = {
-	name: "PS2-REFORGE",
+	name: "REFORGEON",
 	description:
 		"Rebuild a PlayStation 2 disc image you own as a native program on your own PC. Open source, local and private. Not playable yet.",
 	origin: import.meta.env.SITE as string,

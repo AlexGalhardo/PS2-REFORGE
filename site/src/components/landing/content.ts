@@ -79,7 +79,7 @@ export const promises = [
 	{
 		icon: "drive",
 		title: "Your image stays intact",
-		text: "PS2-REFORGE only reads your disc image. The rebuilt program is made on your machine and stays there.",
+		text: "REFORGEON only reads your disc image. The rebuilt program is made on your machine and stays there.",
 	},
 	{
 		icon: "eye-off",
@@ -133,10 +133,10 @@ export const commandNotes = [
 ] as const;
 
 export const roadmap = [
-	{ icon: "cpu", state: "In progress", title: "Real engine runs", text: "Build a game and run it from start to finish through PS2-REFORGE itself." },
+	{ icon: "cpu", state: "In progress", title: "Real engine runs", text: "Build a game and run it from start to finish through REFORGEON itself." },
 	{ icon: "sliders", state: "Planned", title: "In-game menu", text: "Press F1 to change graphics, audio and controls while a game runs." },
 	{ icon: "save", state: "Planned", title: "Saves", text: "Manage the saves of each game." },
 	{ icon: "puzzle", state: "Planned", title: "Mods", text: "Replace game data and apply memory patches." },
 	{ icon: "compass", state: "Planned", title: "Gamepad navigation", text: "Use the launcher with a gamepad. Today it works with a keyboard." },
-	{ icon: "package", state: "Planned", title: "Installer", text: "Set up PS2-REFORGE without unpacking a zip." },
+	{ icon: "package", state: "Planned", title: "Installer", text: "Set up REFORGEON without unpacking a zip." },
 ] as const;

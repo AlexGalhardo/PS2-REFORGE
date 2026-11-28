@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/logo-dark.png">
-    <img src="docs/assets/brand/logo-light.png" alt="PS2-REFORGE" width="480">
+    <img src="docs/assets/brand/logo-light.png" alt="REFORGEON" width="480">
   </picture>
 </p>
 

@@ -1,5 +1,6 @@
 //! Application logic shared by the command-line and graphical front ends.
 
+mod atomic;
 mod compat;
 mod error;
 mod ids;
@@ -8,6 +9,9 @@ mod state;
 mod table;
 mod time;
 
+pub use atomic::{
+	FileOps, RealFileOps, STALE_TEMP_AGE, cleanup_stale_temps, write_atomic, write_atomic_with,
+};
 pub use compat::{CompatLevel, CompatLevelError};
 pub use error::{CoreError, ErrorBody, ErrorCode, HasErrorCode};
 pub use ids::JobId;

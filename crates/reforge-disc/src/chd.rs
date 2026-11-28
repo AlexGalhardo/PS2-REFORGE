@@ -319,32 +319,42 @@ impl ChdSource {
 		})
 	}
 
-	/// Follows SELF entries to the hunk that actually holds the data.
+	/// Resolves a SELF entry to the hunk that actually holds the data.
 	///
 	/// `chd` 0.4.0 resolves a SELF entry by recursing with no depth limit, so a map whose entry
-	/// points at itself or at a cycle overflows the stack (BUG-001). Writers only reference
-	/// earlier hunks, so every step must strictly decrease; that also bounds the loop. The
-	/// SELF0/SELF1 pseudo types are expanded to SELF while the map is read and never surface here.
+	/// points at itself or at a cycle overflows the stack (BUG-001). Only a single backward hop is
+	/// accepted: the target must be an earlier hunk that is not itself a SELF entry. The `chd`
+	/// writer and chdman never chain SELF entries, and a chain would cost one map step per hop on
+	/// every uncached read (quadratic over a crafted map).
 	fn resolve_self(&self, hunk: u32) -> Result<u32, DiscError> {
-		const BAD: DiscError = DiscError::ChdDecode("a hunk refers to itself or to a later hunk");
-		let mut current = hunk;
-		loop {
-			let Some(MapEntry::V5Compressed(e)) = self.chd.map().get_entry(current as usize) else {
-				return Ok(current);
-			};
-			match e.hunk_type() {
-				Ok(CompressionTypeV5::CompressionSelf) => {
-					let target = u32::try_from(e.block_offset()).map_err(|_| BAD)?;
-					if target >= current {
-						return Err(BAD);
-					}
-					current = target;
-				}
-				Ok(CompressionTypeV5::CompressionSelf0 | CompressionTypeV5::CompressionSelf1) => {
+		const BAD: DiscError = DiscError::ChdDecode("a hunk has an invalid self reference");
+		let map = self.chd.map();
+		let Some(MapEntry::V5Compressed(e)) = map.get_entry(hunk as usize) else {
+			return Ok(hunk);
+		};
+		match e.hunk_type() {
+			Ok(CompressionTypeV5::CompressionSelf) => {
+				let target = u32::try_from(e.block_offset()).map_err(|_| BAD)?;
+				if target >= hunk {
 					return Err(BAD);
 				}
-				_ => return Ok(current),
+				if let Some(MapEntry::V5Compressed(t)) = map.get_entry(target as usize)
+					&& matches!(
+						t.hunk_type(),
+						Ok(CompressionTypeV5::CompressionSelf
+							| CompressionTypeV5::CompressionSelf0
+							| CompressionTypeV5::CompressionSelf1)
+					) {
+					return Err(BAD);
+				}
+				Ok(target)
 			}
+			// Defensive: chd expands SELF0/SELF1 to SELF while it reads the map, so these should
+			// never surface; reject them rather than guess if a variant ever does.
+			Ok(CompressionTypeV5::CompressionSelf0 | CompressionTypeV5::CompressionSelf1) => {
+				Err(BAD)
+			}
+			_ => Ok(hunk),
 		}
 	}
 
@@ -579,9 +589,20 @@ mod tests {
 	}
 
 	#[test]
-	fn chd_backward_self_reference_chain_still_reads() {
+	fn chd_self_reference_chain_of_two_hops_is_rf_disc_005_on_export() {
 		let dir = tempfile::tempdir().unwrap();
-		let (iso, w) = self_ref_image(&[(1, 0), (2, 1), (3, 2)]);
+		let (_, w) = self_ref_image(&[(1, 0), (2, 1)]);
+		let image = open(&w, &dir).unwrap();
+		let e = image
+			.export_iso(&mut Vec::new(), &mut |_, _| {}, &AtomicBool::new(false))
+			.unwrap_err();
+		assert_eq!(e.code(), Some("RF-DISC-005"));
+	}
+
+	#[test]
+	fn chd_several_self_references_to_one_stored_hunk_still_read() {
+		let dir = tempfile::tempdir().unwrap();
+		let (iso, w) = self_ref_image(&[(1, 0), (2, 0), (3, 0)]);
 		let image = open(&w, &dir).unwrap();
 		let mut out = Vec::new();
 		image

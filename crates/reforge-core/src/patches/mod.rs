@@ -6,6 +6,7 @@
 	reason = "items are consumed by later tasks of EPIC-011 and by the public re-exports"
 )]
 
+mod index;
 mod limits;
 mod name;
 mod source;

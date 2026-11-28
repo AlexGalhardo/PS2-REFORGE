@@ -147,6 +147,7 @@ pub(crate) fn validate_record(
 }
 
 impl EvidenceStore {
+	/// The store of `game`; appends wait at most `lock_timeout` for the game lock.
 	#[must_use]
 	pub fn new(layout: &DataDirLayout, game: &GameId, lock_timeout: Duration) -> Self {
 		let dir = layout.reports_dir(game);

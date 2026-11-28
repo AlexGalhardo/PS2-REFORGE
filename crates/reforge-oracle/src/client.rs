@@ -181,11 +181,13 @@ impl PineClient {
 			while batch.len() < MAX_BATCH_REQUESTS && cursor < end {
 				let left = end - cursor;
 				let a = u32::try_from(cursor).map_err(|_| unexpected())?;
-				let (req, width) = if left >= 8 {
+				// Naturally aligned reads only: an emulator may answer an
+				// unaligned wide read wrongly across page or IO boundaries.
+				let (req, width) = if left >= 8 && a % 8 == 0 {
 					(Request::Read64(a), 8)
-				} else if left >= 4 {
+				} else if left >= 4 && a % 4 == 0 {
 					(Request::Read32(a), 4)
-				} else if left >= 2 {
+				} else if left >= 2 && a % 2 == 0 {
 					(Request::Read16(a), 2)
 				} else {
 					(Request::Read8(a), 1)
@@ -317,6 +319,38 @@ mod tests {
 			let want = bytes.get(5..5 + len as usize);
 			assert_eq!(c.read_block(0x0010_0005, len).ok().as_deref(), want);
 		}
+	}
+
+	#[test]
+	fn block_reads_are_naturally_aligned_and_exact() {
+		let bytes = image(4096);
+		let base = 0x0010_0000_u32;
+		let (s, mut c) = start(base, &bytes);
+		for (off, len) in [(3_u32, 1021_u32), (1, 7), (5, 40), (7, 1), (2, 3), (0, 64)] {
+			let want = bytes.get(off as usize..(off + len) as usize);
+			assert_eq!(
+				c.read_block(base + off, len).ok().as_deref(),
+				want,
+				"{off}+{len}"
+			);
+		}
+		let mut seen_wide = false;
+		for msg in s.raw_requests() {
+			for r in wire::decode_requests(&msg).unwrap_or_default() {
+				let (addr, width) = match r {
+					Request::Read8(a) => (a, 1),
+					Request::Read16(a) => (a, 2),
+					Request::Read32(a) => (a, 4),
+					Request::Read64(a) => {
+						seen_wide = true;
+						(a, 8)
+					}
+					_ => continue,
+				};
+				assert_eq!(addr % width, 0, "{r:?} is not naturally aligned");
+			}
+		}
+		assert!(seen_wide, "wide reads must still be used in the middle");
 	}
 
 	#[test]

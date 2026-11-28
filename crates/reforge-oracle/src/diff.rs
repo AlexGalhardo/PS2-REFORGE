@@ -21,6 +21,8 @@ pub struct DiffResult {
 	pub runs: Vec<(u32, u32)>,
 	/// `true` when more runs existed than were recorded.
 	pub runs_truncated: bool,
+	/// Number of runs that existed but were not recorded.
+	pub runs_omitted: u64,
 }
 
 struct Acc {
@@ -29,7 +31,7 @@ struct Acc {
 	mismatch: u64,
 	first: Option<u64>,
 	runs: Vec<(u32, u32)>,
-	truncated: bool,
+	omitted: u64,
 	open: Option<(u64, u64)>,
 }
 
@@ -58,7 +60,7 @@ impl Acc {
 				let length = u32::try_from(e - s).unwrap_or(u32::MAX);
 				self.runs.push((address, length));
 			} else {
-				self.truncated = true;
+				self.omitted += 1;
 			}
 		}
 	}
@@ -133,7 +135,7 @@ pub fn diff_ranges(
 		mismatch: 0,
 		first: None,
 		runs: Vec::new(),
-		truncated: false,
+		omitted: 0,
 		open: None,
 	};
 	let mut pos = 0_usize;
@@ -150,7 +152,8 @@ pub fn diff_ranges(
 			.map(|f| u32::try_from(acc.base + f).unwrap_or(u32::MAX)),
 		mismatch_bytes: acc.mismatch,
 		runs: acc.runs,
-		runs_truncated: acc.truncated,
+		runs_truncated: acc.omitted > 0,
+		runs_omitted: acc.omitted,
 	}
 }
 
@@ -240,13 +243,16 @@ mod tests {
 		assert_eq!(r.runs.len(), 5);
 		assert!(r.runs_truncated);
 		assert_eq!(r.mismatch_bytes, 50);
+		assert_eq!(r.runs_omitted, 45);
 		let none = diff_ranges(&a, &b, 0, &[], 0);
 		assert_eq!(none.runs.len(), 0);
 		assert!(none.runs_truncated);
+		assert_eq!(none.runs_omitted, 50);
 		assert_eq!(none.first_address, Some(0));
 		let exact = diff_ranges(&a, &b, 0, &[], 50);
 		assert_eq!(exact.runs.len(), 50);
 		assert!(!exact.runs_truncated);
+		assert_eq!(exact.runs_omitted, 0);
 	}
 
 	#[test]

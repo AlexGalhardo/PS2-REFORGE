@@ -57,6 +57,8 @@ pub struct Divergence {
 	pub range_length: u32,
 	/// Runs of differing bytes as `(address, length)`, capped.
 	pub runs: Vec<(u32, u32)>,
+	/// Runs found by the diff but cut by its run cap.
+	pub runs_omitted: u64,
 }
 
 /// Result of a completed run.
@@ -143,6 +145,7 @@ where
 							mismatch_bytes: diff.mismatch_bytes,
 							range_length: range.length,
 							runs: diff.runs,
+							runs_omitted: diff.runs_omitted,
 						}),
 					});
 				}
@@ -332,6 +335,19 @@ mod tests {
 		let d = report.first_divergence.expect("divergence");
 		assert_eq!(d.runs.len(), 0);
 		assert_eq!(d.mismatch_bytes, 1);
+	}
+
+	#[test]
+	fn runs_cut_by_the_cap_are_counted_in_the_report() {
+		let (_log, a, mut b) = pair();
+		b.patch = Some(("c1".into(), 0x1000, 0xEE));
+		let report = Harness::new(a, b, file(1))
+			.with_max_runs(0)
+			.run()
+			.expect("run");
+		let d = report.first_divergence.clone().expect("divergence");
+		assert_eq!(d.runs_omitted, 1);
+		assert!(report.to_json().contains(r#""runs_omitted":1"#));
 	}
 
 	#[test]

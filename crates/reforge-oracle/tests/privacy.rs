@@ -127,6 +127,7 @@ fn hostile_names_and_huge_run_lists_stay_within_limits() {
 			mismatch_bytes: 5_000,
 			range_length: 5_000,
 			runs: (0..5_000).map(|i| (i, 1)).collect(),
+			runs_omitted: 0,
 		}),
 	};
 	let json = report.to_json();

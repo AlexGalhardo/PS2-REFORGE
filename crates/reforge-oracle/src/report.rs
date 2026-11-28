@@ -49,14 +49,14 @@ fn view(d: &Divergence) -> DivergenceView {
 		.take(MAX_REPORT_RUNS)
 		.map(|&(address, length)| RunView { address, length })
 		.collect();
-	let omitted = d.runs.len().saturating_sub(runs.len());
+	let omitted = (d.runs.len().saturating_sub(runs.len()) as u64).saturating_add(d.runs_omitted);
 	DivergenceView {
 		checkpoint: safe_name(&d.checkpoint),
 		first_address: d.first_address,
 		mismatch_bytes: d.mismatch_bytes,
 		range_length: d.range_length,
 		runs,
-		runs_omitted: omitted as u64,
+		runs_omitted: omitted,
 	}
 }
 
@@ -99,6 +99,7 @@ mod tests {
 				mismatch_bytes: 2,
 				range_length: 64,
 				runs: vec![(4096, 2)],
+				runs_omitted: 0,
 			}),
 		};
 		assert_eq!(
@@ -121,12 +122,13 @@ mod tests {
 				mismatch_bytes: 1000,
 				range_length: 1000,
 				runs: (0..100).map(|i| (i, 1)).collect(),
+				runs_omitted: 7,
 			}),
 		};
 		let json = r.to_json();
 		assert!(json.contains(r#""checkpoint":"a?b?zzz"#));
 		assert!(!json.contains('\n'));
-		assert!(json.contains(r#""runs_omitted":36"#));
+		assert!(json.contains(r#""runs_omitted":43"#));
 		assert_eq!(safe_name(&"q".repeat(500)).len(), MAX_NAME_LEN);
 	}
 }

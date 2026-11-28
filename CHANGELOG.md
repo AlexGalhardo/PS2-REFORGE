@@ -29,6 +29,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - BUG-006: a command-line argument that is not valid Unicode is a usage error (`RF-CFG-004`, exit 2) instead of a panic.
 - BUG-008: an empty `--data-dir` value is a usage error instead of turning the working directory into the data directory.
 - BUG-009: for `analyze`, an existing file named like a `GameId` now wins over the library game, and the output says which reading was used.
+- BUG-010: `doctor` now checks per-game `settings.toml` files and the `analysis.json` version, and runs on a readable but unwritable data directory, reporting `data-dir-writable` as failed (exit 1) instead of aborting with exit 30. A layout problem in the data directory (a link or a file in place of a fixed directory) keeps its own code instead of `RF-IO-006`.
+- BUG-011: `analyze` refuses to replace a newer `analysis.json` (`RF-LIB-003`) and leaves it untouched; the version check and the write now happen under the game lock.
+- BUG-012: an empty `REFORGE_OFFLINE` counts as unset, and offline mode from the variable is reported with source `env`.
 - The CHD private copy is bounded to the size seen when the image was opened and refuses a file that grows, shrinks or is not a regular file (`RF-LIB-007`).
 - BUG-002: a `reforge-core` stress test could turn a failure into an endless hang under heavy load; every wait in the core tests now has a deadline that fails with context, and the test-only shortened presence-lock wait is gone.
 

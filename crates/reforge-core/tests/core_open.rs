@@ -4,12 +4,13 @@
 
 use std::fs::{self, File};
 use std::path::Path;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use proptest::prelude::*;
 use reforge_core::{
-	BootExecutable, CheckStatus, Core, CoreOptions, DataDirLayout, DoctorReport, Extra, GameId,
-	HasErrorCode, IdentityRecord, ImageInfo, RecoveryOutcome, SettingsStore,
+	BootExecutable, CheckStatus, Core, CoreDeps, CoreOptions, DataDirLayout, DoctorReport, Extra,
+	GameId, HasErrorCode, IdentityRecord, ImageInfo, LockManager, LockName, RecoveryOutcome,
+	SettingsStore,
 };
 
 #[path = "support/links.rs"]
@@ -149,6 +150,43 @@ fn open_repairs_a_corrupt_index() {
 		RecoveryOutcome::Rebuilt { entries: 1, .. } | RecoveryOutcome::RestoredFromBackup
 	));
 	assert_eq!(core.library().list().expect("list").len(), 1);
+}
+
+#[test]
+fn open_with_waits_for_the_library_lock_only_as_long_as_the_configured_timeout() {
+	let tmp = tempfile::tempdir().expect("tempdir");
+	drop(Core::open(options(tmp.path())).expect("first open"));
+	fs::write(tmp.path().join("library.json"), b"{ not json").expect("corrupt");
+	// The lock guard is not `Send` and a second acquisition on one thread is an order
+	// violation, so another thread holds it for the whole call.
+	let (locked_tx, locked_rx) = std::sync::mpsc::channel();
+	let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+	let layout = DataDirLayout::new(tmp.path());
+	let holder = std::thread::spawn(move || {
+		let _held = LockManager::new(&layout)
+			.acquire(&LockName::Library)
+			.expect("hold the library lock");
+		locked_tx.send(()).expect("signal");
+		let _ = release_rx.recv();
+	});
+	locked_rx.recv().expect("lock held");
+
+	let started = Instant::now();
+	let result = Core::open_with(
+		options(tmp.path()),
+		CoreDeps::default().with_lock_timeout(Duration::from_millis(200)),
+	);
+	let waited = started.elapsed();
+	assert!(
+		result.is_err(),
+		"the index cannot be repaired while the lock is held"
+	);
+	assert!(
+		waited < Duration::from_secs(5),
+		"open_with waited {waited:?} instead of about the configured 200 ms"
+	);
+	release_tx.send(()).expect("release");
+	holder.join().expect("holder thread");
 }
 
 #[test]

@@ -170,7 +170,8 @@ impl Core {
 			.unwrap_or_else(|| Arc::new(SystemProcessOps));
 
 		let settings = SettingsStore::new(&layout, options.offline)?;
-		let library = LibraryStore::unchecked(&layout);
+		let lock_timeout = deps.lock_timeout.unwrap_or(DEFAULT_LOCK_TIMEOUT);
+		let library = LibraryStore::unchecked(&layout).with_lock_timeout(lock_timeout);
 		let (index, index_error) = match library.recover_index() {
 			Ok(outcome) => (outcome, None),
 			Err(e) if e.code() == Some(ErrorCode::LIB_STORED_FILE.as_str()) => {

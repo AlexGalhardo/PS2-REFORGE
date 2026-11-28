@@ -388,7 +388,7 @@ impl SystemTarExtractor {
 			args,
 			cwd: cwd.to_path_buf(),
 			path_dirs: Vec::new(),
-			scratch: cwd.join("tar-scratch"),
+			scratch: tar_scratch_dir(cwd),
 			jobs: None,
 			scale: None,
 		};
@@ -418,6 +418,19 @@ impl SystemTarExtractor {
 			Err(e) => Err(EngineError::Unpack(e.to_string())),
 		}
 	}
+}
+
+/// Scratch directory for one tar run: a sibling of `cwd`, never inside it, so extraction
+/// into `cwd` can neither see nor overwrite it and the destination holds only members.
+fn tar_scratch_dir(cwd: &Path) -> PathBuf {
+	let name = cwd
+		.file_name()
+		.map_or_else(|| "root".to_owned(), |n| n.to_string_lossy().into_owned());
+	let parent = cwd
+		.parent()
+		.filter(|p| !p.as_os_str().is_empty())
+		.map_or_else(std::env::temp_dir, Path::to_path_buf);
+	parent.join(format!("{name}.tar-scratch-{}", std::process::id()))
 }
 
 impl Extractor for SystemTarExtractor {
@@ -661,5 +674,68 @@ mod tests {
 		}
 		assert!(validate_listing(&[]).is_err());
 		assert!(validate_listing(&["ok".into(), "../bad".into()]).is_err());
+	}
+
+	#[test]
+	fn tar_scratch_sits_outside_the_destination() {
+		let dir = tempfile::tempdir().unwrap();
+		let dest = dir.path().join("dest");
+		let scratch = tar_scratch_dir(&dest);
+		assert!(!scratch.starts_with(&dest), "{}", scratch.display());
+		assert_eq!(scratch.parent(), dest.parent());
+		assert_ne!(scratch, dest);
+	}
+
+	/// One-member ustar archive, built by hand so the test needs no archiver.
+	fn ustar_with_one_file(name: &str, data: &[u8]) -> Vec<u8> {
+		let mut h = [0u8; 512];
+		h[..name.len()].copy_from_slice(name.as_bytes());
+		h[100..107].copy_from_slice(b"0000644");
+		h[108..115].copy_from_slice(b"0000000");
+		h[116..123].copy_from_slice(b"0000000");
+		h[124..135].copy_from_slice(format!("{:011o}", data.len()).as_bytes());
+		h[136..147].copy_from_slice(b"00000000000");
+		h[148..156].copy_from_slice(b"        ");
+		h[156] = b'0';
+		h[257..263].copy_from_slice(b"ustar\0");
+		h[263..265].copy_from_slice(b"00");
+		let sum: u32 = h.iter().map(|b| u32::from(*b)).sum();
+		h[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes());
+		let mut out = h.to_vec();
+		out.extend_from_slice(data);
+		out.resize(512 + data.len().div_ceil(512) * 512 + 1024, 0);
+		out
+	}
+
+	#[test]
+	fn extraction_leaves_only_archive_members_in_the_destination() {
+		let Ok(tar) = crate::native::trusted_program("tar") else {
+			eprintln!("skipped: no trusted tar location");
+			return;
+		};
+		if !tar.is_file() {
+			eprintln!("skipped: {} is not present", tar.display());
+			return;
+		}
+		let dir = tempfile::tempdir().unwrap();
+		let archive = dir.path().join("a.tar");
+		fs::write(&archive, ustar_with_one_file("member.txt", b"hello")).unwrap();
+		let dest = dir.path().join("dest");
+		fs::create_dir(&dest).unwrap();
+		let cancel = AtomicBool::new(false);
+		SystemTarExtractor::new(tar)
+			.extract(&archive, &dest, &cancel)
+			.unwrap();
+		let names: Vec<_> = fs::read_dir(&dest)
+			.unwrap()
+			.map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+			.collect();
+		assert_eq!(names, ["member.txt"]);
+		let leftovers: Vec<_> = fs::read_dir(dir.path())
+			.unwrap()
+			.map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+			.filter(|n| n.contains("scratch"))
+			.collect();
+		assert!(leftovers.is_empty(), "{leftovers:?}");
 	}
 }

@@ -1,8 +1,10 @@
 //! Application logic shared by the command-line and graphical front ends.
 
 mod atomic;
+mod bus;
 mod compat;
 mod error;
+mod events;
 mod ids;
 mod layout;
 mod library;
@@ -17,8 +19,12 @@ mod time;
 pub use atomic::{
 	FileOps, RealFileOps, STALE_TEMP_AGE, cleanup_stale_temps, write_atomic, write_atomic_with,
 };
+pub use bus::{DEFAULT_BLOCK_TIMEOUT, DEFAULT_CAPACITY, EventBus, PROGRESS_INTERVAL, Subscription};
 pub use compat::{CompatLevel, CompatLevelError};
 pub use error::{CoreError, ErrorBody, ErrorCode, HasErrorCode};
+pub use events::{
+	EVENT_SCHEMA_VERSION, Event, EventBody, FinishState, LogLevel, LogSource, StageStatus,
+};
 pub use ids::JobId;
 pub use layout::DataDirLayout;
 pub use library::{AddOutcome, LibraryStore, RemoveReport, RemoveScope};
@@ -34,4 +40,4 @@ pub use state::{
 	next_state,
 };
 pub use table::{ERROR_TABLE, EXIT_CANCELLED, ErrorInfo, exit_code_for, lookup};
-pub use time::{utc_from_unix, utc_now};
+pub use time::{utc_from_unix, utc_from_unix_millis, utc_now, utc_now_millis};

@@ -32,6 +32,24 @@ pub fn utc_from_unix(secs: i64) -> String {
 	)
 }
 
+/// RFC 3339 UTC with a `Z` suffix and millisecond precision for a Unix time in milliseconds.
+#[must_use]
+pub fn utc_from_unix_millis(millis: i64) -> String {
+	let secs = millis.div_euclid(1_000);
+	let base = utc_from_unix(secs);
+	let fraction = millis.rem_euclid(1_000);
+	format!("{}.{fraction:03}Z", base.trim_end_matches('Z'))
+}
+
+/// The current time with millisecond precision, as used by event envelopes.
+#[must_use]
+pub fn utc_now_millis() -> String {
+	let millis = SystemTime::now()
+		.duration_since(UNIX_EPOCH)
+		.map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
+	utc_from_unix_millis(millis)
+}
+
 /// The current time as RFC 3339 UTC with seconds precision.
 ///
 /// A clock set before 1970 yields the epoch rather than an error.
@@ -68,6 +86,17 @@ mod tests {
 	fn negative_times_do_not_panic() {
 		assert_eq!(utc_from_unix(-1), "1969-12-31T23:59:59Z");
 		let _ = utc_from_unix(i64::MIN / 2);
+	}
+
+	#[test]
+	fn millisecond_timestamps_pad_and_handle_negatives() {
+		assert_eq!(utc_from_unix_millis(0), "1970-01-01T00:00:00.000Z");
+		assert_eq!(
+			utc_from_unix_millis(1_795_824_000_042),
+			"2026-11-28T00:00:00.042Z"
+		);
+		assert_eq!(utc_from_unix_millis(-1), "1969-12-31T23:59:59.999Z");
+		assert_eq!(utc_now_millis().len(), 24);
 	}
 
 	#[test]

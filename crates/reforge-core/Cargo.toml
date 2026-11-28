@@ -14,6 +14,8 @@ reforge-disc = { path = "../reforge-disc" }
 reforge-analysis = { path = "../reforge-analysis" }
 reforge-engine = { path = "../reforge-engine" }
 
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.154"
 ulid = "=3.0.0"
 
 [dev-dependencies]

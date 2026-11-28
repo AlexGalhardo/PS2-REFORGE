@@ -378,6 +378,8 @@ dependencies = [
  "reforge-analysis",
  "reforge-disc",
  "reforge-engine",
+ "serde",
+ "serde_json",
  "tempfile",
  "ulid",
 ]

@@ -417,7 +417,7 @@ class Script(unittest.TestCase):
 		self.assertIn("AppId={{" + app_id + "}", self.text)
 
 	def test_start_menu_entry_and_uninstall_label(self):
-		self.assertIn(r'Name: "{autoprograms}\PS2-REFORGE"; Filename: "{app}\reforge-app.exe"', self.text)
+		self.assertIn(r'Name: "{autoprograms}\REFORGEON"; Filename: "{app}\reforge-app.exe"', self.text)
 		self.assertEqual(self.setting("OutputBaseFilename"), "ps2-reforge-{#AppVersion}-windows-x64-setup")
 		self.assertEqual(self.setting("InfoBeforeFile"), "INFO-BEFORE.txt")
 

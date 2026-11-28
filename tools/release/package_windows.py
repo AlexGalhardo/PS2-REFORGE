@@ -26,7 +26,7 @@ import zipfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parent.parent
-REPO_URL = "https://github.com/AlexGalhardo/PS2-REFORGE"
+REPO_URL = "https://github.com/AlexGalhardo/reforgeon"
 VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+\Z")
 LICENCE_FILES = ["LICENSE.md", "LICENSE-MIT", "LICENSE-APACHE", "LICENSE-GPL-3.0", "THIRD_PARTY_NOTICES.md"]
 ZIP_MIN_EPOCH = 315532800  # 1980-01-01, the earliest time a zip can hold
@@ -50,7 +50,7 @@ def portable_readme(version, commit, has_app, statement):
 		if has_app
 		else "This archive contains the command line only: the desktop launcher is not part of this release."
 	)
-	return f"""PS2-REFORGE {version} - portable Windows x64 archive
+	return f"""REFORGEON {version} - portable Windows x64 archive
 ==================================================
 
 What this is

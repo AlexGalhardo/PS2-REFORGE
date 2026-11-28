@@ -92,7 +92,7 @@ def collect(meta, roots, gaps=frozenset()):
 
 def render(groups, missing):
 	out = [
-		"PS2-REFORGE third-party licence texts",
+		"REFORGEON third-party licence texts",
 		RULE,
 		"",
 		"The licence, copyright and notice files below are the ones the crates",

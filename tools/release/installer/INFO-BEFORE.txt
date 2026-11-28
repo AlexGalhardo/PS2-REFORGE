@@ -1,6 +1,6 @@
-PS2-REFORGE installer
+REFORGEON installer
 
-This installs PS2-REFORGE for your user account only. It does not need
+This installs REFORGEON for your user account only. It does not need
 administrator rights and does not ask for them. Everything is installed under
 the folder shown on the next page and a Start menu entry is added. Uninstalling
 removes only the files this installer wrote.
@@ -21,4 +21,4 @@ update it.
 
 No game data is included. You supply your own legally obtained disc image.
 
-PS2-REFORGE is not affiliated with, endorsed by or sponsored by Sony Interactive Entertainment, any game publisher, or the owner of any console, game or emulator, and it uses no product name or mark as its own.
+REFORGEON is not affiliated with, endorsed by or sponsored by Sony Interactive Entertainment, any game publisher, or the owner of any console, game or emulator, and it uses no product name or mark as its own.

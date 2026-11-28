@@ -44,7 +44,7 @@ PLATFORM_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 KEY_ID_RE = re.compile(r"^[0-9A-F]{16}\Z")
 SUMS_LINE_RE = re.compile(r"^([0-9a-f]{64})  ([^/\\\x00-\x1f]+)$")
 SHA_RE = re.compile(r"^[0-9a-f]{64}\Z")
-RELEASE_URL = "https://github.com/AlexGalhardo/PS2-REFORGE/releases/download/v{version}/{name}"
+RELEASE_URL = "https://github.com/AlexGalhardo/reforgeon/releases/download/v{version}/{name}"
 
 
 class ManifestError(Exception):

@@ -219,7 +219,7 @@ def inno_install_command(installer, dest, log):
 
 
 def setup_install_command(setup, dest, log):
-	"""Silent per-user install of the built PS2-REFORGE installer, for tests."""
+	"""Silent per-user install of the built REFORGEON installer, for tests."""
 	return [str(setup), *SILENT_FLAGS, f"/DIR={dest}", f"/LOG={log}"]
 
 

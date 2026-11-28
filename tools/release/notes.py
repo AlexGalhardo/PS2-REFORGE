@@ -20,7 +20,7 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parent.parent
-REPO_URL = "https://github.com/AlexGalhardo/PS2-REFORGE"
+REPO_URL = "https://github.com/AlexGalhardo/reforgeon"
 VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+\Z")
 BULLET_RE = re.compile(r"^- .+ \(\[[0-9a-f]{7,40}\]\(https://github\.com/[^)\s]+/commit/[0-9a-f]{7,40}\)\)$")
 GROUP_RE = re.compile(r"^### (Added|Changed|Fixed|Removed|Deprecated|Security)$")

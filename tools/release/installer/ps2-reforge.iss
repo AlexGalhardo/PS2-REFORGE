@@ -1,4 +1,4 @@
-; PS2-REFORGE per-user installer (EPIC-017 TASK-324, ADR-0011, D-15).
+; REFORGEON per-user installer (EPIC-017 TASK-324, ADR-0011, D-15).
 ; Built only by tools/release/build_installer.py on the GitHub runner.
 ; It has never been compiled or run by the author of this file: treat the
 ; syntax as unverified until the first runner build and the manual test.
@@ -20,13 +20,13 @@
 
 [Setup]
 AppId={{3AF4C536-AEEC-4132-9540-818975A2C133}
-AppName=PS2-REFORGE
+AppName=REFORGEON
 AppVersion={#AppVersion}
-AppVerName=PS2-REFORGE {#AppVersion}
-AppPublisher=PS2-REFORGE contributors
-AppPublisherURL=https://github.com/AlexGalhardo/PS2-REFORGE
+AppVerName=REFORGEON {#AppVersion}
+AppPublisher=REFORGEON contributors
+AppPublisherURL=https://github.com/AlexGalhardo/reforgeon
 DefaultDirName={localappdata}\Programs\ps2-reforge
-DefaultGroupName=PS2-REFORGE
+DefaultGroupName=REFORGEON
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -37,7 +37,7 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 InfoBeforeFile=INFO-BEFORE.txt
-UninstallDisplayName=PS2-REFORGE {#AppVersion}
+UninstallDisplayName=REFORGEON {#AppVersion}
 UninstallDisplayIcon={app}\reforge-app.exe
 VersionInfoVersion={#AppVersion}
 
@@ -58,4 +58,4 @@ Source: "{#PayloadDir}\SBOM.cdx.json"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PayloadDir}\MANIFEST.json"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\PS2-REFORGE"; Filename: "{app}\reforge-app.exe"
+Name: "{autoprograms}\REFORGEON"; Filename: "{app}\reforge-app.exe"

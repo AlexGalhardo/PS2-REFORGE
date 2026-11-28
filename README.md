@@ -20,25 +20,25 @@
 
 ---
 
-PS2-REFORGE is a desktop platform, written in Rust, that turns a PlayStation 2 disc image you legitimately own into a native program on your own machine, and manages those programs: a library, settings, saves, patches, mods and compatibility reports. The recompilation itself runs in an external engine process behind a contract owned by this project.
+REFORGEON is a desktop platform, written in Rust, that turns a PlayStation 2 disc image you legitimately own into a native program on your own machine, and manages those programs: a library, settings, saves, patches, mods and compatibility reports. The recompilation itself runs in an external engine process behind a contract owned by this project.
 
 <!-- markdownlint-disable MD028 -->
 > [!WARNING]
 > **Still experimental.** The launcher and the command line can identify a disc, analyse its main executable and drive the build and run steps. The real engine can now be downloaded, verified and built, but no game has been tested with it through this project and **nothing is playable yet**. The few results so far come from a spike with a third-party engine and are listed in the [compatibility matrix](docs/compatibility/matrix.md). No platform is declared supported until a real test on it passes.
 
 > [!IMPORTANT]
-> **No game data is included.** You need your own disc and must make the image yourself. The project does not distribute, and will never distribute, disc images, BIOS, firmware, keys, game assets or recompiled game binaries. PS2-REFORGE is not affiliated with, endorsed by or sponsored by Sony Interactive Entertainment, any game publisher, or the owner of any console, game or emulator, and it uses no product name or mark as its own.
+> **No game data is included.** You need your own disc and must make the image yourself. The project does not distribute, and will never distribute, disc images, BIOS, firmware, keys, game assets or recompiled game binaries. REFORGEON is not affiliated with, endorsed by or sponsored by Sony Interactive Entertainment, any game publisher, or the owner of any console, game or emulator, and it uses no product name or mark as its own.
 <!-- markdownlint-enable MD028 -->
 
 ## Install
 
-PS2-REFORGE is experimental and nothing is playable yet. For Windows x64 there is a portable archive with the desktop launcher and the `reforge` command line on the [releases page](https://github.com/AlexGalhardo/reforgeon/releases). It is unsigned and has not been tested on a clean Windows profile yet. There is no installer; you can also build from source. See the [installation guide](https://alexgalhardo.github.io/reforgeon/docs/install/) and the [command line reference](https://alexgalhardo.github.io/reforgeon/docs/cli/).
+REFORGEON is experimental and nothing is playable yet. For Windows x64 there is a portable archive with the desktop launcher and the `reforge` command line on the [releases page](https://github.com/AlexGalhardo/reforgeon/releases). It is unsigned and has not been tested on a clean Windows profile yet. There is no installer; you can also build from source. See the [installation guide](https://alexgalhardo.github.io/reforgeon/docs/install/) and the [command line reference](https://alexgalhardo.github.io/reforgeon/docs/cli/).
 
 New here? Start with the [introduction](https://alexgalhardo.github.io/reforgeon/docs/introduction/) and the [getting started guide](https://alexgalhardo.github.io/reforgeon/docs/getting-started/).
 
 ## Stability
 
-Versions follow SemVer. PS2-REFORGE is in `0.x`: a minor release may break the command line, the data directory layout or the settings files. See the [changelog](CHANGELOG.md).
+Versions follow SemVer. REFORGEON is in `0.x`: a minor release may break the command line, the data directory layout or the settings files. See the [changelog](CHANGELOG.md).
 
 ## Contributing
 

@@ -98,7 +98,7 @@ class Good(Base):
 		self.assertEqual(m["released_at"], "2026-11-28T17:30:25Z")
 		self.assertEqual(m["artefact"], {
 			"name": ZIP_NAME,
-			"url": f"https://github.com/AlexGalhardo/PS2-REFORGE/releases/download/{TAG}/{ZIP_NAME}",
+			"url": f"https://github.com/AlexGalhardo/reforgeon/releases/download/{TAG}/{ZIP_NAME}",
 			"size": self.zip.stat().st_size,
 			"sha256": sha(self.zip.read_bytes()),
 		})

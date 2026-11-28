@@ -181,7 +181,7 @@ class Tables(NotesCase):
 		records.mkdir()
 		(records / "1.2.3-windows-x64-portable.md").write_text("record", encoding="utf-8")
 		out = self.notes()
-		self.assertIn("[test record](https://github.com/AlexGalhardo/PS2-REFORGE/blob/v1.2.3/docs/release/test-records/1.2.3-windows-x64-portable.md)", out)
+		self.assertIn("[test record](https://github.com/AlexGalhardo/reforgeon/blob/v1.2.3/docs/release/test-records/1.2.3-windows-x64-portable.md)", out)
 		self.assertIn("| linux-x64 | untested |", out)
 
 	def test_provenance_defaults_to_none(self):

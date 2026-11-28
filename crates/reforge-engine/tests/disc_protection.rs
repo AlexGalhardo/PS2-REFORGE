@@ -8,8 +8,8 @@ use std::time::SystemTime;
 
 use reforge_disc::GameId;
 use reforge_engine::{
-	PrivateDisc, ProcessLimits, ProcessSpec, Supervision, ensure_args_exclude_original,
-	link_into_engine_root, seal_read_only, supervise,
+	LogOverflow, PrivateDisc, ProcessLimits, ProcessSpec, Supervision,
+	ensure_args_exclude_original, link_into_engine_root, seal_read_only, supervise,
 };
 
 const FAKE: &str = env!("CARGO_BIN_EXE_reforge-fake-engine");
@@ -135,6 +135,7 @@ fn a_child_writing_through_disc_iso_fails_and_the_original_is_untouched() {
 		limits: ProcessLimits::default(),
 		log_path: None,
 		cancel: &cancel,
+		overflow: LogOverflow::Terminate,
 		pid_record: None,
 	};
 	let mut out_lines = Vec::new();

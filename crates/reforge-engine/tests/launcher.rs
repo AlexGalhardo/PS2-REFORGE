@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use reforge_disc::GameId;
 use reforge_engine::{
 	Backend, BuildId, BuildOptions, BuildRequest, EngineDirs, Launcher, PortScriptLauncher,
-	PrivateDisc, ProcessLimits, RunOptions, RunRequest, runner_relative_path, seal_read_only,
+	PrivateDisc, ProcessLimits, RunLayout, RunOptions, RunRequest, runner_relative_path,
+	seal_read_only,
 };
 
 struct World {
@@ -154,7 +155,12 @@ fn no_argument_is_the_original_image() {
 		.unwrap();
 	reforge_engine::ensure_args_exclude_original(&spec.args, &w.original).unwrap();
 	let run = launcher()
-		.run_spec(&run_request(&w), &w.dirs, &build_dir(&w), &w.data)
+		.run_spec(
+			&run_request(&w),
+			&w.dirs,
+			&RunLayout::in_build_dir(&build_dir(&w)),
+			&w.data,
+		)
 		.unwrap();
 	reforge_engine::ensure_args_exclude_original(&run.args, &w.original).unwrap();
 }
@@ -188,7 +194,12 @@ fn run_arguments_follow_the_documented_command() {
 	let bd = build_dir(&w);
 	let req = run_request(&w);
 	let spec = launcher()
-		.run_spec(&req, &w.dirs, &bd, &w.data.join("cache").join("scratch"))
+		.run_spec(
+			&req,
+			&w.dirs,
+			&RunLayout::in_build_dir(&bd),
+			&w.data.join("cache").join("scratch"),
+		)
 		.unwrap();
 	assert_eq!(spec.program, bd.join(runner_relative_path()));
 	assert_eq!(spec.cwd, bd.join("game"));

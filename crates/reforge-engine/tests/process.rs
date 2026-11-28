@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
 use reforge_engine::{
-	ALLOWED_ENV, LogStream, MAX_LINE_BYTES, ProcessLimits, ProcessSpec, Supervision,
+	ALLOWED_ENV, LogOverflow, LogStream, MAX_LINE_BYTES, ProcessLimits, ProcessSpec, Supervision,
 	TRUNCATION_MARKER, supervise,
 };
 
@@ -33,6 +33,7 @@ fn run(
 		limits,
 		log_path: log,
 		cancel: &cancel,
+		overflow: LogOverflow::Terminate,
 		pid_record: None,
 	};
 	let mut lines = Vec::new();
@@ -151,6 +152,7 @@ fn log_is_written_and_truncated_at_the_budget() {
 		limits: small,
 		log_path: Some(&log),
 		cancel: &cancel,
+		overflow: LogOverflow::Terminate,
 		pid_record: None,
 	};
 	let err = supervise(
@@ -176,6 +178,7 @@ fn a_missing_program_is_a_spawn_error() {
 		limits: ProcessLimits::default(),
 		log_path: None,
 		cancel: &cancel,
+		overflow: LogOverflow::Terminate,
 		pid_record: None,
 	};
 	let err = supervise(&s, &sup, &mut |_| {}, &mut |_, _| {}).unwrap_err();

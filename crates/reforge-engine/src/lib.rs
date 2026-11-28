@@ -24,13 +24,13 @@ pub use events::{EngineEvent, EngineEventSink, LogStream, StageName, StageStatus
 #[cfg(feature = "test-support")]
 pub use launcher::FakeLauncher;
 pub use launcher::{
-	Launcher, PortScriptLauncher, RUNNER_STEM, runner_relative_path, toolchain_dirs,
+	Launcher, PortScriptLauncher, RUNNER_STEM, RunLayout, runner_relative_path, toolchain_dirs,
 };
 pub use native::NativeRecompEngine;
 pub use output::{LineAssembler, MAX_LINE_BYTES, OutputItem, TRUNCATION_MARKER, classify};
 pub use pin::{EnginePin, PinSet, PinnedArchive};
 pub use process::{
-	ALLOWED_ENV, ProcessOutcome, ProcessSpec, SuperviseError, Supervision, supervise,
+	ALLOWED_ENV, LogOverflow, ProcessOutcome, ProcessSpec, SuperviseError, Supervision, supervise,
 };
 pub use stage::StageLine;
 pub use types::{

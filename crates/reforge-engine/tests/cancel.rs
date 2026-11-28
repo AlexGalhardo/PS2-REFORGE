@@ -7,7 +7,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use reforge_engine::{ProcessLimits, ProcessSpec, SuperviseError, Supervision, supervise};
+use reforge_engine::{
+	LogOverflow, ProcessLimits, ProcessSpec, SuperviseError, Supervision, supervise,
+};
 
 const FAKE: &str = env!("CARGO_BIN_EXE_reforge-fake-engine");
 
@@ -49,6 +51,7 @@ fn cancelling_a_hung_process_tree_stops_the_child_process() {
 		limits: ProcessLimits::default(),
 		log_path: None,
 		cancel: &cancel,
+		overflow: LogOverflow::Terminate,
 		pid_record: None,
 	};
 	let result = thread::scope(|scope| {
@@ -92,6 +95,7 @@ fn wall_clock_timeout_terminates_the_process() {
 		},
 		log_path: None,
 		cancel: &cancel,
+		overflow: LogOverflow::Terminate,
 		pid_record: None,
 	};
 	let start = Instant::now();
@@ -118,6 +122,7 @@ fn flood_stops_at_the_log_budget() {
 		},
 		log_path: Some(&log),
 		cancel: &cancel,
+		overflow: LogOverflow::Terminate,
 		pid_record: None,
 	};
 	let mut seen = 0_usize;
@@ -143,6 +148,7 @@ fn a_cancel_flag_set_before_the_start_returns_cancelled() {
 		limits: ProcessLimits::default(),
 		log_path: None,
 		cancel: &cancel,
+		overflow: LogOverflow::Terminate,
 		pid_record: None,
 	};
 	let start = Instant::now();
@@ -166,6 +172,7 @@ fn pid_record_exists_while_running_and_is_removed_after() {
 		limits: ProcessLimits::default(),
 		log_path: None,
 		cancel: &cancel,
+		overflow: LogOverflow::Terminate,
 		pid_record: Some(&record),
 	};
 	let mut during = None;
@@ -196,6 +203,7 @@ fn pid_record_is_removed_after_a_cancel_too() {
 		limits: ProcessLimits::default(),
 		log_path: None,
 		cancel: &cancel,
+		overflow: LogOverflow::Terminate,
 		pid_record: Some(&record),
 	};
 	let err = supervise(

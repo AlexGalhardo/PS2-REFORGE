@@ -26,6 +26,26 @@ pub fn toolchain_dirs(engine_root: &Path) -> Vec<PathBuf> {
 	vec![engine_root.join("tools").join("portable").join("bin")]
 }
 
+/// Where the runner and the game directory of a build are.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunLayout {
+	/// Runner executable.
+	pub runner: PathBuf,
+	/// Game directory, also the working directory of the runner.
+	pub game_dir: PathBuf,
+}
+
+impl RunLayout {
+	/// Layout of a relocated build: `native/<runner>` and `game/` inside the build directory.
+	#[must_use]
+	pub fn in_build_dir(build_dir: &Path) -> Self {
+		Self {
+			runner: build_dir.join(runner_relative_path()),
+			game_dir: build_dir.join("game"),
+		}
+	}
+}
+
 /// Produces the process specifications for building and running a game.
 pub trait Launcher: Send + Sync {
 	/// Specification of the build script invocation. `scratch` is the per-job scratch directory.
@@ -40,7 +60,7 @@ pub trait Launcher: Send + Sync {
 		scratch: &Path,
 	) -> Result<ProcessSpec, EngineError>;
 
-	/// Specification of the runner invocation inside `build_dir`.
+	/// Specification of the runner invocation for the given layout.
 	///
 	/// # Errors
 	///
@@ -49,7 +69,7 @@ pub trait Launcher: Send + Sync {
 		&self,
 		req: &RunRequest,
 		dirs: &EngineDirs,
-		build_dir: &Path,
+		layout: &RunLayout,
 		scratch: &Path,
 	) -> Result<ProcessSpec, EngineError>;
 }
@@ -141,25 +161,24 @@ impl Launcher for PortScriptLauncher {
 		&self,
 		req: &RunRequest,
 		dirs: &EngineDirs,
-		build_dir: &Path,
+		layout: &RunLayout,
 		scratch: &Path,
 	) -> Result<ProcessSpec, EngineError> {
 		validate_game_name(req.game_id.as_str())?;
 		ensure_under_data_dir(dirs, req.disc.path())?;
-		let game_dir = build_dir.join("game");
 		let args: Vec<OsString> = vec![
 			"--disc".into(),
 			req.disc.path().as_os_str().to_owned(),
 			"--window".into(),
 			"--game-dir".into(),
-			game_dir.as_os_str().to_owned(),
+			layout.game_dir.as_os_str().to_owned(),
 			"--memcard".into(),
 			req.memory_card.as_os_str().to_owned(),
 		];
 		Ok(ProcessSpec {
-			program: build_dir.join(runner_relative_path()),
+			program: layout.runner.clone(),
 			args,
-			cwd: game_dir,
+			cwd: layout.game_dir.clone(),
 			path_dirs: toolchain_dirs(&dirs.engine_root),
 			scratch: scratch.to_path_buf(),
 			jobs: None,
@@ -213,7 +232,7 @@ impl Launcher for FakeLauncher {
 		&self,
 		req: &RunRequest,
 		dirs: &EngineDirs,
-		build_dir: &Path,
+		layout: &RunLayout,
 		scratch: &Path,
 	) -> Result<ProcessSpec, EngineError> {
 		validate_game_name(req.game_id.as_str())?;
@@ -224,7 +243,7 @@ impl Launcher for FakeLauncher {
 				self.run_mode.clone().into(),
 				req.memory_card.as_os_str().to_owned(),
 			],
-			cwd: build_dir.join("game"),
+			cwd: layout.game_dir.clone(),
 			path_dirs: toolchain_dirs(&dirs.engine_root),
 			scratch: scratch.to_path_buf(),
 			jobs: None,

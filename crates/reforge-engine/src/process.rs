@@ -134,6 +134,15 @@ impl std::fmt::Display for SuperviseError {
 
 impl std::error::Error for SuperviseError {}
 
+/// What to do when the output exceeds the log byte budget.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LogOverflow {
+	/// Terminate the process tree with [`SuperviseError::LogBudget`].
+	Terminate,
+	/// Stop writing the log and delivering lines, and let the process run on.
+	Truncate,
+}
+
 /// Settings of one supervised run.
 #[derive(Debug, Clone, Copy)]
 pub struct Supervision<'a> {
@@ -143,6 +152,8 @@ pub struct Supervision<'a> {
 	pub log_path: Option<&'a Path>,
 	/// Set by the caller to cancel.
 	pub cancel: &'a AtomicBool,
+	/// Policy when the log budget is exceeded.
+	pub overflow: LogOverflow,
 	/// Process id record, `{pid, started_unix}`, removed when the child is gone.
 	pub pid_record: Option<&'a Path>,
 }
@@ -315,6 +326,36 @@ fn write_pid_record(path: &Path, pid: u32) -> Result<(), SuperviseError> {
 	.map_err(|e| SuperviseError::Io(format!("pid record: {e}")))
 }
 
+type LineReceiver = mpsc::Receiver<(LogStream, String)>;
+
+/// Spawns the child, records its pid and starts one reader thread per pipe.
+fn start(
+	spec: &ProcessSpec,
+	sup: &Supervision<'_>,
+	on_spawn: &mut dyn FnMut(u32),
+) -> Result<(Child, LineReceiver, Vec<thread::JoinHandle<()>>), SuperviseError> {
+	let mut cmd = spec.command().map_err(SuperviseError::Spawn)?;
+	let mut child = cmd
+		.spawn()
+		.map_err(|e| SuperviseError::Spawn(e.to_string()))?;
+	if let Some(p) = sup.pid_record
+		&& let Err(e) = write_pid_record(p, child.id())
+	{
+		terminate_tree(&mut child);
+		return Err(e);
+	}
+	on_spawn(child.id());
+	let (tx, rx) = mpsc::sync_channel(1024);
+	let mut readers = Vec::new();
+	if let Some(out) = child.stdout.take() {
+		readers.push(spawn_reader(out, LogStream::Stdout, tx.clone()));
+	}
+	if let Some(err) = child.stderr.take() {
+		readers.push(spawn_reader(err, LogStream::Stderr, tx));
+	}
+	Ok((child, rx, readers))
+}
+
 /// Runs `spec` to completion, handing each output line to `on_line`.
 ///
 /// `on_spawn` receives the process id right after the start. The cancellation flag is
@@ -334,29 +375,12 @@ pub fn supervise(
 	fs::create_dir_all(&spec.scratch)
 		.map_err(|e| SuperviseError::Io(format!("scratch directory: {e}")))?;
 	let mut log = LogWriter::open(sup.log_path, sup.limits.log_bytes)?;
-	let mut cmd = spec.command().map_err(SuperviseError::Spawn)?;
 	let started = Instant::now();
-	let mut child = cmd
-		.spawn()
-		.map_err(|e| SuperviseError::Spawn(e.to_string()))?;
-	if let Some(p) = sup.pid_record
-		&& let Err(e) = write_pid_record(p, child.id())
-	{
-		terminate_tree(&mut child);
-		return Err(e);
-	}
-	on_spawn(child.id());
-	let (tx, rx) = mpsc::sync_channel(1024);
-	let mut readers = Vec::new();
-	if let Some(out) = child.stdout.take() {
-		readers.push(spawn_reader(out, LogStream::Stdout, tx.clone()));
-	}
-	if let Some(err) = child.stderr.take() {
-		readers.push(spawn_reader(err, LogStream::Stderr, tx.clone()));
-	}
-	drop(tx);
+	let (mut child, rx, readers) = start(spec, sup, on_spawn)?;
 
-	let deadline = started + sup.limits.wall_clock;
+	// A budget too large to represent means no deadline.
+	let deadline = started.checked_add(sup.limits.wall_clock);
+	let mut suppress = false;
 	let mut failure: Option<SuperviseError> = None;
 	let mut status: Option<ExitStatus> = None;
 	let mut exited_at: Option<Instant> = None;
@@ -366,7 +390,7 @@ pub fn supervise(
 			failure = Some(SuperviseError::Cancelled);
 			break;
 		}
-		if Instant::now() >= deadline {
+		if deadline.is_some_and(|d| Instant::now() >= d) {
 			failure = Some(SuperviseError::WallClock(sup.limits.wall_clock));
 			break;
 		}
@@ -397,8 +421,10 @@ pub fn supervise(
 			continue;
 		}
 		match rx.recv_timeout(POLL) {
+			Ok((_, _)) if suppress => {}
 			Ok((stream, line)) => match log.line(&line) {
 				Ok(false) => on_line(stream, &line),
+				Ok(true) if sup.overflow == LogOverflow::Truncate => suppress = true,
 				Ok(true) => {
 					failure = Some(SuperviseError::LogBudget(sup.limits.log_bytes));
 					break;

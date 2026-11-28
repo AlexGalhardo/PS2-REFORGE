@@ -159,6 +159,25 @@ fn main() -> ExitCode {
 				}
 			}
 		}
+		"run-ok" | "run-fail" => {
+			let card = args.next().unwrap_or_default();
+			println!("game running");
+			if !card.is_empty()
+				&& std::fs::write(
+					&card,
+					"memory card
+",
+				)
+				.is_err()
+			{
+				return ExitCode::from(8);
+			}
+			if mode == "run-fail" {
+				eprintln!("runner crashed");
+				return ExitCode::from(3);
+			}
+			ExitCode::SUCCESS
+		}
 		"exit-code" => {
 			let code: u8 = args.next().and_then(|a| a.parse().ok()).unwrap_or(1);
 			println!("exiting");

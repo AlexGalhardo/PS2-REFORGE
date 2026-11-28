@@ -1,19 +1,19 @@
 //! `NativeRecompEngine`: the engine driven through its port script.
 
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::path::{Component, Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use crate::contract::{EngineRef, RunCtx};
 use crate::disc::link_into_engine_root;
 use crate::error::EngineError;
-use crate::events::StageName;
-use crate::launcher::{Launcher, runner_relative_path};
-use crate::manifest::{BuildEnd, finalize_outputs, write_manifest};
+use crate::events::{EngineEvent, StageName};
+use crate::launcher::{Launcher, RunLayout, runner_relative_path};
+use crate::manifest::{BuildEnd, MANIFEST_FILE, finalize_outputs, write_manifest};
 use crate::pin::EnginePin;
-use crate::process::{ProcessOutcome, SuperviseError, Supervision, supervise};
+use crate::process::{LogOverflow, ProcessOutcome, SuperviseError, Supervision, supervise};
 use crate::stages::BuildTracker;
-use crate::types::{BuildOutcome, BuildRequest, EngineDirs};
+use crate::types::{BuildOutcome, BuildRequest, EngineDirs, ProcessLimits, RunOutcome, RunRequest};
 
 /// The native recompilation engine, driven as a separate process.
 pub struct NativeRecompEngine {
@@ -121,6 +121,7 @@ impl NativeRecompEngine {
 			limits: req.limits,
 			log_path: Some(&log_path),
 			cancel: ctx.cancel,
+			overflow: LogOverflow::Terminate,
 			pid_record: Some(&pid_record),
 		};
 		let mut tracker = BuildTracker::new(ctx.sink);
@@ -243,5 +244,156 @@ fn classify_outcome(
 			detail: d,
 			out_of_space: false,
 		}),
+	}
+}
+
+/// Reads the manifest of a build and returns where its runner and game directory are.
+fn run_layout(dirs: &EngineDirs, build_dir: &Path, game: &str) -> Result<RunLayout, EngineError> {
+	let text = fs::read_to_string(build_dir.join(MANIFEST_FILE))
+		.map_err(|e| EngineError::RunFailed(format!("the build has no readable manifest: {e}")))?;
+	let manifest: serde_json::Value = serde_json::from_str(&text)
+		.map_err(|e| EngineError::RunFailed(format!("the build manifest is invalid: {e}")))?;
+	if manifest["outcome"] != "succeeded" {
+		return Err(EngineError::RunFailed(
+			"the build did not succeed; there is nothing to run".into(),
+		));
+	}
+	if manifest["artifacts"]["in_place"] == true {
+		let exe = manifest["artifacts"]["executable"]
+			.as_str()
+			.filter(|p| !p.contains(".."))
+			.ok_or_else(|| EngineError::RunFailed("the manifest names no runner".into()))?;
+		return Ok(RunLayout {
+			runner: dirs.engine_root.join(exe),
+			game_dir: dirs.engine_root.join("games").join(game),
+		});
+	}
+	Ok(RunLayout::in_build_dir(build_dir))
+}
+
+/// Lexical confinement of the memory card to `<data>/games/<GameId>/saves/`.
+fn confine_memory_card(dirs: &EngineDirs, game: &str, card: &Path) -> Result<(), EngineError> {
+	let data = dirs
+		.data_dir()
+		.ok_or_else(|| EngineError::RunFailed("data directory cannot be derived".into()))?;
+	let saves = data.join("games").join(game).join("saves");
+	let clean = !card
+		.components()
+		.any(|c| matches!(c, Component::ParentDir | Component::CurDir));
+	if clean && card.starts_with(&saves) && card != saves {
+		Ok(())
+	} else {
+		Err(EngineError::RunFailed(
+			"the memory card path is outside the game saves directory".into(),
+		))
+	}
+}
+
+impl NativeRecompEngine {
+	/// Starts a built game and waits for it to exit.
+	///
+	/// # Errors
+	///
+	/// Returns [`EngineError::RunFailed`] when the build is unusable, the memory card is
+	/// outside the saves directory, the runner cannot start or exits non-zero, and
+	/// [`EngineError::Cancelled`] when the caller cancels.
+	pub fn run(
+		&self,
+		req: &RunRequest,
+		dirs: &EngineDirs,
+		ctx: &mut RunCtx<'_>,
+	) -> Result<RunOutcome, EngineError> {
+		Self::require_prepared(dirs)?;
+		req.disc.validate()?;
+		let game = req.game_id.as_str();
+		confine_memory_card(dirs, game, &req.memory_card)?;
+		let build_dir = dirs.builds_root.join(req.build_id.as_str());
+		let layout = run_layout(dirs, &build_dir, game)?;
+		if !layout.runner.is_file() || !layout.game_dir.is_dir() {
+			return Err(EngineError::RunFailed(
+				"the runner or the game directory is missing".into(),
+			));
+		}
+		if let Some(parent) = req.memory_card.parent() {
+			fs::create_dir_all(parent)
+				.map_err(|e| EngineError::io("creating the saves directory", &e))?;
+		}
+		let scratch = dirs
+			.cache_root
+			.join("scratch")
+			.join(format!("run-{}", req.build_id.as_str()));
+		let spec = self.launcher.run_spec(req, dirs, &layout, &scratch)?;
+		let log_path = dirs
+			.logs_root
+			.join(format!("run-{}.log", req.build_id.as_str()));
+		let pid_record = dirs
+			.cache_root
+			.join("locks")
+			.join(format!("run-{game}.pid.json"));
+		let sup = Supervision {
+			limits: ProcessLimits {
+				wall_clock: Duration::MAX,
+				..ProcessLimits::default()
+			},
+			log_path: Some(&log_path),
+			cancel: ctx.cancel,
+			overflow: LogOverflow::Truncate,
+			pid_record: Some(&pid_record),
+		};
+		let sink = ctx.sink;
+		let started = Instant::now();
+		let result = supervise(
+			&spec,
+			&sup,
+			&mut |pid| sink.emit(EngineEvent::RunStarted { pid }),
+			&mut |stream, line| {
+				sink.emit(EngineEvent::Log {
+					stream,
+					line: line.to_owned(),
+				});
+			},
+		);
+		let _ = fs::remove_dir_all(&scratch);
+		let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+		match result {
+			Ok(out) => {
+				sink.emit(EngineEvent::RunExited {
+					exit_code: out.exit_code,
+					duration_ms,
+				});
+				if out.exit_code == Some(0) {
+					Ok(RunOutcome {
+						exit_code: out.exit_code,
+						duration_ms,
+					})
+				} else {
+					Err(EngineError::RunFailed(match out.exit_code {
+						Some(c) => format!("the runner exited with code {c}"),
+						None => "the runner was terminated by a signal".into(),
+					}))
+				}
+			}
+			Err(SuperviseError::Cancelled) => {
+				sink.emit(EngineEvent::RunExited {
+					exit_code: None,
+					duration_ms,
+				});
+				Err(EngineError::Cancelled)
+			}
+			Err(SuperviseError::Spawn(d)) => Err(EngineError::RunFailed(format!(
+				"the runner could not be started: {d}"
+			))),
+			Err(SuperviseError::Io(d)) => Err(EngineError::Io {
+				detail: d,
+				out_of_space: false,
+			}),
+			Err(e @ (SuperviseError::WallClock(_) | SuperviseError::LogBudget(_))) => {
+				sink.emit(EngineEvent::RunExited {
+					exit_code: None,
+					duration_ms,
+				});
+				Err(EngineError::LimitExceeded(e.to_string()))
+			}
+		}
 	}
 }

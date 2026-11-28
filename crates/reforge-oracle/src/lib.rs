@@ -5,6 +5,7 @@
 
 pub mod checkpoint;
 pub mod client;
+pub mod diff;
 mod error;
 #[cfg(feature = "test-support")]
 pub mod fake;

@@ -109,6 +109,36 @@ impl SectorSource for IsoSource {
 	}
 }
 
+/// In-memory source for unit tests.
+#[cfg(test)]
+pub(crate) struct MemSource(Vec<u8>);
+
+#[cfg(test)]
+impl MemSource {
+	pub(crate) fn new(bytes: Vec<u8>) -> Self {
+		Self(bytes)
+	}
+}
+
+#[cfg(test)]
+impl SectorSource for MemSource {
+	fn logical_sectors(&self) -> u64 {
+		(self.0.len() as u64).div_ceil(SECTOR_U64)
+	}
+
+	fn read_sector(&mut self, lba: u64, buf: &mut [u8; SECTOR]) -> Result<(), DiscError> {
+		let start = usize::try_from(lba.saturating_mul(SECTOR_U64)).unwrap_or(usize::MAX);
+		let chunk = start
+			.checked_add(SECTOR)
+			.and_then(|end| self.0.get(start..end))
+			.ok_or(DiscError::MalformedIso(
+				"extent beyond the end of the image",
+			))?;
+		buf.copy_from_slice(chunk);
+		Ok(())
+	}
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;

@@ -3,6 +3,7 @@
 mod error;
 mod game_id;
 mod image;
+mod iso9660;
 mod limits;
 mod source;
 mod system_cnf;

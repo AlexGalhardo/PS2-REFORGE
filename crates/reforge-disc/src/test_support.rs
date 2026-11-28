@@ -39,6 +39,19 @@ pub fn deterministic_bytes(seed: u64, len: usize) -> Vec<u8> {
 	out
 }
 
+/// Ways to damage an otherwise valid image, for malformed-input tests.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Corruption {
+	/// The big-endian half of the volume space size disagrees with the little-endian half.
+	EndianMismatch,
+	/// The logical block size is 4096 instead of 2048.
+	BlockSize4096,
+	/// Volume descriptors run past any sane bound without a terminator.
+	MissingTerminator,
+	/// The primary volume descriptor is turned into a supplementary one.
+	NoPrimaryVolume,
+}
+
 #[derive(Debug, Clone, Default)]
 struct Node {
 	name: String,
@@ -58,6 +71,7 @@ pub struct IsoBuilder {
 	volume_id: String,
 	sector_count: usize,
 	root: Node,
+	corruptions: Vec<Corruption>,
 }
 
 impl Default for IsoBuilder {
@@ -80,6 +94,7 @@ impl IsoBuilder {
 			volume_id: "SYNTHETIC".to_owned(),
 			sector_count: 0,
 			root: Node::default(),
+			corruptions: Vec::new(),
 		}
 	}
 
@@ -139,6 +154,13 @@ impl IsoBuilder {
 		self
 	}
 
+	/// Applies a corruption after the image is built; may be called repeatedly.
+	#[must_use]
+	pub fn corrupt(mut self, kind: Corruption) -> Self {
+		self.corruptions.push(kind);
+		self
+	}
+
 	/// Adds a file to the root directory. The name is stored as given plus `;1`.
 	#[must_use]
 	pub fn file(self, name: &str, bytes: Vec<u8>) -> Self {
@@ -193,11 +215,19 @@ impl IsoBuilder {
 		}
 		let mut layout = Layout::default();
 		layout.flatten(&root, 0);
-		layout.assign();
+		let missing_terminator = self.corruptions.contains(&Corruption::MissingTerminator);
+		layout.assign(if missing_terminator {
+			80
+		} else {
+			FIRST_FREE_SECTOR
+		});
 		let total = layout.end.max(self.sector_count);
 		let mut img = vec![0u8; total * SECTOR];
 		layout.write(&mut img);
 		write_pvd(&mut img, &self.volume_id, total, layout.dirs.first());
+		for c in &self.corruptions {
+			apply(&mut img, *c);
+		}
 		img
 	}
 
@@ -291,8 +321,8 @@ impl Layout {
 		lens
 	}
 
-	fn assign(&mut self) {
-		let mut next = FIRST_FREE_SECTOR;
+	fn assign(&mut self, first_free: usize) {
+		let mut next = first_free;
 		for dir in &mut self.dirs {
 			dir.sectors = pack(&Self::lens(dir)).1;
 			dir.extent = next;
@@ -386,6 +416,23 @@ fn write_pvd(img: &mut [u8], volume_id: &str, total: usize, root: Option<&FlatDi
 	put(&mut term, 1, b"CD001");
 	put(&mut term, 6, &[1]);
 	put(img, 17 * SECTOR, &term);
+}
+
+fn apply(img: &mut [u8], c: Corruption) {
+	let pvd = 16 * SECTOR;
+	match c {
+		Corruption::EndianMismatch => put(img, pvd + 84, &[0xde, 0xad, 0xbe, 0xef]),
+		Corruption::BlockSize4096 => put(img, pvd + 128, &both16(4096)),
+		Corruption::NoPrimaryVolume => put(img, pvd, &[2]),
+		Corruption::MissingTerminator => {
+			for lba in 17..80 {
+				let at = lba * SECTOR;
+				put(img, at, &[2]);
+				put(img, at + 1, b"CD001");
+				put(img, at + 6, &[1]);
+			}
+		}
+	}
 }
 
 #[cfg(test)]

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use crate::error::DiscError;
+use crate::iso9660::{Pvd, read_pvd};
 use crate::limits::DiscLimits;
 use crate::source::{Detected, IsoSource, SECTOR, SectorSource, detect_format};
 
@@ -28,6 +29,8 @@ pub struct DiscImage {
 	file_size: u64,
 	#[expect(dead_code, reason = "used by export in a later task")]
 	modified: Option<SystemTime>,
+	#[cfg_attr(not(test), expect(dead_code, reason = "read by TASK-014"))]
+	pvd: Pvd,
 	source: RefCell<Box<dyn SectorSource>>,
 }
 
@@ -64,26 +67,28 @@ impl DiscImage {
 			.metadata()
 			.map_err(|e| DiscError::io(&e, "reading image metadata"))?;
 		let file_size = meta.len();
-		let (format, source): (ImageFormat, Box<dyn SectorSource>) = match detect_format(&mut file)?
-		{
-			Detected::Iso => {
-				if file_size > limits.max_logical_bytes {
-					return Err(DiscError::LimitExceeded("image exceeds the size limit"));
+		let (format, mut source): (ImageFormat, Box<dyn SectorSource>) =
+			match detect_format(&mut file)? {
+				Detected::Iso => {
+					if file_size > limits.max_logical_bytes {
+						return Err(DiscError::LimitExceeded("image exceeds the size limit"));
+					}
+					(ImageFormat::Iso, Box::new(IsoSource::new(file, file_size)))
 				}
-				(ImageFormat::Iso, Box::new(IsoSource::new(file, file_size)))
-			}
-			Detected::Chd => {
-				return Err(DiscError::UnsupportedFormat(
-					"CHD images are not supported yet",
-				));
-			}
-		};
+				Detected::Chd => {
+					return Err(DiscError::UnsupportedFormat(
+						"CHD images are not supported yet",
+					));
+				}
+			};
+		let pvd = read_pvd(source.as_mut(), limits)?;
 		Ok(Self {
 			path: path.to_owned(),
 			limits: limits.clone(),
 			format,
 			file_size,
 			modified: meta.modified().ok(),
+			pvd,
 			source: RefCell::new(source),
 		})
 	}
@@ -187,5 +192,21 @@ mod tests {
 			..DiscLimits::default()
 		};
 		assert!(DiscImage::open(&p, &ok).is_ok());
+	}
+
+	#[test]
+	fn open_parses_the_primary_volume_descriptor() {
+		let dir = tempfile::tempdir().unwrap();
+		let p = write(
+			dir.path(),
+			"v.iso",
+			&IsoBuilder::new().volume_id("VOL1").build(),
+		);
+		let d = DiscImage::open(&p, &DiscLimits::default()).unwrap();
+		assert_eq!(d.pvd.volume_id, "VOL1");
+		let bad = IsoBuilder::new().corrupt(crate::test_support::Corruption::NoPrimaryVolume);
+		let p = write(dir.path(), "b.iso", &bad.build());
+		let e = DiscImage::open(&p, &DiscLimits::default()).err().unwrap();
+		assert_eq!(e.code(), Some("RF-DISC-003"));
 	}
 }

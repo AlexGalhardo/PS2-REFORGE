@@ -291,3 +291,38 @@ fn parse_elf_is_total_on_patched_headers() {
 		}
 	}
 }
+
+fn two_segments(a: (u32, usize, u32), b: (u32, usize, u32)) -> Vec<u8> {
+	ElfBuilder::new()
+		.segment(a.0, vec![0; a.1], a.2, PF_R)
+		.segment(b.0, vec![0; b.1], b.2, PF_R)
+		.build()
+}
+
+#[test]
+fn overlapping_loadable_segments_are_rejected_naming_both() {
+	let e = run(&two_segments((0x0010_0000, 16, 0), (0x0010_0008, 16, 0))).unwrap_err();
+	assert_eq!(
+		e,
+		ElfError::OverlappingSegments {
+			first: 0,
+			second: 1
+		}
+	);
+	assert_eq!(e.code(), Some("RF-ELF-004"));
+	assert!(e.to_string().contains('0') && e.to_string().contains('1'));
+	// Overlap created by memory-only (bss) size, and by full containment.
+	assert!(run(&two_segments((0x0010_0000, 4, 28), (0x0010_0010, 4, 0))).is_err());
+	assert!(run(&two_segments((0x0010_0000, 64, 0), (0x0010_0010, 4, 0))).is_err());
+	// Same start address.
+	assert!(run(&two_segments((0x0010_0000, 4, 0), (0x0010_0000, 4, 0))).is_err());
+}
+
+#[test]
+fn adjacent_and_empty_segments_do_not_overlap() {
+	assert!(run(&two_segments((0x0010_0000, 16, 0), (0x0010_0010, 16, 0))).is_ok());
+	assert!(run(&two_segments((0x0010_0010, 16, 0), (0x0010_0000, 16, 0))).is_ok());
+	// A zero-size segment inside another one occupies nothing.
+	assert!(run(&two_segments((0x0010_0000, 16, 0), (0x0010_0008, 0, 0))).is_ok());
+	assert!(run(&two_segments((0x0010_0008, 0, 0), (0x0010_0000, 16, 0))).is_ok());
+}

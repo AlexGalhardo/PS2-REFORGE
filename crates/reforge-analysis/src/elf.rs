@@ -271,7 +271,32 @@ fn parse_segments(
 			flags,
 		});
 	}
+	check_overlap(&out)?;
 	Ok(out)
+}
+
+/// Loadable segments must not intersect in memory; file overlap is allowed and
+/// empty segments occupy no address.
+fn check_overlap(segments: &[SegmentInfo]) -> Result<(), ElfError> {
+	for (i, a) in segments.iter().enumerate() {
+		if a.mem_size == 0 {
+			continue;
+		}
+		let a_end = u64::from(a.vaddr) + u64::from(a.mem_size);
+		for b in segments.iter().skip(i + 1) {
+			if b.mem_size == 0 {
+				continue;
+			}
+			let b_end = u64::from(b.vaddr) + u64::from(b.mem_size);
+			if u64::from(a.vaddr) < b_end && u64::from(b.vaddr) < a_end {
+				return Err(ElfError::OverlappingSegments {
+					first: a.index,
+					second: b.index,
+				});
+			}
+		}
+	}
+	Ok(())
 }
 
 struct RawSection {

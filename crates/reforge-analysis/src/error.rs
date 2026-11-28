@@ -41,6 +41,13 @@ pub enum ElfError {
 		/// Table name.
 		table: &'static str,
 	},
+	/// Two loadable segments cover intersecting virtual address ranges.
+	OverlappingSegments {
+		/// Program header index of the earlier segment.
+		first: u32,
+		/// Program header index of the later segment.
+		second: u32,
+	},
 	/// A segment is outside the file, inconsistent or overflows the address space.
 	InvalidSegment {
 		/// Index in the program header table.
@@ -83,6 +90,7 @@ impl ElfError {
 			| Self::BadEntrySize { .. }
 			| Self::MalformedTable { .. } => Some("RF-ELF-003"),
 			Self::InvalidSegment { .. }
+			| Self::OverlappingSegments { .. }
 			| Self::InvalidSection { .. }
 			| Self::LimitExceeded { .. } => Some("RF-ELF-004"),
 			Self::IopModule { .. } => Some("RF-ELF-005"),
@@ -117,6 +125,9 @@ impl fmt::Display for ElfError {
 			}
 			Self::MalformedTable { table } => write!(f, "{table} table is outside the file"),
 			Self::InvalidSegment { index, reason } => write!(f, "segment {index}: {reason}"),
+			Self::OverlappingSegments { first, second } => {
+				write!(f, "segments {first} and {second} overlap in memory")
+			}
 			Self::InvalidSection { index, reason } => write!(f, "section {index}: {reason}"),
 			Self::LimitExceeded { limit } => write!(f, "limit exceeded: {limit}"),
 			Self::IopModule { reason } => write!(f, "IOP module: {reason}"),
@@ -159,6 +170,13 @@ mod tests {
 			(
 				ElfError::MalformedTable { table: "sections" },
 				Some("RF-ELF-003"),
+			),
+			(
+				ElfError::OverlappingSegments {
+					first: 0,
+					second: 1,
+				},
+				Some("RF-ELF-004"),
 			),
 			(
 				ElfError::InvalidSegment {

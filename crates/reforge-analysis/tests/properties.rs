@@ -135,6 +135,20 @@ proptest! {
 	}
 
 	#[test]
+	fn two_segments_overlap_exactly_when_their_ranges_intersect(
+		a in 0u32..0x100, la in 0u32..0x40, b in 0u32..0x100, lb in 0u32..0x40,
+	) {
+		let (a, b) = (0x0010_0000 + a * 4, 0x0010_0000 + b * 4);
+		let exe = ElfBuilder::new()
+			.segment(a, vec![0; (la * 4) as usize], 0, 4)
+			.segment(b, vec![0; (lb * 4) as usize], 0, 4)
+			.build();
+		let intersect = la > 0 && lb > 0 && a < b + lb * 4 && b < a + la * 4;
+		let r = analyze(&exe, &[]);
+		prop_assert_eq!(r.is_err(), intersect);
+	}
+
+	#[test]
 	fn sweeping_separate_segments_equals_the_sum_of_the_parts(
 		left in prop::collection::vec(any::<u32>(), 0..256),
 		right in prop::collection::vec(any::<u32>(), 0..256),

@@ -86,10 +86,12 @@ pub use report::{
 	Method, NewEvidence, REPORT_SCHEMA_VERSION, ReportInput, ReportMeta, RunSummary, build_report,
 	evaluate_levels, render_json, render_markdown,
 };
+#[cfg(feature = "test-support")]
+pub use saves::SavesFaults;
 pub use saves::{
-	BackupFile, BackupId, BackupInfo, BackupReason, CARD_FILE, CardPolicy, MAX_BACKUP_BYTES,
-	MAX_BACKUP_FILES, MAX_MANIFEST_BYTES, MAX_SAVE_FILE_BYTES, MAX_SCANNED_ENTRIES, SaveEntry,
-	SaveKind, SavesApi, SavesListing,
+	BackupFile, BackupId, BackupInfo, BackupReason, BackupSummary, CARD_FILE, CardPolicy,
+	MAX_BACKUP_BYTES, MAX_BACKUP_FILES, MAX_MANIFEST_BYTES, MAX_SAVE_FILE_BYTES,
+	MAX_SCANNED_ENTRIES, SaveEntry, SaveKind, SavesApi, SavesListing,
 };
 pub use scheduler::{JobCtx, JobHandle, JobResult, Scheduler};
 pub use schema::{Extra, Migration, SchemaPolicy, read_version, read_versioned, write_versioned};

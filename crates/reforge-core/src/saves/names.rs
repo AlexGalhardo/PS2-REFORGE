@@ -1,8 +1,4 @@
 //! Names of save entries: the plain-name rule, the case-fold and the backup identifier.
-#![cfg_attr(
-	not(test),
-	expect(dead_code, reason = "used by the operations of TASK-154 to TASK-159")
-)]
 
 use std::fmt;
 use std::str::FromStr;
@@ -160,6 +156,11 @@ impl BackupId {
 	#[must_use]
 	pub fn sequence(&self) -> u16 {
 		self.n
+	}
+
+	/// The time part as `YYYYMMDDTHHMMSS` (no `Z`): fixed width, so text order is time order.
+	pub(crate) fn stamp(&self) -> &str {
+		&self.stamp
 	}
 
 	/// The identifier that follows this one in the same second, `None` after `-999`.

@@ -8,6 +8,7 @@ mod bus;
 mod compat;
 mod core;
 mod core_report;
+mod core_scan;
 mod doctor;
 mod engine_service;
 mod error;
@@ -40,6 +41,7 @@ pub use bus::{DEFAULT_BLOCK_TIMEOUT, DEFAULT_CAPACITY, EventBus, PROGRESS_INTERV
 pub use compat::{CompatLevel, CompatLevelError};
 pub use core::{Core, CoreDeps, CoreOptions, OpenReport};
 pub use core_report::{ReportPaths, ReportSummary};
+pub use core_scan::ScanLimits;
 pub use doctor::{CheckStatus, DoctorCheck, DoctorReport};
 pub use engine_service::status_json;
 pub use error::{CoreError, ErrorBody, ErrorCode, HasErrorCode};

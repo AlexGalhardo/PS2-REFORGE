@@ -66,7 +66,7 @@ enum Class {
 fn class_of(kind: JobKind) -> Class {
 	match kind {
 		JobKind::EnginePrepare | JobKind::Build => Class::Heavy,
-		JobKind::Identify | JobKind::Analyze | JobKind::Report => Class::Light,
+		JobKind::Identify | JobKind::Analyze | JobKind::Report | JobKind::Scan => Class::Light,
 		JobKind::Run => Class::Interactive,
 	}
 }
@@ -876,6 +876,11 @@ mod tests {
 		for h in [h1, h2, h3] {
 			assert!(h.wait_for().is_ok());
 		}
+	}
+
+	#[test]
+	fn scan_is_a_light_job() {
+		assert_eq!(class_of(JobKind::Scan), Class::Light);
 	}
 
 	#[test]

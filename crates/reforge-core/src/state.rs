@@ -123,6 +123,8 @@ string_enum! {
 		Run => "run",
 		/// Writes a compatibility report.
 		Report => "report",
+		/// Scans the library directories for disc images.
+		Scan => "scan",
 	}
 }
 
@@ -594,7 +596,8 @@ mod transition_tests {
 				"engine-prepare",
 				"build",
 				"run",
-				"report"
+				"report",
+				"scan"
 			]
 		);
 		assert_eq!(

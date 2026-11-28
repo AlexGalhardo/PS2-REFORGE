@@ -100,6 +100,9 @@ pub(crate) fn pump(
 	cancel: &AtomicBool,
 	read_error: fn(ErrorKind) -> DiscError,
 ) -> Result<(Sha256Hex, u64), DiscError> {
+	// One byte past `total` is enough for the caller to see the source grew; reading to EOF
+	// would let a growing file push unbounded bytes into the sink first.
+	let mut reader = reader.take(total.saturating_add(1));
 	let mut hasher = Sha256::new();
 	let mut buf = vec![0u8; buffer_bytes.max(1)];
 	let (mut done, mut last_report) = (0u64, Instant::now());
@@ -149,6 +152,32 @@ mod tests {
 		.unwrap();
 		assert_eq!(done, data.len() as u64);
 		(h, calls)
+	}
+
+	#[test]
+	fn a_growing_source_is_read_at_most_one_byte_past_the_recorded_size() {
+		let mut sink = Vec::new();
+		let (_, done) = pump(
+			&mut std::io::repeat(7),
+			Some(&mut sink),
+			1000,
+			64,
+			&mut |_, _| {},
+			&AtomicBool::new(false),
+			DiscError::HashRead,
+		)
+		.unwrap();
+		assert_eq!(done, 1001, "one extra byte is enough to detect growth");
+		assert_eq!(sink.len(), 1001);
+		let (_, done) = hash_reader(
+			&mut std::io::repeat(7),
+			10,
+			4,
+			&mut |_, _| {},
+			&AtomicBool::new(false),
+		)
+		.unwrap();
+		assert_eq!(done, 11);
 	}
 
 	#[test]

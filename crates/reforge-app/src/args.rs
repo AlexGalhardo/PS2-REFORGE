@@ -35,6 +35,10 @@ where
 	I: IntoIterator<Item = String>,
 	F: Fn(&str) -> Option<String>,
 {
+	// An empty variable counts as unset, as in the command line (`reforge-cli` env.rs): an empty
+	// `REFORGE_DATA_DIR`, `LOCALAPPDATA` or `HOME` must not put the data directory in the
+	// current working directory.
+	let env = |k: &str| env(k).filter(|v| !v.is_empty());
 	let mut data_dir: Option<PathBuf> = None;
 	let mut offline = false;
 	let mut reduced = false;
@@ -134,5 +138,24 @@ mod tests {
 		assert!(run(&["--data-dir="], &[]).is_err());
 		assert!(run(&["--offline=1", "--data-dir=d"], &[]).is_err());
 		assert!(run(&["game.iso"], &[("REFORGE_DATA_DIR", "e")]).is_err());
+	}
+
+	#[test]
+	fn an_empty_variable_is_unset_and_never_the_working_directory() {
+		let home = if cfg!(windows) {
+			"LOCALAPPDATA"
+		} else {
+			"HOME"
+		};
+		let a = run(&[], &[("REFORGE_DATA_DIR", ""), (home, "h")]).unwrap_or_default();
+		assert!(a.data_dir.starts_with("h"), "{:?}", a.data_dir);
+		assert!(a.data_dir.ends_with("ps2-reforge"), "{:?}", a.data_dir);
+		assert!(run(&[], &[("REFORGE_DATA_DIR", ""), (home, "")]).is_err());
+		let b = run(
+			&[],
+			&[("REFORGE_DATA_DIR", "e"), ("REFORGE_REDUCED_MOTION", "")],
+		)
+		.unwrap_or_default();
+		assert!(!b.reduced_motion);
 	}
 }

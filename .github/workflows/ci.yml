@@ -64,6 +64,10 @@ jobs:
       - name: Install the window-stack packages reforge-app links on Linux (EPIC-008)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libxcb1-dev libxcursor-dev libxrandr-dev libxi-dev libegl1-mesa-dev libgl1-mesa-dev
+      # The reforge-app layering test runs `cargo metadata --offline`, which needs the
+      # manifests of every locked package, including other targets' (for example iOS).
+      - name: Fetch every locked package for the offline metadata test
+        run: cargo fetch --locked
       - run: cargo test --workspace
 
   docs:

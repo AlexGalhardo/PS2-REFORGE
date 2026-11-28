@@ -25,7 +25,7 @@ fn metadata() -> Value {
 		.expect("cargo metadata starts");
 	assert!(
 		out.status.success(),
-		"cargo metadata failed: {}",
+		"cargo metadata failed (run `cargo fetch --locked` once: the offline metadata needs every locked package, other targets included): {}",
 		String::from_utf8_lossy(&out.stderr)
 	);
 	serde_json::from_slice(&out.stdout).expect("metadata is JSON")

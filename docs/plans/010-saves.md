@@ -23,8 +23,8 @@
 | Status | `TODO` |
 | Depends on | `EPIC-007`, `EPIC-004`, `EPIC-005` (all integrated in `v0.1.0`; verified by the premise checks of section 17) |
 | Crates touched | `crates/reforge-core/`, `crates/reforge-cli/` |
-| Branch | `epic/010-saves` from `release/v0.2.0` |
-| Target release | `v0.2.0` (the roadmap table still says `v0.4.0` planned; the orchestrator updates it) |
+| Branch | `epic/010-saves` from `release/v0.4.0` |
+| Target release | `v0.4.0` |
 | Wave | Not assigned by the roadmap yet; see section 19 for the ordering against `EPIC-009`, `EPIC-011` and `EPIC-012` |
 | Task identifier block | `TASK-150` to `TASK-169` (`TASK-150` to `TASK-167` used; `TASK-168` and `TASK-169` spare) |
 
@@ -385,7 +385,7 @@ Outputs of AC-1 to AC-18 (summarised); test counts for `reforge-core` and `refor
 | The pre-run backup slows or breaks a launch | Low | Medium | A failure only warns (D-11); data size is capped at 256 MiB |
 | A hidden dependency of the CLI on the string `library remove` in the parser (`TASK-164`) breaks goldens | Low | Low | Table-driven change with the existing golden and argument tests |
 | A user path reaches a network share (a mapped drive or a mount) or an NT-namespace form | Low | Medium | `user_path` refuses UNC, device and NT-namespace forms on Windows before any open (D-23); mapped drives, intermediate links to a UNC share and mounts are documented residual risks |
-| The premise that EPIC-005 and EPIC-007 are integrated as described is false on `release/v0.2.0` | Low | High | Stop condition 1 and the checks of section 17 |
+| The premise that EPIC-005 and EPIC-007 are integrated as described is false on `release/v0.4.0` | Low | High | Stop condition 1 and the checks of section 17 |
 
 ## 17. Stop conditions
 

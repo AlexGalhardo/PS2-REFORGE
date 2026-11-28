@@ -143,3 +143,76 @@ jobs:
       - name: Remove the extension directory
         run: rm -rf extensions
       - run: cargo test --workspace --locked
+
+  # EPIC-024: the project binaries on Apple Silicon. A fixed image (never `macos-latest`);
+  # macOS is "experimental, untested on real hardware" until the owner's session passes, so this job
+  # proves only that the code compiles, passes its tests and links into signed arm64 binaries.
+  macos:
+    name: macos (arm64)
+    runs-on: macos-15
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Machine
+        run: |
+          uname -m
+          sw_vers
+          xcodebuild -version
+          rustup --version
+          test "$(uname -m)" = arm64
+      - name: Deployment target from its one file
+        run: |
+          target=$(tr -d '[:space:]' < tools/release/macos-deployment-target.txt)
+          case "$target" in
+            [0-9]*.[0-9]*) ;;
+            *) echo "bad deployment target: $target"; exit 1 ;;
+          esac
+          echo "MACOSX_DEPLOYMENT_TARGET=$target" >> "$GITHUB_ENV"
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup toolchain install --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # The reforge-app layering test runs `cargo metadata --offline`, which needs the
+      # manifests of every locked package, including other targets' (for example iOS).
+      - name: Fetch every locked package for the offline metadata test
+        run: cargo fetch --locked
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - name: Release build of both binaries
+        run: cargo build --release --locked -p reforge-cli -p reforge-app
+      - name: Both binaries print the workspace version
+        run: |
+          ws=$(grep -m1 '^version' Cargo.toml | sed 's/^[^"]*"\([^"]*\)".*/\1/')
+          echo "workspace version: $ws"
+          for bin in reforge reforge-app; do
+            out=$("target/release/$bin" --version)
+            echo "$bin: $out"
+            case "$out" in
+              *"$ws"*) ;;
+              *) echo "$bin does not report $ws"; exit 1 ;;
+            esac
+          done
+      - name: Mach-O architecture, minimum macOS and ad-hoc signature (Apple's tools)
+        run: |
+          for bin in reforge reforge-app; do
+            f="target/release/$bin"
+            echo "== $f"
+            file "$f"
+            file "$f" | grep -q "Mach-O 64-bit executable arm64"
+            codesign --verify --strict --verbose=2 "$f"
+            codesign -dv "$f" 2> sig.txt || { cat sig.txt; exit 1; }
+            cat sig.txt
+            grep -q "Signature=adhoc" sig.txt
+            otool -l "$f" | grep -A5 LC_BUILD_VERSION
+            minos=$(otool -l "$f" | awk '/LC_BUILD_VERSION/{seen=1} seen && $1=="minos"{print $2; exit}')
+            echo "minos=$minos expected=$MACOSX_DEPLOYMENT_TARGET"
+            test "$minos" = "$MACOSX_DEPLOYMENT_TARGET"
+            vtool -show-build "$f" || true
+          done
+      - name: Mach-O facts again with the project's own reader
+        run: python3 -I tools/release/check_macho.py target/release/reforge target/release/reforge-app
+      - name: Tests of the macOS release tools
+        run: python3 -I -m unittest discover -s tools/release/tests -p "test_macho.py"

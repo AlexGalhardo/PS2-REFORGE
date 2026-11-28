@@ -1,0 +1,7 @@
+$ reforge run SLUS-21672
+exit: 0
+--- stdout ---
+build_id     <BUILD>
+duration_ms  <MS>
+exit_code    0
+--- stderr ---

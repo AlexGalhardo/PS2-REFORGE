@@ -1,0 +1,5 @@
+$ reforge --json config list
+exit: 0
+--- stdout ---
+{"data":[{"key":"paths.library_dirs","not_applied":false,"source":"default","value":[]},{"key":"engine.kind","not_applied":false,"source":"default","value":"native-recomp"},{"key":"engine.commit","not_applied":false,"source":"default","value":null},{"key":"engine.jobs","not_applied":false,"source":"default","value":0},{"key":"network.allow_toolchain_download","not_applied":false,"source":"default","value":true},{"key":"network.allow_patch_lookup","not_applied":false,"source":"default","value":false},{"key":"run.backend","not_applied":true,"source":"default","value":"auto"},{"key":"run.scale","not_applied":false,"source":"global","value":2},{"key":"run.fullscreen","not_applied":true,"source":"default","value":false},{"key":"ui.language","not_applied":false,"source":"default","value":"en"},{"key":"ui.theme","not_applied":false,"source":"default","value":"system"}],"ok":true,"schema_version":1}
+--- stderr ---

@@ -1,0 +1,6 @@
+$ reforge engine verify
+exit: 0
+--- stdout ---
+mismatches  []
+ok          true
+--- stderr ---

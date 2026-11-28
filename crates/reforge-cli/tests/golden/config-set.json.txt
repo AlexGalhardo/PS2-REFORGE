@@ -1,0 +1,5 @@
+$ reforge --json config set run.scale 2
+exit: 0
+--- stdout ---
+{"data":{"key":"run.scale","not_applied":false,"source":"global","value":2},"ok":true,"schema_version":1}
+--- stderr ---

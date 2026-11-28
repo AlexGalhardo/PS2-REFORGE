@@ -1,0 +1,5 @@
+$ reforge library remove SLUS-21672 --yes
+exit: 0
+--- stdout ---
+removed  SLUS-21672
+--- stderr ---

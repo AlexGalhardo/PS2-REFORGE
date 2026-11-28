@@ -1,0 +1,16 @@
+$ reforge config list
+exit: 0
+--- stdout ---
+KEY                               VALUE          SOURCE   NOTE
+paths.library_dirs                []             default
+engine.kind                       native-recomp  default
+engine.commit                     null           default
+engine.jobs                       0              default
+network.allow_toolchain_download  true           default
+network.allow_patch_lookup        false          default
+run.backend                       auto           default  not yet applied
+run.scale                         2              global
+run.fullscreen                    false          default  not yet applied
+ui.language                       en             default
+ui.theme                          system         default
+--- stderr ---

@@ -7,12 +7,16 @@ mod elf;
 mod error;
 mod limits;
 mod reader;
+mod sweep;
 mod warning;
 
 pub use classify::{InstructionClass, classify_word};
 pub use elf::{EM_MIPS, ElfHeader, ElfInfo, SectionInfo, SegmentInfo, parse_elf};
 pub use error::ElfError;
 pub use limits::AnalysisLimits;
+pub use sweep::{
+	ExecutableRange, InstructionStats, SweepResult, executable_ranges, sweep_executable_ranges,
+};
 pub use warning::{
 	AnalysisWarning, W01_ENTRY_OUTSIDE_EXECUTABLE, W02_SEGMENT_OUTSIDE_MEMORY,
 	W03_EXTENDED_SECTION_COUNT, W04_IOP_MODULE_MALFORMED, W05_DATA_IN_CODE,

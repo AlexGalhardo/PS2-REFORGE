@@ -4,19 +4,20 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use crate::contract::{EngineRef, RunCtx};
+use crate::contract::{Engine, EngineRef, RunCtx};
 use crate::disc::link_into_engine_root;
 use crate::error::EngineError;
 use crate::events::{EngineEvent, StageName};
-use crate::launcher::{Launcher, RunLayout, runner_relative_path};
+use crate::launcher::{Launcher, PortScriptLauncher, RunLayout, runner_relative_path};
 use crate::manifest::{BuildEnd, MANIFEST_FILE, finalize_outputs, write_manifest};
-use crate::pin::EnginePin;
+use crate::pin::{EnginePin, PinSet};
+use crate::prepare::{ArtifactSource, CurlSource, Extractor, SystemTarExtractor};
 use crate::prepared::{compute_status, read_record, verify_tree};
 use crate::process::{LogOverflow, ProcessOutcome, SuperviseError, Supervision, supervise};
 use crate::stages::BuildTracker;
 use crate::types::{
-	BuildOutcome, BuildRequest, EngineDirs, EngineState, EngineStatus, ProcessLimits, RunOutcome,
-	RunRequest, VerifyReport,
+	BuildOutcome, BuildRequest, EngineDirs, EngineState, EngineStatus, PrepareRequest,
+	ProcessLimits, RunOutcome, RunRequest, VerifyReport,
 };
 
 /// The native recompilation engine, driven as a separate process.
@@ -24,6 +25,8 @@ pub struct NativeRecompEngine {
 	pub(crate) pin: EnginePin,
 	pub(crate) engine_ref: EngineRef,
 	pub(crate) launcher: Box<dyn Launcher>,
+	pub(crate) source: Box<dyn ArtifactSource>,
+	pub(crate) extractor: Box<dyn Extractor>,
 }
 
 /// Folders the engine script deletes and rebuilds per game, relative to the engine root.
@@ -44,17 +47,39 @@ fn remove_dir_if_present(path: &Path) -> Result<(), EngineError> {
 }
 
 impl NativeRecompEngine {
-	/// Creates an engine for a validated pin and a launcher.
+	/// Creates an engine for a validated pin and a launcher, using the system `curl` and
+	/// `tar` to obtain and unpack archives.
 	///
 	/// # Errors
 	///
 	/// Returns [`EngineError::UnknownEngine`] when the pin is invalid.
 	pub fn new(pin: EnginePin, launcher: Box<dyn Launcher>) -> Result<Self, EngineError> {
+		Self::with_parts(
+			pin,
+			launcher,
+			Box::new(CurlSource::new("curl".into())),
+			Box::new(SystemTarExtractor::new("tar".into())),
+		)
+	}
+
+	/// Creates an engine with explicit artifact source and extractor.
+	///
+	/// # Errors
+	///
+	/// Returns [`EngineError::UnknownEngine`] when the pin is invalid.
+	pub fn with_parts(
+		pin: EnginePin,
+		launcher: Box<dyn Launcher>,
+		source: Box<dyn ArtifactSource>,
+		extractor: Box<dyn Extractor>,
+	) -> Result<Self, EngineError> {
 		let engine_ref = pin.engine_ref()?;
 		Ok(Self {
 			pin,
 			engine_ref,
 			launcher,
+			source,
+			extractor,
 		})
 	}
 
@@ -438,4 +463,59 @@ impl NativeRecompEngine {
 			}
 		}
 	}
+}
+
+impl Engine for NativeRecompEngine {
+	fn reference(&self) -> EngineRef {
+		self.engine_ref.clone()
+	}
+
+	fn status(&self, dirs: &EngineDirs) -> Result<EngineStatus, EngineError> {
+		NativeRecompEngine::status(self, dirs)
+	}
+
+	fn prepare(
+		&self,
+		req: &PrepareRequest,
+		dirs: &EngineDirs,
+		ctx: &mut RunCtx<'_>,
+	) -> Result<EngineStatus, EngineError> {
+		NativeRecompEngine::prepare(self, req, dirs, ctx)
+	}
+
+	fn verify(&self, dirs: &EngineDirs, ctx: &mut RunCtx<'_>) -> Result<VerifyReport, EngineError> {
+		NativeRecompEngine::verify(self, dirs, ctx)
+	}
+
+	fn build(
+		&self,
+		req: &BuildRequest,
+		dirs: &EngineDirs,
+		ctx: &mut RunCtx<'_>,
+	) -> Result<BuildOutcome, EngineError> {
+		NativeRecompEngine::build(self, req, dirs, ctx)
+	}
+
+	fn run(
+		&self,
+		req: &RunRequest,
+		dirs: &EngineDirs,
+		ctx: &mut RunCtx<'_>,
+	) -> Result<RunOutcome, EngineError> {
+		NativeRecompEngine::run(self, req, dirs, ctx)
+	}
+}
+
+/// Picks the engine for a kind and commit; the commit must have a pin.
+///
+/// # Errors
+///
+/// Returns [`EngineError::UnknownEngine`] for an unknown kind or a commit without a pin.
+pub fn engine_for(kind: &str, commit: &str, pins: &PinSet) -> Result<Box<dyn Engine>, EngineError> {
+	let pin = pins.lookup(kind, commit)?.clone();
+	// The bash location comes from the toolchain once the fork exists (roadmap B-1).
+	Ok(Box::new(NativeRecompEngine::new(
+		pin,
+		Box::new(PortScriptLauncher::new("bash".into())),
+	)?))
 }

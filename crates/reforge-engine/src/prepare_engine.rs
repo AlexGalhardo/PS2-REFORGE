@@ -1,0 +1,270 @@
+//! `NativeRecompEngine::prepare`: obtain, verify, unpack and record the pinned engine.
+
+use std::fs::{self, File};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+
+use crate::contract::RunCtx;
+use crate::error::EngineError;
+use crate::events::EngineEvent;
+use crate::hash::sha256_file;
+use crate::manifest::now_rfc3339;
+use crate::native::NativeRecompEngine;
+use crate::pin::PinnedArchive;
+use crate::prepare::validate_listing;
+use crate::prepared::{
+	EngineRefRecord, PreparedRecord, SnapshotRecord, ToolchainRecord, scan_tree, verify_tree,
+	write_record,
+};
+use crate::types::{EngineDirs, EngineState, EngineStatus, PrepareRequest};
+
+fn check_cancel(ctx: &RunCtx<'_>) -> Result<(), EngineError> {
+	if ctx.cancel.load(Ordering::SeqCst) {
+		Err(EngineError::Cancelled)
+	} else {
+		Ok(())
+	}
+}
+
+fn partial_dir(engine_root: &Path) -> Result<PathBuf, EngineError> {
+	let name = engine_root
+		.file_name()
+		.ok_or_else(|| EngineError::UnknownEngine("engine root has no name".into()))?;
+	let mut partial = name.to_os_string();
+	partial.push(".partial");
+	Ok(engine_root.with_file_name(partial))
+}
+
+fn remove_if_present(path: &Path) -> Result<(), EngineError> {
+	match fs::remove_dir_all(path) {
+		Ok(()) => Ok(()),
+		Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+		Err(e) => Err(EngineError::io("removing a stale directory", &e)),
+	}
+}
+
+fn matches_pin(
+	path: &Path,
+	item: &PinnedArchive,
+) -> Result<Result<(), (String, String)>, EngineError> {
+	let size = fs::metadata(path)
+		.map_err(|e| EngineError::io("reading a downloaded archive", &e))?
+		.len();
+	if item.size_bytes != 0 && size != item.size_bytes {
+		return Ok(Err((
+			format!("{} bytes", item.size_bytes),
+			format!("{size} bytes"),
+		)));
+	}
+	let found =
+		sha256_file(path).map_err(|e| EngineError::io("hashing a downloaded archive", &e))?;
+	Ok(if found == item.sha256 {
+		Ok(())
+	} else {
+		Err((item.sha256.clone(), found))
+	})
+}
+
+impl NativeRecompEngine {
+	/// Places the pinned snapshot and toolchain from verified archives.
+	///
+	/// Idempotent: a tree that matches its record is left alone and the source is not
+	/// consulted. Archives are verified before they are listed, and listed before they are
+	/// unpacked into `<engine root>.partial`, which replaces the engine root only when
+	/// complete. Translator tools are not built here (that needs the real engine).
+	///
+	/// # Errors
+	///
+	/// Returns [`EngineError::Offline`] when archives are missing and the source needs the
+	/// network, [`EngineError::HashMismatch`] when an archive fails its pin,
+	/// [`EngineError::Unpack`] for a hostile archive, and [`EngineError::Cancelled`].
+	pub fn prepare(
+		&self,
+		req: &PrepareRequest,
+		dirs: &EngineDirs,
+		ctx: &mut RunCtx<'_>,
+	) -> Result<EngineStatus, EngineError> {
+		let locks = dirs.cache_root.join("locks");
+		fs::create_dir_all(&locks)
+			.map_err(|e| EngineError::io("creating the lock directory", &e))?;
+		let lock = File::create(locks.join(format!(
+			"engine-{}.lock",
+			dirs.engine_root
+				.file_name()
+				.map(|n| n.to_string_lossy().into_owned())
+				.unwrap_or_default()
+		)))
+		.map_err(|e| EngineError::io("creating the engine lock", &e))?;
+		lock.try_lock().map_err(|e| match e {
+			std::fs::TryLockError::WouldBlock => EngineError::Io {
+				detail: "the engine directory is locked by another process".into(),
+				out_of_space: false,
+			},
+			std::fs::TryLockError::Error(e) => EngineError::io("locking the engine directory", &e),
+		})?;
+		let result = self.prepare_locked(req.offline || ctx.offline, dirs, ctx);
+		drop(lock);
+		result
+	}
+
+	fn prepare_locked(
+		&self,
+		offline: bool,
+		dirs: &EngineDirs,
+		ctx: &mut RunCtx<'_>,
+	) -> Result<EngineStatus, EngineError> {
+		if self.status(dirs)?.state == EngineState::Prepared
+			&& verify_tree(&dirs.engine_root, ctx)?.ok
+		{
+			return self.status(dirs);
+		}
+		check_cancel(ctx)?;
+		let downloads = dirs.cache_root.join("downloads");
+		fs::create_dir_all(&downloads)
+			.map_err(|e| EngineError::io("creating the download cache", &e))?;
+		let toolchain: &[PinnedArchive] = self
+			.pin
+			.toolchain
+			.get(std::env::consts::OS)
+			.map_or(&[], Vec::as_slice);
+		let mut local = Vec::new();
+		for item in std::iter::once(&self.pin.snapshot).chain(toolchain) {
+			local.push(self.obtain(item, &downloads, offline, ctx)?);
+		}
+		let partial = partial_dir(&dirs.engine_root)?;
+		let built = self.unpack_all(&local, toolchain, &partial, ctx);
+		if built.is_err() {
+			// A partial tree is never kept: it would look like progress.
+			let _ = fs::remove_dir_all(&partial);
+		}
+		built?;
+		remove_if_present(&dirs.engine_root)?;
+		fs::rename(&partial, &dirs.engine_root)
+			.map_err(|e| EngineError::io("publishing the engine directory", &e))?;
+		self.status(dirs)
+	}
+
+	/// Returns the path of a verified local copy of the archive.
+	fn obtain(
+		&self,
+		item: &PinnedArchive,
+		downloads: &Path,
+		offline: bool,
+		ctx: &mut RunCtx<'_>,
+	) -> Result<PathBuf, EngineError> {
+		check_cancel(ctx)?;
+		let dest = downloads.join(&item.file);
+		if dest.is_file() {
+			match matches_pin(&dest, item)? {
+				Ok(()) => {
+					ctx.sink.emit(EngineEvent::VerifyResult {
+						item: item.name.clone(),
+						ok: true,
+						expected: Some(item.sha256.clone()),
+						found: Some(item.sha256.clone()),
+					});
+					return Ok(dest);
+				}
+				Err(_) => fs::remove_file(&dest)
+					.map_err(|e| EngineError::io("removing a stale download", &e))?,
+			}
+		}
+		if offline && self.source.needs_network() {
+			return Err(EngineError::Offline(format!(
+				"{} is not in the local cache",
+				item.name
+			)));
+		}
+		let part = downloads.join(format!("{}.part", item.file));
+		match fs::remove_file(&part) {
+			Ok(()) => {}
+			Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+			Err(e) => return Err(EngineError::io("removing a stale partial download", &e)),
+		}
+		let sink = ctx.sink;
+		let name = item.name.clone();
+		let fetched = self
+			.source
+			.fetch(item, &part, ctx.cancel, &mut |done, total| {
+				sink.emit(EngineEvent::DownloadProgress {
+					item: name.clone(),
+					bytes_done: done,
+					bytes_total: total,
+				});
+			});
+		if let Err(e) = fetched {
+			let _ = fs::remove_file(&part);
+			return Err(e);
+		}
+		if let Err((expected, found)) = matches_pin(&part, item)? {
+			fs::remove_file(&part)
+				.map_err(|e| EngineError::io("deleting a rejected download", &e))?;
+			ctx.sink.emit(EngineEvent::VerifyResult {
+				item: item.name.clone(),
+				ok: false,
+				expected: Some(expected.clone()),
+				found: Some(found.clone()),
+			});
+			return Err(EngineError::HashMismatch {
+				item: item.name.clone(),
+				expected,
+				found,
+			});
+		}
+		ctx.sink.emit(EngineEvent::VerifyResult {
+			item: item.name.clone(),
+			ok: true,
+			expected: Some(item.sha256.clone()),
+			found: Some(item.sha256.clone()),
+		});
+		fs::rename(&part, &dest).map_err(|e| EngineError::io("storing a verified download", &e))?;
+		Ok(dest)
+	}
+
+	/// Unpacks the snapshot and toolchain archives into `partial` and writes the record.
+	fn unpack_all(
+		&self,
+		local: &[PathBuf],
+		toolchain: &[PinnedArchive],
+		partial: &Path,
+		ctx: &mut RunCtx<'_>,
+	) -> Result<(), EngineError> {
+		remove_if_present(partial)?;
+		fs::create_dir_all(partial)
+			.map_err(|e| EngineError::io("creating the partial directory", &e))?;
+		let (snapshot, tool_archives) = local
+			.split_first()
+			.ok_or_else(|| EngineError::Unpack("no archives to unpack".into()))?;
+		let listing = self.extractor.list(snapshot, ctx.cancel)?;
+		validate_listing(&listing)?;
+		self.extractor.extract(snapshot, partial, ctx.cancel)?;
+		check_cancel(ctx)?;
+		let tree = scan_tree(partial)?;
+		let mut records = Vec::new();
+		for (archive, pinned) in tool_archives.iter().zip(toolchain) {
+			let listing = self.extractor.list(archive, ctx.cancel)?;
+			validate_listing(&listing)?;
+			let target = partial.join("tools").join("portable").join(&pinned.name);
+			fs::create_dir_all(&target)
+				.map_err(|e| EngineError::io("creating a toolchain directory", &e))?;
+			self.extractor.extract(archive, &target, ctx.cancel)?;
+			records.push(ToolchainRecord {
+				name: pinned.name.clone(),
+				archive_sha256: pinned.sha256.clone(),
+				marker: "ok".into(),
+			});
+		}
+		let record = PreparedRecord {
+			schema_version: 1,
+			engine_ref: EngineRefRecord::of(&self.engine_ref),
+			prepared_at: now_rfc3339(),
+			snapshot: SnapshotRecord {
+				sha256: self.pin.snapshot.sha256.clone(),
+				tree,
+			},
+			toolchain: records,
+			tools: Vec::new(),
+		};
+		write_record(partial, &record)
+	}
+}

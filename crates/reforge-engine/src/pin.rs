@@ -64,7 +64,7 @@ fn plain_file_name(s: &str) -> bool {
 
 impl PinnedArchive {
 	fn validate(&self, what: &str) -> Result<(), EngineError> {
-		if self.name.is_empty() || !plain_file_name(&self.file) {
+		if !plain_file_name(&self.name) || !plain_file_name(&self.file) {
 			return Err(EngineError::UnknownEngine(format!(
 				"{what}: archive name or file is not a plain name"
 			)));

@@ -10,6 +10,8 @@ mod manifest;
 mod native;
 mod output;
 mod pin;
+mod prepare;
+mod prepare_engine;
 mod prepared;
 mod process;
 mod stage;
@@ -27,9 +29,13 @@ pub use launcher::FakeLauncher;
 pub use launcher::{
 	Launcher, PortScriptLauncher, RUNNER_STEM, RunLayout, runner_relative_path, toolchain_dirs,
 };
-pub use native::NativeRecompEngine;
+pub use native::{NativeRecompEngine, engine_for};
 pub use output::{LineAssembler, MAX_LINE_BYTES, OutputItem, TRUNCATION_MARKER, classify};
 pub use pin::{EnginePin, PinSet, PinnedArchive};
+pub use prepare::{
+	ArtifactSource, CurlSource, Extractor, FileSource, SystemTarExtractor, validate_listing,
+	validate_member_path,
+};
 pub use prepared::RECORD_FILE;
 pub use process::{
 	ALLOWED_ENV, LogOverflow, ProcessOutcome, ProcessSpec, SuperviseError, Supervision, supervise,

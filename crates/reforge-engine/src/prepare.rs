@@ -1,0 +1,438 @@
+//! Placing the pinned snapshot and toolchain from verified artifacts.
+//!
+//! Nothing here downloads on its own: bytes arrive through an [`ArtifactSource`] and are
+//! unpacked by an [`Extractor`]. The system `curl` and `tar` implementations only build
+//! their command lines in this crate's tests; they are never executed by them.
+
+use std::ffi::OsString;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::time::Duration;
+
+use crate::error::EngineError;
+use crate::events::LogStream;
+use crate::pin::PinnedArchive;
+use crate::process::{LogOverflow, ProcessSpec, SuperviseError, Supervision, supervise};
+use crate::types::ProcessLimits;
+
+/// Delivers the bytes of a pinned archive to a local file.
+pub trait ArtifactSource: Send + Sync {
+	/// True when fetching may use the network (then `offline` refuses it).
+	fn needs_network(&self) -> bool;
+
+	/// Writes the archive to `dest`, reporting `(bytes_done, bytes_total)`.
+	///
+	/// The caller verifies size and SHA-256 afterwards; a source is never trusted.
+	///
+	/// # Errors
+	///
+	/// Returns [`EngineError::Transfer`] (or [`EngineError::Cancelled`]) on failure.
+	fn fetch(
+		&self,
+		item: &PinnedArchive,
+		dest: &Path,
+		cancel: &AtomicBool,
+		progress: &mut dyn FnMut(u64, u64),
+	) -> Result<(), EngineError>;
+}
+
+/// Source that copies archives from a local directory, by file name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileSource {
+	dir: PathBuf,
+}
+
+impl FileSource {
+	/// Creates a source reading `<dir>/<file>`.
+	#[must_use]
+	pub fn new(dir: PathBuf) -> Self {
+		Self { dir }
+	}
+}
+
+impl ArtifactSource for FileSource {
+	fn needs_network(&self) -> bool {
+		false
+	}
+
+	fn fetch(
+		&self,
+		item: &PinnedArchive,
+		dest: &Path,
+		_cancel: &AtomicBool,
+		progress: &mut dyn FnMut(u64, u64),
+	) -> Result<(), EngineError> {
+		let from = self.dir.join(&item.file);
+		let bytes = fs::copy(&from, dest).map_err(|e| {
+			EngineError::Transfer(format!("local artifact {} unavailable: {e}", item.file))
+		})?;
+		progress(bytes, bytes);
+		Ok(())
+	}
+}
+
+/// Source that downloads with the system `curl` (HTTPS only).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CurlSource {
+	curl: PathBuf,
+}
+
+impl CurlSource {
+	/// Creates a source using the given `curl` executable.
+	#[must_use]
+	pub fn new(curl: PathBuf) -> Self {
+		Self { curl }
+	}
+
+	/// Command-line arguments for one download. Restricted to HTTPS, including redirects.
+	///
+	/// # Errors
+	///
+	/// Returns [`EngineError::Transfer`] when the pin has no HTTPS URL.
+	pub fn command_args(item: &PinnedArchive, dest: &Path) -> Result<Vec<OsString>, EngineError> {
+		let url = item
+			.url
+			.as_deref()
+			.filter(|u| u.starts_with("https://"))
+			.ok_or_else(|| {
+				EngineError::Transfer(format!("{} has no https:// location pinned", item.name))
+			})?;
+		let mut args: Vec<OsString> = [
+			"--fail",
+			"--silent",
+			"--show-error",
+			"--location",
+			"--max-redirs",
+			"5",
+			"--proto",
+			"=https",
+			"--proto-redir",
+			"=https",
+		]
+		.iter()
+		.map(Into::into)
+		.collect();
+		if item.size_bytes > 0 {
+			args.extend(["--max-filesize".into(), item.size_bytes.to_string().into()]);
+		}
+		args.extend([
+			"--output".into(),
+			dest.as_os_str().to_owned(),
+			"--url".into(),
+			url.into(),
+		]);
+		Ok(args)
+	}
+}
+
+impl ArtifactSource for CurlSource {
+	fn needs_network(&self) -> bool {
+		true
+	}
+
+	fn fetch(
+		&self,
+		item: &PinnedArchive,
+		dest: &Path,
+		cancel: &AtomicBool,
+		progress: &mut dyn FnMut(u64, u64),
+	) -> Result<(), EngineError> {
+		let args = Self::command_args(item, dest)?;
+		let cwd = dest.parent().unwrap_or(Path::new(".")).to_path_buf();
+		let spec = ProcessSpec {
+			program: self.curl.clone(),
+			args,
+			scratch: cwd.join("curl-scratch"),
+			cwd,
+			path_dirs: Vec::new(),
+			jobs: None,
+			scale: None,
+		};
+		let sup = Supervision {
+			limits: ProcessLimits {
+				wall_clock: Duration::from_hours(2),
+				log_bytes: 1024 * 1024,
+			},
+			log_path: None,
+			cancel,
+			overflow: LogOverflow::Terminate,
+			pid_record: None,
+		};
+		let mut errors = Vec::new();
+		let out = supervise(&spec, &sup, &mut |_| {}, &mut |_: LogStream, l| {
+			errors.push(l.to_owned());
+		});
+		let _ = fs::remove_dir_all(spec.scratch);
+		match out {
+			Ok(o) if o.exit_code == Some(0) => {
+				let size = fs::metadata(dest).map_or(0, |m| m.len());
+				progress(size, size);
+				Ok(())
+			}
+			Ok(o) => Err(EngineError::Transfer(format!(
+				"curl exited with {:?}: {}",
+				o.exit_code,
+				errors.join(" | ")
+			))),
+			Err(SuperviseError::Cancelled) => Err(EngineError::Cancelled),
+			Err(e) => Err(EngineError::Transfer(e.to_string())),
+		}
+	}
+}
+
+/// Lists and unpacks archives.
+pub trait Extractor: Send + Sync {
+	/// Member paths of the archive, as the archive spells them.
+	///
+	/// # Errors
+	///
+	/// Returns [`EngineError::Unpack`] when the archive cannot be listed.
+	fn list(&self, archive: &Path, cancel: &AtomicBool) -> Result<Vec<String>, EngineError>;
+
+	/// Unpacks into `dest` (created by the caller, empty).
+	///
+	/// # Errors
+	///
+	/// Returns [`EngineError::Unpack`] when unpacking fails.
+	fn extract(&self, archive: &Path, dest: &Path, cancel: &AtomicBool) -> Result<(), EngineError>;
+}
+
+/// Rejects member paths that could escape the extraction directory.
+///
+/// # Errors
+///
+/// Returns [`EngineError::Unpack`] for empty names, NUL, `..` components, absolute paths,
+/// drive letters and stream separators.
+pub fn validate_member_path(member: &str) -> Result<(), EngineError> {
+	let bad = |why: &str| {
+		Err(EngineError::Unpack(format!(
+			"unsafe archive member {member:?}: {why}"
+		)))
+	};
+	if member.is_empty() || member.contains('\0') {
+		return bad("empty or NUL");
+	}
+	if member.starts_with(['/', '\\']) {
+		return bad("absolute path");
+	}
+	if member.contains(':') {
+		return bad("drive letter or stream separator");
+	}
+	if member.split(['/', '\\']).any(|c| c == "..") {
+		return bad("parent directory component");
+	}
+	Ok(())
+}
+
+/// Validates every member of a listing.
+///
+/// # Errors
+///
+/// Returns the first [`EngineError::Unpack`] found, or one for an empty archive.
+pub fn validate_listing(members: &[String]) -> Result<(), EngineError> {
+	if members.is_empty() {
+		return Err(EngineError::Unpack("the archive lists no members".into()));
+	}
+	members.iter().try_for_each(|m| validate_member_path(m))
+}
+
+/// Extractor using the system `tar` (bsdtar reads tar and zip archives).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SystemTarExtractor {
+	tar: PathBuf,
+}
+
+impl SystemTarExtractor {
+	/// Creates an extractor using the given `tar` executable.
+	#[must_use]
+	pub fn new(tar: PathBuf) -> Self {
+		Self { tar }
+	}
+
+	/// Arguments that list the members of an archive.
+	#[must_use]
+	pub fn list_args(archive: &Path) -> Vec<OsString> {
+		vec!["-tf".into(), archive.as_os_str().to_owned()]
+	}
+
+	/// Arguments that unpack an archive into `dest`.
+	#[must_use]
+	pub fn extract_args(archive: &Path, dest: &Path) -> Vec<OsString> {
+		vec![
+			"-xf".into(),
+			archive.as_os_str().to_owned(),
+			"-C".into(),
+			dest.as_os_str().to_owned(),
+		]
+	}
+
+	fn run(
+		&self,
+		args: Vec<OsString>,
+		cwd: &Path,
+		cancel: &AtomicBool,
+		lines: &mut Vec<String>,
+	) -> Result<(), EngineError> {
+		let spec = ProcessSpec {
+			program: self.tar.clone(),
+			args,
+			cwd: cwd.to_path_buf(),
+			path_dirs: Vec::new(),
+			scratch: cwd.join("tar-scratch"),
+			jobs: None,
+			scale: None,
+		};
+		let sup = Supervision {
+			limits: ProcessLimits {
+				wall_clock: Duration::from_hours(1),
+				log_bytes: 64 * 1024 * 1024,
+			},
+			log_path: None,
+			cancel,
+			overflow: LogOverflow::Terminate,
+			pid_record: None,
+		};
+		let out = supervise(&spec, &sup, &mut |_| {}, &mut |stream, l| {
+			if stream == LogStream::Stdout {
+				lines.push(l.to_owned());
+			}
+		});
+		let _ = fs::remove_dir_all(&spec.scratch);
+		match out {
+			Ok(o) if o.exit_code == Some(0) => Ok(()),
+			Ok(o) => Err(EngineError::Unpack(format!(
+				"tar exited with {:?}",
+				o.exit_code
+			))),
+			Err(SuperviseError::Cancelled) => Err(EngineError::Cancelled),
+			Err(e) => Err(EngineError::Unpack(e.to_string())),
+		}
+	}
+}
+
+impl Extractor for SystemTarExtractor {
+	fn list(&self, archive: &Path, cancel: &AtomicBool) -> Result<Vec<String>, EngineError> {
+		let cwd = archive.parent().unwrap_or(Path::new("."));
+		let mut lines = Vec::new();
+		self.run(Self::list_args(archive), cwd, cancel, &mut lines)?;
+		Ok(lines)
+	}
+
+	fn extract(&self, archive: &Path, dest: &Path, cancel: &AtomicBool) -> Result<(), EngineError> {
+		self.run(
+			Self::extract_args(archive, dest),
+			dest,
+			cancel,
+			&mut Vec::new(),
+		)
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	fn item(url: Option<&str>, size: u64) -> PinnedArchive {
+		PinnedArchive {
+			name: "fork".into(),
+			file: "fork.tar".into(),
+			url: url.map(str::to_owned),
+			sha256: "0".repeat(64),
+			size_bytes: size,
+		}
+	}
+
+	#[test]
+	fn curl_arguments_are_https_only_and_exact() {
+		let dest = Path::new("cache/downloads/fork.tar.part");
+		let args =
+			CurlSource::command_args(&item(Some("https://example.invalid/fork.tar"), 123), dest)
+				.unwrap();
+		let text: Vec<_> = args
+			.iter()
+			.map(|a| a.to_string_lossy().into_owned())
+			.collect();
+		assert_eq!(
+			text,
+			[
+				"--fail",
+				"--silent",
+				"--show-error",
+				"--location",
+				"--max-redirs",
+				"5",
+				"--proto",
+				"=https",
+				"--proto-redir",
+				"=https",
+				"--max-filesize",
+				"123",
+				"--output",
+				"cache/downloads/fork.tar.part",
+				"--url",
+				"https://example.invalid/fork.tar",
+			]
+		);
+		let no_size =
+			CurlSource::command_args(&item(Some("https://example.invalid/x"), 0), dest).unwrap();
+		assert!(!no_size.iter().any(|a| a == "--max-filesize"));
+	}
+
+	#[test]
+	fn curl_refuses_non_https_and_missing_urls() {
+		let dest = Path::new("x");
+		for url in [
+			None,
+			Some("http://example.invalid/x"),
+			Some("file:///etc/passwd"),
+			Some("ftp://h/x"),
+		] {
+			let e = CurlSource::command_args(&item(url, 0), dest).unwrap_err();
+			assert_eq!(e.code(), Some("RF-NET-002"));
+		}
+	}
+
+	#[test]
+	fn tar_arguments_are_exact() {
+		let a = Path::new("dl/fork.tar");
+		assert_eq!(SystemTarExtractor::list_args(a), ["-tf", "dl/fork.tar"]);
+		assert_eq!(
+			SystemTarExtractor::extract_args(a, Path::new("engine/x.partial")),
+			["-xf", "dl/fork.tar", "-C", "engine/x.partial"]
+		);
+	}
+
+	#[test]
+	fn hostile_member_paths_are_rejected() {
+		for m in [
+			"",
+			"../evil",
+			"a/../../evil",
+			"a\\..\\evil",
+			"/etc/passwd",
+			"\\\\server\\share",
+			"C:\\Windows\\x",
+			"c:/x",
+			"a/b:stream",
+			"nul\0byte",
+		] {
+			assert_eq!(
+				validate_member_path(m).unwrap_err().code(),
+				Some("RF-ENGINE-003"),
+				"{m:?}"
+			);
+		}
+		for m in [
+			"scripts/port.sh",
+			"a b/c d.txt",
+			"dir/",
+			"..hidden/x",
+			"a/b..c",
+		] {
+			validate_member_path(m).unwrap();
+		}
+		assert!(validate_listing(&[]).is_err());
+		assert!(validate_listing(&["ok".into(), "../bad".into()]).is_err());
+	}
+}

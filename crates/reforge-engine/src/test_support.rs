@@ -13,7 +13,6 @@ use crate::contract::EngineRef;
 use crate::disc::seal_read_only;
 use crate::error::EngineError;
 use crate::events::{EngineEvent, EngineEventSink};
-use crate::hash::sha256_hex;
 use crate::launcher::FakeLauncher;
 use crate::manifest::now_rfc3339;
 use crate::native::NativeRecompEngine;
@@ -228,4 +227,67 @@ size_bytes = 0
 			options: RunOptions::default(),
 		}
 	}
+}
+
+/// Builds a synthetic archive understood by [`DirExtractor`]: one `path=content` line per file.
+#[must_use]
+pub fn fake_archive(files: &[(&str, &str)]) -> Vec<u8> {
+	let mut text = String::new();
+	for (path, content) in files {
+		text.push_str(path);
+		text.push('=');
+		text.push_str(content);
+		text.push('\n');
+	}
+	text.into_bytes()
+}
+
+/// Extractor for [`fake_archive`] files, so that no real archive format or tool is needed.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct DirExtractor;
+
+fn parse_fake_archive(archive: &Path) -> Result<Vec<(String, String)>, EngineError> {
+	let text = fs::read_to_string(archive).map_err(|e| EngineError::Unpack(e.to_string()))?;
+	text.lines()
+		.map(|l| {
+			l.split_once('=')
+				.map(|(p, c)| (p.to_owned(), c.to_owned()))
+				.ok_or_else(|| EngineError::Unpack("malformed fake archive line".into()))
+		})
+		.collect()
+}
+
+impl crate::prepare::Extractor for DirExtractor {
+	fn list(
+		&self,
+		archive: &Path,
+		_cancel: &std::sync::atomic::AtomicBool,
+	) -> Result<Vec<String>, EngineError> {
+		Ok(parse_fake_archive(archive)?
+			.into_iter()
+			.map(|(p, _)| p)
+			.collect())
+	}
+
+	fn extract(
+		&self,
+		archive: &Path,
+		dest: &Path,
+		_cancel: &std::sync::atomic::AtomicBool,
+	) -> Result<(), EngineError> {
+		for (path, content) in parse_fake_archive(archive)? {
+			let target = dest.join(path);
+			if let Some(parent) = target.parent() {
+				fs::create_dir_all(parent).map_err(|e| EngineError::io("fake extract", &e))?;
+			}
+			fs::write(&target, content).map_err(|e| EngineError::io("fake extract", &e))?;
+		}
+		Ok(())
+	}
+}
+
+/// SHA-256 of `bytes` as lowercase hex, for building pins in tests.
+#[must_use]
+pub fn sha256_hex(bytes: &[u8]) -> String {
+	crate::hash::sha256_hex(bytes)
 }

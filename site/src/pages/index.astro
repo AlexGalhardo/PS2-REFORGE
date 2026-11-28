@@ -3,7 +3,6 @@
 import Footer from "@/components/Footer.astro";
 import Actions from "@/components/landing/Actions.astro";
 import { commandNotes, library, promises, roadmap, steps } from "@/components/landing/content";
-import Evidence from "@/components/landing/Evidence.astro";
 import Icon from "@/components/landing/Icon.astro";
 import Shot from "@/components/landing/Shot.astro";
 import Terminal from "@/components/landing/Terminal.astro";
@@ -36,7 +35,7 @@ import "@/styles/landing.css";
 			</div>
 		</section>
 
-		<section class="lp-section" aria-labelledby="lp-path">
+		<section class="lp-section lp-band" aria-labelledby="lp-path">
 			<div class="lp-container">
 				<div class="lp-head" data-reveal>
 					<p class="lp-eyebrow">The launcher</p>
@@ -61,20 +60,6 @@ import "@/styles/landing.css";
 						))
 					}
 				</ol>
-			</div>
-		</section>
-
-		<section class="lp-section lp-band" aria-labelledby="lp-evidence">
-			<div class="lp-container">
-				<div class="lp-head" data-reveal>
-					<p class="lp-eyebrow">Compatibility</p>
-					<h2 id="lp-evidence" class="lp-title">Every level needs evidence</h2>
-					<p class="lp-lead">Games move from C0 to C9. A level counts only when its evidence exists, and it includes every level before it.</p>
-				</div>
-				<Evidence />
-				<p class="lp-center">
-					<a class="lp-button" href={withBase("/docs/compatibility/")}>See what each level needs <Icon name="arrow-right" size={18} /></a>
-				</p>
 			</div>
 		</section>
 

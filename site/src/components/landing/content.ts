@@ -1,4 +1,4 @@
-// The copy of the landing page. Every claim follows the code, docs/compatibility/matrix.md and docs/plans/00-roadmap.md:
+// The copy of the landing page. Every claim follows the code and docs/plans/00-roadmap.md:
 // what has not shipped is listed only in `roadmap`.
 import type { ImageMetadata } from "astro";
 import detailDark from "@/assets/launcher/detail-dark.png";
@@ -37,7 +37,7 @@ export interface Step {
 export const library: Screen = {
 	dark: libraryDark,
 	light: libraryLight,
-	alt: "The launcher's library: sample games with a title, a serial and a compatibility level on each card, a search box, an Add disc button, and filters by state and compatibility.",
+	alt: "The launcher's library: sample games with a title and a serial on each card, a search box, an Add disc button, and filters in the sidebar.",
 	phone: { x: 258, y: 8, w: 608 },
 };
 
@@ -91,38 +91,6 @@ export const steps: readonly Step[] = [
 	},
 ];
 
-/** What each level needs, shortened from site/content/docs/compatibility.md. The names come from lib/levels.ts. */
-export const phases = [
-	{
-		title: "Build",
-		text: "From a disc image to a finished program.",
-		levels: [
-			["C0", "Nothing is known yet"],
-			["C1", "Serial, region and boot file recorded"],
-			["C2", "Metadata report exists"],
-			["C3", "Every build stage succeeded"],
-		],
-	},
-	{
-		title: "Experimental",
-		text: "The program starts and responds.",
-		levels: [
-			["C4", "First picture without a crash"],
-			["C5", "Menus respond to input"],
-		],
-	},
-	{
-		title: "Playable",
-		text: "Someone has played it, and there is a record.",
-		levels: [
-			["C6", "Interactive play confirmed"],
-			["C7", "Thirty minutes without a crash"],
-			["C8", "Main story played to the end"],
-			["C9", "Every goal on its page met"],
-		],
-	},
-] as const;
-
 export const promises = [
 	{
 		icon: "disc",
@@ -159,12 +127,8 @@ export const commands = [
 	{
 		id: "library",
 		label: "Library",
-		command: "reforge library list",
-		output: [
-			"GAME ID     TITLE       STATE     LEVEL  REGION",
-			"SLUS-00001  SLUS-00001  imported  C2     NTSC-U",
-			"SLUS-00002  SLUS-00002  imported  C1     NTSC-U",
-		],
+		command: "reforge library add game.iso",
+		output: ["Added      SLUS-00001  SLUS-00001  (iso)", "1 added, 0 updated, 0 skipped"],
 	},
 	{
 		id: "analyze",
@@ -178,7 +142,6 @@ export const commands = [
 			"Call stubs   120 kernel-call stubs; 20 other syscall words",
 			"IOP modules  3 (1 embedded, 2 as disc files)",
 			"VU regions   3 candidates (heuristic)",
-			"Evidence     C2 satisfied",
 			"Written      games/SLUS-00001/analysis.json",
 		],
 	},

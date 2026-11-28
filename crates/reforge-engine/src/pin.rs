@@ -197,6 +197,8 @@ struct PinDocument {
 	pins: Vec<EnginePin>,
 }
 
+const BUILTIN_PIN: &str = include_str!("builtin_pin.toml");
+
 /// The set of pins the program trusts.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PinSet {
@@ -204,11 +206,21 @@ pub struct PinSet {
 }
 
 impl PinSet {
-	/// Pins compiled into the program. Empty until the fork exists (roadmap blocker B-1);
-	/// no placeholder hash is ever shipped.
+	/// Pins compiled into the program (`builtin_pin.toml`). No placeholder hash is ever shipped.
+	///
+	/// The embedded document is parsed and validated on every call; the `builtin_pin` test
+	/// proves that it is valid, so a failure here is a build defect and stops loudly.
+	///
+	/// # Panics
+	///
+	/// Panics when the embedded document is invalid (never, while the tests pass).
 	#[must_use]
+	#[expect(
+		clippy::expect_used,
+		reason = "the embedded document is proven valid by a test"
+	)]
 	pub fn builtin() -> Self {
-		Self::default()
+		Self::from_toml(BUILTIN_PIN).expect("the embedded pin document is valid")
 	}
 
 	/// Parses a pin document: `schema_version = 1` and `[[pins]]` tables.

@@ -1,5 +1,7 @@
 //! Engine contract: the `Engine` trait and parsing of engine output.
 
+#[cfg(feature = "test-support")]
+pub mod conformance;
 mod contract;
 mod disc;
 mod error;

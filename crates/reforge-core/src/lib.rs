@@ -64,7 +64,7 @@ pub use report::{
 };
 pub use scheduler::{JobCtx, JobHandle, JobResult, Scheduler};
 pub use schema::{Extra, Migration, SchemaPolicy, read_version, read_versioned, write_versioned};
-pub use settings::{Platform, ResolvedValue, SettingsStore, Source};
+pub use settings::{KeyInfo, Platform, ResolvedValue, SettingsStore, Source, registry};
 pub use state::{
 	GameEvent, GameState, JobKind, JobState, ParseStateError, derive_state, job_transition,
 	next_state,

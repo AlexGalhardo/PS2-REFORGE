@@ -212,6 +212,28 @@ const KEYS: &[KeyDef] = &[
 	},
 ];
 
+/// What a caller needs to know about one settings key (SDD-000 section 9.1).
+#[derive(Debug, Clone, PartialEq)]
+pub struct KeyInfo {
+	pub name: &'static str,
+	/// `bool`, `int`, `choice`, `text`, `commit`, `language` or `path-list`.
+	pub value_type: &'static str,
+	pub minimum: Option<i64>,
+	pub maximum: Option<i64>,
+	pub choices: &'static [&'static str],
+	/// `Null` for `engine.commit`: the release pin is not a code default.
+	pub default: Value,
+	pub per_game: bool,
+	/// False while the engine has no option for the key (`not_applied`).
+	pub applied: bool,
+}
+
+/// Every key, in the order of `config list`.
+#[must_use]
+pub fn registry() -> Vec<KeyInfo> {
+	KEYS.iter().map(KeyDef::info).collect()
+}
+
 fn find(key: &str) -> Result<&'static KeyDef, CoreError> {
 	KEYS.iter().find(|d| d.name == key).ok_or_else(|| {
 		CoreError::config(ErrorCode::CFG_UNKNOWN_KEY, "unknown configuration key")
@@ -220,6 +242,29 @@ fn find(key: &str) -> Result<&'static KeyDef, CoreError> {
 }
 
 impl KeyDef {
+	fn info(&self) -> KeyInfo {
+		let (value_type, minimum, maximum, choices): (_, _, _, &'static [&'static str]) =
+			match self.kind {
+				Kind::PathList => ("path-list", None, None, &[]),
+				Kind::Text(_) => ("text", None, None, &[]),
+				Kind::Commit => ("commit", None, None, &[]),
+				Kind::Language => ("language", None, None, &[]),
+				Kind::Int { min, max } => ("int", Some(min), Some(max), &[]),
+				Kind::Bool => ("bool", None, None, &[]),
+				Kind::Choice(options) => ("choice", None, None, options),
+			};
+		KeyInfo {
+			name: self.name,
+			value_type,
+			minimum,
+			maximum,
+			choices,
+			default: self.default_value(),
+			per_game: self.per_game,
+			applied: !self.not_applied,
+		}
+	}
+
 	fn default_value(&self) -> Value {
 		match self.default {
 			Default::EmptyList => json!([]),
@@ -672,6 +717,95 @@ impl SettingsStore {
 			write_atomic(&path, render(&values)?.as_bytes())?;
 		}
 		self.get(def.name, game)
+	}
+}
+
+#[cfg(test)]
+mod registry {
+	use serde_json::{Value, json};
+
+	use super::*;
+
+	fn info(key: &str) -> KeyInfo {
+		registry()
+			.into_iter()
+			.find(|k| k.name == key)
+			.expect("key in the registry")
+	}
+
+	#[test]
+	fn has_the_eleven_keys_in_list_order() {
+		let names: Vec<&str> = registry().iter().map(|k| k.name).collect();
+		assert_eq!(
+			names,
+			[
+				"paths.library_dirs",
+				"engine.kind",
+				"engine.commit",
+				"engine.jobs",
+				"network.allow_toolchain_download",
+				"network.allow_patch_lookup",
+				"run.backend",
+				"run.scale",
+				"run.fullscreen",
+				"ui.language",
+				"ui.theme",
+			]
+		);
+		let dir = tempfile::tempdir().expect("tempdir");
+		let layout = DataDirLayout::new(dir.path());
+		layout.ensure_dirs().expect("layout");
+		let listed: Vec<String> = SettingsStore::with_env(&layout, false, None)
+			.expect("store")
+			.list(None)
+			.expect("list")
+			.into_iter()
+			.map(|r| r.key)
+			.collect();
+		assert_eq!(listed, names);
+	}
+
+	#[test]
+	fn only_backend_and_fullscreen_are_not_applied() {
+		for k in registry() {
+			let expected = !matches!(k.name, "run.backend" | "run.fullscreen");
+			assert_eq!(k.applied, expected, "{}", k.name);
+		}
+	}
+
+	#[test]
+	fn types_ranges_and_choices() {
+		let jobs = info("engine.jobs");
+		assert_eq!(
+			(jobs.value_type, jobs.minimum, jobs.maximum),
+			("int", Some(0), Some(256))
+		);
+		let scale = info("run.scale");
+		assert_eq!((scale.minimum, scale.maximum), (Some(1), Some(8)));
+		let backend = info("run.backend");
+		assert_eq!(backend.value_type, "choice");
+		assert_eq!(backend.choices, ["dx12", "vulkan", "metal", "auto"]);
+		assert_eq!((backend.minimum, backend.maximum), (None, None));
+		assert_eq!(info("paths.library_dirs").value_type, "path-list");
+		assert_eq!(info("engine.commit").value_type, "commit");
+		assert_eq!(info("ui.language").value_type, "language");
+		assert_eq!(info("engine.kind").value_type, "text");
+		assert_eq!(info("run.fullscreen").value_type, "bool");
+		assert_eq!(info("run.scale").choices, [] as [&str; 0]);
+	}
+
+	#[test]
+	fn defaults_and_scope() {
+		assert_eq!(info("engine.commit").default, Value::Null);
+		assert_eq!(info("paths.library_dirs").default, json!([]));
+		assert_eq!(info("engine.jobs").default, json!(0));
+		assert_eq!(info("ui.language").default, json!("en"));
+		let patch = info("network.allow_patch_lookup");
+		assert_eq!(patch.default, json!(false));
+		assert!(patch.per_game);
+		assert!(info("run.scale").per_game);
+		assert!(!info("engine.jobs").per_game);
+		assert!(!info("ui.theme").per_game);
 	}
 }
 

@@ -387,3 +387,72 @@ fn the_end_to_end_output_holds_no_host_path_or_image_hash() {
 		assert!(!text.contains('\r'));
 	}
 }
+
+fn attest_kind(env: &Env, build: &str, n: u8, kind: EvidenceKind, evidence: Value) {
+	env.core
+		.attest(
+			&env.id,
+			NewEvidence {
+				build_id: build.to_owned(),
+				level: level(n),
+				kind,
+				method: Method::Manual,
+				evidence,
+				notes: None,
+			},
+		)
+		.expect("attest");
+}
+
+/// Pins the current outcome, not a decision. SDD-000 section 3.2 lists no transition from
+/// `experimental` to `playable`, so a C6 report for an experimental game keeps the state
+/// and logs a WARN while `compat_level` reads C6. Open question for the maintainers: should
+/// the table gain that transition? If it does, this test must change deliberately.
+#[test]
+fn an_experimental_game_reaching_c6_keeps_its_state_with_a_warning() {
+	let env = env();
+	let build = analyzed_and_built(&env);
+	attest_kind(
+		&env,
+		&build,
+		4,
+		EvidenceKind::FirstFrame,
+		json!({"frames_sampled": 120, "non_black_frames": 90, "aborted": false}),
+	);
+	report(&env).expect("c4 report");
+	assert_eq!(state(&env), GameState::Experimental);
+	attest_kind(
+		&env,
+		&build,
+		5,
+		EvidenceKind::MenuNavigation,
+		json!({"source": "input_recording", "reference": "rec-1", "frames_changed": true, "aborted": false}),
+	);
+	attest_kind(
+		&env,
+		&build,
+		6,
+		EvidenceKind::Gameplay,
+		json!({"source": "tester_record", "reference": "form-1", "aborted": false}),
+	);
+
+	let sub = env.core.subscribe();
+	let handle = env.core.report(&env.id).expect("submit");
+	let events = collect(&sub, &handle);
+	let result = handle.wait().expect("report").0;
+
+	assert_eq!(result["level"], "C6");
+	assert_eq!(state(&env), GameState::Experimental);
+	assert_eq!(
+		env.core.library().get(&env.id).expect("entry").compat_level,
+		level(6)
+	);
+	let warned = events.iter().any(|e| {
+		e["event"] == "job.log"
+			&& e["level"] == "warn"
+			&& e["message"]
+				.as_str()
+				.is_some_and(|m| m.contains("the game state stays experimental"))
+	});
+	assert!(warned, "no state-stays warning in {events:?}");
+}

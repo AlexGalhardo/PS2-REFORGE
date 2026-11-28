@@ -171,6 +171,14 @@ Each entry has these fields.
 - Payment condition: EPIC-007 delivery 2 (`TASK-113`, `TASK-114`); the log and progress items before the GUI uses them.
 - Owner: Senior D. Status: scheduled (EPIC-007 delivery 2).
 
+### TD-019: Engine supervision gaps after EPIC-004
+
+- Area: engine, tests. Severity: MEDIUM. Created: 2026-11-28.
+- Description: descendants of a leader that exited on its own are not terminated (no job objects, blocker B-6; documented in SDD-030 section 8); the Unix supervision code has not run on Unix yet (only CI on Linux exercises it); the "kill utility cannot be located" and "no trusted tool location" paths have no test because setting the environment in a test needs `unsafe`; the build-output link refusal test skips itself on Windows without symlink privilege; `bash` is looked up only in the Git for Windows locations until the toolchain manifest provides it (B-1); Windows device names with superscript digits (`COM¹`) and a stem with a trailing space (`CON .txt`) pass the archive member check; the tar scratch directory sits inside the extraction destination; two tests still build the launcher with a relative `bash` (not executed).
+- Impact: orphaned engine descendants can keep running until they exit; Unix behaviour is unproven until CI runs it.
+- Payment condition: the B-6 decision for job objects; the first Linux CI run for the Unix path; the rest before the real engine pin (EPIC-016).
+- Owner: Senior C. Status: open.
+
 ## How to use this register
 
 1. Add an entry when you leave a known gap; a task that creates debt is not done until the entry exists.

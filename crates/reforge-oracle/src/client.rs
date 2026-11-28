@@ -436,34 +436,77 @@ mod tests {
 		assert!(seen > 20, "the guard must actually see the methods");
 	}
 
-	/// Library source files, without their `#[cfg(test)]` modules.
-	fn library_sources() -> Vec<(&'static str, &'static str)> {
-		[
-			("checkpoint.rs", include_str!("checkpoint.rs")),
-			("client.rs", include_str!("client.rs")),
-			("diff.rs", include_str!("diff.rs")),
-			("error.rs", include_str!("error.rs")),
-			("fake.rs", include_str!("fake.rs")),
-			("harness.rs", include_str!("harness.rs")),
-			("report.rs", include_str!("report.rs")),
-			("snapshot.rs", include_str!("snapshot.rs")),
-			("source.rs", include_str!("source.rs")),
-			("transport.rs", include_str!("transport.rs")),
-			("wire.rs", include_str!("wire.rs")),
-		]
-		.into_iter()
-		.map(|(n, s)| {
-			(
-				n,
-				s.split(
-					"
-#[cfg(test)]",
-				)
-				.next()
-				.unwrap_or(s),
-			)
-		})
-		.collect()
+	/// Bounds of the source walk: a runaway tree or a huge file fails the test
+	/// instead of hanging it.
+	const WALK_MAX_DEPTH: usize = 8;
+	const WALK_MAX_FILES: usize = 256;
+	const WALK_MAX_FILE_BYTES: u64 = 1 << 20;
+
+	fn is_rust(name: &str) -> bool {
+		std::path::Path::new(name)
+			.extension()
+			.is_some_and(|e| e.eq_ignore_ascii_case("rs"))
+	}
+
+	fn walk(dir: &std::path::Path, prefix: &str, depth: usize, out: &mut Vec<(String, String)>) {
+		assert!(depth <= WALK_MAX_DEPTH, "src nests too deeply");
+		let mut entries: Vec<_> = std::fs::read_dir(dir)
+			.expect("read src dir")
+			.filter_map(Result::ok)
+			.collect();
+		entries.sort_by_key(std::fs::DirEntry::file_name);
+		for entry in entries {
+			let name = entry.file_name().to_string_lossy().into_owned();
+			let path = entry.path();
+			let meta = std::fs::symlink_metadata(&path).expect("stat");
+			if meta.is_dir() {
+				walk(&path, &format!("{prefix}{name}/"), depth + 1, out);
+			} else if meta.is_file() && is_rust(&name) {
+				assert!(meta.len() <= WALK_MAX_FILE_BYTES, "{name} is too large");
+				assert!(out.len() < WALK_MAX_FILES, "too many source files");
+				let text = std::fs::read_to_string(&path).expect("read source");
+				out.push((format!("{prefix}{name}"), text));
+			}
+		}
+	}
+
+	/// Every library source file under `src/`, without its `#[cfg(test)]`
+	/// module, so that a new file is covered by the guards automatically.
+	fn library_sources() -> Vec<(String, String)> {
+		let mut files = Vec::new();
+		walk(
+			std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src")),
+			"",
+			0,
+			&mut files,
+		);
+		files
+			.into_iter()
+			.map(|(n, s)| {
+				let code = s.split("\n#[cfg(test)]").next().unwrap_or(&s).to_owned();
+				(n, code)
+			})
+			.collect()
+	}
+
+	/// The guards must cover every `.rs` file of the crate, including files
+	/// added later (TD-027).
+	#[test]
+	fn the_guards_see_every_source_file() {
+		let mut listed: Vec<String> =
+			std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src"))
+				.expect("src exists")
+				.filter_map(Result::ok)
+				.map(|e| e.file_name().to_string_lossy().into_owned())
+				.filter(|n| is_rust(n))
+				.collect();
+		listed.sort();
+		let mut seen: Vec<String> = library_sources().into_iter().map(|(n, _)| n).collect();
+		seen.sort();
+		assert!(seen.iter().any(|n| n == "lib.rs"));
+		for name in &listed {
+			assert!(seen.contains(name), "{name} is not guarded");
+		}
 	}
 
 	/// Raw I/O must not be reachable from outside the crate (epic D-3). A

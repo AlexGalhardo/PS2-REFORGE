@@ -14,3 +14,7 @@ reforge-disc = { path = "../reforge-disc" }
 reforge-analysis = { path = "../reforge-analysis" }
 reforge-engine = { path = "../reforge-engine" }
 
+ulid = "=3.0.0"
+
+[dev-dependencies]
+tempfile = "=3.27.0"

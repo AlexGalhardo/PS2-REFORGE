@@ -112,6 +112,19 @@ impl CoreError {
 		Self::Scheduler(body(code, message))
 	}
 
+	/// Maps an I/O failure to `RF-IO-002`, `RF-IO-003` or `RF-IO-001`.
+	///
+	/// `context` names the operation and never a path of the user's.
+	#[must_use]
+	pub fn from_io(err: &std::io::Error, context: &str) -> Self {
+		let code = match err.kind() {
+			std::io::ErrorKind::PermissionDenied => ErrorCode::IO_PERMISSION,
+			std::io::ErrorKind::StorageFull => ErrorCode::IO_NO_SPACE,
+			_ => ErrorCode::IO_GENERIC,
+		};
+		Self::storage(code, format!("{context}: {}", err.kind()))
+	}
+
 	/// Adds a detail string; a cancellation is returned unchanged.
 	#[must_use]
 	pub fn with_detail(mut self, detail: impl Into<String>) -> Self {
@@ -261,6 +274,15 @@ mod tests {
 			assert_eq!(ErrorCode::parse(c.as_str()), Some(c));
 		}
 		assert_eq!(ErrorCode::parse("RF-LIB-999"), None);
+	}
+
+	#[test]
+	fn io_errors_map_by_kind() {
+		use std::io::{Error, ErrorKind};
+		let code = |k| CoreError::from_io(&Error::from(k), "write").code();
+		assert_eq!(code(ErrorKind::PermissionDenied), Some("RF-IO-002"));
+		assert_eq!(code(ErrorKind::StorageFull), Some("RF-IO-003"));
+		assert_eq!(code(ErrorKind::NotFound), Some("RF-IO-001"));
 	}
 
 	#[test]

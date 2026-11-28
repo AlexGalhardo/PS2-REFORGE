@@ -353,10 +353,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Git Bash runs emulated on this image and sees PROCESSOR_ARCHITECTURE=AMD64, so the
+      # runner's own value is used. The steps below check the rustc host and the programs.
       - name: Machine
         run: |
-          echo "PROCESSOR_ARCHITECTURE=$PROCESSOR_ARCHITECTURE"
-          test "$PROCESSOR_ARCHITECTURE" = ARM64
+          echo "RUNNER_ARCH=$RUNNER_ARCH PROCESSOR_ARCHITECTURE=$PROCESSOR_ARCHITECTURE"
+          test "$RUNNER_ARCH" = ARM64
       - name: Install toolchain from rust-toolchain.toml
         run: |
           rustup toolchain install --profile minimal

@@ -68,6 +68,15 @@ fn trusted_candidates(name: &str) -> Vec<PathBuf> {
 					out.push(pf.join("Git").join("usr").join("bin").join("bash.exe"));
 				}
 			}
+		} else if name == "powershell" {
+			if let Some(root) = env_dir("SystemRoot") {
+				out.push(
+					root.join("System32")
+						.join("WindowsPowerShell")
+						.join("v1.0")
+						.join("powershell.exe"),
+				);
+			}
 		} else if let Some(root) = env_dir("SystemRoot") {
 			out.push(root.join("System32").join(format!("{name}.exe")));
 		}
@@ -595,7 +604,15 @@ impl Engine for NativeRecompEngine {
 /// Returns [`EngineError::UnknownEngine`] for an unknown kind or a commit without a pin.
 pub fn engine_for(kind: &str, commit: &str, pins: &PinSet) -> Result<Box<dyn Engine>, EngineError> {
 	let pin = pins.lookup(kind, commit)?.clone();
-	// The bash location comes from the toolchain once the fork exists (roadmap B-1).
+	if cfg!(windows) {
+		// Windows: the engine's own scripts install the toolchain, and its MinGit bash runs the port
+		// script, so no system bash is involved.
+		let scripts = SetupScripts::new(trusted_program("powershell")?, None);
+		return Ok(Box::new(
+			NativeRecompEngine::new(pin, Box::new(PortScriptLauncher::in_toolchain()))?
+				.with_scripts(scripts),
+		));
+	}
 	Ok(Box::new(NativeRecompEngine::new(
 		pin,
 		Box::new(PortScriptLauncher::new(trusted_program("bash")?)),

@@ -15,8 +15,8 @@ use crate::native::NativeRecompEngine;
 use crate::pin::{ArchiveStage, PinnedArchive};
 use crate::prepare::validate_listing;
 use crate::prepared::{
-	EngineRefRecord, PreparedRecord, SEED_DIR, SnapshotRecord, ToolchainRecord, scan_tree,
-	verify_tree, write_record,
+	EngineRefRecord, PreparedRecord, SEED_DIR, SnapshotRecord, ToolRecord, ToolchainRecord,
+	scan_tree, verify_tree, write_record,
 };
 use crate::process::{LogOverflow, ProcessSpec, SuperviseError, Supervision, supervise};
 use crate::types::{EngineDirs, EngineState, EngineStatus, PrepareRequest, ProcessLimits};
@@ -430,6 +430,10 @@ impl NativeRecompEngine {
 		let spec = scripts.portable_spec(&dirs.engine_root, &script_scratch(dirs, "portable"));
 		run_script(&spec, "engine-portable.log", dirs, ctx, EngineError::Unpack)?;
 		check_portable_install(&dirs.engine_root, toolchain)?;
+		check_cancel(ctx)?;
+		let spec = scripts.setup_spec(&dirs.engine_root, &script_scratch(dirs, "setup"));
+		run_script(&spec, "engine-setup.log", dirs, ctx, build_failed)?;
+		let tools = check_setup_outputs(&dirs.engine_root, toolchain)?;
 		let record = PreparedRecord {
 			schema_version: 1,
 			engine_ref: EngineRefRecord::of(&self.engine_ref),
@@ -439,10 +443,17 @@ impl NativeRecompEngine {
 				tree,
 			},
 			toolchain: records,
-			tools: Vec::new(),
+			tools,
 		};
 		write_record(&dirs.engine_root, &record)?;
 		self.status(dirs)
+	}
+}
+
+fn build_failed(detail: String) -> EngineError {
+	EngineError::BuildFailed {
+		stage: None,
+		detail,
 	}
 }
 
@@ -540,4 +551,54 @@ fn check_portable_install(
 		}
 	}
 	Ok(())
+}
+
+/// Translator tools `scripts/setup.sh` builds, relative to the engine root, without suffix.
+const BUILT_TOOLS: [(&str, &str); 2] = [
+	("eerecomp", "build/tools/eerecomp"),
+	("vurecomp", "build/tools/vurecomp"),
+];
+
+/// Checks what `setup.sh --native-only` must leave behind: the two translator tools, the three
+/// library folders of the setup-stage archives, and the seeded archives, unchanged. Returns
+/// the tool records.
+fn check_setup_outputs(
+	engine_root: &Path,
+	toolchain: &[PinnedArchive],
+) -> Result<Vec<ToolRecord>, EngineError> {
+	let missing = |what: &str| build_failed(format!("setup did not produce {what}"));
+	let mut tools = Vec::new();
+	for (name, stem) in BUILT_TOOLS {
+		let path = format!("{stem}{}", std::env::consts::EXE_SUFFIX);
+		if !engine_root.join(&path).is_file() {
+			return Err(missing(name));
+		}
+		tools.push(ToolRecord {
+			name: name.to_owned(),
+			path,
+		});
+	}
+	for archive in toolchain.iter().filter(|a| a.stage == ArchiveStage::Setup) {
+		let (_, probe) = SETUP_PROBES
+			.iter()
+			.find(|(name, _)| *name == archive.name)
+			.ok_or_else(|| {
+				EngineError::Unpack(format!("no install check is known for {}", archive.name))
+			})?;
+		if !engine_root.join(probe).is_file() {
+			return Err(missing(&archive.name));
+		}
+	}
+	for archive in toolchain {
+		let seeded = engine_root.join(SEED_DIR).join(&archive.file);
+		let intact =
+			fs::metadata(&seeded).is_ok_and(|m| m.is_file() && m.len() == archive.size_bytes);
+		if !intact {
+			return Err(build_failed(format!(
+				"the seeded archive {} was removed or replaced",
+				archive.name
+			)));
+		}
+	}
+	Ok(tools)
 }

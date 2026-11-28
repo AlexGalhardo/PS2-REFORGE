@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- TD-019 and TD-026 (engine): archive members named like Windows devices with superscript digits or padded stems are refused, the tar scratch directory no longer sits inside the extraction destination, and curl failure messages drop any remaining absolute path and are capped at 8 lines and 2 KiB.
 - TD-020: `reforge-analysis` rejects a section-name table that does not end with NUL (`RF-ELF-004`) and accepts `addi` from `$zero` as a syscall number load; the hostile-input tests no longer depend on a fixed wall-clock limit.
 - TD-017: `reforge-disc` clamps caller-supplied byte-size limits to hard ceilings before parsing, and skips Windows reserved device names (`CON`, `NUL`, `COM1` and similar) in directory listings on every platform.
 

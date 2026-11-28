@@ -1,6 +1,6 @@
 # macOS test checklist (M1 Mac)
 
-For the owner's session after `v0.6.0` (`TASK-466` of `docs/plans/024-macos-support.md`). Record **pass or fail** and, where noted, an aggregate (a duration, an exit code, a count). Do not record or paste a disc hash, a disc file name, a serial, a file listing, a screenshot of a game or any path with your name in it. If a step fails, write the step number, what you did and the exact message of the program in your own words, and go on with the next step.
+For the owner's session after `v0.6.0` (`TASK-467` of `docs/plans/024-macos-support.md`). Record **pass or fail** and, where noted, an aggregate (a duration, an exit code, a count). Do not record or paste a disc hash, a disc file name, a serial, a file listing, a screenshot of a game or any path with your name in it. If a step fails, write the step number, what you did and the exact message of the program in your own words, and go on with the next step.
 
 Replace `X.Y.Z` with the version under test. Status of the build under test: experimental, untested on real hardware.
 
@@ -41,7 +41,7 @@ Open Terminal in the extracted folder (`cd ~/Downloads/ps2-reforge-X.Y.Z`).
 | 3.2 | `./reforge --help` | prints the command list |
 | 3.3 | `./reforge doctor` then `echo $?` | prints the checks without a crash; record the exit code |
 | 3.4 | `./reforge engine status` | prints a state. Today the engine is not available on macOS: record the state and the error code (if any) as printed |
-| 3.5 | `./reforge engine prepare` then `echo $?` | **Expected: a clear refusal with code `RF-ENGINE-001`** once the planned patch (`TASK-462`) is in. Before it, the command may print `prepared` with `tools_ok false`: record which, as a known gap, not as a failure of this session. Never run `build` or `run` |
+| 3.5 | `./reforge engine prepare` then `echo $?` | **Expected: a clear refusal with code `RF-ENGINE-001`** once the planned patch (`TASK-466`) is in. Before it, the command may print `prepared` with `tools_ok false`: record which, as a known gap, not as a failure of this session. Never run `build` or `run` |
 
 ## 4. The launcher
 

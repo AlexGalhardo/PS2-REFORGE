@@ -6,7 +6,7 @@ Two things are separate and must not be confused. This page is about the **proje
 
 ## 1. What you get
 
-The archive `ps2-reforge-X.Y.Z-macos-arm64-portable.zip` (Apple Silicon) contains one folder with `PS2-REFORGE.app` (the launcher), the `reforge` command line, the licences, the third-party notices and licence texts, a software bill of materials (`SBOM.cdx.json`), a `MANIFEST.json` with the SHA-256 of every file, and a `README-MACOS.txt`. The programs need macOS 11 Big Sur or newer (the file `tools/release/macos-deployment-target.txt` holds the number; it is what the programs are built for, not what has been tested). An Intel Mac archive (`macos-x64`) is planned in the same way and is covered by the plan `docs/plans/024-macos-support.md`.
+The archive `ps2-reforge-X.Y.Z-macos-arm64-portable.zip` (Apple Silicon) contains one folder with `PS2-REFORGE.app` (the launcher), the `reforge` command line, the licences, the third-party notices and licence texts, a software bill of materials (`SBOM.cdx.json`), a `MANIFEST.json` with the SHA-256 of every file, and a `README-MACOS.txt`. The programs need macOS 11 Big Sur or newer (the file `tools/release/macos-deployment-target.txt` holds the number; it is what the programs are built for, not what has been tested). An Intel Mac archive (`ps2-reforge-X.Y.Z-macos-x64-portable.zip`) is built the same way; every system is listed in `docs/release/platforms.md`.
 
 ## 2. Signed ad hoc, not notarised
 

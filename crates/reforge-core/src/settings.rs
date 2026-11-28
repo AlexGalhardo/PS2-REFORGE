@@ -13,7 +13,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use reforge_disc::GameId;
@@ -701,13 +701,29 @@ impl SettingsStore {
 		self.store(def, value, game)
 	}
 
-	fn store(
-		&self,
-		def: &KeyDef,
-		value: Value,
-		game: Option<&GameId>,
-	) -> Result<ResolvedValue, CoreError> {
-		let path = match game {
+	/// Removes the stored value of `key` from `config.toml`, or from the game's
+	/// `settings.toml` when `game` is given, atomically under the settings lock, and returns
+	/// the value that applies afterwards. Nothing stored is not an error and writes nothing.
+	///
+	/// # Errors
+	/// `RF-CFG-001` unknown key, `RF-CFG-004` for a global-only key with `game`, `RF-LIB-001`
+	/// when the game has no directory, `RF-CFG-003` when the file is bad, `RF-LIB-006` when
+	/// the lock times out, `RF-IO-005` when the write fails.
+	pub fn unset(&self, key: &str, game: Option<&GameId>) -> Result<ResolvedValue, CoreError> {
+		let def = find(key)?;
+		let path = self.target_path(def, game)?;
+		{
+			let _guard = self.locks.acquire(&LockName::Settings)?;
+			let mut values = read_values(&path, game.is_some())?;
+			if values.remove(def.name).is_some() {
+				write_atomic(&path, render(&values)?.as_bytes())?;
+			}
+		}
+		self.get(def.name, game)
+	}
+
+	fn target_path(&self, def: &KeyDef, game: Option<&GameId>) -> Result<PathBuf, CoreError> {
+		match game {
 			Some(g) => {
 				if !def.per_game {
 					return Err(CoreError::config(
@@ -717,10 +733,19 @@ impl SettingsStore {
 					.with_detail(format!("key {}", def.name)));
 				}
 				self.require_game(g)?;
-				self.layout.settings_path(g)
+				Ok(self.layout.settings_path(g))
 			}
-			None => self.layout.config_path(),
-		};
+			None => Ok(self.layout.config_path()),
+		}
+	}
+
+	fn store(
+		&self,
+		def: &KeyDef,
+		value: Value,
+		game: Option<&GameId>,
+	) -> Result<ResolvedValue, CoreError> {
+		let path = self.target_path(def, game)?;
 		{
 			let _guard = self.locks.acquire(&LockName::Settings)?;
 			let mut values = read_values(&path, game.is_some())?;

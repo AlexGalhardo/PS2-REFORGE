@@ -707,6 +707,9 @@ fn is_language_tag(s: &str) -> bool {
 
 type Values = BTreeMap<String, Value>;
 
+/// The result of storing one key of a batch.
+pub(crate) type KeyOutcome = (String, Result<(), CoreError>);
+
 fn toml_to_json(value: &toml::Value) -> Option<Value> {
 	match value {
 		toml::Value::String(s) => Some(json!(s)),
@@ -1140,6 +1143,54 @@ impl SettingsStore {
 			return Err(e);
 		}
 		self.get(def.name, game)
+	}
+
+	/// Validates and stores several `(key, value)` pairs of a game's `settings.toml` in one
+	/// locked read-modify-write, for the in-game menu (EPIC-021). The keys come from a process
+	/// that is not trusted, so a key is only ever looked up in the registry: an unknown one is
+	/// `RF-CFG-001` in its slot, a global-only one `RF-CFG-004`, a value of the wrong type or
+	/// outside the range, or one that breaks a cross-key rule, `RF-CFG-002`. A rejected pair
+	/// writes nothing and does not stop the others. The outer error means nothing was written:
+	/// the game is unknown, the lock timed out (`RF-LIB-006`) or a file could not be read or
+	/// written.
+	pub(crate) fn set_game_values(
+		&self,
+		items: Vec<(String, Value)>,
+		game: &GameId,
+	) -> Result<Vec<KeyOutcome>, CoreError> {
+		let mut slots: Vec<(String, Option<CoreError>)> = Vec::with_capacity(items.len());
+		let mut valid: Vec<(&KeyDef, Value)> = Vec::new();
+		let mut valid_at: Vec<usize> = Vec::new();
+		for (key, value) in items {
+			let checked = find(&key).and_then(|def| {
+				if def.per_game {
+					def.validate(&value, Some(self.platform)).map(|v| (def, v))
+				} else {
+					Err(
+						CoreError::config(ErrorCode::CFG_USAGE, "this key has no per-game value")
+							.with_detail(format!("key {}", def.name)),
+					)
+				}
+			});
+			match checked {
+				Ok((def, v)) => {
+					valid_at.push(slots.len());
+					valid.push((def, v));
+					slots.push((key, None));
+				}
+				Err(e) => slots.push((key, Some(e))),
+			}
+		}
+		let outcomes = self.store_many(valid, Some(game))?;
+		for (index, outcome) in valid_at.into_iter().zip(outcomes) {
+			if let (Some(slot), Err(e)) = (slots.get_mut(index), outcome) {
+				slot.1 = Some(e);
+			}
+		}
+		Ok(slots
+			.into_iter()
+			.map(|(key, error)| (key, error.map_or(Ok(()), Err)))
+			.collect())
 	}
 
 	/// Stores several already validated values in one locked read-modify-write. Each value is

@@ -1,7 +1,7 @@
 //! Kernel-call stub detection.
 //!
-//! A stub loads the call number into `$v1` with a single `addiu` or `ori`
-//! from `$zero`, executes `syscall`, and returns through `$ra`. Two shapes are
+//! A stub loads the call number into `$v1` with a single `addiu`, `addi` or
+//! `ori` from `$zero`, executes `syscall`, and returns through `$ra`. Two shapes are
 //! recognised, each as three adjacent words (the delay-slot word after the
 //! return is not inspected):
 //!
@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 
 use crate::classify::{InstructionClass, classify_word};
 
+const OP_ADDI: u32 = 0x08;
 const OP_ADDIU: u32 = 0x09;
 const OP_ORI: u32 = 0x0d;
 const REG_V1: u32 = 3;
@@ -24,7 +25,7 @@ const JR_RA: u32 = 0x03e0_0008;
 pub struct SyscallStub {
 	/// Address of the number-loading word.
 	pub address: u32,
-	/// Call number: `addiu` sign-extended, `ori` zero-extended.
+	/// Call number: `addiu` and `addi` sign-extended, `ori` zero-extended.
 	pub number: i32,
 }
 
@@ -50,7 +51,9 @@ fn load_number(word: u32) -> Option<i32> {
 	}
 	let imm = u16::try_from(word & 0xffff).unwrap_or(0);
 	match op {
-		OP_ADDIU => Some(i32::from(imm.cast_signed())),
+		// `addi` from `$zero` with a 16-bit immediate cannot overflow, so it
+		// loads the same value as `addiu`.
+		OP_ADDI | OP_ADDIU => Some(i32::from(imm.cast_signed())),
 		OP_ORI => Some(i32::from(imm)),
 		_ => None,
 	}
@@ -161,6 +164,24 @@ mod tests {
 
 	fn li(n: i16) -> u32 {
 		asm::addiu(V1, ZERO, n)
+	}
+
+	#[test]
+	fn addi_from_zero_loads_the_call_number() {
+		let addi = |n: i16| (0x08 << 26) | (V1 << 16) | u32::from(n.cast_unsigned());
+		let (f, _) = detect(&[addi(0x3c), asm::syscall(), asm::jr(RA), asm::nop()]);
+		assert_eq!(
+			f,
+			[SyscallStub {
+				address: 0x1000,
+				number: 0x3c
+			}]
+		);
+		let (f, _) = detect(&[addi(-2), asm::jr(RA), asm::syscall()]);
+		assert_eq!(f.first().map(|s| s.number), Some(-2));
+		// A non-zero base is not a constant load.
+		let based = (0x08 << 26) | (5 << 21) | (V1 << 16) | 1;
+		assert_eq!(detect(&[based, asm::syscall(), asm::jr(RA)]).0.len(), 0);
 	}
 
 	#[test]

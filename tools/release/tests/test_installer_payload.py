@@ -310,6 +310,16 @@ class Build(Base):
 		self.assertEqual(record[0][0], str(self.inno))
 		self.assertTrue(record[1][0].endswith("ISCC.exe"))
 
+	def test_relative_folders_reach_the_compiler_as_absolute_paths(self):
+		record = []
+		self.work, self.out = pathlib.Path("work"), pathlib.Path("installer-out")
+		with contextlib.chdir(self.dir):
+			self.build(record=record)
+		defines = dict(a[2:].split("=", 1) for a in record[1] if a.startswith("/D"))
+		root = self.dir.resolve()
+		self.assertEqual(pathlib.Path(defines["OutputDir"]), root / "installer-out")
+		self.assertTrue(pathlib.Path(defines["PayloadDir"]).is_relative_to(root / "work"))
+
 	def test_unverified_compiler_installer_never_runs(self):
 		record = []
 		self.inno.write_bytes(self.data + b"x")

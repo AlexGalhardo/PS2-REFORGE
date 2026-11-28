@@ -247,7 +247,9 @@ def plan(zip_path, work, inno_installer=None, pin_file=PIN_FILE):
 
 def build(zip_path, work, out_dir, inno_installer=None, run=subprocess.run, opener=default_opener, env=None, pin_file=PIN_FILE):
 	require_runner(env)
-	work = pathlib.Path(work)
+	# ISCC resolves relative paths against the script's folder, not the current one.
+	work = pathlib.Path(work).resolve()
+	out_dir = pathlib.Path(out_dir).resolve()
 	pin, _ = load_pin(pin_file)
 	if inno_installer is None:
 		inno_installer = fetch_inno(work / "download", pin, opener)
@@ -262,7 +264,6 @@ def build(zip_path, work, out_dir, inno_installer=None, run=subprocess.run, open
 	iscc = inno_dir / "ISCC.exe"
 	if not iscc.is_file():
 		raise InstallerError("ISCC.exe was not found after installing the compiler")
-	out_dir = pathlib.Path(out_dir)
 	out_dir.mkdir(parents=True, exist_ok=True)
 	res = run(iscc_command(iscc, version, top, out_dir), check=False, timeout=900)
 	if res.returncode != 0:

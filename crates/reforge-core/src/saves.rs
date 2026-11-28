@@ -143,6 +143,22 @@ pub struct ImportSummary {
 	pub pruned: Vec<BackupId>,
 }
 
+/// The result of [`SavesApi::restore`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RestoreSummary {
+	/// The backup that was restored.
+	pub backup_id: BackupId,
+	/// The files written, in manifest order.
+	pub restored: Vec<String>,
+	/// Current files that are not in the backup and were left in place.
+	pub kept: Vec<String>,
+	/// The `pre-restore` backup of the files before the restore; `None` when `saves/` held
+	/// no file.
+	pub previous_backup: Option<BackupId>,
+	/// Older backups removed by the retention step that followed.
+	pub pruned: Vec<BackupId>,
+}
+
 /// The result of [`SavesApi::backup`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct BackupSummary {
@@ -258,6 +274,21 @@ impl SavesApi<'_> {
 		source: &std::path::Path,
 	) -> Result<ImportSummary, CoreError> {
 		ops::import(self.svc, game, source)
+	}
+
+	/// Restores `backup` over the current files, after backing the current files up.
+	///
+	/// Every file of the backup is verified (size and SHA-256) and staged before the first
+	/// one is put in place; files not in the backup are kept and named in the result. A
+	/// failure part way names the `pre-restore` backup and the number of files already
+	/// restored in its detail, so restoring that backup returns to the earlier state.
+	///
+	/// # Errors
+	/// `RF-LIB-001`, `RF-LIB-006` (while the game is in use), `RF-SAVE-001` (unknown id),
+	/// `RF-LIB-003` (damaged backup), `RF-SAVE-003` (mismatch), `RF-IO-004`, `RF-IO-007`,
+	/// `RF-IO-005`.
+	pub fn restore(&self, game: &GameId, backup: &BackupId) -> Result<RestoreSummary, CoreError> {
+		ops::restore(self.svc, game, backup)
 	}
 
 	/// Backs up every save file now, then applies the retention limit.

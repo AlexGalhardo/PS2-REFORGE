@@ -9,13 +9,15 @@ use std::time::{Duration, SystemTime};
 
 use reforge_disc::GameId;
 
-use super::manifest::{BackupFile, BackupManifest, MANIFEST_FILE, MANIFEST_VERSION};
+use super::manifest::{
+	BackupFile, BackupManifest, DirMismatch, MANIFEST_FILE, MANIFEST_VERSION, compare_dir,
+};
 use super::names::{BackupId, fold, plain_save_name};
 use super::paths::{bounded, invalid_file, is_inside, open_regular, require_local_disk, user_path};
 use super::scan::{ScannedFile, scan_saves};
 use super::{
 	BackupReason, BackupSummary, CARD_FILE, ExportSummary, ImportSummary, MAX_BACKUP_BYTES,
-	MAX_BACKUP_FILES, MAX_MANIFEST_BYTES, MAX_SAVE_FILE_BYTES,
+	MAX_BACKUP_FILES, MAX_MANIFEST_BYTES, MAX_SAVE_FILE_BYTES, RestoreSummary,
 };
 use crate::atomic::STALE_TEMP_AGE;
 use crate::atomic::copy::{
@@ -28,6 +30,7 @@ use crate::locks::{LockGuard, LockManager, LockName};
 use crate::scan::is_link;
 use crate::time::utc_now;
 use crate::user_path::PathUse;
+use sha2::{Digest, Sha256};
 
 /// Retention when the setting cannot be read.
 const DEFAULT_RETENTION: usize = 5;
@@ -495,6 +498,189 @@ pub(crate) fn check_card_size(
 		return Err(invalid_file("the size is not one the card policy accepts"));
 	}
 	Ok(())
+}
+
+fn damaged(why: &str) -> CoreError {
+	CoreError::library(
+		ErrorCode::LIB_STORED_FILE,
+		"the backup is damaged and is not restored from",
+	)
+	.with_detail(why)
+}
+
+fn mismatch(why: &str) -> CoreError {
+	CoreError::library(
+		ErrorCode::SAVE_BACKUP_MISMATCH,
+		"the backup does not match its manifest",
+	)
+	.with_detail(why)
+}
+
+/// Size and SHA-256 of a file, read through the bounded open.
+fn hash_file(svc: &Services, path: &Path, name: &str) -> Result<(u64, String), CoreError> {
+	let (mut reader, _len) = svc.saves_open(path, name, MAX_SAVE_FILE_BYTES)?;
+	let mut hasher = Sha256::new();
+	let mut buffer = vec![0_u8; crate::atomic::copy::COPY_CHUNK];
+	let mut total: u64 = 0;
+	loop {
+		let n = match reader.read(&mut buffer) {
+			Ok(0) => break,
+			Ok(n) => n,
+			Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+			Err(e) => return Err(CoreError::from_io(&e, "read the backup")),
+		};
+		total = total.saturating_add(n as u64);
+		if total > MAX_SAVE_FILE_BYTES {
+			return Err(invalid_file("the file is over the size cap"));
+		}
+		hasher.update(&buffer[..n]);
+	}
+	Ok((total, crate::patches::hex_lower(&hasher.finalize())))
+}
+
+/// The D-15 pre-checks on the current `saves/`: a manifest name that exists as anything but
+/// a regular file, or that differs from an existing name only by case, refuses the restore.
+fn check_restore_targets(saves: &Path, manifest: &BackupManifest) -> Result<(), CoreError> {
+	let entries = match fs::read_dir(saves) {
+		Ok(e) => e,
+		Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+		Err(e) => return Err(CoreError::from_io(&e, "read the saves folder")),
+	};
+	let wanted: Vec<(&str, String)> = manifest
+		.files
+		.iter()
+		.map(|f| (f.name.as_str(), fold(&f.name)))
+		.collect();
+	for (count, entry) in entries.enumerate() {
+		if count >= crate::saves::MAX_SCANNED_ENTRIES {
+			return Err(invalid_file("too many entries in the saves folder"));
+		}
+		let entry = entry.map_err(|e| CoreError::from_io(&e, "read the saves folder"))?;
+		let existing = entry.file_name().to_string_lossy().into_owned();
+		let folded = fold(&existing);
+		for (name, wanted_fold) in &wanted {
+			if *wanted_fold != folded {
+				continue;
+			}
+			if existing != *name {
+				return Err(invalid_file(
+					"a name differs from an existing one only by case",
+				));
+			}
+			let regular =
+				fs::symlink_metadata(entry.path()).is_ok_and(|m| m.is_file() && !is_link(&m));
+			if !regular {
+				return Err(invalid_file(
+					"a name exists in the saves folder as a directory, a link or a special file",
+				));
+			}
+		}
+	}
+	Ok(())
+}
+
+/// Restores a backup over the current files (D-15): every file of the manifest replaces the
+/// current one of the same name, files not in the backup stay, and the current files are
+/// backed up first with reason `pre-restore`.
+///
+/// # Errors
+/// `RF-LIB-001`, `RF-LIB-006`; `RF-SAVE-001` for an unknown id; `RF-LIB-003` for a damaged
+/// backup; `RF-IO-004` for a manifest name that is not plain; `RF-SAVE-003` when a file is
+/// missing or does not match; `RF-IO-007` for the D-15 pre-checks and over-cap files; the
+/// `RF-IO-005` of a failing rename carries `previous_backup` and the count already renamed.
+pub(crate) fn restore(
+	svc: &Services,
+	game: &GameId,
+	id: &BackupId,
+) -> Result<RestoreSummary, CoreError> {
+	let lock = lock_game(svc, game)?;
+	let dir = svc.layout.backup_dir(game, id);
+	match fs::symlink_metadata(&dir) {
+		Ok(m) if m.is_dir() && !is_link(&m) => {}
+		Ok(_) => return Err(damaged("the backup is not a real directory")),
+		Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+			return Err(CoreError::library(
+				ErrorCode::SAVE_NOT_FOUND,
+				"no such backup",
+			));
+		}
+		Err(e) => return Err(CoreError::from_io(&e, "inspect the backup")),
+	}
+	if has_no_manifest(&dir) {
+		return Err(damaged("the backup has no manifest"));
+	}
+	let manifest = BackupManifest::read(&dir, id, game.as_str())?;
+	match compare_dir(&dir, &manifest) {
+		Ok(_) => {}
+		Err(DirMismatch::Altered) => {
+			return Err(mismatch("a listed file is missing or has another size"));
+		}
+		Err(DirMismatch::Extra) => return Err(damaged("the backup holds an unlisted entry")),
+	}
+	for file in &manifest.files {
+		let (size, sha256) = hash_file(svc, &dir.join(&file.name), &file.name)?;
+		if size != file.size || sha256 != file.sha256 {
+			return Err(mismatch("a listed file does not match its size or SHA-256"));
+		}
+	}
+
+	let saves = svc.layout.saves_dir(game);
+	check_restore_targets(&saves, &manifest)?;
+	let scan = scan_saves(&saves)?;
+	let current: Vec<String> = scan.files.iter().map(|f| f.name.clone()).collect();
+	let previous = if current.is_empty() {
+		None
+	} else {
+		Some(backup_locked(
+			svc,
+			game,
+			&lock,
+			BackupReason::PreRestore,
+			None,
+			None,
+		)?)
+	};
+	let previous_id = previous.as_ref().map(|b| b.backup_id.clone());
+	create_private_dir(&saves).map_err(|e| CoreError::from_io(&e, "create the saves folder"))?;
+
+	let ops = svc.saves_ops();
+	let mut staged = Vec::with_capacity(manifest.files.len());
+	for file in &manifest.files {
+		let (mut reader, _len) =
+			svc.saves_open(&dir.join(&file.name), &file.name, MAX_SAVE_FILE_BYTES)?;
+		let copy = copy_staged_with(ops, &mut reader, &saves, MAX_SAVE_FILE_BYTES)?;
+		if copy.size() != file.size || copy.sha256() != file.sha256 {
+			return Err(mismatch("a staged file does not match the manifest"));
+		}
+		staged.push((file.name.clone(), copy));
+	}
+	let total = staged.len();
+	for (done, (name, copy)) in staged.into_iter().enumerate() {
+		if let Err(e) = commit_staged_with(ops, copy, &saves.join(&name), CommitMode::Replace) {
+			let how = previous_id.as_ref().map_or_else(
+				|| "no previous backup was needed".to_owned(),
+				|p| format!("previous_backup {p}"),
+			);
+			return Err(e.with_detail(format!("{how}; {done} of {total} files already restored")));
+		}
+	}
+
+	let restored: Vec<String> = manifest.files.iter().map(|f| f.name.clone()).collect();
+	let mut kept: Vec<String> = current
+		.into_iter()
+		.filter(|n| !restored.contains(n))
+		.collect();
+	kept.sort();
+	let mut protected = vec![id.clone()];
+	protected.extend(previous_id.clone());
+	let pruned = prune(svc, game, &lock, &protected).removed;
+	Ok(RestoreSummary {
+		backup_id: id.clone(),
+		restored,
+		kept,
+		previous_backup: previous_id,
+		pruned,
+	})
 }
 
 /// What a prune step did.

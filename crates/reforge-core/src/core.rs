@@ -139,7 +139,16 @@ impl Core {
 	/// As [`Core::open`].
 	pub fn open_with(options: CoreOptions, deps: CoreDeps) -> Result<Self, CoreError> {
 		let layout = DataDirLayout::new(options.data_dir);
-		layout.ensure_dirs()?;
+		// A permission failure while creating the fixed directories of an existing root means
+		// the data directory is not writable, which SDD-000 registers as `RF-IO-006`; links and
+		// other layout errors keep their own codes.
+		layout.ensure_dirs().map_err(|e| {
+			if e.code() == Some(ErrorCode::IO_PERMISSION.as_str()) && layout.root().is_dir() {
+				data_dir_error("fixed directory: permission denied")
+			} else {
+				e
+			}
+		})?;
 		probe_writable(layout.root())?;
 		let stale_temps_removed = cleanup_stale_temps(layout.root())?;
 		let processes: Arc<dyn ProcessOps> = deps

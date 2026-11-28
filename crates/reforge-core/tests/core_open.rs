@@ -403,7 +403,7 @@ fn doctor_reports_on_a_read_only_directory_with_missing_fixed_directories() {
 	fs::set_permissions(&root, fs::Permissions::from_mode(0o500)).expect("chmod");
 	let writable_anyway = File::create(root.join("probe")).is_ok();
 	let opened = Core::open_for_doctor(options(&root));
-	let report = opened.as_ref().ok().map(|c| c.doctor());
+	let report = opened.as_ref().ok().map(Core::doctor);
 	let after = fs::read_dir(&root).expect("dir").count();
 	fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).expect("restore");
 	if writable_anyway {

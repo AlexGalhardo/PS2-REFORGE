@@ -268,13 +268,14 @@ impl LibraryStore {
 			return Err(not_found(id));
 		}
 		index.updated_at = utc_now();
-		self.save_index(&index)?;
 
+		// Files go first and the index last: a failure in between leaves an entry that can be
+		// removed again, never files that no entry accounts for.
 		let mut report = RemoveReport::default();
 		match scope {
 			RemoveScope::Entry => {
-				self.delete_file(&self.layout.identity_path(id), &mut report)?;
-				self.delete_file(&self.layout.analysis_path(id), &mut report)?;
+				self.delete_with_siblings(&self.layout.identity_path(id), &mut report)?;
+				self.delete_with_siblings(&self.layout.analysis_path(id), &mut report)?;
 				self.delete_dir(&self.layout.builds_dir(id), &mut report)?;
 				self.delete_old_reports(id, &mut report)?;
 			}
@@ -283,6 +284,7 @@ impl LibraryStore {
 				self.delete_dir(&self.layout.builds_dir(id), &mut report)?;
 			}
 		}
+		self.save_index(&index)?;
 		Ok(report)
 	}
 
@@ -340,6 +342,33 @@ impl LibraryStore {
 			Ok(()) => report.removed.push(self.relative(&path)),
 			Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
 			Err(e) => return Err(CoreError::from_io(&e, "remove file")),
+		}
+		Ok(())
+	}
+
+	/// Deletes `path` and its `.bak`, `.bak.vN` and `.corrupt-*` siblings. Symlinks are never
+	/// followed or removed.
+	fn delete_with_siblings(
+		&self,
+		path: &Path,
+		report: &mut RemoveReport,
+	) -> Result<(), CoreError> {
+		self.delete_file(path, report)?;
+		let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+			return Ok(());
+		};
+		let name = name.to_string_lossy().into_owned();
+		let Ok(entries) = fs::read_dir(self.layout.confine(parent)?) else {
+			return Ok(());
+		};
+		for entry in entries.flatten() {
+			let other = entry.file_name().to_string_lossy().into_owned();
+			let sibling = other.strip_prefix(&name).is_some_and(|rest| {
+				rest == ".bak" || rest.starts_with(".bak.v") || rest.starts_with(".corrupt-")
+			});
+			if sibling && entry.file_type().is_ok_and(|t| t.is_file()) {
+				self.delete_file(&entry.path(), report)?;
+			}
 		}
 		Ok(())
 	}
@@ -742,6 +771,56 @@ mod tests {
 			.join("work");
 		fs::create_dir_all(&build).expect("build dir");
 		fs::write(build.join("x"), b"x").expect("build file");
+	}
+
+	#[test]
+	fn remove_entry_also_removes_backup_siblings() {
+		let (_dir, layout, store) = store();
+		let g = id("SLUS-21672");
+		store
+			.add(&identity("SLUS-21672", SHA_A), "/games/a.iso")
+			.expect("add");
+		seed_game_files(&layout, &g);
+		let identity_path = layout.identity_path(&g);
+		let dir = identity_path.parent().expect("parent").to_owned();
+		for n in [
+			"identity.json.bak",
+			"identity.json.bak.v0",
+			"identity.json.corrupt-20260101T000000Z",
+			"analysis.json.bak",
+		] {
+			fs::write(dir.join(n), b"secret").expect("sibling");
+		}
+		store.remove(&g, RemoveScope::Entry).expect("remove");
+		let left: Vec<String> = fs::read_dir(&dir)
+			.expect("dir")
+			.flatten()
+			.map(|e| e.file_name().to_string_lossy().into_owned())
+			.filter(|n| n.starts_with("identity.json") || n.starts_with("analysis.json"))
+			.collect();
+		assert!(left.is_empty(), "left behind: {left:?}");
+	}
+
+	#[test]
+	fn a_failed_deletion_keeps_the_index_entry_and_can_be_retried() {
+		let (_dir, layout, store) = store();
+		let g = id("SLUS-21672");
+		store
+			.add(&identity("SLUS-21672", SHA_A), "/games/a.iso")
+			.expect("add");
+		// A directory where analysis.json should be makes the file deletion fail.
+		fs::create_dir(layout.analysis_path(&g)).expect("blocker");
+		fs::write(layout.analysis_path(&g).join("x"), b"x").expect("blocker file");
+
+		assert!(store.remove(&g, RemoveScope::Entry).is_err());
+		assert!(
+			store.get(&g).is_ok(),
+			"the entry must survive a failed deletion"
+		);
+
+		fs::remove_dir_all(layout.analysis_path(&g)).expect("unblock");
+		store.remove(&g, RemoveScope::Entry).expect("retry");
+		assert_eq!(code(store.get(&g)), Some("RF-LIB-001"));
 	}
 
 	#[test]

@@ -6,6 +6,110 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-28
+
+### Added
+
+- **app:** Create the reforge-app crate with the Slint pins and layering tests ([fa6ec79](https://github.com/AlexGalhardo/PS2-REFORGE/commit/fa6ec79fd7835d908a9599eb94d7a6d6ee29c7b1))
+- **app:** Generate the Slint tokens from the design tokens and test drift and contrast ([f3371ee](https://github.com/AlexGalhardo/PS2-REFORGE/commit/f3371ee2852ab486f9b1be50a947882a6f4d6976))
+- **app:** Add the model B component library, part 1, with every state ([f2229d6](https://github.com/AlexGalhardo/PS2-REFORGE/commit/f2229d67ded57ef8f4fee35a160aee2840791e73))
+- **app:** Add the model B component library, part 2, and complete the gallery ([cfdb19f](https://github.com/AlexGalhardo/PS2-REFORGE/commit/cfdb19f7711d308ab333b59d20771c3f1ac0f37e))
+- **app:** Add the view models with snapshot tests ([625cfba](https://github.com/AlexGalhardo/PS2-REFORGE/commit/625cfbaed29d418d840efef2132f2d0303281b85))
+- **app:** Add the core bridge with the Backend seam and the event pump ([498477b](https://github.com/AlexGalhardo/PS2-REFORGE/commit/498477b10d1e09e1d20ca1ed80abb44a749ceef6))
+- **app:** Add the shell, navigation, layers and the screens with the Ui seam ([e3417f3](https://github.com/AlexGalhardo/PS2-REFORGE/commit/e3417f33883673ad5c5d5be26400b07c01abe618))
+- **app:** Add a dark and light theme toggle ([1b14a09](https://github.com/AlexGalhardo/PS2-REFORGE/commit/1b14a09d88d2374c0fe1c8720f854386b8d73ee7))
+- **app:** Print the version with --version ([11ccdc7](https://github.com/AlexGalhardo/PS2-REFORGE/commit/11ccdc728f69bb5703bb63dd4c1604b13f619513))
+- **site:** Show the launcher screenshots on the landing page ([e03394f](https://github.com/AlexGalhardo/PS2-REFORGE/commit/e03394f45e6a6f3858bdbd66a871cad255857e5a))
+- **gh3:** Add the independent extension package skeleton ([1b52b4c](https://github.com/AlexGalhardo/PS2-REFORGE/commit/1b52b4cfa934d3ea2fbe509f1f5193545ea73a49))
+- **gh3:** Add the error table and the C6 gate ([a29a809](https://github.com/AlexGalhardo/PS2-REFORGE/commit/a29a809cb61bbe617bc6d59cb399eb0b19ce11a1))
+- **gh3:** Add the rights notice, the catalogues and the acknowledgement ([20074eb](https://github.com/AlexGalhardo/PS2-REFORGE/commit/20074ebabedbc6f12c76a7c4b9be35bad27817c2))
+- **gh3:** Add the bounded song.ini reader ([b860c91](https://github.com/AlexGalhardo/PS2-REFORGE/commit/b860c915fc8054df0770eae8396ee82cd0d43210))
+- **gh3:** Add the bounded .chart reader ([570c59b](https://github.com/AlexGalhardo/PS2-REFORGE/commit/570c59bdad6575adb1c4ca685e419ff2475904fb))
+- **gh3:** Add the target-writer contract without a shipping writer ([5bc3090](https://github.com/AlexGalhardo/PS2-REFORGE/commit/5bc3090a8d7e43c4030968d628e98ca022895365))
+- **core:** Name the engine directory by the first 12 commit digits ([8c8ccb0](https://github.com/AlexGalhardo/PS2-REFORGE/commit/8c8ccb0418bd55220c5ec67094e952cd3a7565f9))
+- **engine:** Add the optional stage field to pinned archives ([790064b](https://github.com/AlexGalhardo/PS2-REFORGE/commit/790064b554a6defa12ade286b57501a5f9f1c68f))
+- **engine:** Embed the built-in pin of the engine fork ([427999e](https://github.com/AlexGalhardo/PS2-REFORGE/commit/427999ec031b92109e61c3a8bcbabfca26cf11be))
+- **engine:** Use the engine's real toolchain directories as the child PATH ([80ac0c5](https://github.com/AlexGalhardo/PS2-REFORGE/commit/80ac0c5342c1e8b9476efb8b305362f587875f01))
+- **engine:** Seed the verified toolchain archives for the engine scripts ([31d5f7e](https://github.com/AlexGalhardo/PS2-REFORGE/commit/31d5f7e4d6287a583a8f8f9b177314a1a1776e44))
+- **engine:** Run the engine's portable toolchain script during prepare ([9186551](https://github.com/AlexGalhardo/PS2-REFORGE/commit/9186551bfb2698bf6939bf4c2e97eb7f5ed98351))
+- **engine:** Run the engine's set-up script with --native-only after seeding ([2e754be](https://github.com/AlexGalhardo/PS2-REFORGE/commit/2e754be4dd2d23da2d1ad10dc69db43e71aa195a))
+- **engine:** Verify the seeded archives, markers and libraries of the engine ([6f678cc](https://github.com/AlexGalhardo/PS2-REFORGE/commit/6f678cccade5ee032e2594b0e7286d2e8bc1ce00))
+
+### Changed
+
+- **release:** Open the v0.5.0 cycle ([2718f39](https://github.com/AlexGalhardo/PS2-REFORGE/commit/2718f39b7e00ea69ffee91722929bb5a0540f313))
+- **plans:** Update the roadmap status after v0.4.0 ([e239a5a](https://github.com/AlexGalhardo/PS2-REFORGE/commit/e239a5a3bf03150e660bfeed26d2cf73fd3776cb))
+- **plans:** Wrap the website address in the roadmap ([2103f66](https://github.com/AlexGalhardo/PS2-REFORGE/commit/2103f66c06335566c6b627e8f2f6d318962b508f))
+- **plans:** Plan EPIC-023 launcher auto-update ([24d2057](https://github.com/AlexGalhardo/PS2-REFORGE/commit/24d20575c5e4cf0f4fe04b6d152a359297ba49f6))
+- **plans:** Review and finalize EPIC-023 ([94c3372](https://github.com/AlexGalhardo/PS2-REFORGE/commit/94c3372c97fb5c8e8be8b5be28e1fb3a3ea34afb))
+- **rules:** Approve minisign-verify for reforge-core ([e5ba2af](https://github.com/AlexGalhardo/PS2-REFORGE/commit/e5ba2afa4ca70d7eee9702faf335f1c8f3cd310f))
+- **adr:** Record ADR-0011 distribution, signing and updates as Proposed ([5a94adc](https://github.com/AlexGalhardo/PS2-REFORGE/commit/5a94adc1500b3c3f66c8f2a9bdb203140ec1d298))
+- **release:** Add the tag, version and changelog agreement check ([ffbc90e](https://github.com/AlexGalhardo/PS2-REFORGE/commit/ffbc90eed32a765201a698b5886014dbed7f1d88))
+- **release:** Stop tracking Python bytecode and ignore dist ([b8ab3ed](https://github.com/AlexGalhardo/PS2-REFORGE/commit/b8ab3edd35cf4ebda5b8cd3f529215dd3a139f80))
+- **release:** Add the content allow-list and the never-extract check ([69ed9e4](https://github.com/AlexGalhardo/PS2-REFORGE/commit/69ed9e4ce87b12ee7cd60e996265b9d6a0fb3f13))
+- **release:** Check the notices table against the dependency graph ([ec5f3d0](https://github.com/AlexGalhardo/PS2-REFORGE/commit/ec5f3d089e3a42aad1cc2ee1a1c1f3bdac6a09c5))
+- **licence:** Add the GPL-3.0 text, Slint, fonts and source notices ([8e522e6](https://github.com/AlexGalhardo/PS2-REFORGE/commit/8e522e662e704b3410ae68c22c1e18264fe5599f))
+- **readme:** State non-affiliation and check it in the release files ([0756b3f](https://github.com/AlexGalhardo/PS2-REFORGE/commit/0756b3f6e549863b6b483ac135f530a51547228e))
+- **release:** Write and verify SHA256SUMS ([e06c832](https://github.com/AlexGalhardo/PS2-REFORGE/commit/e06c832d33d4d60174bbac52172f2e4042ac3e94))
+- **release:** Generate a CycloneDX 1.5 SBOM from cargo metadata ([4164411](https://github.com/AlexGalhardo/PS2-REFORGE/commit/4164411abbfd182c1a657215e965f03992bce3c4))
+- **release:** Package the portable Windows archive deterministically ([612873a](https://github.com/AlexGalhardo/PS2-REFORGE/commit/612873ab7a04d0617abc024203fe4999b672dada))
+- **adr:** Mark Q-5 and Q-6 of ADR-0011 as superseded by EPIC-023 ([1201b7c](https://github.com/AlexGalhardo/PS2-REFORGE/commit/1201b7ccc6d73921ec88efa357fe9481138b654a))
+- **release:** Generate the release notes from the changelog ([3bfc383](https://github.com/AlexGalhardo/PS2-REFORGE/commit/3bfc383f44430e339269d6ac5b49a70ab081c50c))
+- **release:** Add the release-check dry-run workflow and the workflow lint ([888aa07](https://github.com/AlexGalhardo/PS2-REFORGE/commit/888aa0776ff28feb62331fdf97990639f3b00fa0))
+- **release:** Add the tag-triggered release workflow, draft only ([f7ad690](https://github.com/AlexGalhardo/PS2-REFORGE/commit/f7ad690d8feae6d7d180b0d2d52058daf1496618))
+- **release:** Attest build provenance and report it in the notes ([fa3d2a6](https://github.com/AlexGalhardo/PS2-REFORGE/commit/fa3d2a6a413a6ec091d23ea2955ea9fe47ef6305))
+- **adr:** Accept ADR-0011 ([1ffc374](https://github.com/AlexGalhardo/PS2-REFORGE/commit/1ffc37480c3eb67d1ef1e35e1f7d9196c912408b))
+- **app:** Govern the Slint dependencies and bundle the OFL fonts ([830bc7d](https://github.com/AlexGalhardo/PS2-REFORGE/commit/830bc7d625fee777bfbd7fd9a7869626ebf114d2))
+- **app:** Follow the Rust 1.100.1 clippy lints in the component and layering tests ([d1bcc4b](https://github.com/AlexGalhardo/PS2-REFORGE/commit/d1bcc4b24c3032232feacdf470ac2c5489f74e14))
+- **app:** Verify the library screen against the real core ([3c90f59](https://github.com/AlexGalhardo/PS2-REFORGE/commit/3c90f59e282df151c63739ebac680f0aabbf18b4))
+- **app:** Verify import by path against the real core ([963aceb](https://github.com/AlexGalhardo/PS2-REFORGE/commit/963aceb0ab9ec42ffe343b73509bf9ab1e8ce028))
+- **app:** Verify the game detail screen ([34eaf0e](https://github.com/AlexGalhardo/PS2-REFORGE/commit/34eaf0e8a91dee761f4f0678ffc57b7dd7cc2993))
+- **app:** Verify analyse and build jobs through the real core and the fake engine ([4eef3b0](https://github.com/AlexGalhardo/PS2-REFORGE/commit/4eef3b0cd85dbb6aadd8872fab4fea63378b79c5))
+- **app:** Verify play, stop and the refusal of a missing or changed image ([84c9a39](https://github.com/AlexGalhardo/PS2-REFORGE/commit/84c9a3916c07d28bb42f6ae6dead7cb0bb91f50a))
+- **app:** Verify the engine screen ([73b8f80](https://github.com/AlexGalhardo/PS2-REFORGE/commit/73b8f8026abf5eb80f74b4bf956b4243c4545735))
+- **app:** Verify the settings shell ([a9d0964](https://github.com/AlexGalhardo/PS2-REFORGE/commit/a9d0964b9f73cec0cc92bebf3c8512e7609ec6b8))
+- **app:** Verify focus order, names, layers, reduced motion and reflow across screens ([9a7d3b1](https://github.com/AlexGalhardo/PS2-REFORGE/commit/9a7d3b14d66a32fbcab75961cbda25c4f75ceb6f))
+- **app:** Add the end-to-end flow and the screenshot example ([db3f8e6](https://github.com/AlexGalhardo/PS2-REFORGE/commit/db3f8e662a455a72258944fd5f53c5a466054e7a))
+- **app:** Record the 0.4.0 workspace version of reforge-app in the lock ([e03771e](https://github.com/AlexGalhardo/PS2-REFORGE/commit/e03771e917af2573590d3b1ca103eb924a4d5401))
+- **app:** Let the screenshot example capture any theme ([033feda](https://github.com/AlexGalhardo/PS2-REFORGE/commit/033feda2a9ab57964601f4a085360158c5618422))
+- **deny:** Narrow BSL-1.0 to its two crates and document the advisory ignores ([7e9ab90](https://github.com/AlexGalhardo/PS2-REFORGE/commit/7e9ab901048c946652211919144923a842ef2885))
+- **app:** Give the job waits a 60 s deadline with fast polling ([29d6427](https://github.com/AlexGalhardo/PS2-REFORGE/commit/29d6427fd0f8cbd0465ea08480ee6ae2e6c44459))
+- **deny:** Record the approval of the Slint unmaintained-notice ignores ([ee84c0d](https://github.com/AlexGalhardo/PS2-REFORGE/commit/ee84c0dac454cfb2fa135e93d1b4382969fef26e))
+- Fetch every locked package before the workspace tests ([e20eacb](https://github.com/AlexGalhardo/PS2-REFORGE/commit/e20eacbb8ec54058257cffeb02f88e3b1d9c5bd9))
+- **research:** Record the community chart and metadata formats ([03b17c4](https://github.com/AlexGalhardo/PS2-REFORGE/commit/03b17c4493fd1127a6e7133620964e17a7a67dfe))
+- **gh3:** Guard the extension tree against content and model weights ([1b34e92](https://github.com/AlexGalhardo/PS2-REFORGE/commit/1b34e9274446e6779fd2b07f58df486248286367))
+- **research:** Record the song-limit feasibility gate as not assessed ([36f6b9d](https://github.com/AlexGalhardo/PS2-REFORGE/commit/36f6b9def4f9d4c1afbc758e0af6110983836f12))
+- Build and test the extension and prove the core stands without it ([0ec0fca](https://github.com/AlexGalhardo/PS2-REFORGE/commit/0ec0fcae6be8c9e46dfbb158163e7639f1921df0))
+- **plans:** Fix the TASK-429 command lines and note the clap lock conflict ([e6d4b2d](https://github.com/AlexGalhardo/PS2-REFORGE/commit/e6d4b2dae23476708a4f6d6610229c6f80ca3b2b))
+- **gh3:** Drop a pointless identity helper in the independence test ([cc17dcb](https://github.com/AlexGalhardo/PS2-REFORGE/commit/cc17dcb6185b5bf4342ce4189f2cf4caeeed5da3))
+- **gh3:** Add boundary, gate, notice, content-guard and lock-subset tests; fix CI core job ([603c5f9](https://github.com/AlexGalhardo/PS2-REFORGE/commit/603c5f92cffcb1f8c836349ddbb54eb76305b657))
+- **engine:** Record how the engine fork snapshot and toolchain are pinned ([e67d7c7](https://github.com/AlexGalhardo/PS2-REFORGE/commit/e67d7c7661a13f70132fd749ebd0709824291b9a))
+- **engine:** Record the published fork snapshot asset ([c8d9033](https://github.com/AlexGalhardo/PS2-REFORGE/commit/c8d9033f771e7d997eaf327bd2af0dfdee329328))
+- **plans:** Use the registered error codes in EPIC-016 ([2764229](https://github.com/AlexGalhardo/PS2-REFORGE/commit/27642299f76026dc8deaae4c841adeba5c3df6ce))
+- **engine:** Check the built-in pin against the fork script data lines ([da3bccc](https://github.com/AlexGalhardo/PS2-REFORGE/commit/da3bccc4f9416cd1a5897cdc5083102408674940))
+- **engine:** Update the built-in pin unit test for the real pin ([493d291](https://github.com/AlexGalhardo/PS2-REFORGE/commit/493d2915654f4887d2bac6f0478e41cb360dc47e))
+- **engine:** Write the upstream synchronisation routine ([51e7f67](https://github.com/AlexGalhardo/PS2-REFORGE/commit/51e7f67368cfc32bcb8018d7cd97d9b340fd601a))
+- **engine:** Add the redistribution review gate for the engine and toolchain ([fb58002](https://github.com/AlexGalhardo/PS2-REFORGE/commit/fb580023c60359a21852a864df017baa3f776798))
+- **engine:** Record the real prepare, verify and offline repeat as aggregates ([4564429](https://github.com/AlexGalhardo/PS2-REFORGE/commit/45644292b3b18ae0d23363da57b2eedb30d2e2cb))
+- **engine:** Document the synthetic build smoke check that needs no disc ([d537ed5](https://github.com/AlexGalhardo/PS2-REFORGE/commit/d537ed5d9dc0143a67c6283c53defa8a7621f9ac))
+- **notices:** Replace the pending EPIC-016 paragraph with the engine fork notice ([903fb8f](https://github.com/AlexGalhardo/PS2-REFORGE/commit/903fb8fdcfd0a8c3611175e58ff46d898ff40216))
+- Describe the portable archive and the current state for v0.5.0 ([45c6c82](https://github.com/AlexGalhardo/PS2-REFORGE/commit/45c6c827170b8f6ec5e964f8784adbd59bae2f0a))
+
+### Fixed
+
+- **release:** Count decompressed bytes, ship licence texts, harden tag check ([ed2b7b0](https://github.com/AlexGalhardo/PS2-REFORGE/commit/ed2b7b04f65474bff98c7ccc4c5088bb71e6628b))
+- **release:** Fail closed on crates without a licence file, resolve Q-1 ([1992a19](https://github.com/AlexGalhardo/PS2-REFORGE/commit/1992a19cd4fa2508cd87db2ba60098e4ab1cf2ff))
+- **release:** Set the zip compression level on Python 3.12 ([ffe3141](https://github.com/AlexGalhardo/PS2-REFORGE/commit/ffe314121eb85b3e037d76237002622ad6fe068a))
+- **app:** Conform the launcher visuals and copy log to the approved design ([00929d3](https://github.com/AlexGalhardo/PS2-REFORGE/commit/00929d31398c2a9709219ef5186e54d32e158540))
+- **app:** Bound the event hand-over between the pump and the UI thread ([98cef3b](https://github.com/AlexGalhardo/PS2-REFORGE/commit/98cef3bfc5f4030b7a78a0f4062e837cfbd9cfa5))
+- **app:** Treat an empty environment variable as unset ([0e81600](https://github.com/AlexGalhardo/PS2-REFORGE/commit/0e81600bd60b88f8324d8a349a353b2bd339bb19))
+- **app:** Check a path edited after the check before adding it ([165fda8](https://github.com/AlexGalhardo/PS2-REFORGE/commit/165fda8596523958abce924b973c2b6d139d4378))
+- **release:** Cover reforge-app in the notices and the licence texts ([4aff145](https://github.com/AlexGalhardo/PS2-REFORGE/commit/4aff145f05e89159e227f1777cd153d86c374200))
+- **site:** Do not claim gamepad support in the launcher section ([0251195](https://github.com/AlexGalhardo/PS2-REFORGE/commit/02511955fdaf9db14b7ec118db83b6266431470f))
+- **gh3:** Merge chart markers per tick so many markers on one tick stay linear ([a329302](https://github.com/AlexGalhardo/PS2-REFORGE/commit/a329302f0fe6036f7f76a2ad2fa4b3395ab70c69))
+- **gh3:** Report a linked report file with its own reason ([77f292b](https://github.com/AlexGalhardo/PS2-REFORGE/commit/77f292b9dc574ad73245a15ea664ba3c86649687))
+- **release:** Do not claim that the engine is not pinned ([8804bcb](https://github.com/AlexGalhardo/PS2-REFORGE/commit/8804bcb4ff7dc0851320778a81cb0e0f82d57d5b))
+
 ## [0.4.0] - 2026-11-28
 
 ### Added
@@ -460,7 +564,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **engine:** Refuse a helper tool with no trusted location ([30dac87](https://github.com/AlexGalhardo/ps2-reforge/commit/30dac8714aac47f46be38b07d55efd7dbf593b41))
 - **engine:** Keep the error when the kill utility cannot be located ([38564c4](https://github.com/AlexGalhardo/ps2-reforge/commit/38564c4e44e7ffde19833b2d53eeb02c03707c9a))
 
-[Unreleased]: https://github.com/AlexGalhardo/PS2-REFORGE/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/AlexGalhardo/PS2-REFORGE/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/AlexGalhardo/PS2-REFORGE/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/AlexGalhardo/PS2-REFORGE/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/AlexGalhardo/ps2-reforge/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/AlexGalhardo/ps2-reforge/compare/v0.1.0...v0.2.0

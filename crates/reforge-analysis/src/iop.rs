@@ -422,6 +422,24 @@ mod iop_module_tests {
 	}
 
 	#[test]
+	fn unterminated_kilobyte_name_is_cut_to_the_cap_without_error() {
+		let mut b = IopModuleBuilder::new(&"n".repeat(3000), 0).build();
+		// The builder appends the NUL; overwrite it so that the name runs to the
+		// end of the section.
+		let first = b.windows(3000).position(|w| w.iter().all(|&c| c == b'n'));
+		let nul = first.unwrap() + 3000;
+		assert_eq!(b[nul], 0);
+		b[nul] = b'n';
+		let m = inspect_iop_module(&b, &limits()).unwrap();
+		assert_eq!(m.name, "n".repeat(limits().max_name_len));
+		let tight = AnalysisLimits {
+			max_name_len: 5,
+			..limits()
+		};
+		assert_eq!(inspect_iop_module(&b, &tight).unwrap().name, "nnnnn");
+	}
+
+	#[test]
 	fn corrupt_section_table_is_rejected_by_the_elf_layer() {
 		let mut b = module();
 		patch_u32(&mut b, 32, u32::MAX - 4);

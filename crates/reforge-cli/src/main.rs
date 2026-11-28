@@ -42,7 +42,7 @@ fn main() -> ExitCode {
 	};
 	let status = match parsed {
 		Ok(Action::Version { json }) => app::version(json, &mut streams),
-		Ok(Action::Help) => app::help(&mut streams),
+		Ok(Action::Help { json }) => app::help(json, &mut streams),
 		Ok(Action::Command(invocation)) => {
 			// Resolving and opening here, and only for commands, keeps --help and --version free
 			// of any data-directory access.

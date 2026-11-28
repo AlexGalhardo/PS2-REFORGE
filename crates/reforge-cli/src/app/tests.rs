@@ -152,7 +152,7 @@ fn exec(words: &[&str], backend: &dyn Backend) -> Ran {
 	};
 	let status = match parse(&argv) {
 		Ok(Action::Command(inv)) => run(&inv, backend, &mut streams),
-		Ok(Action::Help) => help(&mut streams),
+		Ok(Action::Help { json }) => help(json, &mut streams),
 		Ok(Action::Version { json }) => version(json, &mut streams),
 		Err(e) => usage_failure(&argv, &e, &mut streams),
 	};

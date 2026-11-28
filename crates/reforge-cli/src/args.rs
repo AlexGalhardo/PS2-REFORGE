@@ -37,7 +37,10 @@ pub enum Action {
 	Version {
 		json: bool,
 	},
-	Help,
+	/// `--help`; `json` is true when `--json` appears anywhere before a `--`.
+	Help {
+		json: bool,
+	},
 	Command(Invocation),
 }
 
@@ -118,6 +121,20 @@ fn json_in_rest<'a>(mut it: impl Iterator<Item = &'a String>) -> bool {
 		.any(|a| a == "--json")
 }
 
+/// The `--help` or `--version` action; either is a JSON document when `--json` was given.
+fn early_exit<'a>(
+	version: bool,
+	flags: &GlobalFlags,
+	rest: impl Iterator<Item = &'a String>,
+) -> Action {
+	let json = flags.json || json_in_rest(rest);
+	if version {
+		Action::Version { json }
+	} else {
+		Action::Help { json }
+	}
+}
+
 /// Parses the arguments after the program name.
 ///
 /// # Errors
@@ -136,12 +153,8 @@ pub fn parse(argv: &[String]) -> Result<Action, UsageError> {
 		}
 		let (flag, inline) = split_inline(arg);
 		match flag {
-			"-h" | "--help" => return Ok(Action::Help),
-			"-V" | "--version" => {
-				return Ok(Action::Version {
-					json: flags.json || json_in_rest(it),
-				});
-			}
+			"-h" | "--help" => return Ok(early_exit(false, &flags, it)),
+			"-V" | "--version" => return Ok(early_exit(true, &flags, it)),
 			"--json" | "--offline" | "--verbose" | "--quiet" | "--yes" => {
 				if inline.is_some() {
 					return usage(format!("{flag} does not take a value"));
@@ -302,8 +315,8 @@ mod tests {
 	fn version_and_help() {
 		assert_eq!(p(&["--version"]), Ok(Action::Version { json: false }));
 		assert_eq!(p(&["-V"]), Ok(Action::Version { json: false }));
-		assert_eq!(p(&["--help"]), Ok(Action::Help));
-		assert_eq!(p(&["build", "-h"]), Ok(Action::Help));
+		assert_eq!(p(&["--help"]), Ok(Action::Help { json: false }));
+		assert_eq!(p(&["build", "-h"]), Ok(Action::Help { json: false }));
 	}
 
 	#[test]
@@ -316,8 +329,12 @@ mod tests {
 		] {
 			assert_eq!(p(args), Ok(Action::Version { json: true }), "{args:?}");
 		}
-		assert_eq!(p(&["--json", "--help"]), Ok(Action::Help));
-		assert_eq!(p(&["--help", "--json"]), Ok(Action::Help));
+		assert_eq!(p(&["--json", "--help"]), Ok(Action::Help { json: true }));
+		assert_eq!(p(&["--help", "--json"]), Ok(Action::Help { json: true }));
+		assert_eq!(
+			p(&["--help", "--", "--json"]),
+			Ok(Action::Help { json: false })
+		);
 		// Only arguments before `--` count.
 		assert_eq!(
 			p(&["--version", "--", "--json"]),

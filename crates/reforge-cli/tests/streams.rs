@@ -89,6 +89,25 @@ fn json_flag_position_does_not_matter_for_version() {
 }
 
 #[test]
+fn help_in_json_mode_is_one_document_holding_the_plain_text() {
+	let plain = text(&reforge(&["--help"]).stdout);
+	for args in [
+		&["--json", "--help"][..],
+		&["--help", "--json"],
+		&["-h", "--json"],
+	] {
+		let out = reforge(args);
+		assert_eq!(out.status.code(), Some(0), "{args:?}");
+		assert_eq!(text(&out.stderr), "");
+		let docs = json_lines(&out.stdout);
+		assert_eq!(docs.len(), 1, "{args:?}");
+		assert_eq!(docs[0]["schema_version"], 1);
+		assert_eq!(docs[0]["ok"], true);
+		assert_eq!(docs[0]["data"]["help"], plain.as_str());
+	}
+}
+
+#[test]
 fn json_mode_standard_output_is_only_json_or_empty() {
 	for args in [
 		&["--json", "--version"][..],

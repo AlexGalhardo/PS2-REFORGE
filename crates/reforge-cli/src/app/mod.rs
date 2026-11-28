@@ -34,9 +34,18 @@ fn io_status(result: io::Result<()>) -> ExitStatus {
 	result.map_or(ExitStatus::Io, |()| ExitStatus::Success)
 }
 
-/// Prints the help text.
-pub fn help(streams: &mut Streams<'_>) -> ExitStatus {
-	io_status(streams.out.write_all(commands::render_help().as_bytes()))
+/// Prints the help text; in JSON mode the same text is the `help` member of one success document
+/// (SDD-050 section 5.1), so standard output stays machine-readable.
+pub fn help(json: bool, streams: &mut Streams<'_>) -> ExitStatus {
+	let text = commands::render_help();
+	if json {
+		io_status(json::write_success(
+			streams.out,
+			&serde_json::json!({ "help": text }),
+		))
+	} else {
+		io_status(streams.out.write_all(text.as_bytes()))
+	}
 }
 
 /// Prints the version, as a JSON document with the schema versions when `json` is set.

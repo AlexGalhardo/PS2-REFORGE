@@ -6,7 +6,7 @@ Credits for the open source projects that this project used, studied or built on
 
 ## Distributed third-party code
 
-No third-party source code, tables or assets are copied into the repository. The Rust crates below are dependencies resolved from crates.io and compiled into the project's binaries. The list is the normal (non-development) dependency graph of the workspace as of the last integration, produced with `cargo tree --workspace -e normal`; licences are enforced by `cargo deny` (`deny.toml`). The release check `tools/release/check_notices.py` fails when a crate of the release dependency graph is missing from this table or its licence expression differs from `cargo metadata`; the SBOM of a release lists every component.
+No third-party source code is copied into the crates. Third-party material that does sit in the repository is the two bundled fonts (section "Bundled fonts") and four test fixtures that carry lines copied from the engine fork (section "Test fixtures copied from the engine fork"). The Rust crates below are dependencies resolved from crates.io and compiled into the project's binaries. The list is the normal (non-development) dependency graph of the workspace as of the last integration, produced with `cargo tree --workspace -e normal`; licences are enforced by `cargo deny` (`deny.toml`). The release check `tools/release/check_notices.py` fails when a crate of the release dependency graph is missing from this table or its licence expression differs from `cargo metadata`; the SBOM of a release lists every component.
 
 | Crate | Version | Licence | Used by |
 | --- | --- | --- | --- |
@@ -314,6 +314,35 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM OTHER
 DEALINGS IN THE FONT SOFTWARE.
+```
+
+## Test fixtures copied from the engine fork
+
+Four text files in `crates/reforge-engine/tests/fixtures/fork-pins/` hold data lines (versions, URLs and SHA-256 values) copied verbatim from the scripts `scripts/portable.ps1`, `scripts/fetch_wgpu.sh`, `scripts/fetch_sdl2.sh` and `scripts/fetch_dxc.sh` of the engine fork at commit `955a125621343c5dfbb08d3e9724fea4d6bfb299`. The drift test of `reforge-engine` compares the built-in engine pin with them. Each file says in its header that the fork is MIT licensed, and names the copyright holders. The fork's MIT licence is reproduced here in full, so that its permission notice travels with the copied lines. The fixtures are test data, are not compiled into any binary and are not part of a release archive; this section is in the archive with the rest of this file.
+
+```text
+MIT License
+
+Copyright (c) 2026 Samir Nuri
+Copyright (c) 2026 exoteric33
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ```
 
 ## Downloaded, not distributed

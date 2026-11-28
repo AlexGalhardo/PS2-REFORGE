@@ -448,26 +448,68 @@ mod tests {
 			.is_some_and(|e| e.eq_ignore_ascii_case("rs"))
 	}
 
-	fn walk(dir: &std::path::Path, prefix: &str, depth: usize, out: &mut Vec<(String, String)>) {
-		assert!(depth <= WALK_MAX_DEPTH, "src nests too deeply");
-		let mut entries: Vec<_> = std::fs::read_dir(dir)
-			.expect("read src dir")
-			.filter_map(Result::ok)
-			.collect();
+	/// Collects the `.rs` files under `dir`. Every I/O error, and every symlink
+	/// (Cargo would follow a linked `.rs` into the build), is reported.
+	fn try_walk(
+		dir: &std::path::Path,
+		prefix: &str,
+		depth: usize,
+		out: &mut Vec<(String, String)>,
+	) -> Result<(), String> {
+		if depth > WALK_MAX_DEPTH {
+			return Err("src nests too deeply".into());
+		}
+		let mut entries = Vec::new();
+		for entry in std::fs::read_dir(dir).map_err(|e| format!("read dir: {e}"))? {
+			entries.push(entry.map_err(|e| format!("read dir entry: {e}"))?);
+		}
 		entries.sort_by_key(std::fs::DirEntry::file_name);
 		for entry in entries {
 			let name = entry.file_name().to_string_lossy().into_owned();
 			let path = entry.path();
-			let meta = std::fs::symlink_metadata(&path).expect("stat");
+			let meta = std::fs::symlink_metadata(&path).map_err(|e| format!("stat {name}: {e}"))?;
+			if meta.file_type().is_symlink() {
+				return Err(format!("{prefix}{name} is a symlink"));
+			}
 			if meta.is_dir() {
-				walk(&path, &format!("{prefix}{name}/"), depth + 1, out);
+				try_walk(&path, &format!("{prefix}{name}/"), depth + 1, out)?;
 			} else if meta.is_file() && is_rust(&name) {
-				assert!(meta.len() <= WALK_MAX_FILE_BYTES, "{name} is too large");
-				assert!(out.len() < WALK_MAX_FILES, "too many source files");
-				let text = std::fs::read_to_string(&path).expect("read source");
+				if meta.len() > WALK_MAX_FILE_BYTES {
+					return Err(format!("{name} is too large"));
+				}
+				if out.len() >= WALK_MAX_FILES {
+					return Err("too many source files".into());
+				}
+				let text =
+					std::fs::read_to_string(&path).map_err(|e| format!("read {name}: {e}"))?;
 				out.push((format!("{prefix}{name}"), text));
 			}
 		}
+		Ok(())
+	}
+
+	fn walk(dir: &std::path::Path, prefix: &str, depth: usize, out: &mut Vec<(String, String)>) {
+		try_walk(dir, prefix, depth, out).expect("source walk");
+	}
+
+	#[test]
+	fn the_walk_fails_on_read_errors() {
+		let dir = tempfile::tempdir().expect("tempdir");
+		let mut out = Vec::new();
+		let err = try_walk(&dir.path().join("missing"), "", 0, &mut out).expect_err("no dir");
+		assert!(err.contains("read dir"), "{err}");
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn the_walk_fails_on_a_symlinked_source_file() {
+		let dir = tempfile::tempdir().expect("tempdir");
+		std::fs::write(dir.path().join("real.txt"), "fn x() {}").expect("write");
+		std::os::unix::fs::symlink(dir.path().join("real.txt"), dir.path().join("linked.rs"))
+			.expect("symlink");
+		let mut out = Vec::new();
+		let err = try_walk(dir.path(), "", 0, &mut out).expect_err("symlink");
+		assert!(err.contains("symlink"), "{err}");
 	}
 
 	/// Every library source file under `src/`, without its `#[cfg(test)]`
@@ -489,24 +531,28 @@ mod tests {
 			.collect()
 	}
 
-	/// The guards must cover every `.rs` file of the crate, including files
-	/// added later (TD-027).
+	/// The guards must cover exactly the modules `src/lib.rs` declares, so a
+	/// module the walk misses (or a stray file it picks up) fails (TD-027).
 	#[test]
 	fn the_guards_see_every_source_file() {
-		let mut listed: Vec<String> =
-			std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src"))
-				.expect("src exists")
-				.filter_map(Result::ok)
-				.map(|e| e.file_name().to_string_lossy().into_owned())
-				.filter(|n| is_rust(n))
-				.collect();
-		listed.sort();
+		let lib = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/lib.rs"))
+			.expect("read lib.rs");
+		let mut expected: Vec<String> = vec!["lib.rs".to_owned()];
+		for line in lib.lines() {
+			let line = line.trim();
+			let line = line.strip_prefix("pub ").unwrap_or(line);
+			if let Some(name) = line.strip_prefix("mod ").and_then(|r| r.strip_suffix(';')) {
+				expected.push(format!("{}.rs", name.trim()));
+			}
+		}
+		expected.sort();
+		assert!(expected.len() > 5, "lib.rs must declare the modules");
 		let mut seen: Vec<String> = library_sources().into_iter().map(|(n, _)| n).collect();
 		seen.sort();
-		assert!(seen.iter().any(|n| n == "lib.rs"));
-		for name in &listed {
-			assert!(seen.contains(name), "{name} is not guarded");
-		}
+		assert_eq!(
+			seen, expected,
+			"scanned files differ from the declared modules"
+		);
 	}
 
 	/// Raw I/O must not be reachable from outside the crate (epic D-3). A

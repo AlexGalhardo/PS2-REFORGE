@@ -433,6 +433,10 @@ File `config.toml` in the data directory (global) and `games/<GameId>/settings.t
 | `video.anisotropy` | enum `1`, `2`, `4`, `8`, `16` | `"1"` | global and per game | Anisotropic filtering, written as text; a number is `RF-CFG-002`. Applied only when the runtime reports support |
 | `video.msaa` | enum `off`, `2`, `4`, `8` | `"off"` | global and per game | Multisample anti-aliasing, written as text; a number is `RF-CFG-002`. Applied only when the runtime reports support; a change needs a restart |
 | `video.fxaa` | boolean | `false` | global and per game | Post-process anti-aliasing. Applied only when the runtime reports support |
+| `audio.volume` | integer, 0 to 100 | `100` | global and per game | Master volume |
+| `audio.mute_when_unfocused` | boolean | `true` | global | Silence the game when its window loses focus |
+| `audio.latency_ms` | integer, 0 to 500 | `0` | global and per game | Output latency offset; `0` is the runtime default. Applied only when the runtime exposes it |
+| `audio.output_device` | string | `""` | global | Device name, at most 128 characters without control characters; empty is the system default. Applied only when the runtime exposes it |
 
 `reforge config unset` removes a stored value; the `scan` of `paths.library_dirs` runs only on an explicit `reforge library scan` or from the GUI, never as a side effect of another command.
 

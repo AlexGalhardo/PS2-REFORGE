@@ -118,6 +118,8 @@ enum Kind {
 	Chord,
 	/// `WxH` inside the window size limits.
 	Resolution,
+	/// A device name: at most [`DEVICE_NAME_MAX`] characters, no control characters.
+	DeviceName,
 }
 
 /// Gamepad button names a chord may use (`overlay.gamepad_chord`).
@@ -143,6 +145,7 @@ const OVERLAY_HOTKEYS: &[&str] = &[
 ];
 const RESOLUTION_WIDTH: (i64, i64) = (640, 7680);
 const RESOLUTION_HEIGHT: (i64, i64) = (480, 4320);
+const DEVICE_NAME_MAX: usize = 128;
 const CHORD_MAX_BUTTONS: usize = 3;
 
 #[derive(Clone, Copy)]
@@ -409,6 +412,30 @@ const KEYS: &[KeyDef] = &[
 		true,
 	),
 	key("video.fxaa", Kind::Bool, Default::Bool(false), true),
+	key(
+		"audio.volume",
+		Kind::Int { min: 0, max: 100 },
+		Default::Int(100),
+		true,
+	),
+	key(
+		"audio.mute_when_unfocused",
+		Kind::Bool,
+		Default::Bool(true),
+		false,
+	),
+	key(
+		"audio.latency_ms",
+		Kind::Int { min: 0, max: 500 },
+		Default::Int(0),
+		true,
+	),
+	key(
+		"audio.output_device",
+		Kind::DeviceName,
+		Default::Text(""),
+		false,
+	),
 ];
 
 /// What a caller needs to know about one settings key (SDD-000 section 9.1).
@@ -446,7 +473,9 @@ impl KeyDef {
 		let (value_type, minimum, maximum, choices): (_, _, _, &'static [&'static str]) =
 			match self.kind {
 				Kind::PathList => ("path-list", None, None, &[]),
-				Kind::Text(_) | Kind::Chord | Kind::Resolution => ("text", None, None, &[]),
+				Kind::Text(_) | Kind::Chord | Kind::Resolution | Kind::DeviceName => {
+					("text", None, None, &[])
+				}
 				Kind::Commit => ("commit", None, None, &[]),
 				Kind::Language => ("language", None, None, &[]),
 				Kind::Int { min, max } | Kind::IntOrZero { min, max } => {
@@ -550,6 +579,14 @@ impl KeyDef {
 				.and_then(parse_resolution)
 				.map(|(w, h)| json!(format!("{w}x{h}")))
 				.ok_or_else(|| self.invalid("expected WxH from 640x480 to 7680x4320")),
+			Kind::DeviceName => match value.as_str() {
+				Some(s)
+					if s.chars().count() <= DEVICE_NAME_MAX && !s.chars().any(char::is_control) =>
+				{
+					Ok(json!(s))
+				}
+				_ => Err(self.invalid("expected up to 128 characters without control characters")),
+			},
 			Kind::Chord => match value.as_str() {
 				Some(s) if is_chord(s) => Ok(json!(s)),
 				_ => Err(self.invalid("expected up to three gamepad buttons joined by +")),
@@ -1105,6 +1142,10 @@ mod registry {
 				"video.anisotropy",
 				"video.msaa",
 				"video.fxaa",
+				"audio.volume",
+				"audio.mute_when_unfocused",
+				"audio.latency_ms",
+				"audio.output_device",
 			]
 		);
 		let dir = tempfile::tempdir().expect("tempdir");
@@ -1343,7 +1384,7 @@ mod tests {
 	fn defaults_follow_the_registry() {
 		let rig = rig();
 		let all = store(&rig).list(None).expect("list");
-		assert_eq!(all.len(), 38);
+		assert_eq!(all.len(), 42);
 		assert!(all.iter().all(|r| r.source == Source::Default));
 		let by_key = |k: &str| all.iter().find(|r| r.key == k).expect("key").value.clone();
 		assert_eq!(by_key("paths.library_dirs"), json!([]));

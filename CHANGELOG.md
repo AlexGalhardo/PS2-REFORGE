@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- TD-020: `reforge-analysis` rejects a section-name table that does not end with NUL (`RF-ELF-004`) and accepts `addi` from `$zero` as a syscall number load; the hostile-input tests no longer depend on a fixed wall-clock limit.
 - TD-017: `reforge-disc` clamps caller-supplied byte-size limits to hard ceilings before parsing, and skips Windows reserved device names (`CON`, `NUL`, `COM1` and similar) in directory listings on every platform.
 
 ## [0.2.0] - 2026-11-28

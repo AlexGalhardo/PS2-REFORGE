@@ -254,6 +254,8 @@ Slide an 8-byte-aligned window of 256 bytes over non-executable file regions; sc
 | RF-ELF-006 | Cancelled | |
 | RF-ELF-W01 and following | Warnings carried in the report (entry outside executable segments or misaligned, segment outside the main memory window, extended section count not followed, truncated or skipped module, data in code, ELF type not executable); registered in SDD-000 section 8.3 | Do not fail the analysis; may leave `evidence.satisfied` false |
 
+As implemented (TD-020): a section-name table whose last byte is not NUL is `RF-ELF-004` (a string table ends with NUL); `addi` from `$zero` into `$v1` loads a syscall number like `addiu`; the `e_ident` version byte is not validated (no registered warning code, and a refusal could reject files the console loads).
+
 As implemented (EPIC-003): `evidence.satisfied` requires all five criteria above, including `executable_type` (`e_type` is `ET_EXEC`); an entry point that is not 4-byte aligned counts as outside the executable segments; two executable segments whose file ranges intersect, or whose memory ranges intersect, are `RF-ELF-004`; section and module names are scanned for their terminator within the name cap only and stored truncated to it.
 
 The brief's exit-code table has no dedicated entry for ELF failures. This draft maps RF-ELF-001 to RF-ELF-005 to exit code 1 and RF-ELF-006 to 40, and asks SDD-000 to decide (open question O-4). Partial results are never written: on error no `analysis.json` is produced and an existing one is left untouched.

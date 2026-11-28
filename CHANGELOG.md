@@ -12,7 +12,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `reforge-core` orchestration (EPIC-007 delivery 2): `identify`, `library_add` and `analyze` over the disc and analysis crates with a hash cache and `analysis.json`; the engine service (`engine_status`, `engine_prepare`, `engine_verify`) and the `build` job with a private read-only disc copy verified against the recorded image hash from the exported bytes, the per-game and engine locks, and the build manifest read back; the `run` job with `runs.jsonl`; start-up recovery of interrupted jobs (game state restored, stale presence and cancel markers cleared, survivors terminated on Linux only when their boot-scoped start token matches). Lower-crate error codes pass through unchanged as `CoreError::Lower`.
 - `reforge` commands wired to the core (EPIC-005 delivery 2, first part): `identify`, `analyze` (admitting an image path first), `library add|list|show|remove`, `engine status|prepare|verify`, `build`, `run`, `config` and `doctor` stream the core's events as JSON Lines or human text and exit with the codes of the shared definitions; usage errors are reported before the data directory is created. `report` still answers with the interim `RF-CLI-001` marker.
 - `reforge-core` compatibility report (EPIC-006): levels C1 to C9 as evidence-backed records (C1 to C3 measured from identity, analysis and build; C4 to C9 only from attested evidence validated against the level table), cumulative evaluation that names the first failing level, `Core::report` and `Core::attest`, `compat-report.json` with a deterministic Markdown rendering built from an allow-list (no host paths, hashes or names of the user or machine), and the game-state transitions a report causes. An emulator fallback never counts as a static recompilation.
+- `reforge report` wired to the core and the interim not-wired backend removed (EPIC-005 delivery 2): every command now reaches the core. The command line is covered by an exit-code matrix cross-checked against the SDD-000 registry, an end-to-end slice on the fake engine, golden outputs in both modes and a privacy scan of every output.
 - SDD-000 section 8.3 registers the analysis warning codes `RF-ELF-W01` to `RF-ELF-W06`.
+
+### Changed
+
+- `engine verify` with a hash mismatch now fails the job with `RF-ENGINE-002` and exit 20 instead of finishing as succeeded with `ok: false`.
 
 ### Fixed
 

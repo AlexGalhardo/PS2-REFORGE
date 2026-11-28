@@ -268,6 +268,8 @@ Within a game, `build` and `run` exclude each other in this draft (open question
 
 `submit` validates the request (game exists, preconditions), allocates `job-<ULID>`, appends to the queue and returns a handle. Workers emit `job.started`, then `job.progress` and `job.log`, then exactly one of `job.finished` or `job.failed`. Stage and engine events from [SDD-030](030-engine-adapter.md) are mapped to `build.stage`, `engine.download.progress`, `engine.verify.result`, `run.started`, `run.exited`. Event payload definitions are in SDD-000.
 
+`engine_verify` emits one `engine.verify.result` per item and then fails with `RF-ENGINE-002` when any item does not match, so the job ends in `job.failed`; a successful verification returns `{"ok": true, "mismatches": []}`.
+
 Delivery: an event bus fans events out to subscribers over standard channels. Progress events are coalesced per job (at most ten per second) and may be dropped for slow subscribers; lifecycle events are never dropped (the bus blocks the producer for a bounded time, then records the subscriber as lagging). Every job also writes its events to `logs/<JobId>.jsonl`.
 
 ### 6.3 Cancellation

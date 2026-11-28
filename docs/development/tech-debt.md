@@ -201,7 +201,7 @@ Each entry has these fields.
 - Description: the CLI tests have no synthetic MIPS ELF, so `analyze` through the CLI is proven only up to admission and an `RF-ELF-001` failure; the "nothing is written" test does not cover an invalid `GameId` or a wrong arity with `--data-dir` (both rejected by the parser); the human rendering of `library list` and `show` is the generic value text until `TASK-082`; `REFORGE_LOG` is not used by the backend yet.
 - Impact: a regression in a successful CLI analysis would be caught only by the core tests.
 - Payment condition: `TASK-082` and `TASK-083`.
-- Owner: Senior C. Status: scheduled (EPIC-005 delivery 2, second part).
+- Owner: Senior C. Status: partly resolved in `4bd79aa` (synthetic MIPS ELF fixture for the CLI tests, `analyze` proven end to end through the CLI); the human rendering of `library list` and `show` and the backend use of `REFORGE_LOG` remain open.
 
 ### TD-023: Compatibility report residual items after EPIC-006
 
@@ -209,6 +209,17 @@ Each entry has these fields.
 - Description: SDD-000 section 3.2 has no `experimental` to `playable` transition, so a C6 or higher report for an experimental game keeps its state with a warning (pinned by a test; question raised with the maintainers); an invalid evidence record is `RF-CFG-002` for lack of a better registry code; `compat-report.json` carries the extra optional key `first_failing`; the report files are written under the game lock and the state update follows after its release (a crash in between is corrected by the next report run); the bounded evidence read keeps only a 10 s guard against a hang, the bound itself is proven by record counts.
 - Impact: an experimental game never becomes playable through a report until the table changes.
 - Payment condition: the maintainers' decision on the state table; before the GUI shows report states.
+- Owner: Senior A. Status: open.
+
+### TD-024: CLI test residual items after EPIC-005 delivery 2
+
+- Goldens were produced on Windows; their portability to Linux and macOS is proven only by CI.
+- The in-process matrix cases do not exercise `main`'s own exit path; the binary is covered by a smaller set of process tests.
+- `Run::json_code` falls back to a generic code when an error carries none.
+- The mismatch error no longer carries the `engine prepare` hint.
+- The privacy scan exempts a whole output that contains `RF-DISC-003`, because that message names `SYSTEM.CNF`; it should strip only that line.
+- The SDD-000 description of `RF-ENGINE-002` speaks of a downloaded archive; it now also covers a prepared-engine verification mismatch and should be widened.
+- Payment condition: before the GUI consumes CLI output, or at the next CLI epic.
 - Owner: Senior A. Status: open.
 
 ## How to use this register

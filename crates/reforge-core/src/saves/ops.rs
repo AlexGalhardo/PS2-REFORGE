@@ -788,6 +788,18 @@ pub(crate) fn newest_valid_backup(svc: &Services, game: &GameId) -> Option<Backu
 	})
 }
 
+/// True when a readable `pre-run` backup already names `build_id` (D-11).
+pub(crate) fn has_pre_run_backup(svc: &Services, game: &GameId, build_id: &str) -> bool {
+	let Ok(scan) = scan_saves(&svc.layout.saves_dir(game)) else {
+		return false;
+	};
+	scan.backups.iter().any(|(id, dir)| {
+		BackupManifest::read(dir, id, game.as_str()).is_ok_and(|m| {
+			m.reason == BackupReason::PreRun && m.build_id.as_deref() == Some(build_id)
+		})
+	})
+}
+
 /// What a prune step did.
 #[derive(Debug, Default)]
 pub(crate) struct PruneReport {

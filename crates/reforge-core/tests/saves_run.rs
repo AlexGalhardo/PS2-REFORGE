@@ -8,7 +8,9 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use reforge_core::engine::BuildId;
-use reforge_core::{CardPolicy, CoreError, GameRef, HasErrorCode, Subscription};
+use reforge_core::{
+	BackupReason, CardPolicy, CoreError, GameRef, HasErrorCode, SaveKind, Subscription,
+};
 use serde_json::Value;
 
 #[path = "support/bounded.rs"]
@@ -56,12 +58,43 @@ fn run_build(rig: &Rig, build: Option<&BuildId>) -> (Result<Value, CoreError>, V
 	(result, collect(&sub, &id))
 }
 
+fn latest_build(rig: &Rig) -> BuildId {
+	let text = rig
+		.core()
+		.library()
+		.get(&rig.id)
+		.expect("entry")
+		.latest_build_id
+		.expect("a build exists");
+	BuildId::parse(&text).expect("build id")
+}
+
 fn rig_with(policy: CardPolicy) -> (Rig, Arc<TestFaults>) {
 	let faults = Arc::new(TestFaults::default());
 	let f = faults.clone();
 	let rig = Rig::with_deps(move |deps| deps.with_saves_faults(f).with_card_policy(policy));
 	rig.games.build(&rig.id);
 	(rig, faults)
+}
+
+fn ticking() -> (Rig, Arc<TestFaults>) {
+	let (rig, faults) = rig_with(CardPolicy::default());
+	faults.ticking.store(true, Ordering::SeqCst);
+	(rig, faults)
+}
+
+fn pre_run_backups(rig: &Rig) -> Vec<(String, Option<String>)> {
+	rig.core()
+		.saves()
+		.list(&rig.id)
+		.expect("list")
+		.entries
+		.iter()
+		.filter(|e| e.kind == SaveKind::Backup)
+		.filter_map(|e| e.backup.as_ref())
+		.filter(|b| b.reason == Some(BackupReason::PreRun))
+		.map(|b| (b.id.to_string(), b.build_id.clone()))
+		.collect()
 }
 
 #[test]
@@ -192,4 +225,112 @@ fn a_card_that_is_a_link_is_refused_by_the_check() {
 		run_build(&rig, None).0.expect_err("link").code(),
 		Some("RF-IO-007")
 	);
+}
+
+#[test]
+fn auto_backup_makes_one_pre_run_backup_per_build_id() {
+	let (rig, _faults) = ticking();
+	rig.write("card.ps2", &pattern(100, 1));
+	let first = latest_build(&rig);
+	run_build(&rig, Some(&first)).0.expect("first run");
+	let after_first = pre_run_backups(&rig);
+	assert_eq!(after_first.len(), 1);
+	assert_eq!(after_first[0].1.as_deref(), Some(first.as_str()));
+
+	run_build(&rig, Some(&first))
+		.0
+		.expect("second run of the same build");
+	assert_eq!(
+		pre_run_backups(&rig).len(),
+		1,
+		"the same build makes no further backup"
+	);
+
+	rig.games.build(&rig.id);
+	let second = latest_build(&rig);
+	assert_ne!(second.as_str(), first.as_str());
+	run_build(&rig, Some(&second))
+		.0
+		.expect("run of another build");
+	let both = pre_run_backups(&rig);
+	assert_eq!(both.len(), 2);
+	assert!(
+		both.iter()
+			.any(|(_, b)| b.as_deref() == Some(second.as_str()))
+	);
+
+	run_build(&rig, Some(&first))
+		.0
+		.expect("third run of the first build");
+	assert_eq!(
+		pre_run_backups(&rig).len(),
+		2,
+		"D-11: no backup for a build already backed up"
+	);
+
+	// A manually deleted pre-run backup makes the next launch create one again.
+	let name = format!("backups/{}", after_first[0].0);
+	rig.core()
+		.saves()
+		.delete(&rig.id, &name, &name)
+		.expect("delete the backup");
+	run_build(&rig, Some(&first))
+		.0
+		.expect("run after the delete");
+	assert_eq!(pre_run_backups(&rig).len(), 2);
+	assert_eq!(
+		rig.read("card.ps2"),
+		pattern(100, 1),
+		"the card is never touched"
+	);
+}
+
+#[test]
+fn auto_backup_off_makes_none_and_without_a_card_makes_none() {
+	let (rig, _faults) = ticking();
+	rig.core()
+		.settings()
+		.set("saves.auto_backup", "false", Some(&rig.id))
+		.expect("off");
+	rig.write("card.ps2", &pattern(100, 1));
+	run_build(&rig, None).0.expect("run");
+	assert_eq!(pre_run_backups(&rig).len(), 0);
+
+	let (rig, _faults) = ticking();
+	run_build(&rig, None).0.expect("run without a card");
+	assert_eq!(pre_run_backups(&rig).len(), 0);
+}
+
+#[test]
+fn auto_backup_failure_warns_and_the_run_still_succeeds() {
+	let (rig, faults) = ticking();
+	rig.write("card.ps2", &pattern(100, 1));
+	faults.fail_open_at.store(1, Ordering::SeqCst);
+	let (result, events) = run_build(&rig, None);
+	assert_eq!(result.expect("the run succeeds")["exit_code"], 0);
+	let warning = events
+		.iter()
+		.find(|e| e["event"] == "job.log" && e["level"] == "warn")
+		.expect("a warning");
+	let message = warning["message"].as_str().expect("message");
+	assert!(message.contains("automatic backup"), "{message}");
+	assert!(!message.contains("card.ps2"), "no file name in the log");
+	assert_eq!(pre_run_backups(&rig).len(), 0);
+	assert_eq!(rig.read("card.ps2"), pattern(100, 1));
+}
+
+#[test]
+fn auto_backup_applies_retention() {
+	let (rig, _faults) = ticking();
+	rig.core()
+		.settings()
+		.set("saves.backup_retention", "2", Some(&rig.id))
+		.expect("retention");
+	rig.write("card.ps2", &pattern(100, 1));
+	for _ in 0..4 {
+		rig.games.build(&rig.id);
+		let build = latest_build(&rig);
+		run_build(&rig, Some(&build)).0.expect("run");
+	}
+	assert_eq!(pre_run_backups(&rig).len(), 2);
 }

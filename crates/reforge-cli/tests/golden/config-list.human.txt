@@ -13,4 +13,6 @@ run.scale                         2              global
 run.fullscreen                    false          default  not yet applied
 ui.language                       en             default
 ui.theme                          system         default
+saves.backup_retention            5              default
+saves.auto_backup                 true           default
 --- stderr ---

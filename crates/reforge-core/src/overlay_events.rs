@@ -422,6 +422,12 @@ struct HandlerState {
 	writer: Option<Writer>,
 }
 
+impl HandlerState {
+	fn count(&mut self, reason: &'static str, dropped: usize) {
+		*self.reasons.entry(reason).or_default() += u64::try_from(dropped).unwrap_or(u64::MAX);
+	}
+}
+
 /// What the writer thread has done, shared with the output thread.
 #[derive(Debug, Default)]
 struct WriterOut {
@@ -562,6 +568,7 @@ impl OverlayHandler {
 			state.writer = spawn_writer(self.settings.clone(), self.game.clone(), self.out.clone());
 		}
 		let batch = state.coalescer.take();
+		let keys = batch.len();
 		let handed = match &state.writer {
 			Some(writer) => {
 				lock_out(&self.out).busy = true;
@@ -571,7 +578,7 @@ impl OverlayHandler {
 		};
 		if !handed {
 			lock_out(&self.out).busy = false;
-			*state.reasons.entry("io-error").or_default() += 1;
+			state.count("io-error", keys);
 		}
 	}
 
@@ -649,21 +656,33 @@ impl OverlayHandler {
 		self.drain_changed()
 	}
 
-	/// The closing flush and the report of the run: waits for the writer, hands over what is
-	/// left, waits again and stops it. `tap` adds the lines the tap dropped before they were
-	/// parsed. Returns the report and the keys stored since the last call.
+	/// The closing flush and the report of the run: hands what is left to the writer, however
+	/// busy it is, and waits until it has ended. The game has ended by now, so waiting here
+	/// blocks no output, and no change is lost to a deadline. `tap` adds the lines the tap
+	/// dropped before they were parsed. Returns the report and the keys stored since the last call.
 	pub fn finish(&self, tap: Option<&reforge_engine::TapStats>) -> (OverlayReport, Vec<String>) {
-		self.wait_idle();
-		let writer = {
+		let (writer, batch) = {
 			let mut state = self.state();
-			self.flush(&mut state, Instant::now());
-			state.writer.take()
+			let batch = state.coalescer.take();
+			if state.writer.is_none() && !batch.is_empty() {
+				state.writer =
+					spawn_writer(self.settings.clone(), self.game.clone(), self.out.clone());
+			}
+			(state.writer.take(), batch)
 		};
-		self.wait_idle();
+		let mut lost = batch.len();
 		if let Some(writer) = writer {
-			// Dropping the sender ends the writer's loop.
+			if batch.is_empty() || writer.batches.send(batch).is_ok() {
+				lost = 0;
+			}
+			// Dropping the sender ends the writer's loop, after the batches it was given.
 			drop(writer.batches);
-			let _ = writer.thread.join();
+			if writer.thread.join().is_err() {
+				lost = lost.max(1);
+			}
+		}
+		if lost > 0 {
+			self.state().count("io-error", lost);
 		}
 		let changed = self.drain_changed();
 		let state = self.state();
@@ -691,5 +710,49 @@ impl OverlayHandler {
 			capabilities: state.capabilities.clone(),
 		};
 		(report, changed)
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn finish_keeps_the_last_change_when_the_writer_is_slow() {
+		let dir = tempfile::tempdir().expect("tempdir");
+		let core = Core::open(crate::CoreOptions {
+			data_dir: dir.path().join("data"),
+			offline: false,
+		})
+		.expect("open");
+		let game = GameId::new("SLUS-21672").expect("id");
+		let token = OverlayToken::from_hex(&"ab".repeat(16)).expect("token");
+		let handler = OverlayHandler::new(token, game, core.settings());
+		let (batches, incoming) = mpsc::sync_channel::<Vec<(String, Value)>>(1);
+		let out = handler.out.clone();
+		let thread = thread::spawn(move || {
+			for batch in incoming {
+				thread::sleep(FLUSH_LOCK_WAIT * 6);
+				let mut shared = lock_out(&out);
+				shared.applied.extend(batch.into_iter().map(|(k, _)| k));
+				shared.busy = false;
+				out.1.notify_all();
+			}
+		});
+		batches
+			.send(vec![("audio.volume".to_owned(), Value::from(10))])
+			.expect("first batch");
+		lock_out(&handler.out).busy = true;
+		{
+			let mut state = handler.state();
+			state.writer = Some(Writer { batches, thread });
+			state.coalescer.push(OverlayEvent::SettingChanged {
+				key: "video.vsync".to_owned(),
+				value: Value::Bool(false),
+			});
+		}
+		let (report, _) = handler.finish(None);
+		assert_eq!(report.applied, ["audio.volume", "video.vsync"]);
+		assert_eq!(report.dropped(), 0);
 	}
 }

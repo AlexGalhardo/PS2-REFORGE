@@ -225,25 +225,6 @@ mod suite {
 		assert!(code(open(&f, &DiscLimits::default())).is_some());
 	}
 
-	#[test]
-	fn identify_on_a_2_gib_sparse_image_is_fast() {
-		let dir = tempfile::tempdir().unwrap();
-		let path = dir.path().join("big.iso");
-		fs::write(&path, IsoBuilder::new().build()).unwrap();
-		let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
-		file.set_len(2 * 1024 * 1024 * 1024).unwrap();
-		drop(file);
-		let start = Instant::now();
-		let image = DiscImage::open(&path, &DiscLimits::default()).unwrap();
-		let identity = image.identify().unwrap();
-		assert!(
-			start.elapsed() < Duration::from_secs(1),
-			"took {:?}",
-			start.elapsed()
-		);
-		assert_eq!(identity.image_size_bytes, 2 * 1024 * 1024 * 1024);
-	}
-
 	fn everything_maxed() -> DiscLimits {
 		DiscLimits {
 			max_logical_bytes: u64::MAX,

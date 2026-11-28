@@ -409,16 +409,16 @@ mod tests {
 		let p = dir.path().join("big.iso");
 		let mut f = File::create(&p).unwrap();
 		f.write_all(&IsoBuilder::new().build()).unwrap();
-		f.set_len(64 * 1024 * 1024).unwrap();
+		f.set_len(2 * 1024 * 1024).unwrap();
 		drop(f);
 		let limits = DiscLimits {
-			max_logical_bytes: 32 * 1024 * 1024,
+			max_logical_bytes: 1024 * 1024,
 			..DiscLimits::default()
 		};
 		let e = DiscImage::open(&p, &limits).err().unwrap();
 		assert_eq!(e.code(), Some("RF-DISC-007"));
 		let ok = DiscLimits {
-			max_logical_bytes: 64 * 1024 * 1024,
+			max_logical_bytes: 2 * 1024 * 1024,
 			..DiscLimits::default()
 		};
 		assert!(DiscImage::open(&p, &ok).is_ok());
@@ -574,18 +574,64 @@ mod tests {
 		assert_eq!(d.identify().unwrap_err().code(), Some("RF-DISC-003"));
 	}
 
+	/// Reports a chosen sector count and counts the sectors read, over a real
+	/// source, so that size-dependent paths run without a huge file on disk.
+	struct Sized {
+		inner: Box<dyn SectorSource>,
+		sectors: u64,
+		reads: std::sync::Arc<std::sync::atomic::AtomicU64>,
+	}
+
+	impl SectorSource for Sized {
+		fn logical_sectors(&self) -> u64 {
+			self.sectors
+		}
+
+		fn read_sector(
+			&mut self,
+			lba: u64,
+			buf: &mut [u8; crate::source::SECTOR],
+		) -> Result<(), DiscError> {
+			self.reads
+				.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+			self.inner.read_sector(lba, buf)
+		}
+	}
+
+	/// Swaps the image's source for one that reports `sectors`; returns the
+	/// read counter (reset to zero).
+	fn resize(d: &mut DiscImage, sectors: u64) -> std::sync::Arc<std::sync::atomic::AtomicU64> {
+		let reads = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+		let placeholder: Box<dyn SectorSource> =
+			Box::new(crate::source::MemSource::new(Vec::new()));
+		let inner = std::mem::replace(d.source.get_mut(), placeholder);
+		*d.source.get_mut() = Box::new(Sized {
+			inner,
+			sectors,
+			reads: reads.clone(),
+		});
+		reads
+	}
+
 	#[test]
 	fn identify_media_follows_sector_count() {
-		let dir = tempfile::tempdir().unwrap();
-		let img = IsoBuilder::new().build();
 		for (sectors, media) in [(360_001u64, Media::Dvd), (360_000, Media::Cd)] {
-			let p = write(dir.path(), "m.iso", &img);
-			let f = OpenOptions::new().write(true).open(&p).unwrap();
-			f.set_len(sectors * 2048).unwrap();
-			drop(f);
-			let d = DiscImage::open(&p, &DiscLimits::default()).unwrap();
+			let (_d, mut d) = open_built(&IsoBuilder::new(), "m.iso");
+			resize(&mut d, sectors);
 			assert_eq!(d.identify().unwrap().media, media);
 		}
+	}
+
+	#[test]
+	fn identify_on_a_2_gib_image_reads_only_the_metadata_sectors() {
+		let (_d, mut d) = open_built(&IsoBuilder::new(), "big.iso");
+		let size = 2u64 * 1024 * 1024 * 1024;
+		d.file_size = size;
+		let reads = resize(&mut d, size / 2048);
+		let identity = d.identify().unwrap();
+		assert_eq!(identity.image_size_bytes, size);
+		let n = reads.load(std::sync::atomic::Ordering::Relaxed);
+		assert!(n > 0 && n < 64, "identify read {n} sectors");
 	}
 
 	#[test]

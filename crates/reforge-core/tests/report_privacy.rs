@@ -233,16 +233,27 @@ fn assert_private(text: &str, items: &[String], what: &str) {
 #[test]
 fn outputs_match_the_golden_files_byte_for_byte() {
 	let (_dir, fx) = fixture();
+	let mut blessed = false;
 	for (name, input) in scenarios(&fx) {
 		let report = build_report(&input, &meta()).expect("report");
 		let json = render_json(&report).expect("json");
 		let path = golden_path(name);
 		if std::env::var_os("REFORGE_BLESS_GOLDEN").is_some() {
+			assert!(
+				std::env::var_os("CI").is_none(),
+				"REFORGE_BLESS_GOLDEN is set while CI is set; refusing to bless"
+			);
 			fs::write(&path, &json).expect("bless");
+			blessed = true;
+			continue;
 		}
 		let golden = fs::read_to_string(&path).expect("golden file");
 		assert_eq!(json, golden.replace("\r\n", "\n"), "{name}");
 	}
+	assert!(
+		!blessed,
+		"goldens were rewritten; unset REFORGE_BLESS_GOLDEN and rerun to verify them"
+	);
 }
 
 #[test]

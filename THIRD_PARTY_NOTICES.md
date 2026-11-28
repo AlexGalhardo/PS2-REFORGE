@@ -318,7 +318,32 @@ DEALINGS IN THE FONT SOFTWARE.
 
 The engine snapshot and its toolchain are downloaded on the user's machine when `reforge engine prepare` runs, and every archive is verified by SHA-256 before use (ADR-0005). They are **not** part of any release archive of this project and nothing of them is redistributed: the engine snapshot (the maintained fork of the MIT-licensed C++ recompiler) and nine toolchain archives: llvm-mingw, CMake, Ninja, Python, MinGit, BusyBox, wgpu-native, SDL2 and DXC. Because nothing GPL-2.0 (MinGit, BusyBox) is distributed, no source offer for it is made; the release content check refuses these names by design.
 
-Pending EPIC-016: the attribution and licence text of the engine fork and the exact pinned versions of the nine archives are written by that epic. This section is replaced by that notice text when it is integrated.
+### The engine fork
+
+The engine snapshot is a fork of the native recompiler of the PS2 recompilation tooling, MIT licence, Copyright (c) 2026 Samir Nuri and exoteric33, which is itself built on `ps2-web-recomp` by Samir Nuri (MIT). The fork keeps the original notices and its changes are under the same MIT licence. Third-party material carried in its source tree, as listed in the fork's own `THIRD_PARTY_NOTICES.md` (one section per licence text, to be shipped unchanged with any copy of the fork):
+
+- Play! (BSD 2-clause, Copyright (c) 2006-2026 Jean-Philip Desjardins): the MPEG-2 variable-length code, DCT coefficient and scan tables, and, conservatively, the memory swizzle block tables.
+- `puff.c` of zlib contrib (zlib-style licence, Copyright (C) 2002-2013 Mark Adler): the inflate decoder and its tables, an altered version.
+- ps2sdk (Academic Free License 2.0): behaviour, export numbers and structure layouts of IOP modules, reimplemented from the public source.
+- mymc by Ross Ridge: the memory-card ECC and layout rules; the licence of its repository is to be confirmed.
+- MAME and libchdr (BSD 3-clause, Aaron Giles, MAMEdev and contributors): the CHD v5 layout and LZMA dictionary alignment; the maxcso (ISC) and CISO header formats are cited as format provenance.
+- Specifications used without copying code: ISO/IEC 13818-2, RFC 1951, RFC 8878, RFC 9639, the LZMA specification, ECMA-119 and ECMA-130.
+
+No GPL code is in the fork. The pinned snapshot is commit `955a125621343c5dfbb08d3e9724fea4d6bfb299` (tag `reforge-base-955a125`); the attribution of the fork is added after that commit and enters the pin with the next pin entry. This project does not distribute the fork either: it is downloaded and verified on the user's machine.
+
+### The nine toolchain archives
+
+Pinned versions, exactly as in `docs/engine/pin-record.md`; licences are the maintainers' reading and are checked in `docs/engine/redistribution-review.md` before anything is packaged.
+
+- llvm-mingw 20260908 (LLVM licence with exceptions; some bundled parts are LGPL or GPL).
+- CMake 4.4.4 (BSD 3-clause).
+- Ninja 1.13.2 (Apache-2.0).
+- Python 3.13.16, embeddable package (Python Software Foundation licence).
+- MinGit 2.56.0.2 (GPL-2.0).
+- BusyBox for Windows FRP-6075 (GPL-2.0).
+- wgpu-native v29.0.1.1 (MIT or Apache-2.0).
+- SDL2 2.32.10 (zlib licence).
+- DirectX Shader Compiler v1.9.2609 (Microsoft's own terms and the LLVM licence).
 
 ## Source
 

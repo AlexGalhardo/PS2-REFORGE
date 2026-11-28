@@ -41,6 +41,8 @@ pub use bus::{DEFAULT_BLOCK_TIMEOUT, DEFAULT_CAPACITY, EventBus, PROGRESS_INTERV
 pub use compat::{CompatLevel, CompatLevelError};
 pub use core::{Core, CoreDeps, CoreOptions, OpenReport};
 pub use core_report::{ReportPaths, ReportSummary};
+// `ScanLimits` and `Core::scan_library_with` are a test seam to lower the scan caps; the
+// listing helpers of `scan` stay crate-private (not part of the EPIC-009 public contract).
 pub use core_scan::ScanLimits;
 pub use doctor::{CheckStatus, DoctorCheck, DoctorReport};
 pub use engine_service::status_json;
@@ -64,11 +66,6 @@ pub use report::{
 	LevelEvaluation, LevelRecord, MAX_EVIDENCE_LINE, MAX_EVIDENCE_RECORDS, MAX_RUN_SUMMARIES,
 	Method, NewEvidence, REPORT_SCHEMA_VERSION, ReportInput, ReportMeta, RunSummary, build_report,
 	evaluate_levels, render_json, render_markdown,
-};
-pub use scan::{
-	Class, EntryKind, Listing, SCAN_MAX_DIRECTORIES, SCAN_MAX_ENTRIES, SCAN_MAX_IDENTIFIED,
-	SCAN_MAX_REPORTED_SKIPS, SCAN_NAME_CEILING, ScanEntry, SkipKind, classify, is_link, kind_of,
-	resolve_library_dir, scan_candidates,
 };
 pub use scheduler::{JobCtx, JobHandle, JobResult, Scheduler};
 pub use schema::{Extra, Migration, SchemaPolicy, read_version, read_versioned, write_versioned};

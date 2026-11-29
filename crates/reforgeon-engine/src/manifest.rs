@@ -141,11 +141,17 @@ pub(crate) fn finalize_outputs(
 	}
 	let mut warnings = Vec::new();
 	// Remove the disc name before moving anything; it only names the private copy.
-	remove_disc_name(engine_root, &Path::new("games").join(game))?;
+	// The script ran since the check before the cleanup, so every folder that is moved below is
+	// checked again before the first move, and `remove_disc_name` checks `games` once more.
 	ensure_plain_chain(
 		engine_root,
-		&[Path::new("build").join(format!("native-{game}"))],
+		&[
+			Path::new("build").join(format!("native-{game}")),
+			Path::new("games").join(game),
+			Path::new("generated").join(game),
+		],
 	)?;
+	remove_disc_name(engine_root, &Path::new("games").join(game))?;
 	let native_dst = build_dir.join("native");
 	if relocate_dir(&native_src, &native_dst, force_copy).is_err() {
 		// Fallback of SDD-030 section 9.4: run in place and record where the runner is.
@@ -664,5 +670,41 @@ mod tests {
 		fs::write(&dst, b"in the way").unwrap();
 		assert!(relocate_dir(&src, &dst, false).is_err());
 		assert!(src.join("f").is_file());
+	}
+
+	/// The build script runs between the check before the cleanup and `finalize_outputs`, so a
+	/// link that appears in `generated` or `games` in that time must not be followed by the moves.
+	#[test]
+	fn finalize_never_moves_a_folder_reached_through_a_link() {
+		for linked in ["generated", "games"] {
+			let dir = tempfile::tempdir().unwrap();
+			let root = dir.path().join("engine");
+			let outside = dir.path().join("outside");
+			let build = dir.path().join("build-dir");
+			fs::create_dir_all(&build).unwrap();
+			let runner = crate::launcher::runner_relative_path();
+			let runner = Path::new(&runner).file_name().unwrap().to_owned();
+			let native = root.join("build").join("native-g");
+			fs::create_dir_all(&native).unwrap();
+			fs::write(native.join(&runner), b"runner").unwrap();
+			fs::create_dir_all(outside.join("g")).unwrap();
+			fs::write(outside.join("g").join("marker.txt"), b"synthetic").unwrap();
+			let other = if linked == "games" {
+				"generated"
+			} else {
+				"games"
+			};
+			fs::create_dir_all(root.join(other).join("g")).unwrap();
+			if !link_made_or_skip(try_dir_link(&outside, &root.join(linked))) {
+				return;
+			}
+			let result = finalize_outputs(&root, &build, "g", false);
+			assert!(
+				outside.join("g").join("marker.txt").is_file(),
+				"{linked}: the folder behind the link was moved or removed"
+			);
+			let err = result.expect_err("a link must stop the moves");
+			assert_eq!(err.code(), Some("RF-IO-001"), "{linked}");
+		}
 	}
 }

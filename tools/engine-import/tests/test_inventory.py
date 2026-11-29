@@ -742,6 +742,15 @@ class NothingPrivateIsWritten(PlumbingMixin, Case):
 		self.assertIn("notice-missing", text)
 		self.assertNotIn("private-person", text.lower())
 
+	def test_characters_that_are_markup_only_in_some_places_are_shown_as_codes(self):
+		u, t, d = (chr(92) + "u{%x}" % ord(c) for c in "_~.")
+		for path, shown in (
+			("a/__init__.py", f"a/{u}{u}init{u}{u}.py"), ("_x_", f"{u}x{u}"), ("~~x~~", f"{t}{t}x{t}{t}"),
+			("www.example.invalid", f"www{d}example.invalid"), ("a/WWW.x", f"a/WWW{d}x"),
+			("snake_case_2.py", "snake_case_2.py"), ("a.b/c-d+e=f", "a.b/c-d+e=f"),
+		):
+			self.assertEqual(inv.clean(path), shown)
+
 	def test_a_path_cannot_add_markup_to_the_report(self):
 		for n, path in enumerate(("a`b.txt", "<img src=x>.txt", "[t](u).txt", "a\u202eb.txt", "a, b.txt")):
 			self.add_plumbing("100644", path, f"{n}\n")

@@ -140,7 +140,10 @@ LINE_PREFIX = re.compile(rb"^[ \t]*(?:(?:/\*+|\*+/?|//+|#+|;+|--+|<!--)[ \t]*)+"
 LINE_ENDS = (b"*/", b"-->", b'"""', b"'''")
 OBJECT_ID = re.compile(r"^[0-9a-f]{40}$")
 COMMIT_PREFIX = re.compile(r"^[0-9a-f]{7,40}$")
-PLAIN = re.compile(r"[A-Za-z0-9 ._/+=~-]")
+PLAIN = re.compile(r"[A-Za-z0-9 ./+=-]")
+# Markup only in some places: an underscore inside a word and any other dot are plain text.
+MARKUP_UNDERSCORE = re.compile(r"(?<![A-Za-z0-9])_|_(?![A-Za-z0-9])")
+MARKUP_DOT = re.compile(r"(?i)(?<=www)\.")
 WINDOWS_NAME = re.compile(r"(?i)^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)")
 FILE_MODES = {"100644", "100755", "120000"}
 
@@ -217,7 +220,11 @@ def redact(path):
 def clean(value):
 	"""A value for the report or the screen: private parts removed, and no character with a meaning
 	in Markdown, in HTML or on a terminal."""
-	return "".join(c if PLAIN.fullmatch(c) else f"\\u{{{ord(c):x}}}" for c in redact(value))
+	text = redact(value)
+	markup = {m.start() for rx in (MARKUP_UNDERSCORE, MARKUP_DOT) for m in rx.finditer(text)}
+	return "".join(
+		c if n not in markup and (c == "_" or PLAIN.fullmatch(c)) else f"\\u{{{ord(c):x}}}"
+		for n, c in enumerate(text))
 
 
 def clean_list(values):

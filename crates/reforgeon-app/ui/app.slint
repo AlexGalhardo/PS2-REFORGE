@@ -18,6 +18,10 @@ export { SettingKind, Prompt, GameRow, TileRow, StageRow, LogLine, JobRow, Filte
 
 export component AppWindow inherits Window {
 	title: @tr("REFORGEON");
+	// The brand icon for the title bar and the task bar. `ui/assets/icon-512.png` is a copy of
+	// `docs/assets/brand/icon-512.png`, and `tests/window_icon.rs` keeps the two equal.
+	out property <image> icon-image: @image-url("assets/icon-512.png");
+	icon: root.icon-image;
 	background: Palette.bg-base;
 	preferred-width: Metrics.window-width;
 	preferred-height: Metrics.window-height;

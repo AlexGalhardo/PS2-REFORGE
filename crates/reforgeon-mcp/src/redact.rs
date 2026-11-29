@@ -12,19 +12,21 @@
 //!
 //! - A path token may start after any character that is not a letter, a digit or `_`, not only after
 //!   a space, a quote, `(`, `=` or `:`.
-//! - Quotes (a security review changed this; the plan says "up to the next quote"): a quote does not
-//!   end an unquoted path, so `C:\Users\O'Name\x` is hidden whole. A path that starts right after a
-//!   quote ends only at the same quote when a space, a closing punctuation mark or the end of the
-//!   string follows it; with no such quote the rest of the string is hidden.
-//! - Colon (the plan contradicts itself: rule 3 has no colon rule, but the corpus keeps
-//!   `failed to open C:\x\y: denied` readable around the path): an unquoted path ends at its last `: `
-//!   only when what follows, up to a hard delimiter or the end, has no separator, dot, quote or
-//!   colon. In every other case the rest is hidden. This can still show the end of a last segment
-//!   such as `a: b` (it shows ` b`). It is not solved: the reviewer decides. A colon never ends a
-//!   quoted path.
-//! - Rooted paths (`/seg/seg`, `\seg\seg`) may have spaces and quotes inside a segment; the second
-//!   separator is looked for before a hard delimiter (`<`, `>`, `|`, a line break). More text than
-//!   necessary may be hidden.
+//! - Where a path ends (section 6.5 rule 3 ends it at a quote, `<`, `>`, `|` or a line break; two
+//!   security reviews showed that free text never says where a path ends, because every one of
+//!   those characters can be in a file name): once a path starts, everything to the end of the
+//!   string is hidden. There are two exceptions and nothing else. (a) The path starts right after a
+//!   quote, the last character of the string is that same quote, and that quote is nowhere else
+//!   between them: only that last quote is kept (`at "/home/x/y"` gives `at "<path>"`). (b) The whole
+//!   string ends with the one known suffix `: denied`, which is kept (`failed to open C:\x\y:
+//!   denied`). The list has one entry and grows only by a reviewed change. A file can be named
+//!   `x: denied`; then the suffix is all that shows, and it is not private. Anything else after a
+//!   path is hidden, `: busy` included, and so is the text between two paths.
+//! - The text before the first path stays, so what starts a path matters. A rooted path
+//!   (`/seg/seg`, `\seg\seg`) is a separator, one character or more, and a second separator
+//!   anywhere after them, with no rule for spaces, quotes or delimiters. A drive, UNC or device
+//!   form, a home form and `..` followed by a separator also start one. Ordinary text with two
+//!   slashes can be hidden; the plan accepts that.
 //! - Terminal sequences (goes beyond rule 7): complete ANSI CSI and OSC sequences, in both the `ESC`
 //!   form and the one-character C1 form, are removed, with their visible letters, before the other
 //!   control characters become spaces, and one space is left. Without this the last letter of a colour
@@ -32,9 +34,13 @@
 //!   they cannot split a sequence either.
 //! - Drive, UNC and device forms are found after any character, a letter included (`-IC:\x`). Home
 //!   and rooted forms need a boundary or a flag before them (`-L/home/x/y`).
-//! - The data directory text is accepted only before a separator, the end of the string or a clear
-//!   delimiter (a character that a Windows file name cannot have, or a colon and a space). The
-//!   neighbours `RF backup`, `RF (old)` and `RF+1` are not it, and the path scan hides all of them.
+//! - The data directory text becomes the relative form only when a separator follows it or it ends
+//!   the string. In every other case it is left alone, so the path scan hides the whole path: the
+//!   neighbours `RF backup`, `RF (old)`, `RF: x` and `RF"x` are not the data directory. The text
+//!   that stays after it is scanned like any other text, so `..` and a second path in it are
+//!   hidden, but a relative path such as `games\X` stays visible. A data directory with no
+//!   separator after trimming (empty, `/`, `C:\`, `RF`) is never used, so no path becomes relative
+//!   by accident.
 //! - The data directory text and the user and host names are matched without regard to case on every
 //!   host, and the two separators are the same character.
 
@@ -49,6 +55,22 @@ pub const MAX_DEPTH: usize = 64;
 
 const PATH_MARK: &str = "<path>";
 const CUT_MARK: &str = "...";
+
+// Counts the steps of the scanners in the tests, so that a test can show that the work grows
+// with the text and not faster, without measuring time.
+#[cfg(test)]
+thread_local! {
+	static STEPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+fn step() {
+	STEPS.with(|s| s.set(s.get() + 1));
+}
+
+#[cfg(not(test))]
+#[inline(always)]
+fn step() {}
 
 /// Keys that never leave the process, compared without regard to case after rule 7.
 const DENIED_KEYS: [&str; 7] = [
@@ -92,10 +114,16 @@ struct Prepared {
 impl Prepared {
 	fn new(ctx: &RedactContext) -> Self {
 		let dir = ctx.data_dir.to_string_lossy();
+		let dir = clean_chars(dir.trim_end_matches(['/', '\\']));
+		// A folder with no separator left (empty, `/`, `C:\`, `RF`, `.`) is a root or a bare name:
+		// using it would turn every path into a relative one, or hide ordinary words.
+		let usable = dir.chars().any(is_separator);
 		Self {
-			data_dir: clean_chars(dir.trim_end_matches(['/', '\\']))
-				.chars()
-				.collect(),
+			data_dir: if usable {
+				dir.chars().collect()
+			} else {
+				Vec::new()
+			},
 			user: name_chars(ctx.user.as_deref()),
 			host: name_chars(ctx.host.as_deref()),
 		}
@@ -226,6 +254,7 @@ fn strip_terminal_sequences(chars: &[char]) -> Vec<char> {
 	let mut no_osc_end = false;
 	let mut i = 0;
 	while i < chars.len() {
+		step();
 		let at = |k: usize| chars.get(i + k).copied();
 		let (csi_body, osc_body) = match chars[i] {
 			ESC if at(1) == Some('[') => (Some(i + 2), None),
@@ -271,12 +300,14 @@ fn csi_end(chars: &[char], body: usize) -> Option<usize> {
 		.get(j)
 		.is_some_and(|c| ('\u{30}'..='\u{3f}').contains(c))
 	{
+		step();
 		j += 1;
 	}
 	while chars
 		.get(j)
 		.is_some_and(|c| ('\u{20}'..='\u{2f}').contains(c))
 	{
+		step();
 		j += 1;
 	}
 	chars
@@ -287,10 +318,13 @@ fn csi_end(chars: &[char], body: usize) -> Option<usize> {
 
 /// The index of the last character of the terminator of the OSC whose body starts at `body`.
 fn osc_end(chars: &[char], body: usize) -> Option<usize> {
-	(body..chars.len()).find_map(|j| match chars[j] {
-		BEL | C1_ST => Some(j),
-		ESC if chars.get(j + 1) == Some(&'\\') => Some(j + 1),
-		_ => None,
+	(body..chars.len()).find_map(|j| {
+		step();
+		match chars[j] {
+			BEL | C1_ST => Some(j),
+			ESC if chars.get(j + 1) == Some(&'\\') => Some(j + 1),
+			_ => None,
+		}
 	})
 }
 
@@ -314,16 +348,11 @@ fn relative_to_data_dir(text: &str, dir: &[char]) -> String {
 	let mut out = String::with_capacity(text.len());
 	let mut i = 0;
 	while i < chars.len() {
+		step();
 		let previous = i.checked_sub(1).map(|p| chars[p]);
 		if let Some(end) = match_data_dir(&chars, i, dir).filter(|_| is_boundary(previous)) {
-			let mut next = end;
-			if chars.get(next).copied().is_some_and(is_separator) {
-				next += 1;
-			}
-			let rest_is_empty = chars
-				.get(next)
-				.is_none_or(|c| c.is_whitespace() || is_quote(*c) || is_hard(*c));
-			if rest_is_empty || next == end {
+			let next = end + usize::from(end < chars.len());
+			if next >= chars.len() {
 				out.push('.');
 			}
 			i = next;
@@ -335,11 +364,10 @@ fn relative_to_data_dir(text: &str, dir: &[char]) -> String {
 	out
 }
 
-/// The end of the data directory text at `start`, when it is there as a whole directory name: it
-/// must be followed by a separator, the end of the string or a clear delimiter. A clear delimiter
-/// is a character that a file name cannot have on Windows (`"`, `<`, `>`, `|`, `?`, `*`) or a colon
-/// and a space. A space or any other character that a name can have is not one: the neighbour
-/// `RF backup` is another folder, and the path scan hides all of it.
+/// The end of the data directory text at `start`, when it is there as a whole directory name: a
+/// separator follows it, or it ends the string. Nothing else counts: every other character, a
+/// quote, a colon, `<` or `*` included, can be in a Unix file name, so `RF: backup` is another
+/// folder and the path scan hides all of it.
 fn match_data_dir(chars: &[char], start: usize, dir: &[char]) -> Option<usize> {
 	let end = start.checked_add(dir.len())?;
 	let window = chars.get(start..end)?;
@@ -348,8 +376,7 @@ fn match_data_dir(chars: &[char], start: usize, dir: &[char]) -> Option<usize> {
 	}
 	match chars.get(end) {
 		None => Some(end),
-		Some(c) if is_separator(*c) || matches!(c, '"' | '<' | '>' | '|' | '?' | '*') => Some(end),
-		Some(':') if chars.get(end + 1).is_none_or(|n| *n == ' ') => Some(end),
+		Some(c) if is_separator(*c) => Some(end),
 		Some(_) => None,
 	}
 }
@@ -358,40 +385,29 @@ fn is_quote(c: char) -> bool {
 	matches!(c, '"' | '\'' | '`')
 }
 
-/// A hard delimiter: `<`, `>` and `|` cannot be in a Windows file name, and a line break is not
-/// one either. An unquoted path ends at one.
-fn is_hard(c: char) -> bool {
-	matches!(c, '<' | '>' | '|' | '\n' | '\r')
-}
-
-/// What may follow the quote that closes a quoted path: a space, or a punctuation mark that ends a
-/// phrase. A letter or a digit after a quote means that the quote is part of a name.
-fn is_closing_delimiter(c: char) -> bool {
-	c.is_whitespace() || matches!(c, ',' | ';' | ':' | ')' | ']' | '}' | '<' | '>' | '|')
-}
-
 /// Whether a path token may start after `previous`.
 fn is_boundary(previous: Option<char>) -> bool {
 	previous.is_none_or(|c| !(c.is_alphanumeric() || c == '_'))
 }
 
-/// Whether a rooted path with at least two segments starts at `i`, where `chars[i]` is a
-/// separator. A segment may hold spaces and quotes; the second separator must come before a hard
-/// delimiter, and something other than a space must follow it. The search stops at the next
-/// separator, so the scans of all the starts of a string add up to one pass over it.
+/// Whether a rooted path starts at `i`, where `chars[i]` is a separator: one character or more
+/// (not a separator) and then a second separator anywhere after them. There is no rule about
+/// spaces, quotes, delimiters or what follows the second separator, because none of them is
+/// reliable. The search stops at the first separator, so the scans of all the starts of a string
+/// add up to one pass over it.
 fn rooted_path_starts(chars: &[char], i: usize) -> bool {
-	let mut j = i + 1;
-	while chars
-		.get(j)
-		.is_some_and(|c| !is_separator(*c) && !is_hard(*c))
-	{
+	if chars.get(i + 1).is_none_or(|c| is_separator(*c)) {
+		return false;
+	}
+	let mut j = i + 2;
+	while let Some(c) = chars.get(j) {
+		step();
+		if is_separator(*c) {
+			return true;
+		}
 		j += 1;
 	}
-	j > i + 1
-		&& chars.get(j).is_some_and(|c| is_separator(*c))
-		&& chars
-			.get(j + 1)
-			.is_some_and(|c| !c.is_whitespace() && !is_hard(*c))
+	false
 }
 
 /// Whether the word right before `i` is a compiler or command flag (`-L`, `-isystem`): a hyphen,
@@ -399,6 +415,7 @@ fn rooted_path_starts(chars: &[char], i: usize) -> bool {
 fn follows_flag(chars: &[char], i: usize) -> bool {
 	let mut k = i;
 	while k > 0 && (chars[k - 1].is_ascii_alphanumeric() || matches!(chars[k - 1], '-' | '_')) {
+		step();
 		k -= 1;
 	}
 	k + 1 < i && chars[k] == '-' && is_boundary(k.checked_sub(1).map(|p| chars[p]))
@@ -423,56 +440,53 @@ fn starts_path(chars: &[char], i: usize) -> bool {
 	if first == '\\' && second == Some('?') && at(2) == Some('?') && at(3) == Some('\\') {
 		return true;
 	}
+	// The cheap shape test first: the boundary and flag tests look backwards, and they run only
+	// for a character that can start a home, `..` or rooted form.
+	let shape = match first {
+		'~' => second.is_some_and(is_separator),
+		'.' => second == Some('.') && at(2).is_some_and(is_separator),
+		c => is_separator(c),
+	};
 	let previous = i.checked_sub(1).map(|p| chars[p]);
-	if !(is_boundary(previous) || follows_flag(chars, i)) {
+	if !shape || !(is_boundary(previous) || follows_flag(chars, i)) {
 		return false;
 	}
-	if first == '~' {
-		return second.is_some_and(is_separator);
-	}
-	is_separator(first) && rooted_path_starts(chars, i)
+	// A home form and `..` are complete; a rooted form needs its second separator.
+	!is_separator(first) || rooted_path_starts(chars, i)
 }
 
-/// The end of the token that starts at `start`. When text is unclear the token is longer.
+/// The one suffix that is kept after a path (`failed to open C:\x\y: denied`).
+const KNOWN_SUFFIX: [char; 8] = [':', ' ', 'd', 'e', 'n', 'i', 'e', 'd'];
+
+/// The end of the token that starts at `start`: the end of the string, with two exceptions.
 ///
-/// - After a quote, the token runs to the closing quote, the same quote that a delimiter or the end
-///   of the string follows; with none, to the end of the string. Nothing else ends it.
-/// - Without a quote, a quote does not end the token. It ends at a hard delimiter or at the end of
-///   the string, except that it ends at the last `: ` (a colon and a space) of that stretch when
-///   nothing after it holds a separator, a dot, a quote or a colon: the plain error shape
-///   `<path>: denied`. A name such as `a: b` as the last segment can still show its end that way.
+/// - (a) The path starts right after a quote, the last character of the string is that same
+///   quote, and the quote is nowhere else after the start: the token ends before that last quote.
+/// - (b) The path does not start after a quote and the whole string ends with [`KNOWN_SUFFIX`]:
+///   the token ends before it.
+///
+/// A path that starts after a quote and ends in neither way is hidden to the end, even when the
+/// string ends with the suffix: if it is not clear, hide more.
 fn token_end(chars: &[char], start: usize) -> usize {
+	let n = chars.len();
 	let opener = start
 		.checked_sub(1)
 		.and_then(|p| chars.get(p))
 		.copied()
 		.filter(|c| is_quote(*c));
 	if let Some(quote) = opener {
-		return (start..chars.len())
-			.find(|&j| {
-				chars[j] == quote
-					&& chars
-						.get(j + 1)
-						.is_none_or(|next| is_closing_delimiter(*next))
-			})
-			.unwrap_or(chars.len());
-	}
-	let stretch_end = (start..chars.len())
-		.find(|&j| is_hard(chars[j]))
-		.unwrap_or(chars.len());
-	let last_colon_space = (start..stretch_end.saturating_sub(1))
-		.rev()
-		.find(|&j| chars[j] == ':' && chars[j + 1] == ' ');
-	match last_colon_space {
-		Some(colon)
-			if chars[colon + 2..stretch_end]
+		let closes = n > start + 1
+			&& chars[n - 1] == quote
+			&& !chars[start..n - 1]
 				.iter()
-				.all(|c| !is_separator(*c) && *c != '.' && !is_quote(*c) && *c != ':') =>
-		{
-			colon
-		}
-		_ => stretch_end,
+				.inspect(|_| step())
+				.any(|c| *c == quote);
+		return if closes { n - 1 } else { n };
 	}
+	if n >= start + 1 + KNOWN_SUFFIX.len() && chars.ends_with(&KNOWN_SUFFIX) {
+		return n - KNOWN_SUFFIX.len();
+	}
+	n
 }
 
 /// Replaces every path-like token by `<path>`.
@@ -481,6 +495,7 @@ fn replace_paths(text: &str) -> String {
 	let mut out = String::with_capacity(text.len());
 	let mut i = 0;
 	while i < chars.len() {
+		step();
 		if starts_path(&chars, i) {
 			let end = token_end(&chars, i).max(i + 1);
 			out.push_str(PATH_MARK);
@@ -534,4 +549,65 @@ fn cut(text: &str, max: usize) -> String {
 	let mut out: String = text.chars().take(keep).collect();
 	out.push_str(CUT_MARK);
 	out
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use serde_json::json;
+
+	fn context() -> RedactContext {
+		RedactContext {
+			data_dir: r"C:\Data\RF".into(),
+			user: Some("alice".into()),
+			host: Some("alice-ThinkPad".into()),
+		}
+	}
+
+	/// The steps that the scanners take for one string.
+	fn steps(text: &str) -> u64 {
+		STEPS.with(|s| s.set(0));
+		let _ = redact_value(json!(text), &context());
+		STEPS.with(std::cell::Cell::get)
+	}
+
+	/// The work for four times the text is at most five times the work for the text (linear work
+	/// gives about four times; quadratic work gives about sixteen).
+	fn assert_linear(unit: &str) {
+		let small = steps(&unit.repeat(5_000));
+		let large = steps(&unit.repeat(20_000));
+		assert!(
+			large <= small * 5 + 1_000,
+			"{unit:?}: {small} steps for the text, {large} for four times the text"
+		);
+	}
+
+	#[test]
+	fn the_work_grows_with_the_text_and_not_faster() {
+		for unit in [
+			"/ ",
+			" /a",
+			"a/",
+			"1",
+			"a-",
+			"-a/",
+			"\u{1b}]",
+			"\u{1b}[1;",
+			"\u{9d}x",
+			"\u{9b}1",
+			r"C:\Data\RF\x ",
+			r"C:\Data\RF",
+			"..",
+			". .\\",
+			"~",
+			"/",
+			"\\\\",
+			": denied ",
+			"x\"y'z`",
+			"alice ",
+			"alice-ThinkPad_",
+		] {
+			assert_linear(unit);
+		}
+	}
 }

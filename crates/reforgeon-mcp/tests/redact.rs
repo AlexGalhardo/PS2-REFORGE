@@ -73,11 +73,14 @@ fn rule_3_paths_in_the_middle_of_a_message_keep_the_text_around_them() {
 		),
 		(r#"at "/home/someone/g.iso""#, r#"at "<path>""#),
 		("path=D:/a b/c", "path=<path>"),
-		("`~/games/x` is gone", "`<path>` is gone"),
-		(r#"open "C:\Program Files\x" now"#, r#"open "<path>" now"#),
-		(r"a <C:\x> b", "a <<path>> b"),
-		(r"first C:\x | second", "first <path>| second"),
-		(r"note: \\h\s\f: busy", "note: <path>: busy"),
+		// Changed by the rule that a path hides everything to the end of the string (the only
+		// exceptions: a closing quote that ends the string, and the suffix `: denied`). Each case
+		// used to keep the text after the path.
+		("`~/games/x` is gone", "`<path>"),
+		(r#"open "C:\Program Files\x" now"#, r#"open "<path>"#),
+		(r"a <C:\x> b", "a <<path>"),
+		(r"first C:\x | second", "first <path>"),
+		(r"note: \\h\s\f: busy", "note: <path>"),
 	] {
 		assert_eq!(text(input), expected, "{input}");
 	}

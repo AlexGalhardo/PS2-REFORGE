@@ -12,7 +12,7 @@ use serde_json::Value;
 
 /// Runs the binary with closed input, a clean `REFORGEON_*` environment and an empty working
 /// directory unless `cwd` is given.
-fn reforge_in(cwd: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
+fn reforgeon_in(cwd: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
 	let mut command = Command::new(env!("CARGO_BIN_EXE_reforgeon"));
 	command
 		.args(args)
@@ -34,7 +34,7 @@ fn reforge_in(cwd: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
 fn reforgeon(args: &[&str]) -> Output {
 	let dir = tempfile::tempdir().unwrap();
 	let data = dir.path().join("data");
-	reforge_in(
+	reforgeon_in(
 		dir.path(),
 		args,
 		&[("REFORGEON_DATA_DIR", data.to_str().unwrap())],
@@ -264,7 +264,7 @@ fn nothing_is_written_to_the_working_directory_or_the_data_directory() {
 			"SLUS-21672",
 		],
 	] {
-		let out = reforge_in(work.path(), &args, &[]);
+		let out = reforgeon_in(work.path(), &args, &[]);
 		assert!(out.status.code().is_some(), "{args:?}");
 	}
 	let left: Vec<_> = std::fs::read_dir(work.path()).unwrap().collect();
@@ -272,7 +272,7 @@ fn nothing_is_written_to_the_working_directory_or_the_data_directory() {
 	assert!(!data.exists());
 
 	// A command that runs opens the data directory and writes only inside it.
-	let out = reforge_in(work.path(), &["--data-dir", data_arg, "doctor"], &[]);
+	let out = reforgeon_in(work.path(), &["--data-dir", data_arg, "doctor"], &[]);
 	assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
 	assert!(data.is_dir());
 	let left: Vec<_> = std::fs::read_dir(work.path()).unwrap().collect();
@@ -284,23 +284,23 @@ fn help_and_version_ignore_a_bad_environment_but_commands_reject_it() {
 	let work = tempfile::tempdir().unwrap();
 	let bad = [("REFORGEON_OFFLINE", "maybe")];
 	for args in [&["--help"][..], &["--version"]] {
-		let out = reforge_in(work.path(), args, &bad);
+		let out = reforgeon_in(work.path(), args, &bad);
 		assert_eq!(out.status.code(), Some(0), "{args:?}");
 	}
-	let out = reforge_in(work.path(), &["doctor"], &bad);
+	let out = reforgeon_in(work.path(), &["doctor"], &bad);
 	assert_eq!(out.status.code(), Some(2));
 	assert!(text(&out.stderr).contains("[RF-CFG-002]"));
-	let out = reforge_in(work.path(), &["--json", "doctor"], &bad);
+	let out = reforgeon_in(work.path(), &["--json", "doctor"], &bad);
 	assert_eq!(out.status.code(), Some(2));
 	assert_eq!(json_lines(&out.stdout)[0]["error"]["code"], "RF-CFG-002");
-	let out = reforge_in(work.path(), &["doctor"], &[("REFORGEON_LOG", "loud")]);
+	let out = reforgeon_in(work.path(), &["doctor"], &[("REFORGEON_LOG", "loud")]);
 	assert_eq!(out.status.code(), Some(2));
 }
 
 #[test]
 fn an_invalid_offline_environment_value_is_rejected_even_with_the_flag() {
 	let work = tempfile::tempdir().unwrap();
-	let out = reforge_in(
+	let out = reforgeon_in(
 		work.path(),
 		&["--offline", "--data-dir", "d", "doctor"],
 		&[("REFORGEON_OFFLINE", "maybe")],
@@ -315,13 +315,13 @@ fn an_invalid_offline_environment_value_is_rejected_even_with_the_flag() {
 fn the_flag_wins_over_a_valid_offline_environment_value() {
 	let work = tempfile::tempdir().unwrap();
 	let key = "network.allow_toolchain_download";
-	let set = reforge_in(
+	let set = reforgeon_in(
 		work.path(),
 		&["--data-dir", "d", "config", "set", key, "true"],
 		&[],
 	);
 	assert_eq!(set.status.code(), Some(0), "{}", text(&set.stderr));
-	let out = reforge_in(
+	let out = reforgeon_in(
 		work.path(),
 		&[
 			"--json",
@@ -354,7 +354,7 @@ fn offline_source(args: &[&str], env: &[(&str, &str)]) -> (String, String) {
 		"get",
 		"network.allow_toolchain_download",
 	]);
-	let out = reforge_in(work.path(), &full, env);
+	let out = reforgeon_in(work.path(), &full, env);
 	assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
 	let doc = &json_lines(&out.stdout)[0];
 	let data = &doc["data"];

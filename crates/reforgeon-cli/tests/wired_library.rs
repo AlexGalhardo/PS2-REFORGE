@@ -291,7 +291,7 @@ fn analyze_of_an_image_path_admits_it_to_the_library() {
 }
 
 impl Rig {
-	fn reforge_in(&self, cwd: &Path, args: &[&str]) -> Output {
+	fn reforgeon_in(&self, cwd: &Path, args: &[&str]) -> Output {
 		Command::new(env!("CARGO_BIN_EXE_reforgeon"))
 			.current_dir(cwd)
 			.arg("--data-dir")
@@ -320,14 +320,14 @@ fn a_file_named_like_a_game_id_wins_and_the_output_says_so() {
 	let cwd = tempfile::tempdir().expect("cwd");
 	fs::write(cwd.path().join(GAME), iso::game_iso()).expect("file named like the id");
 
-	let human = rig.reforge_in(cwd.path(), &["analyze", GAME]);
+	let human = rig.reforgeon_in(cwd.path(), &["analyze", GAME]);
 	let note = stderr(&human);
 	assert!(
 		note.contains("existing file") && note.contains(GAME),
 		"human mode must state the interpretation on stderr: {note}"
 	);
 
-	let json = rig.reforge_in(cwd.path(), &["--json", "analyze", GAME]);
+	let json = rig.reforgeon_in(cwd.path(), &["--json", "analyze", GAME]);
 	let events = lines(&json);
 	assert_eq!(events[0]["event"], "job.started");
 	let log = events
@@ -346,7 +346,7 @@ fn a_file_named_like_a_game_id_wins_and_the_output_says_so() {
 
 	// Without such a file the argument is a game and nothing is said.
 	let empty = tempfile::tempdir().expect("cwd");
-	let plain = rig.reforge_in(empty.path(), &["--json", "analyze", GAME]);
+	let plain = rig.reforgeon_in(empty.path(), &["--json", "analyze", GAME]);
 	assert!(lines(&plain).iter().all(|e| e["event"] != "job.log"));
 }
 
@@ -363,7 +363,7 @@ fn a_non_image_file_named_like_a_game_id_is_read_as_the_file() {
 		"'{GAME}' was read as the existing file of that name; move the file to use the GameId"
 	);
 
-	let out = rig.reforge_in(cwd.path(), &["--json", "analyze", GAME]);
+	let out = rig.reforgeon_in(cwd.path(), &["--json", "analyze", GAME]);
 	let last = lines(&out).last().expect("output").clone();
 	let code = last["error"]["code"].as_str().map(str::to_owned);
 	assert!(
@@ -379,7 +379,7 @@ fn a_non_image_file_named_like_a_game_id_is_read_as_the_file() {
 		"JSON hint has a TAB: {hint:?}"
 	);
 
-	let human = rig.reforge_in(cwd.path(), &["analyze", GAME]);
+	let human = rig.reforgeon_in(cwd.path(), &["analyze", GAME]);
 	let text = stderr(&human);
 	assert!(text.contains(&expected), "human stderr: {text}");
 	assert!(
@@ -389,7 +389,7 @@ fn a_non_image_file_named_like_a_game_id_is_read_as_the_file() {
 
 	// The interpretation note on a successful run carries no TAB either.
 	fs::write(cwd.path().join(GAME), iso::game_iso()).expect("file");
-	let ok = rig.reforge_in(cwd.path(), &["analyze", GAME]);
+	let ok = rig.reforgeon_in(cwd.path(), &["analyze", GAME]);
 	let ok_text = stderr(&ok);
 	assert!(
 		ok_text.contains("using the file as an image (rename or move the file to name the game)"),

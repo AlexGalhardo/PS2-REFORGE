@@ -140,7 +140,7 @@ fn empty_data_dir_flag_exits_2_and_creates_nothing() {
 	}
 }
 
-fn reforge_in(dir: &std::path::Path, args: &[&str]) -> Output {
+fn reforgeon_in(dir: &std::path::Path, args: &[&str]) -> Output {
 	Command::new(env!("CARGO_BIN_EXE_reforgeon"))
 		.args(args)
 		.env("REFORGEON_DATA_DIR", dir.join("data"))
@@ -158,7 +158,7 @@ fn error_code(out: &Output) -> String {
 #[test]
 fn negative_value_reaches_validation_and_changes_nothing() {
 	let dir = tempfile::tempdir().unwrap();
-	let ok = reforge_in(dir.path(), &["config", "set", "engine.jobs", "4"]);
+	let ok = reforgeon_in(dir.path(), &["config", "set", "engine.jobs", "4"]);
 	assert_eq!(ok.status.code(), Some(0));
 	let file = dir.path().join("data").join("config.toml");
 	let before = std::fs::read(&file).unwrap();
@@ -176,7 +176,7 @@ fn negative_value_reaches_validation_and_changes_nothing() {
 			"SLUS-21672",
 		],
 	] {
-		let out = reforge_in(dir.path(), args);
+		let out = reforgeon_in(dir.path(), args);
 		assert_eq!(out.status.code(), Some(2), "{args:?}");
 		let code = error_code(&out);
 		// A game that does not exist is checked after the value, which is already invalid.
@@ -196,7 +196,7 @@ fn negative_value_rules_keep_flags_and_other_commands_strict() {
 		&["--json", "config", "get", "-1"],
 		&["--json", "config", "set", "engine.jobs", "-x"],
 	] {
-		let out = reforge_in(dir.path(), args);
+		let out = reforgeon_in(dir.path(), args);
 		let code = error_code(&out);
 		assert_eq!(out.status.code(), Some(2), "{args:?}");
 		assert_eq!(code, "RF-CFG-004", "{args:?}");

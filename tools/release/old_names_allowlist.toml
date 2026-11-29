@@ -107,3 +107,18 @@ reason = "Fixture links of the changelog parser test: the history links of publi
 [[allow]]
 path = "docs/release/rename-migration-check.md"
 reason = "The manual check of the migration names the old folder, program and variable the maintainer starts from (TASK-567)."
+
+[[allow]]
+path = "site/content/docs/getting-started.md"
+line = '`ps2-reforge`|[/\\]ps2-reforge`'
+reason = "The update guide names the old data folder, so that a user can find it, check it or rename it back (EPIC-028 section 18)."
+
+[[allow]]
+path = "site/content/docs/getting-started.md"
+line = '`reforge`|`reforge-app`'
+reason = "The update guide names the old programs, so that a user can update shortcuts and scripts (ADR-0019)."
+
+[[allow]]
+path = "site/content/docs/getting-started.md"
+line = '`REFORGE_`'
+reason = "The update guide names the prefix of the old environment variables, which still work for one minor version (ADR-0019)."

@@ -204,48 +204,7 @@ fn negative_value_rules_keep_flags_and_other_commands_strict() {
 	assert!(!dir.path().join("data").join("config.toml").exists());
 }
 
-#[test]
-fn env_fallback_old_variable_name_works_and_warns_once_on_stderr() {
-	let dir = tempfile::tempdir().unwrap();
-	let out = Command::new(env!("CARGO_BIN_EXE_reforgeon"))
-		.args(["--json", "config", "list"])
-		.env_remove("REFORGEON_DATA_DIR")
-		.env_remove("REFORGEON_OFFLINE")
-		.env_remove("REFORGE_OFFLINE")
-		.env("REFORGE_DATA_DIR", dir.path().join("data"))
-		.output()
-		.unwrap();
-	assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
-	let stderr = text(&out.stderr);
-	assert_eq!(stderr.matches("REFORGE_DATA_DIR").count(), 1, "{stderr}");
-	assert!(stderr.contains("REFORGEON_DATA_DIR"), "{stderr}");
-	assert!(
-		dir.path().join("data").is_dir(),
-		"the old name chose the directory"
-	);
-	assert!(
-		!text(&out.stdout).contains("deprecated"),
-		"stdout stays data only"
-	);
-}
-
-#[test]
-fn env_fallback_new_variable_name_wins_and_does_not_warn() {
-	let new_dir = tempfile::tempdir().unwrap();
-	let old_dir = tempfile::tempdir().unwrap();
-	let out = Command::new(env!("CARGO_BIN_EXE_reforgeon"))
-		.args(["--json", "config", "list"])
-		.env_remove("REFORGEON_OFFLINE")
-		.env_remove("REFORGE_OFFLINE")
-		.env("REFORGEON_DATA_DIR", new_dir.path().join("data"))
-		.env("REFORGE_DATA_DIR", old_dir.path().join("data"))
-		.output()
-		.unwrap();
-	assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
-	assert!(text(&out.stderr).is_empty(), "{}", text(&out.stderr));
-	assert!(new_dir.path().join("data").is_dir());
-	assert!(!old_dir.path().join("data").exists());
-}
+// The old variable names are covered by `removed_env.rs` (EPIC-028).
 
 /// Runs the program with every location variable pointing into `home`, so that the default data
 /// directory is inside the temporary directory and never the real one.

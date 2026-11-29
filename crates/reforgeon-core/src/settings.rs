@@ -939,7 +939,11 @@ impl SettingsStore {
 	/// `RF-CFG-002` when `REFORGEON_OFFLINE` has a value other than `1`, `true`, `0`, `false`
 	/// (an empty value counts as unset).
 	pub fn new(layout: &DataDirLayout, offline_flag: bool) -> Result<Self, CoreError> {
-		let env = crate::env_fallback::lookup_process("REFORGEON_OFFLINE").map(|found| found.value);
+		// Only the new name is read: `REFORGE_OFFLINE` is refused by the programs before they get
+		// here (`removed_env`).
+		let env = std::env::var("REFORGEON_OFFLINE")
+			.ok()
+			.filter(|v| !v.is_empty());
 		Self::with_env(layout, offline_flag, env.as_deref())
 	}
 

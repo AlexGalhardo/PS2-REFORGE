@@ -1,7 +1,7 @@
 //! The one place that chooses the data directory for both programs, and migrates the directory
 //! of the old name (ADR-0019 rules 2 and 3, EPIC-028).
 //!
-//! Order of choice: `--data-dir`, then `REFORGEON_DATA_DIR` (or its deprecated spelling), then the
+//! Order of choice: `--data-dir`, then `REFORGEON_DATA_DIR`, then the
 //! per-user location of the system. Only the default location is ever migrated: an explicit
 //! directory is used as given and never triggers a migration.
 //!
@@ -50,7 +50,6 @@ use std::time::{Duration, Instant};
 use sha2::{Digest, Sha256};
 
 use crate::atomic::write_atomic;
-use crate::env_fallback;
 use crate::error::CoreError;
 use crate::layout::{DataDirLayout, PREPARED_RECORD};
 use crate::library::LibraryStore;
@@ -127,8 +126,6 @@ pub struct Location {
 	pub path: PathBuf,
 	/// True for `--data-dir` and `REFORGEON_DATA_DIR`: such a directory is never migrated.
 	pub explicit: bool,
-	/// Warnings about a deprecated variable name that was read.
-	pub warnings: Vec<String>,
 }
 
 /// What happened to the old directory.
@@ -234,7 +231,6 @@ impl KeptReason {
 pub struct Resolved {
 	pub path: PathBuf,
 	pub migration: Migration,
-	pub warnings: Vec<String>,
 	/// Set when the old directory keeps being used. The caller keeps it until it no longer uses
 	/// the directory: while it lives, no other program renames the directory.
 	pub in_use: Option<File>,
@@ -258,14 +254,12 @@ pub fn locate(
 		return Ok(Location {
 			path: dir.to_path_buf(),
 			explicit: true,
-			warnings: Vec::new(),
 		});
 	}
-	if let Some(found) = env_fallback::lookup(get, DATA_DIR_VAR) {
+	if let Some(value) = get(DATA_DIR_VAR).filter(|v| !v.is_empty()) {
 		return Ok(Location {
-			path: PathBuf::from(found.value),
+			path: PathBuf::from(value),
 			explicit: true,
-			warnings: found.warning.into_iter().collect(),
 		});
 	}
 	let need = |var: &'static str| {
@@ -290,7 +284,6 @@ pub fn locate(
 	Ok(Location {
 		path,
 		explicit: false,
-		warnings: Vec::new(),
 	})
 }
 
@@ -425,7 +418,6 @@ pub fn migrate(location: &Location) -> Resolved {
 	let resolved = |path: &Path, migration, in_use| Resolved {
 		path: path.to_path_buf(),
 		migration,
-		warnings: location.warnings.clone(),
 		in_use,
 	};
 	let old = match legacy_sibling(new) {
@@ -445,7 +437,7 @@ pub fn migrate(location: &Location) -> Resolved {
 				let outcome = match plan(&old, new) {
 					Plan::Settled(migration) => resolved(new, migration, None),
 					Plan::Resume => resolved(new, finish(&old, new), None),
-					Plan::Rename => rename_old_to_new(&old, new, location),
+					Plan::Rename => rename_old_to_new(&old, new),
 					Plan::Keep(reason) => resolved(&old, Migration::Kept(reason), None),
 				};
 				let Migration::Kept(reason) = outcome.migration else {
@@ -634,34 +626,31 @@ fn reset_engine(new: &Path, name: &str, digest: &str) -> Option<bool> {
 	fs::rename(&record, aside).ok().map(|()| true)
 }
 
-fn rename_old_to_new(old: &Path, new: &Path, location: &Location) -> Resolved {
+fn rename_old_to_new(old: &Path, new: &Path) -> Resolved {
 	let kept = |reason| Resolved {
 		path: old.to_path_buf(),
 		migration: Migration::Kept(reason),
-		warnings: location.warnings.clone(),
 		in_use: None,
 	};
 	if has_running_job(old) {
 		return kept(KeptReason::InUse);
 	}
 	let Some(engines) = list_engines(old) else {
-		return lost_race(old, new, location).unwrap_or_else(|| kept(KeptReason::EngineUnchecked));
+		return lost_race(old, new).unwrap_or_else(|| kept(KeptReason::EngineUnchecked));
 	};
 	let marker = old.join(MARKER_NAME);
 	if write_marker(&marker, &engines).is_err() {
 		// Half a marker in a directory that is kept would be of no use.
 		let _ = fs::remove_file(&marker);
-		return lost_race(old, new, location).unwrap_or_else(|| kept(KeptReason::NotWritable));
+		return lost_race(old, new).unwrap_or_else(|| kept(KeptReason::NotWritable));
 	}
 	if let Err(e) = fs::rename(old, new) {
 		let _ = fs::remove_file(&marker);
-		return lost_race(old, new, location)
-			.unwrap_or_else(|| kept(KeptReason::RenameFailed(e.kind())));
+		return lost_race(old, new).unwrap_or_else(|| kept(KeptReason::RenameFailed(e.kind())));
 	}
 	Resolved {
 		path: new.to_path_buf(),
 		migration: finish(old, new),
-		warnings: location.warnings.clone(),
 		in_use: None,
 	}
 }
@@ -669,7 +658,7 @@ fn rename_old_to_new(old: &Path, new: &Path, location: &Location) -> Resolved {
 /// Another program renamed the old directory or created the new one between the probe and this
 /// call. The new one wins; using an old name that is gone would make the core create an empty
 /// directory under it.
-fn lost_race(old: &Path, new: &Path, location: &Location) -> Option<Resolved> {
+fn lost_race(old: &Path, new: &Path) -> Option<Resolved> {
 	(probe(new) == Entry::Dir).then(|| Resolved {
 		path: new.to_path_buf(),
 		migration: if probe(old) == Entry::Missing {
@@ -677,7 +666,6 @@ fn lost_race(old: &Path, new: &Path, location: &Location) -> Option<Resolved> {
 		} else {
 			Migration::LegacyLeftover
 		},
-		warnings: location.warnings.clone(),
 		in_use: None,
 	})
 }
@@ -910,7 +898,6 @@ mod tests {
 		Location {
 			path: new.to_path_buf(),
 			explicit: false,
-			warnings: Vec::new(),
 		}
 	}
 
@@ -1040,16 +1027,13 @@ mod tests {
 	}
 
 	#[test]
-	fn data_dir_the_deprecated_variable_is_explicit_too_and_warns() {
-		let p = parent();
-		write(&p.old.join("library.json"), "old");
-		let var = p.new.to_string_lossy().into_owned();
-		let pairs = [("REFORGE_DATA_DIR", var.as_str())];
-		let get = reader(&pairs);
-		let resolved = resolve(None, &get, Platform::Linux).expect("resolve");
-		assert_eq!(resolved.migration, Migration::NotNeeded);
-		assert_eq!(resolved.warnings.len(), 1);
-		assert!(p.old.is_dir() && !p.new.exists());
+	fn data_dir_the_removed_variable_is_not_read_here() {
+		// `removed_env::check` stops both programs before they get here; this function must not
+		// quietly honour the old name if a caller skips that check.
+		let pairs = [("REFORGE_DATA_DIR", "/elsewhere"), ("HOME", "/h")];
+		let location = locate(None, &reader(&pairs), Platform::Linux).expect("locate");
+		assert!(!location.explicit);
+		assert_eq!(location.path, PathBuf::from("/h/.local/share/reforgeon"));
 	}
 
 	#[test]
@@ -1241,7 +1225,7 @@ mod tests {
 		let p = parent();
 		// The state after the other process renamed: no old directory, the new one is there.
 		write(&p.new.join("library.json"), "new");
-		let resolved = rename_old_to_new(&p.old, &p.new, &default_location(&p.new));
+		let resolved = rename_old_to_new(&p.old, &p.new);
 		assert_eq!(
 			resolved.path, p.new,
 			"never the old name, which no longer exists"
@@ -1351,7 +1335,7 @@ mod tests {
 		let p = parent();
 		write(&p.old.join("library.json"), "old");
 		write(&p.new.join("library.json"), "new");
-		let resolved = rename_old_to_new(&p.old, &p.new, &default_location(&p.new));
+		let resolved = rename_old_to_new(&p.old, &p.new);
 		assert_eq!(resolved.path, p.new, "both exist, so the new one wins");
 		assert_eq!(resolved.migration, Migration::LegacyLeftover);
 		for (dir, text) in [(&p.old, "old"), (&p.new, "new")] {
@@ -2148,7 +2132,6 @@ mod tests {
 			let explicit = Location {
 				path: path.clone(),
 				explicit: true,
-				warnings: Vec::new(),
 			};
 			assert_eq!(migrate(&explicit).migration, Migration::NotNeeded);
 		}

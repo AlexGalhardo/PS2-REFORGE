@@ -3,32 +3,38 @@
 //! Everything here is a pure function over an injected [`Environment`] and [`Platform`], so tests
 //! never touch the real process environment. An empty variable counts as unset.
 
-use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::fmt;
 use std::path::PathBuf;
 
 pub use reforgeon_core::data_dir::Platform;
 use reforgeon_core::data_dir::{self as core_dir, LocateError, Location};
+use reforgeon_core::removed_env::{self, RemovedVariables};
 
 use crate::args::GlobalFlags;
 
-/// A snapshot of environment variables, with the warnings of deprecated spellings read so far.
+/// A snapshot of environment variables. An empty value counts as not set.
+///
+/// The removed variables of ADR-0019 are looked at when the snapshot is made, because a value
+/// that is not valid Unicode is not in `vars` but still counts as set.
 #[derive(Debug, Default, Clone)]
 pub struct Environment {
 	vars: HashMap<String, String>,
-	warnings: RefCell<BTreeSet<String>>,
+	removed: Option<RemovedVariables>,
 }
 
 impl Environment {
-	/// Captures the process environment; variables that are not valid Unicode are skipped.
+	/// Captures the process environment; variables that are not valid Unicode are skipped, except
+	/// that a removed variable with such a value is still recorded as set.
 	#[must_use]
 	pub fn from_process() -> Self {
-		Self::from_map(
+		let mut env = Self::from_map(
 			std::env::vars_os()
 				.filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
 				.collect(),
-		)
+		);
+		env.removed = removed_env::check_process().err();
+		env
 	}
 
 	/// Builds an environment from pairs, for tests and embedding.
@@ -43,28 +49,20 @@ impl Environment {
 	}
 
 	fn from_map(vars: HashMap<String, String>) -> Self {
-		Self {
-			vars,
-			warnings: RefCell::new(BTreeSet::new()),
-		}
+		let removed =
+			removed_env::check(&|name| vars.get(name).is_some_and(|v| !v.is_empty())).err();
+		Self { vars, removed }
 	}
 
-	/// Value of a project variable (`REFORGEON_X`), falling back to its deprecated spelling.
-	/// A fallback records its warning once; see [`Environment::take_warnings`].
+	/// Value of a project variable (`REFORGEON_X`). An empty value counts as unset. The old
+	/// `REFORGE_X` spelling is not read.
 	fn get_project(&self, name: &str) -> Option<String> {
-		let found = reforgeon_core::env_fallback::lookup(&|key| self.vars.get(key).cloned(), name)?;
-		if let Some(warning) = found.warning {
-			self.warnings.borrow_mut().insert(warning);
-		}
-		Some(found.value)
+		self.vars.get(name).filter(|v| !v.is_empty()).cloned()
 	}
 
-	/// The warnings of the deprecated variables read so far, each once, in a stable order.
-	#[must_use]
-	pub fn take_warnings(&self) -> Vec<String> {
-		std::mem::take(&mut *self.warnings.borrow_mut())
-			.into_iter()
-			.collect()
+	/// The error for a removed variable that is set (`RF-CFG-002`), which stops the program.
+	fn removed_error(&self) -> Option<EnvError> {
+		self.removed.map(|found| EnvError::invalid(found.message()))
 	}
 }
 
@@ -192,15 +190,16 @@ fn locate(
 	env: &Environment,
 	platform: Platform,
 ) -> Result<Location, EnvError> {
+	// First of all, before anything is chosen: a removed variable that is set stops the program.
+	if let Some(error) = env.removed_error() {
+		return Err(error);
+	}
 	let get = |key: &str| env.vars.get(key).cloned();
 	let location =
 		core_dir::locate(flag.map(PathBuf::as_path), &get, platform).map_err(|e| match e {
 			LocateError::EmptyFlag => EnvError::usage(e.to_string()),
 			LocateError::MissingBase(_) => EnvError::invalid(e.to_string()),
 		})?;
-	env.warnings
-		.borrow_mut()
-		.extend(location.warnings.iter().cloned());
 	Ok(location)
 }
 
@@ -318,40 +317,85 @@ mod tests {
 	}
 
 	#[test]
-	fn env_fallback_old_names_are_read_with_one_warning_each() {
+	fn removed_names_are_never_read_as_values() {
 		let e = env(&[
-			("REFORGE_DATA_DIR", "old-dir"),
 			("REFORGE_LOG", "warn"),
 			("REFORGEON_OFFLINE", "1"),
 			("HOME", "/h"),
 		]);
-		assert_eq!(
-			data_dir(None, &e, Platform::Linux),
-			Ok(PathBuf::from("old-dir"))
-		);
-		// Reading a variable twice records its warning once.
-		assert_eq!(log_filter(false, &e).map(|f| f.default), Ok(LogLevel::Warn));
-		assert_eq!(log_filter(false, &e).map(|f| f.default), Ok(LogLevel::Warn));
+		// `REFORGE_LOG` is ignored: the level stays the default.
+		assert_eq!(log_filter(false, &e).map(|f| f.default), Ok(LogLevel::Info));
 		assert_eq!(offline_from_env(&e), Ok(true));
-		let warnings = e.take_warnings();
-		assert_eq!(warnings.len(), 2, "{warnings:?}");
-		assert!(warnings.iter().any(|w| w.contains("REFORGE_DATA_DIR")));
-		assert!(warnings.iter().any(|w| w.contains("REFORGE_LOG")));
-		assert!(e.take_warnings().is_empty(), "taking clears them");
+		let e = env(&[("REFORGE_LOG", "not-a-level"), ("HOME", "/h")]);
+		assert!(log_filter(false, &e).is_ok());
 	}
 
 	#[test]
-	fn env_fallback_new_name_wins_and_does_not_warn() {
+	fn a_removed_variable_stops_the_resolution_before_anything_is_chosen() {
+		let flags = GlobalFlags {
+			data_dir: Some(PathBuf::from("dd")),
+			offline: true,
+			..GlobalFlags::default()
+		};
+		let cases: [&[(&str, &str)]; 8] = [
+			&[("REFORGE_OFFLINE", "1")],
+			&[("REFORGE_OFFLINE", "0")],
+			&[("REFORGE_OFFLINE", "false")],
+			&[("REFORGE_OFFLINE", " ")],
+			&[("REFORGE_DATA_DIR", "somewhere")],
+			&[("REFORGE_OFFLINE", "1"), ("REFORGEON_OFFLINE", "1")],
+			&[("REFORGE_DATA_DIR", "x"), ("REFORGEON_DATA_DIR", "y")],
+			&[("REFORGE_DATA_DIR", "x"), ("REFORGE_OFFLINE", "1")],
+		];
+		for pairs in cases {
+			let mut all = pairs.to_vec();
+			all.push(("HOME", "/h"));
+			let e = env(&all);
+			for with_flags in [&flags, &GlobalFlags::default()] {
+				let err = resolve(with_flags, &e, Platform::Linux).unwrap_err();
+				assert_eq!(err.code, "RF-CFG-002", "{pairs:?}");
+				assert!(err.message.contains("no longer reads"), "{err}");
+				assert!(!err.message.contains("somewhere"), "no value: {err}");
+			}
+			assert!(data_dir(None, &e, Platform::Linux).is_err(), "{pairs:?}");
+		}
+	}
+
+	#[test]
+	fn both_removed_variables_are_named_in_one_error() {
 		let e = env(&[
-			("REFORGEON_DATA_DIR", "new-dir"),
-			("REFORGE_DATA_DIR", "old-dir"),
+			("REFORGE_DATA_DIR", "x"),
+			("REFORGE_OFFLINE", "1"),
 			("HOME", "/h"),
 		]);
+		let err = data_dir(None, &e, Platform::Linux).unwrap_err();
+		for name in [
+			"REFORGE_DATA_DIR",
+			"REFORGE_OFFLINE",
+			"REFORGEON_DATA_DIR",
+			"REFORGEON_OFFLINE",
+		] {
+			assert!(err.message.contains(name), "{err}");
+		}
+	}
+
+	#[test]
+	fn an_empty_removed_variable_counts_as_not_set() {
+		let e = env(&[
+			("REFORGE_OFFLINE", ""),
+			("REFORGE_DATA_DIR", ""),
+			("HOME", "/h"),
+		]);
+		assert!(resolve(&GlobalFlags::default(), &e, Platform::Linux).is_ok());
+	}
+
+	#[test]
+	fn the_new_data_dir_name_is_used_when_no_old_name_is_set() {
+		let e = env(&[("REFORGEON_DATA_DIR", "new-dir"), ("HOME", "/h")]);
 		assert_eq!(
 			data_dir(None, &e, Platform::Linux),
 			Ok(PathBuf::from("new-dir"))
 		);
-		assert_eq!(e.take_warnings(), Vec::<String>::new());
 	}
 
 	#[test]

@@ -49,10 +49,6 @@ fn main() -> ExitCode {
 			// of any data-directory access.
 			let environment = Environment::from_process();
 			let resolution = env::resolve(&invocation.flags, &environment, Platform::current());
-			// A deprecated variable name was read (ADR-0019); stdout stays machine-readable.
-			for warning in environment.take_warnings() {
-				let _ = writeln!(streams.err, "reforgeon: warning: {warning}");
-			}
 			match resolution {
 				Ok(mut resolved) => {
 					// Only a command gets here, and an explicit directory is never migrated
@@ -60,7 +56,6 @@ fn main() -> ExitCode {
 					let moved = data_dir::migrate(&Location {
 						path: resolved.data_dir.clone(),
 						explicit: resolved.data_dir_explicit,
-						warnings: Vec::new(),
 					});
 					resolved.data_dir = moved.path;
 					// Held until the command ends: no other start renames a directory it keeps using.

@@ -1,7 +1,6 @@
 //! Launch options of `reforgeon-app` (SDD-000 section 6): `--data-dir`, `--offline`,
 //! `--reduced-motion`, and nothing else.
 
-use std::cell::RefCell;
 use std::path::PathBuf;
 
 /// What the command line and the environment say.
@@ -12,8 +11,6 @@ pub struct Args {
 	pub data_dir_explicit: bool,
 	pub offline: bool,
 	pub reduced_motion: bool,
-	/// Warnings about deprecated environment variable names that were read; the caller shows them.
-	pub warnings: Vec<String>,
 }
 
 /// A usage error, printed with the exit code 2.
@@ -73,19 +70,7 @@ where
 	// An empty variable counts as unset, as in the command line (`reforgeon-cli` env.rs): an empty
 	// `REFORGEON_DATA_DIR`, `LOCALAPPDATA` or `HOME` must not put the data directory in the
 	// current working directory.
-	// The deprecated `REFORGE_` spelling is read when the new one is unset (ADR-0019).
-	let raw_env = env;
-	let warnings = RefCell::new(Vec::<String>::new());
-	let env = |k: &str| -> Option<String> {
-		let found = reforgeon_core::env_fallback::lookup(&raw_env, k)?;
-		if let Some(warning) = found.warning {
-			let mut seen = warnings.borrow_mut();
-			if !seen.contains(&warning) {
-				seen.push(warning);
-			}
-		}
-		Some(found.value)
-	};
+	// The old `REFORGE_` spelling is not read; `main` stops on the two that matter before this.
 	let mut data_dir: Option<PathBuf> = None;
 	let mut offline = false;
 	let mut reduced = false;
@@ -112,26 +97,18 @@ where
 	}
 	let location = reforgeon_core::data_dir::locate(
 		data_dir.as_deref(),
-		&raw_env,
+		&env,
 		reforgeon_core::data_dir::Platform::current(),
 	)
 	.map_err(|e| UsageError(e.to_string()))?;
-	for warning in &location.warnings {
-		let mut seen = warnings.borrow_mut();
-		if !seen.contains(warning) {
-			seen.push(warning.clone());
-		}
-	}
 	let reduced_motion =
 		reduced || env("REFORGEON_REDUCED_MOTION").is_some_and(|v| !v.is_empty() && v != "0");
-	// The core reads and checks the value itself; this only records the warning of the old name.
-	let _ = env("REFORGEON_OFFLINE");
+	// The core reads and checks `REFORGEON_OFFLINE` itself, so it can report the source.
 	Ok(Args {
 		data_dir: location.path,
 		data_dir_explicit: location.explicit,
 		offline,
 		reduced_motion,
-		warnings: warnings.into_inner(),
 	})
 }
 
@@ -150,36 +127,27 @@ mod tests {
 	}
 
 	#[test]
-	fn env_fallback_the_old_offline_variable_warns_too() {
-		let warnings = |vars: &[(&str, &str)]| {
-			let mut all = vec![("REFORGEON_DATA_DIR", "d")];
-			all.extend_from_slice(vars);
-			run(&[], &all).unwrap_or_default().warnings
-		};
-		let old = warnings(&[("REFORGE_OFFLINE", "1")]);
-		assert_eq!(old.len(), 1, "{old:?}");
-		assert!(old[0].contains("REFORGEON_OFFLINE"), "{old:?}");
-		let both = [("REFORGEON_OFFLINE", "1"), ("REFORGE_OFFLINE", "0")];
-		assert_eq!(warnings(&both), Vec::<String>::new());
-	}
-
-	#[test]
-	fn env_fallback_old_names_are_read_with_one_warning_each() {
+	fn the_old_names_are_not_read() {
+		// The two that stop the start are checked by `main`; here they have no effect.
 		let a = run(
 			&[],
-			&[("REFORGE_DATA_DIR", "old"), ("REFORGE_REDUCED_MOTION", "1")],
+			&[
+				("REFORGE_DATA_DIR", "old"),
+				("REFORGE_REDUCED_MOTION", "1"),
+				("HOME", "/h"),
+				("LOCALAPPDATA", "/h"),
+			],
 		)
 		.unwrap_or_default();
-		assert_eq!(a.data_dir, PathBuf::from("old"));
-		assert!(a.reduced_motion);
-		assert_eq!(a.warnings.len(), 2, "{:?}", a.warnings);
+		assert_ne!(a.data_dir, PathBuf::from("old"));
+		assert!(!a.data_dir_explicit);
+		assert!(!a.reduced_motion);
 		let b = run(
 			&[],
 			&[("REFORGEON_DATA_DIR", "new"), ("REFORGE_DATA_DIR", "old")],
 		)
 		.unwrap_or_default();
 		assert_eq!(b.data_dir, PathBuf::from("new"));
-		assert_eq!(b.warnings, Vec::<String>::new());
 	}
 
 	#[test]

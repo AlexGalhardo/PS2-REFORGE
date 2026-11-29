@@ -23,7 +23,7 @@ use reforgeon_core::{Core, CoreOptions};
 use slint::ComponentHandle;
 use slint::platform::Key;
 
-const ALL: [Failure; 5] = [
+const ALL: [Failure; 8] = [
 	Failure::Usage,
 	Failure::Core {
 		code: Some("RF-IO-006"),
@@ -31,12 +31,24 @@ const ALL: [Failure; 5] = [
 	Failure::Core { code: None },
 	Failure::Window,
 	Failure::EventLoop,
+	Failure::RemovedVariables {
+		data_dir: true,
+		offline: false,
+	},
+	Failure::RemovedVariables {
+		data_dir: false,
+		offline: true,
+	},
+	Failure::RemovedVariables {
+		data_dir: true,
+		offline: true,
+	},
 ];
 
 #[test]
 fn startup_each_early_exit_keeps_its_exit_code() {
 	let codes: Vec<u8> = ALL.iter().map(|f| startup::report(f).exit_code).collect();
-	assert_eq!(codes, vec![2, 1, 1, 1, 1]);
+	assert_eq!(codes, vec![2, 1, 1, 1, 1, 2, 2, 2]);
 }
 
 #[test]
@@ -46,6 +58,10 @@ fn startup_a_code_is_shown_only_where_one_exists() {
 	assert_eq!(startup::report(&ALL[2]).code, None);
 	assert_eq!(startup::report(&ALL[3]).code, None, "window has no code");
 	assert_eq!(startup::report(&ALL[4]).code, None);
+	for removed in &ALL[5..] {
+		assert_eq!(startup::report(removed).code, Some("RF-CFG-002"));
+		assert!(startup::report(removed).shown().contains("RF-CFG-002"));
+	}
 	let with = startup::report(&ALL[1]);
 	assert!(with.shown().contains("RF-IO-006"), "{}", with.shown());
 	let without = startup::report(&ALL[0]);
@@ -173,6 +189,9 @@ const KEPT_REASONS: [&str; 6] = [
 	"an engine folder in the old data directory is a link or cannot be read, so nothing was renamed",
 	"the old data directory could not be renamed",
 ];
+/// Sample launch warnings for the joiner of notices. No launch warning exists today (the old
+/// variable names are no longer read), but the joiner stays general and its layout is measured
+/// with sentences of the length that the last ones had.
 const OLD_VARIABLES: [(&str, &str); 3] = [
 	("REFORGE_DATA_DIR", "REFORGEON_DATA_DIR"),
 	("REFORGE_REDUCED_MOTION", "REFORGEON_REDUCED_MOTION"),
@@ -853,15 +872,13 @@ fn between<'a>(source: &'a str, from: &str, to: &str) -> &'a str {
 }
 
 /// The texts above are copies of the core's. When the core adds a clause, changes a word or
-/// lengthens `REMOVED_IN`, this fails, and the pinned texts (and the measurement that uses them)
+/// this fails, and the pinned texts (and the measurement that uses them)
 /// must be updated. It reads the core's source because the notice is built from string literals
 /// inside functions that are not reachable otherwise.
 #[test]
 fn startup_the_pinned_notice_texts_match_the_core() {
 	let core = Path::new(env!("CARGO_MANIFEST_DIR")).join("../reforgeon-core/src");
 	let data_dir = std::fs::read_to_string(core.join("data_dir.rs")).expect("read data_dir.rs");
-	let env_fallback =
-		std::fs::read_to_string(core.join("env_fallback.rs")).expect("read env_fallback.rs");
 	// Every text the pinned pieces can make, in the order the core writes them: the core may keep a
 	// clause in a literal of its own or inside a longer one.
 	let corpus = every_notice()
@@ -898,25 +915,6 @@ fn startup_the_pinned_notice_texts_match_the_core() {
 		}
 	}
 	assert!(checked >= 8, "the scan found only {checked} pieces of text");
-	let warning = literals(between(
-		&env_fallback,
-		"pub fn warning_for(old: &str, new: &str) -> String {",
-		"/// Reads `name`",
-	))
-	.concat();
-	let probe = old_variable_warning(("REFORGE_X", "REFORGEON_X"));
-	for part in warning.split(['{', '}']).filter(|p| !p.is_empty()) {
-		let known = ["old", "new", "REMOVED_IN"].contains(&part);
-		assert!(
-			known || probe.contains(part),
-			"the old-variable warning changed: {part:?}"
-		);
-	}
-	let removed_in = literals(between(&env_fallback, "pub const REMOVED_IN: &str", ";")).concat();
-	assert!(
-		removed_in.len() <= "0.8.0".len(),
-		"REMOVED_IN {removed_in:?} is longer than the pinned one: the warnings are longer"
-	);
 }
 
 #[test]
@@ -948,5 +946,88 @@ fn startup_the_start_up_notice_is_assertive_and_other_notices_stay_polite() {
 		find_toast(&app).accessible_live_region(),
 		Some(AccessibleLiveness::Assertive),
 		"an error does"
+	);
+}
+
+// ---- the removed variables (EPIC-028, D-134, D-135, D-136, D-052) -------------------------
+
+fn set<'a>(names: &'a [&'a str]) -> impl Fn(&str) -> bool + 'a {
+	move |key| names.contains(&key)
+}
+
+#[test]
+fn startup_a_removed_variable_stops_the_start_and_names_what_to_do() {
+	assert_eq!(startup::check_removed(&set(&[])), Ok(()));
+	// The new names and the two ignored old names never stop the start.
+	let fine = set(&[
+		"REFORGEON_DATA_DIR",
+		"REFORGEON_OFFLINE",
+		"REFORGE_LOG",
+		"REFORGE_REDUCED_MOTION",
+	]);
+	assert_eq!(startup::check_removed(&fine), Ok(()));
+	let cases = [
+		(
+			&["REFORGE_OFFLINE"][..],
+			"REFORGE_OFFLINE",
+			"REFORGEON_OFFLINE",
+		),
+		(
+			&["REFORGE_DATA_DIR"],
+			"REFORGE_DATA_DIR",
+			"REFORGEON_DATA_DIR",
+		),
+		// The new name does not cancel the old one.
+		(
+			&["REFORGEON_OFFLINE", "REFORGE_OFFLINE"],
+			"REFORGE_OFFLINE",
+			"REFORGEON_OFFLINE",
+		),
+	];
+	for (names, old, new) in cases {
+		let failure = startup::check_removed(&set(names)).expect_err("stops");
+		let report = startup::report(&failure);
+		assert_eq!(report.exit_code, 2, "{names:?}");
+		assert_eq!(report.code, Some("RF-CFG-002"));
+		for word in [old, new, "no longer reads", "Remove"] {
+			assert!(report.text.contains(word), "{names:?}: {}", report.text);
+		}
+	}
+	let both =
+		startup::check_removed(&set(&["REFORGE_OFFLINE", "REFORGE_DATA_DIR"])).expect_err("stops");
+	let text = startup::report(&both).text;
+	for name in [
+		"REFORGE_DATA_DIR",
+		"REFORGE_OFFLINE",
+		"REFORGEON_DATA_DIR",
+		"REFORGEON_OFFLINE",
+	] {
+		assert!(text.contains(name), "{text}");
+	}
+}
+
+#[test]
+fn startup_a_removed_variable_is_checked_before_anything_is_chosen_opened_or_migrated() {
+	let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+	let main = std::fs::read_to_string(root.join("src/main.rs")).expect("read");
+	let at = |needle: &str| {
+		main.find(needle)
+			.unwrap_or_else(|| panic!("main.rs no longer contains {needle}"))
+	};
+	let version = at("args::is_version_request(");
+	let check = at("startup::check_removed(");
+	// `--version` opens nothing and still works with a removed variable set.
+	assert!(version < check, "the version request comes first");
+	for later in [
+		"args::parse(",
+		"data_dir::migrate(",
+		"Core::open(",
+		"AppWindow::new(",
+	] {
+		assert!(check < at(later), "the check must come before {later}");
+	}
+	assert!(
+		main.contains("removed_env::is_set_in_process"),
+		"the check must read the process environment in a way that sees any value"
 	);
 }

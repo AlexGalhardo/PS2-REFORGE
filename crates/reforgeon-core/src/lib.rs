@@ -13,7 +13,6 @@ mod core_scan;
 pub mod data_dir;
 mod doctor;
 mod engine_service;
-pub mod env_fallback;
 mod error;
 mod events;
 mod identify;
@@ -21,6 +20,7 @@ mod ids;
 mod layout;
 mod library;
 mod locks;
+pub mod removed_env;
 // Public only for the tests of `tests/output_*.rs`; the contract is what is re-exported below.
 #[doc(hidden)]
 pub mod output;

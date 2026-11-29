@@ -13,6 +13,7 @@ use reforgeon_app::controller::Controller;
 use reforgeon_app::startup::{self, Failure};
 use reforgeon_app::ui::AppWindow;
 use reforgeon_core::data_dir::{self, Location};
+use reforgeon_core::removed_env;
 use reforgeon_core::{Core, CoreOptions};
 use slint::ComponentHandle;
 
@@ -36,21 +37,20 @@ fn main() -> ExitCode {
 			ExitCode::FAILURE
 		};
 	}
+	// A removed variable that is set stops the start here: before any folder is chosen, opened,
+	// created or migrated, and before the network can be used (ADR-0019, D-134, D-052). Only
+	// `--version` comes first, because it opens nothing.
+	if let Err(failure) = startup::check_removed(&removed_env::is_set_in_process) {
+		return fail(&failure);
+	}
 	let args = match args::parse(raw, |k| std::env::var(k).ok()) {
 		Ok(a) => a,
 		Err(e) => return fail(&Failure::from_usage(&e)),
 	};
-	for warning in &args.warnings {
-		startup::say(
-			&mut io::stderr(),
-			&format!("reforgeon-app: warning: {warning}"),
-		);
-	}
 	// Only a launch that gets here migrates, and an explicit directory is never migrated (ADR-0019).
 	let moved = data_dir::migrate(&Location {
 		path: args.data_dir.clone(),
 		explicit: args.data_dir_explicit,
-		warnings: Vec::new(),
 	});
 	let migration_notice = moved.migration.notice();
 	if let Some(notice) = &migration_notice {
@@ -74,7 +74,7 @@ fn main() -> ExitCode {
 		args.reduced_motion,
 	);
 	// The warnings and the migration notice are not visible without a terminal: one notice.
-	if let Some(text) = startup::join_notice(&args.warnings, migration_notice.as_deref()) {
+	if let Some(text) = startup::join_notice(&[], migration_notice.as_deref()) {
 		startup::show_notice(&window, &text);
 	}
 	controller.start_timer();

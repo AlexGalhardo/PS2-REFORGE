@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use slint::ComponentHandle;
 
+use reforgeon_core::removed_env::{self, RemovedVariables};
 use reforgeon_core::{CoreError, HasErrorCode};
 
 use crate::args::UsageError;
@@ -29,6 +30,9 @@ pub enum Failure {
 	Usage,
 	/// The core could not open the data directory; `code` is the registered code of the error.
 	Core { code: Option<&'static str> },
+	/// A removed environment variable is set (`RF-CFG-002`, ADR-0019). Only which ones are set is
+	/// kept: never a value.
+	RemovedVariables { data_dir: bool, offline: bool },
 	/// The application window could not be created.
 	Window,
 	/// The window was created and its event loop failed.
@@ -42,11 +46,29 @@ impl Failure {
 		Self::Usage
 	}
 
+	/// A removed variable that is set. Only the names are kept, never the values.
+	#[must_use]
+	pub fn from_removed(found: &RemovedVariables) -> Self {
+		Self::RemovedVariables {
+			data_dir: found.data_dir(),
+			offline: found.offline(),
+		}
+	}
+
 	/// A core error. Its detail can hold a path, so only the registered code is kept.
 	#[must_use]
 	pub fn from_core(error: &CoreError) -> Self {
 		Self::Core { code: error.code() }
 	}
+}
+
+/// Stops the start when a removed variable is set. It asks the injected reader only whether a name
+/// is set, so it runs before any folder is chosen, opened, created or migrated.
+///
+/// # Errors
+/// [`Failure::RemovedVariables`] when `REFORGE_DATA_DIR` or `REFORGE_OFFLINE` is set.
+pub fn check_removed(is_set: &dyn Fn(&str) -> bool) -> Result<(), Failure> {
+	removed_env::check(is_set).map_err(|found| Failure::from_removed(&found))
 }
 
 /// What `main` shows and returns for one failure.
@@ -89,6 +111,21 @@ pub fn report(failure: &Failure) -> Report {
 			exit_code: 1,
 			code: *code,
 			text: core_text(*code),
+		},
+		Failure::RemovedVariables { data_dir, offline } => Report {
+			exit_code: 2,
+			code: Some(removed_env::CODE),
+			text: match (*data_dir, *offline) {
+				(true, true) => {
+					"REFORGEON no longer reads the environment variables REFORGE_DATA_DIR and REFORGE_OFFLINE. REFORGEON_DATA_DIR and REFORGEON_OFFLINE replace them. Remove REFORGE_DATA_DIR and REFORGE_OFFLINE from your environment, then start REFORGEON again."
+				}
+				(true, false) => {
+					"REFORGEON no longer reads the environment variable REFORGE_DATA_DIR. REFORGEON_DATA_DIR replaces it. Remove REFORGE_DATA_DIR from your environment, then start REFORGEON again."
+				}
+				_ => {
+					"REFORGEON no longer reads the environment variable REFORGE_OFFLINE. REFORGEON_OFFLINE replaces it. Remove REFORGE_OFFLINE from your environment, then start REFORGEON again."
+				}
+			},
 		},
 		Failure::Window => Report {
 			exit_code: 1,

@@ -32,6 +32,8 @@ pub enum BuildScript {
 	Gate,
 	/// Runs until the cancellation flag is set.
 	WaitForCancel,
+	/// The supervisor stops the script at a time or output limit (`RF-ENGINE-007`).
+	Limit,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,6 +47,8 @@ pub enum RunScript {
 	WaitForCancel,
 	/// Prints what a runtime with the in-game menu prints, through the real output routing.
 	Overlay(OverlayPlay),
+	/// The supervisor stops the runner at a time or output limit (`RF-ENGINE-007`).
+	Limit,
 }
 
 /// What the overlay fake prints (the lines are the shared script of the engine tests).
@@ -90,6 +94,8 @@ pub struct FakeEngine {
 	pub needs_network: AtomicBool,
 	/// Number of fetches `prepare` performed.
 	pub fetches: AtomicUsize,
+	/// `prepare` stops at a limit (`RF-ENGINE-007`).
+	pub prepare_limit: AtomicBool,
 	gate: AtomicBool,
 }
 
@@ -110,6 +116,7 @@ impl FakeEngine {
 			verify_fails: AtomicBool::new(false),
 			needs_network: AtomicBool::new(false),
 			fetches: AtomicUsize::new(0),
+			prepare_limit: AtomicBool::new(false),
 			gate: AtomicBool::new(false),
 		}
 	}
@@ -339,6 +346,11 @@ impl Engine for FakeEngine {
 		dirs: &EngineDirs,
 		ctx: &mut RunCtx<'_>,
 	) -> Result<EngineStatus, EngineError> {
+		if self.prepare_limit.load(Ordering::SeqCst) {
+			return Err(EngineError::LimitExceeded(
+				"a preparation script exceeded its wall-clock time".into(),
+			));
+		}
 		if self.needs_network.load(Ordering::SeqCst) {
 			if req.offline || ctx.offline {
 				return Err(EngineError::Offline("fork".into()));
@@ -394,6 +406,11 @@ impl Engine for FakeEngine {
 			BuildScript::Gate => self.wait(ctx, false)?,
 			_ => {}
 		}
+		if script == BuildScript::Limit {
+			return Err(EngineError::LimitExceeded(
+				"build exceeded 3600 s of wall-clock time".into(),
+			));
+		}
 		let fail_at = match script {
 			BuildScript::FailAtStage(n) => Some(n),
 			_ => None,
@@ -448,6 +465,15 @@ impl Engine for FakeEngine {
 			RunScript::WaitForCancel => self.wait(ctx, true)?,
 			RunScript::Gate => self.wait(ctx, false)?,
 			_ => {}
+		}
+		if script == RunScript::Limit {
+			ctx.sink.emit(EngineEvent::RunExited {
+				exit_code: None,
+				duration_ms: 5,
+			});
+			return Err(EngineError::LimitExceeded(
+				"run exceeded its output limit".into(),
+			));
 		}
 		match script {
 			RunScript::Fail | RunScript::Exit(1.. | ..=-1) => {

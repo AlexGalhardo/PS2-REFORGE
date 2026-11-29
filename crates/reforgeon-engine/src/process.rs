@@ -126,8 +126,17 @@ impl ProcessSpec {
 					}
 				}
 				"PS2_GPU_BACKEND" => {
-					if let Some(b) = self.gpu_backend {
-						cmd.env(key, b);
+					// The field is public, so the two values the runner accepts are checked here.
+					match self.gpu_backend {
+						None => {}
+						Some(b @ ("dx12" | "vulkan")) => {
+							cmd.env(key, b);
+						}
+						Some(_) => {
+							return Err(
+								"the graphics back end is not one the runner accepts".to_owned()
+							);
+						}
 					}
 				}
 				"REFORGEON_SETTINGS_SNAPSHOT" => {

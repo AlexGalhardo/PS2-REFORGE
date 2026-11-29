@@ -141,6 +141,21 @@ fn unset_options_are_not_exported() {
 }
 
 #[test]
+fn a_backend_value_other_than_the_two_the_runner_knows_is_refused_before_the_start() {
+	let dir = tempfile::tempdir().unwrap();
+	for ok in ["dx12", "vulkan"] {
+		let mut s = spec(dir.path(), &["dump-env"]);
+		s.gpu_backend = Some(ok);
+		assert!(s.command().is_ok(), "{ok}");
+	}
+	for bad in ["metal", "d3d12", "DX12", "", "vulkan;x"] {
+		let mut s = spec(dir.path(), &["dump-env"]);
+		s.gpu_backend = Some(bad);
+		assert!(s.command().is_err(), "{bad:?} must not reach a program");
+	}
+}
+
+#[test]
 fn long_lines_are_capped() {
 	let dir = tempfile::tempdir().unwrap();
 	let (_, lines) = run(

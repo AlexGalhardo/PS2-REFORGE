@@ -10,21 +10,23 @@
 
 ## Status
 
-**Proposed** on 2026-11-29.
+**Accepted** on 2026-11-29. The maintainer accepted the text of commit `193e8b4`, after its independent review. This does not replace the open conditions below.
 
-Approved by the maintainer on 2026-11-29 (D-074 a, D-075 a, D-076 c):
+Approved by the maintainer on 2026-11-29 (D-074 a, D-075 a, D-076 c, D-078 a, D-079 a):
 
 - One small crate with one safe function; one `unsafe` block on Windows with generated `windows-sys` bindings; `rustix` on Linux and macOS.
 - Direct use of `windows-sys` `=0.61.2` and `rustix` `=1.1.6`, **only in that crate and only after a review of each one**.
 - Plain `RF-IO-001` text when the disk does not support the operation.
 - On Windows, the cleanup removes nothing that it cannot identify for certain, so a cancelled or failed export may leave a staging folder. This changes part of `FR-FLOW-003` and of plan 025 section 6.3.
 
-**Not approved yet.** Each item is a condition for the next step:
+- The refusals of section 1 stay in the function (D-078).
+- The clippy lint `undocumented_unsafe_blocks` is set to `deny` in the new crate (D-079).
 
-1. This text. It is shown to the maintainer before any code, and becomes Accepted only after that and after its independent review.
-2. The dependency review of `windows-sys` and of `rustix` (section 5). Until then no dependency is added.
-3. A security review that says what the cleanup can do on Windows without another dependency or `unsafe`, and how to limit what is left. It comes before code (D-076).
-4. The Windows tests of section 7. Nobody has run them.
+**Still open.** Items 1 and 2 come before any code. Item 3 comes before the solution is used:
+
+1. The dependency review of `windows-sys` and of `rustix` (section 5). Until then no dependency is added.
+2. A security review that says what the cleanup can do on Windows without another dependency or `unsafe`, and how to limit what is left. It comes before code (D-076).
+3. The Windows tests of section 7. Nobody has run them. If they show no "not supported" signal, the maintainer decides what an unknown error means (D-080, open).
 
 Nothing else is approved: no other `unsafe`, dependency or public contract change.
 

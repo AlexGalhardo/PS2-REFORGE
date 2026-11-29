@@ -161,7 +161,7 @@ A terminal job is never reopened; a retry creates a new `JobId`. In the CLI, eac
 | `analyze` | `analyze` | `analysis.json` | `job.*` |
 | `engine-prepare` | `engine prepare` | `engine/<commit>/` | `job.*`, `engine.download.progress`, `engine.verify.result` |
 | `build` | `build` | `builds/<GameId>/<BuildId>/` including `build-manifest.json` | `job.*`, `build.stage` |
-| `run` | `run` | Saves and logs | `job.*`, `run.started`, `run.exited` |
+| `run` | `run` | Saves and logs | `job.*`, `run.started`, `run.exited`, `run.audio_device` (agreed, not implemented) |
 | `report` | `report` | `reports/<BuildId>.json` and `.md` | `job.*` |
 | `scan` | `library scan` | `games/<GameId>/identity.json` and the library index for each image added | `job.*`, `job.progress` |
 | `simple-build` | `make`, the launcher's Build button | `games/<GameId>/identity.json` and `analysis.json`, `builds/<GameId>/<BuildId>/`, `engine/<12 digits>/` on first use, and one new folder in the folder the user chose | `job.*`, `simple.phase`, `engine.download.progress`, `engine.verify.result`, `build.stage` |
@@ -299,10 +299,13 @@ Every event has these fields.
 | `simple.phase` | `phase` (`prepare`, `read`, `check`, `build`, `save`), `index` (integer 1 to 5), `of` (integer, 5), `status` (`started`, `ok`, `failed`, `skipped`), `duration_ms` (integer or null until `ok` or `failed`) | A phase of a `simple-build` job. A phase that is not needed (`prepare` on a prepared engine) is `skipped` |
 | `run.started` | `build_id`, `pid` (integer), `command_id` (opaque string identifying the launch configuration, not the command line) | The game process started |
 | `run.exited` | `build_id`, `exit_status` (integer or null if killed), `signal` (string or null), `duration_ms` | The game process ended |
+| `run.audio_device` | `build_id`, `state` (`opened` or `failed`) | Agreed, not implemented. At most once per run, when the runner's own start-up lines decided it: `opened` says that the runner printed that it opened a sound device, `failed` that it printed that it has no sound device. It is a hint and never says that sound works or can be heard. No event means that the state is not known; there is no value for that. It carries no device name, driver, rate, SDL error, path or runner line (SDD-030 section 10.2) |
 | `run.overlay_dropped` | `build_id`, `dropped` (integer), `reasons` (object: reason name to count) | Once, at the end of a run in which in-game menu events or lines were dropped (wrong token, bad value, rate or size cap, a lock timeout). Never one event per dropped line |
 | `config.changed` | `keys` (array of setting keys) | Settings were stored for the game on behalf of the in-game menu; an open settings screen can refresh. Emitted after each flush that stored something |
 
-Build stages: 1 `disc`, 2 `executable`, 3 `translate`, 4 `explore`, 5 `vector-units`, 6 `build`. Exactly one `job.finished` or `job.failed` event ends every job; for `run`, `run.exited` precedes it, and `run.overlay_dropped`, when there is one, comes just before `run.exited`.
+Build stages: 1 `disc`, 2 `executable`, 3 `translate`, 4 `explore`, 5 `vector-units`, 6 `build`. Exactly one `job.finished` or `job.failed` event ends every job; for `run`, `run.exited` precedes it, and `run.overlay_dropped`, when there is one, comes just before `run.exited`. `run.audio_device` (agreed, not implemented), when there is one, comes after `run.started` and before `run.exited`, so before `run.overlay_dropped` too; a run without it has not decided the state. A run that fails to start, or is cancelled before the runner prints its start-up lines, has none.
+
+The event `run.audio_device` does not change `schema_version`. Section 10.2 rule 1 raises it only for a change that an older reader could misinterpret (a removed or renamed field, a changed type or meaning); a new event name is none of these, and `run.overlay_dropped` and `config.changed` were added to schema 1 the same way. An older reader that does not know the name ignores the event (rule below), and then sees the same as a run with no event: the state is not known. The value of `state` is closed: a third value, or a field that changes the meaning of the two, is a change of this kind.
 
 Rules:
 

@@ -207,7 +207,7 @@ class Licences(Case):
 		self.assertIn("afl-row", entry.flags)
 
 	def test_notices_file_is_not_scanned_for_markers(self):
-		self.repo.write("THIRD_PARTY_NOTICES.md", NOTICES_HEAD + BSD + MIT + GNU)
+		self.repo.write("THIRD_PARTY_NOTICES.md", NOTICES_HEAD + "\n" + BSD + MIT + GNU)
 		head = self.repo.commit()
 		checked = self.repo.git("rev-parse", "HEAD:THIRD_PARTY_NOTICES.md")
 		result = self.scan(head, checked_notices=checked)
@@ -530,8 +530,8 @@ class ExemptionByName(Case):
 		self.assertEqual(self.reasons(self.entry(self.scan(head), "COPYING")), {"copyleft-text"})
 
 	def test_reviewed_notices_file_is_the_only_copyleft_exception(self):
-		self.repo.write("THIRD_PARTY_NOTICES.md", NOTICES_HEAD + GNU)
-		self.repo.write("docs/THIRD_PARTY_NOTICES.md", NOTICES_HEAD + GNU + "other\n")
+		self.repo.write("THIRD_PARTY_NOTICES.md", NOTICES_HEAD + "\n" + GNU)
+		self.repo.write("docs/THIRD_PARTY_NOTICES.md", NOTICES_HEAD + "\n" + GNU + "other\n")
 		head = self.repo.commit()
 		checked = self.repo.git("rev-parse", "HEAD:THIRD_PARTY_NOTICES.md")
 		result = inv.scan(self.repo.path, head, head, notices="THIRD_PARTY_NOTICES.md", checked_notices=checked)
@@ -743,11 +743,11 @@ class NothingPrivateIsWritten(PlumbingMixin, Case):
 		self.assertNotIn("private-person", text.lower())
 
 	def test_a_path_cannot_add_markup_to_the_report(self):
-		for n, path in enumerate(("a`b.txt", "<img src=x>.txt", "[t](u).txt", "a‮b.txt", "a, b.txt")):
+		for n, path in enumerate(("a`b.txt", "<img src=x>.txt", "[t](u).txt", "a\u202eb.txt", "a, b.txt")):
 			self.add_plumbing("100644", path, f"{n}\n")
 		self.repo.git("commit", "-q", "-m", "c")
 		text = self.report_of(self.repo.git("rev-parse", "HEAD"))
-		for bad in ("a`b", "<img", "[t]", "‮", "a, b"):
+		for bad in ("a`b", "<img", "[t]", "\u202e", "a, b"):
 			self.assertNotIn(bad, text)
 
 	def test_no_error_repeats_an_argument_or_the_output_of_git(self):
@@ -935,16 +935,16 @@ class CheckedNotices(Case):
 	"""Finding 9: the exception is for one blob that a person checked."""
 
 	def test_without_a_check_the_notices_file_blocks(self):
-		self.repo.write("THIRD_PARTY_NOTICES.md", NOTICES_HEAD + GNU)
+		self.repo.write("THIRD_PARTY_NOTICES.md", NOTICES_HEAD + "\n" + GNU)
 		head = self.repo.commit()
 		self.assertEqual(self.reasons(self.entry(self.scan(head), "THIRD_PARTY_NOTICES.md")), {"copyleft-text"})
 
 	def test_the_check_does_not_cover_later_content_or_another_file(self):
-		self.repo.write("THIRD_PARTY_NOTICES.md", NOTICES_HEAD + GNU)
+		self.repo.write("THIRD_PARTY_NOTICES.md", NOTICES_HEAD + "\n" + GNU)
 		first = self.repo.commit()
 		checked = self.repo.git("rev-parse", "HEAD:THIRD_PARTY_NOTICES.md")
-		self.repo.write("THIRD_PARTY_NOTICES.md", NOTICES_HEAD + GNU + "changed\n")
-		self.repo.write("src/copy.md", NOTICES_HEAD + GNU)
+		self.repo.write("THIRD_PARTY_NOTICES.md", NOTICES_HEAD + "\n" + GNU + "changed\n")
+		self.repo.write("src/copy.md", NOTICES_HEAD + "\n" + GNU)
 		head = self.repo.commit()
 		result = self.scan(first, head, checked_notices=checked)
 		changed = [e for e in result.entries if "THIRD_PARTY_NOTICES.md" in e.tree_paths]
@@ -955,7 +955,7 @@ class CheckedNotices(Case):
 		self.assertIn(checked, inv.render(result))
 
 	def test_the_check_needs_a_full_id(self):
-		self.repo.write("THIRD_PARTY_NOTICES.md", NOTICES_HEAD + GNU)
+		self.repo.write("THIRD_PARTY_NOTICES.md", NOTICES_HEAD + "\n" + GNU)
 		head = self.repo.commit()
 		checked = self.repo.git("rev-parse", "HEAD:THIRD_PARTY_NOTICES.md")
 		with self.assertRaises(inv.InputError):
@@ -1073,7 +1073,7 @@ class WhatHidesALicence(Case):
 			"// Creative Commons Attribution-ShareAlike\n": "other-terms",
 			"// for non-commercial use only\n": "other-terms",
 			"// spdx-license-identifier: GPL-2.0\n": "copyleft-text",
-			"// This program is under the GNU General Public License\n": "copyleft-text",
+			"// This program is under the GNU\u00a0General\u00a0Public License\n": "copyleft-text",
 		}
 		for n, text in enumerate(cases):
 			self.repo.write(f"f{n}.cpp", text + f"int z{n};\n")
@@ -1164,6 +1164,397 @@ class WhatTheReportSays(PlumbingMixin, Case):
 		inv.MAX_PATHS = 1000
 		with self.assertRaises(inv.InputError):
 			inv.scan(self.repo.path, head, head, notices=None)
+
+
+class IsolationInDepth(PlumbingMixin, Case):
+	"""Findings 7 and 8: each protection has a test that notices when it is gone."""
+
+	def test_the_configuration_of_the_repository_is_not_even_read(self):
+		self.repo.write("a.txt", "a\n")
+		head = self.repo.commit()
+		(self.repo.path / ".git" / "config").write_text("[this is not valid\n", encoding="ascii")
+		self.assertEqual(len(inv.scan(self.repo.path, head, head, notices=None).entries), 1)
+
+	def test_the_caller_cannot_add_objects_from_another_place(self):
+		other = helpers.Repo(self.tmp)
+		other.write("b.txt", "b\n")
+		elsewhere = other.commit()
+		self.repo.write("a.txt", "a\n")
+		self.repo.commit()
+		with unittest.mock.patch.dict(os.environ, {
+			"GIT_ALTERNATE_OBJECT_DIRECTORIES": str(other.path / ".git" / "objects"),
+		}):
+			with self.assertRaises(inv.InputError):
+				inv.scan(self.repo.path, elsewhere, elsewhere, notices=None)
+
+	def test_a_path_is_cleaned_before_it_is_joined_to_another_one(self):
+		for path in ("a.txt", "home/zebra"):
+			self.add_plumbing("100644", path, "same\n")
+		self.repo.git("commit", "-q", "-m", "c")
+		self.assertNotIn("zebra", inv.render(self.scan(self.repo.git("rev-parse", "HEAD"))))
+
+
+class NoticesTables(Case):
+	"""Finding 11: rows are read as GitHub shows them, and anything else stops the run."""
+
+	AFL = "Academic Free License 2.0"
+
+	def scan_notices(self, text, files=("a.cpp",)):
+		for n, name in enumerate(files):
+			self.repo.write(name, f"int a{n};\n")
+		self.repo.write("THIRD_PARTY_NOTICES.md", text)
+		return self.scan(self.repo.commit())
+
+	def test_every_form_of_a_row_that_github_shows_is_read(self):
+		head = "# Notices\n\n| Component | Licence | Where |\n| --- | :---: | ---: |\n"
+		for n, text in enumerate((
+			head + f"| sdk | {self.AFL} | `a.cpp` |\n",
+			head + f"   | sdk | {self.AFL} | `a.cpp` |   \n",
+			head + f"sdk | {self.AFL} | `a.cpp`\n",
+			head + f"| a \\| b | {self.AFL} | `a.cpp` |\n",
+			head + f"| | {self.AFL} | `a.cpp` |\n",
+			head + f"|| {self.AFL} | `a.cpp` |\n",
+			f"Where | What | Licence\n---|---|---\n`a.cpp` | x | {self.AFL}\n",
+			head.replace("\n", "\r\n") + f"| sdk | {self.AFL} | `a.cpp` |\r\n",
+			head + f"| sdk | {self.AFL}\u2028 | `a.cpp` |\n",
+			head + f"| sdk\x0c | {self.AFL} | `a.cpp` |\n",
+		)):
+			result = self.scan_notices(text)
+			self.assertEqual(self.reasons(self.entry(result, "a.cpp")), {"refused-terms-row"}, f"{n}: {text!r}")
+
+	def test_the_licence_comes_from_the_column_with_that_header(self):
+		self.repo.write("lib/t.cpp", BSD)
+		result = self.scan_notices(
+			"| Licence | Component | Where |\n| --- | --- | --- |\n| BSD 2-clause | MIT helper | `lib/t.cpp` |\n")
+		self.assertEqual(self.entry(result, "lib/t.cpp").status, "third-party-credited")
+		self.repo.write("lib/t.cpp", BSD + "// changed\n")
+		result = self.scan_notices(
+			"| Component | Licence | Where |\n| --- | --- | --- |\n| BSD 2-clause helper | MIT | `lib/t.cpp` |\n")
+		changed = [e for e in result.entries if "lib/t.cpp" in e.tree_paths]
+		self.assertEqual([self.reasons(e) for e in changed], [{"notice-missing"}])
+
+	def test_refused_terms_are_found_in_any_cell_and_behind_markup(self):
+		for text in (
+			"| sdk | BSD, see the notes | Academic Free License | `a.cpp` |", "| sdk | **A**FL 2.0 | x | `a.cpp` |",
+			"| sdk | Academic&nbsp;Free License | x | `a.cpp` |", "| sdk | &#65;FL-2.0 | x | `a.cpp` |",
+			"| sdk | Academic\u200b Free License | x | `a.cpp` |", "| sdk | Academic <b>Free</b> License | x | `a.cpp` |",
+			"| sdk | A\\FL-2.0 | x | `a.cpp` |", "| sdk | [Academic Free License](https://example.invalid) | x | `a.cpp` |",
+		):
+			result = self.scan_notices("| Component | Licence | Notes | Where |\n| --- | --- | --- | --- |\n" + text + "\n")
+			self.assertIn("refused-terms-row", self.reasons(self.entry(result, "a.cpp")), text)
+
+	def test_a_table_that_cannot_be_read_stops_the_run(self):
+		head = "| Component | Licence | Where |\n| --- | --- | --- |\n"
+		good = f"| sdk | {self.AFL} | `a.cpp` |\n"
+		for n, text in enumerate((
+			head + f"| sdk | {self.AFL} |\n",
+			head + f"| sdk | BSD | x | {self.AFL} `a.cpp` |\n",
+			head + "| sdk | x | y ||\n",
+			"| Component | Licence | Where |\n| --- | --- |\n" + good,
+			"| Component | Licence | Where |\n" + good,
+			"| Component | Terms | Where |\n| --- | --- | --- |\n" + good,
+			"| Licence | Licence | Where |\n| --- | --- | --- |\n" + good,
+			head + "    " + good,
+			head + "\t" + good,
+			"> " + head.replace("\n", "\n> ") + good,
+			"- " + good,
+			head + good + "text without a blank line before it\n",
+			"```\n" + head + good + "```\n",
+			"~~~~\n```\n" + head + good + "~~~~\n",
+			"<!--\n" + head + good + "-->\n",
+			"<div>\n\n" + head + good + "</div>\n",
+			"text\n\n" + good,
+			head + "| sdk | BSD | `a.cpp |\n",
+			head + "| sdk | BSD | \\`a.cpp` |\n",
+			head + "> x | y | z\n",
+			head + "- x | y | z\n",
+			"# T\ntext " + head + good,
+			"Licence\n:--\nAFL `a.cpp`\n",
+			"```\nnot closed\n",
+			"````\n```\n" + head + good,
+			"``` a`b\n",
+			"text a | b\n",
+		)):
+			with self.assertRaisesRegex(inv.InputError, "^notices line [0-9]+: ", msg=f"{n}: {text!r}"):
+				self.scan_notices(text)
+
+	def test_a_table_that_a_list_can_hide_stops_the_run(self):
+		table = "  | Component | Licence | Where |@  | --- | --- | --- |@  | Lib | BSD | `a.cpp` |@"
+		for text in (
+			"- <!--@@" + table, "- ```@@" + table, "- x@@" + table,
+			"- x@@  ```@@```@@" + table.replace("  |", "|"), "```@x@  ```@@" + table.replace("  |", "|"),
+		):
+			with self.assertRaisesRegex(inv.InputError, "^notices line [0-9]+: ", msg=text):
+				self.scan_notices(text.replace("@", chr(10)))
+
+	def test_a_row_with_html_credits_nothing(self):
+		for n, (licence, where) in enumerate((
+			("MIT <!-- BSD -->", "`t.cpp`"), ("<b title=BSD>MIT</b>", "`t.cpp`"), ("BSD", "<!-- `t.cpp` -->"),
+		)):
+			self.repo.write("t.cpp", f"{BSD}// {n}")
+			self.repo.write("THIRD_PARTY_NOTICES.md", NOTICES_HEAD + row("Lib", licence, where))
+			result = self.scan(self.repo.commit())
+			found = [self.reasons(e) for e in result.entries if "t.cpp" in e.tree_paths]
+			self.assertEqual(found, [{"notice-missing"}], licence)
+
+	def test_a_denied_folder_is_denied_in_any_case(self):
+		self.repo.write("Docs/Urban-Reign/x.txt", "x")
+		result = self.scan(self.repo.commit())
+		self.assertEqual(self.reasons(result.entries[0]), {"disallowed-path"})
+
+	def test_notices_that_are_not_utf8_or_too_large_stop_the_run(self):
+		for data, message in ((b"a \xff\n", "not valid UTF-8"), (b"x" * ((1 << 20) + 1), "larger than the limit")):
+			with self.assertRaisesRegex(inv.InputError, message):
+				self.scan_notices(data)
+
+	def test_licence_text_in_a_code_block_is_not_a_table(self):
+		result = self.scan_notices(NOTICES_HEAD + row("Lib", "BSD 2-clause", "`a.cpp`") + "\n## Text\n\n```tex\n# text\n\n-- --\n```\n")
+		self.assertEqual(self.entry(result, "a.cpp").status, "third-party-credited")
+
+	def test_an_existing_notices_file_cannot_be_left_out(self):
+		self.repo.write("a.cpp", "int a;\n")
+		self.repo.write("other.md", NOTICES_HEAD + row("Lib", "BSD 2-clause", "`a.cpp`"))
+		self.repo.write("THIRD_PARTY_NOTICES.md", NOTICES_HEAD + row("sdk", self.AFL, "`a.cpp`"))
+		head = self.repo.commit()
+		for notices in (None, "other.md"):
+			with self.assertRaisesRegex(inv.InputError, "cannot be left out"):
+				inv.scan(self.repo.path, head, head, notices=notices)
+
+
+class RowsThatDoNotResolve(Case):
+	"""Finding 12: a name that is not found never makes a row weaker."""
+
+	def row_reasons(self, licence, where, other=""):
+		self.repo.write("a.cpp", "int a;\n")
+		self.repo.write("THIRD_PARTY_NOTICES.md", NOTICES_HEAD + row("sdk", licence, where) + other)
+		result = self.scan(self.repo.commit())
+		self.last = result
+		return {r for e in result.row_entries for r, _ in e.unresolved}
+
+	def test_a_refused_row_blocks_for_every_name_that_is_not_found(self):
+		for where in (
+			"`gone.cpp`", "`a.cpp`, `gone.cpp`", "`a.cpp`, `src/*.cpp`", "`./a.cpp`", "`A.cpp`", "`a.cpp` `with space.cpp`",
+			"``a.cpp`` and `b/c`", "src/gone.cpp", "`a.cpp` and src/gone.cpp", "`a.cpp` and gone.cpp", "`a.cpp`, src\\gone.cpp",
+			"[a file](src/gone.cpp)", "<code>src/gone.cpp</code>", "src&#47;gone.cpp", ".hidden", "lib.7z",
+		):
+			self.assertEqual(self.row_reasons("AFL 2.0", where), {"refused-terms-row-unresolved"}, where)
+			self.assertTrue(self.last.blocking("candidate"), where)
+			self.assertIn("refused or unconfirmed rows with names that are not in the tree: 1", inv.render(self.last))
+			self.assertIn("notices line 5", inv.render(self.last).split("## Blocking items that exist")[0], where)
+
+	def test_a_plain_word_that_is_a_directory_blocks_the_row_and_covers_nothing(self):
+		self.repo.write("runtime/b.cpp", "int b;\n")
+		self.assertEqual(self.row_reasons("AFL 2.0", "all of runtime"), {"refused-terms-row-unresolved"})
+		self.assertEqual(self.reasons(self.entry(self.last, "runtime/b.cpp")), set())
+
+	def test_a_path_without_a_code_span_is_covered_only_when_that_blocks(self):
+		self.repo.write("lib/t.cpp", BSD)
+		self.assertEqual(self.row_reasons("AFL 2.0 and BSD", "lib/t.cpp"), set())
+		self.assertIn("refused-terms-row", self.reasons(self.entry(self.last, "lib/t.cpp")))
+		self.assertEqual(self.row_reasons("BSD", "lib/t.cpp"), set())
+		self.assertEqual(self.reasons(self.entry(self.last, "lib/t.cpp")), {"notice-missing"})
+
+	def test_refused_or_unconfirmed_terms_outside_the_tables_block(self):
+		for n, (text, lines) in enumerate((
+			("\nThe file a.cpp is under the Academic\nFree License.\n", [7]),
+			("\n## Files under GPL 2.0\n", [7]), ("\n```\nAFL 2.0\n```\n", [8]),
+			("\nThe source of a.cpp is unknown.\n\nMore text.\n", [7]), ("\nOnly MIT text.\n", []),
+		)):
+			self.row_reasons("BSD", "`a.cpp`", other=text)
+			self.assertEqual([e.unresolved for e in self.last.row_entries],
+				[[("notices-text-unchecked", f"notices line {line}")] for line in lines], text)
+			checked = self.repo.git("rev-parse", "HEAD:THIRD_PARTY_NOTICES.md")
+			head = self.repo.git("rev-parse", "HEAD")
+			self.assertEqual(self.scan(head, checked_notices=checked).row_entries, [], "a person checked it")
+
+	def test_a_checked_notices_file_does_not_confirm_its_rows(self):
+		self.row_reasons("AFL 2.0", "`gone.cpp`", row("x", "to be confirmed", "none"))
+		checked, head = self.repo.git("rev-parse", "HEAD:THIRD_PARTY_NOTICES.md"), self.repo.git("rev-parse", "HEAD")
+		self.assertEqual(len(self.scan(head, checked_notices=checked).row_entries), 2)
+
+	def test_a_row_that_is_not_confirmed_has_the_same_rule(self):
+		for where in ("`a.cpp`, `gone.cpp`", "`a.cpp` and src/gone.cpp", "nothing is named"):
+			self.assertEqual(self.row_reasons("licence to be confirmed", where), {"licence-unconfirmed-row"}, where)
+
+	def test_a_refused_row_that_names_only_deleted_files_blocks(self):
+		self.repo.write("old.cpp", "x\n")
+		first = self.repo.commit()
+		self.repo.remove("old.cpp")
+		self.repo.write("THIRD_PARTY_NOTICES.md", NOTICES_HEAD + row("sdk", "AFL 2.0", "`old.cpp`"))
+		result = self.scan(first, self.repo.commit())
+		self.assertEqual({r for e in result.row_entries for r, _ in e.unresolved}, {"refused-terms-row-unresolved"})
+
+	def test_rows_that_resolve_or_name_nothing_are_not_reported_as_unresolved(self):
+		self.assertEqual(self.row_reasons("AFL 2.0", "`a.cpp`"), set())
+		self.assertEqual(self.reasons(self.entry(self.last, "a.cpp")), {"refused-terms-row"})
+		self.assertEqual(self.row_reasons("some parts are GPL 2.0", "a download of version 2.0"), set())
+		self.assertEqual(self.row_reasons("BSD 2-clause", "`a.cpp`, `gone.cpp`"), set())
+
+
+class DocumentsAreChecked(Case):
+	"""Finding 13: the name of a document hides no terms."""
+
+	def test_other_terms_in_every_kind_of_document_block(self):
+		text = "subject to the Mozilla Public License\n"
+		self.repo.write("LICENSE", "1 " + text)
+		self.repo.write("vendor/LICENSE.txt", "2 " + text)
+		self.repo.write("THIRD_PARTY_NOTICES.md", NOTICES_HEAD + "\n3 " + text)
+		result = self.scan(self.repo.commit())
+		for path in ("LICENSE", "vendor/LICENSE.txt", "THIRD_PARTY_NOTICES.md"):
+			self.assertEqual(self.reasons(self.entry(result, path)), {"other-terms"}, path)
+
+	def test_a_grant_under_refused_terms_blocks_in_a_document_too(self):
+		for n, text in enumerate(("Licensed under the Academic Free License version 2.0\n", "SPDX-License-Identifier: AFL-2.0\n")):
+			for name in ("LICENSE", "src.cpp"):
+				self.repo.write(f"d{n}/{name}", f"{name}\n{text}")
+		for e in self.scan(self.repo.commit()).entries:
+			self.assertIn("refused-terms-text", self.reasons(e), e.paths)
+
+	def test_an_unknown_identifier_in_a_document_blocks(self):
+		self.repo.write("LICENSE", "SPDX-License-Identifier: CC-BY-NC-4.0\n")
+		self.repo.write("COPYING", "SPDX-License-Identifier: MIT OR Zlib\n")
+		result = self.scan(self.repo.commit())
+		self.assertEqual(self.reasons(self.entry(result, "LICENSE")), {"unknown-licence"})
+		self.assertEqual(self.entry(result, "COPYING").status, "licence-document")
+
+	def test_only_the_checked_notices_blob_is_an_exception(self):
+		self.repo.write("THIRD_PARTY_NOTICES.md",
+			NOTICES_HEAD + "\nMozilla Public License\nLicensed under the Academic Free License\n")
+		head = self.repo.commit()
+		path = "THIRD_PARTY_NOTICES.md"
+		self.assertEqual(self.reasons(self.entry(self.scan(head), path)), {"other-terms", "refused-terms-text"})
+		checked = self.repo.git("rev-parse", f"HEAD:{path}")
+		self.assertEqual(self.entry(self.scan(head, checked_notices=checked), path).status, "licence-document")
+
+	def test_an_old_collision_of_a_current_submodule_blocks_the_history(self):
+		self.repo.git("update-index", "--add", "--cacheinfo", "160000," + "2" * 40 + ",sub")
+		blob = self.repo.git("hash-object", "-w", "--stdin", input="x\n")
+		self.repo.git("update-index", "--add", "--cacheinfo", f"100644,{blob},SUB")
+		self.repo.git("commit", "-q", "-m", "one")
+		first = self.repo.git("rev-parse", "HEAD")
+		self.repo.git("rm", "-q", "--cached", "SUB")
+		self.repo.git("commit", "-q", "-m", "two")
+		result = self.scan(first, self.repo.git("rev-parse", "HEAD"))
+		old = {r for e in result.history_gitlink_entries for r, _ in e.history_unresolved}
+		self.assertIn("case-collision", old)
+
+
+class Limits(PlumbingMixin, Case):
+	"""Finding 14: a limit is checked before anything is stored, and it always stops the run."""
+
+	def commit_tree(self, depth=1, name=b"d"):
+		sha, mode = self.repo.git("hash-object", "-w", "--stdin", input="x\n"), b"100644"
+		for _ in range(depth):
+			data = mode + b" " + name + b"\0" + bytes.fromhex(sha)
+			sha = self.repo.git("hash-object", "-w", "--literally", "-t", "tree", "--stdin", input=data, text=False).decode().strip()
+			mode = b"40000"
+		return self.repo.git("commit-tree", "-m", "c", sha)
+
+	def stops(self, head, message, **limits):
+		for name, value in limits.items():
+			self.assertTrue(hasattr(inv, name), f"there is no {name}")
+		with unittest.mock.patch.multiple(inv, **limits) if limits else unittest.mock.patch.dict({}):
+			with self.assertRaisesRegex(inv.InputError, message):
+				inv.scan(self.repo.path, head, head, notices=None)
+
+	def test_a_long_name_stops_the_run(self):
+		self.stops(self.commit_tree(name=b"n" * 5000), "longer name")
+
+	def test_a_long_path_stops_the_run(self):
+		self.stops(self.commit_tree(depth=30, name=b"n" * 200), "path is longer")
+
+	def test_a_deep_path_stops_the_run(self):
+		self.stops(self.commit_tree(depth=150), "deeper")
+
+	def test_the_number_of_paths_is_limited(self):
+		for n in range(20):
+			self.repo.write(f"{n}.txt", f"{n}\n")
+		self.stops(self.repo.commit(), "more names and paths", MAX_PATHS=30)
+
+	def test_names_are_counted_before_a_path_is_kept(self):
+		trees = inv.Trees(None)
+		with unittest.mock.patch.object(inv, "MAX_CHARACTERS", 10):
+			trees.keep(10)
+			with self.assertRaisesRegex(inv.InputError, "more characters"):
+				trees.keep(1)
+		self.assertEqual((trees.seen, trees.found), (set(), set()))
+
+	def test_the_bytes_and_the_files_of_all_objects_are_limited(self):
+		self.repo.write("a.txt", "x" * 5000)
+		self.repo.write("b.txt", "y" * 5000)
+		head = self.repo.commit()
+		self.stops(head, "all of them together", MAX_READ=8000)
+		self.stops(head, "all of them together", MAX_OBJECT=4000)
+		self.stops(head, "all of them together", MAX_TREE=10)
+		self.stops(head, "all of them together", MAX_COMMIT=10)
+		self.stops(head, "more files", MAX_FILES=3)
+
+	def test_the_report_has_a_limit(self):
+		self.repo.write("a.pnach", "x\n")
+		result = self.scan(self.repo.commit())
+		self.assertTrue(hasattr(inv, "MAX_REPORT"), "there is no MAX_REPORT")
+		with unittest.mock.patch.object(inv, "MAX_REPORT", 3):
+			with self.assertRaisesRegex(inv.InputError, "report is larger"):
+				inv.render(result)
+
+	def test_the_characters_of_all_paths_together_are_limited(self):
+		for n in range(20):
+			self.repo.write(f"dir/{'n' * 50}{n}.txt", f"{n}\n")
+		head = self.repo.commit()
+		self.stops(head, "more characters", MAX_CHARACTERS=500)
+		self.assertEqual(len(inv.scan(self.repo.path, head, head, notices=None).entries), 20)
+
+	def test_one_wide_tree_is_stopped_while_it_is_read(self):
+		blob = bytes.fromhex(self.repo.git("hash-object", "-w", "--stdin", input="x\n"))
+		content = b"".join(b"100644 f%04d\0" % n + blob for n in range(500))
+		with unittest.mock.patch.object(inv, "MAX_PATHS", 100):
+			with self.assertRaisesRegex(inv.InputError, "more entries"):
+				inv.parse_tree(content)
+		self.assertEqual(len(inv.parse_tree(content)), 500)
+
+	def test_commits_and_their_parents_are_limited(self):
+		head = self.commit_tree()
+		tree = self.repo.git("rev-parse", head + "^{tree}")
+		for _ in range(5):
+			head = self.repo.git("commit-tree", "-m", "c", "-p", head, tree)
+		self.stops(head, "more commits", MAX_COMMITS=3)
+		self.stops(head, "the commits have more parents", MAX_PARENTS=3)
+		content = b"tree " + b"1" * 40 + b"\n" + (b"parent " + b"2" * 40 + b"\n") * 10 + b"\n"
+		self.assertEqual(len(inv.parse_commit(content)[1]), 10)
+		with unittest.mock.patch.object(inv, "MAX_PARENTS", 3):
+			with self.assertRaisesRegex(inv.InputError, "a commit has more parents"):
+				inv.parse_commit(content)
+
+	def test_unknown_identifiers_in_one_file_are_not_all_stored(self):
+		text = "".join(f"// SPDX-License-Identifier: LicenseRef-{n}\n" for n in range(3000))
+		facts = inv.Facts(text.encode("ascii") + b"// SPDX-License-Identifier: AFL-2.0\n")
+		self.assertLess(len(facts.families), 20)
+		self.assertIn("afl", facts.families, "a known family is never left out")
+		self.assertIn(("unparseable-licence", ""),
+			inv.Facts(b"// SPDX-License-Identifier: " + b"M" * 100_000 + b"\n").reasons)
+
+	def test_many_notices_rows_stop_the_run(self):
+		self.repo.write("THIRD_PARTY_NOTICES.md", NOTICES_HEAD + row("a", "BSD", "x") * 50)
+		head = self.repo.commit()
+		self.assertTrue(hasattr(inv, "MAX_ROWS"), "there is no MAX_ROWS")
+		with unittest.mock.patch.object(inv, "MAX_ROWS", 20):
+			with self.assertRaisesRegex(inv.InputError, "more rows"):
+				self.scan(head)
+
+	def test_many_names_in_the_notices_stop_the_run(self):
+		self.repo.write("THIRD_PARTY_NOTICES.md", NOTICES_HEAD + row("a", "BSD", "`x` " * 50))
+		head = self.repo.commit()
+		self.assertTrue(hasattr(inv, "MAX_NAMES"), "there is no MAX_NAMES")
+		with unittest.mock.patch.object(inv, "MAX_NAMES", 20):
+			with self.assertRaisesRegex(inv.InputError, "more names"):
+				self.scan(head)
+
+	def test_directories_are_found_without_a_list_of_every_prefix(self):
+		path = "/".join(["d"] * 100) + "/f.txt"
+		known = sorted([path, "d-other/x", "e.txt"])
+		for token, expected in (("d", True), ("d/d/", True), ("d-", False), ("d-other/", True), ("e.txt", True),
+			("e.txt/", False), ("e", False), ("/", False), ("", False), ("d//", False)):
+			self.assertEqual(inv.resolves(token, known), expected, token)
 
 
 if __name__ == "__main__":

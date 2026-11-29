@@ -32,7 +32,10 @@ one blocking reason) or `history` (only in older commits). Review flags never bl
 The notices file is required; a repository without one needs the option --no-notices. Licence
 text in it blocks like everywhere else, except in the one blob that --checked-notices names
 after a person read it. A row with terms that the project rules refuse as a source of code (for
-example AFL), or whose origin or licence is not confirmed, blocks every path that it covers.
+example AFL), or whose origin or licence is not confirmed, blocks every path that it covers. It
+also blocks by itself when one of its names is not a path of the candidate tree. Refused or
+unconfirmed terms outside the tables block too, except in the blob of --checked-notices. The
+tables are read as GitHub shows them, and a table that cannot be read stops the run.
 
 Exit 0: no blocking reason in the candidate tree (and, with --history-blocks, in history), and
 everything could be read. It is not an approval. Exit 1: blocking reasons, or content that this
@@ -41,7 +44,9 @@ no new report.
 """
 
 import argparse
+import bisect
 import hashlib
+import html
 import os
 import pathlib
 import re
@@ -51,15 +56,29 @@ import sys
 import tempfile
 import unicodedata
 
-DENY = [r"^docs/urban-reign/", r"(?i)\.pnach$"]
+DENY = [r"(?i)^docs/urban-reign/", r"(?i)\.pnach$"]
 GAME = [r"(?i)(^|[/_.\-])(gt4|gow2|gh3|urban-reign)([/_.\-]|$)", r"(?i)\.pnach$"]
 DEFAULT_NOTICES = "THIRD_PARTY_NOTICES.md"
 LARGE = 1 << 20
 ID_MIN = 12
-# Limits. Passing one stops the run.
-MAX_OBJECT = 256 << 20
-MAX_PATHS = 1_000_000
+# Limits. Each is checked before the value is kept, and passing one stops the run.
+MAX_OBJECT = 64 << 20
+MAX_TREE = 16 << 20
+MAX_COMMIT = 1 << 20
+MAX_READ = 4 << 30  # bytes of all objects together
+MAX_FILES = 1_000_000  # in the objects directory
 MAX_COMMITS = 100_000
+MAX_PARENTS = 400_000  # of all commits together
+MAX_PATHS = 1_000_000  # names and paths that are kept, all together
+MAX_CHARACTERS = 50_000_000  # of those names and paths
+MAX_PATH = 4096  # one name or one path
+MAX_DEPTH = 128
+MAX_NOTICES = 1 << 20
+MAX_ROWS = 1000
+MAX_NAMES = 1000  # in the rows of the notices file
+MAX_SPDX = 1000
+MAX_UNKNOWN_SPDX = 8  # kept for one file; one already blocks
+MAX_REPORT = 100_000_000
 
 # Known licence documents: exact names, no extension or .txt, .md, .rst.
 DOCUMENT_NAME = re.compile(r"(?i)^(licen[sc]es?|notice|copying|third_party_notices|authors)(\.(txt|md|rst))?$")
@@ -69,6 +88,17 @@ UNCONFIRMED = re.compile(
 REFUSED_TERMS = re.compile(
 	r"(?i)academic free|\bafl\b|\b[al]?gpl|general public licen[sc]e|non-?commercial|^no licen[sc]e$|no derivatives")
 AFL_TERMS = re.compile(r"(?i)academic free|\bafl\b")
+LICENCE_HEADERS = {"licence", "license", "licence note", "license note"}
+CELL_END = re.compile(r"(?<!\\)\|")
+DELIMITER = re.compile(r":?-+:?")
+FENCE = re.compile(r"(`{3,}|~{3,})(.*)")
+HEADING = re.compile(r"#{1,6}(?:[ \t]|$)")
+# What starts another block, so that GitHub shows no table row there.
+OTHER_BLOCK = re.compile(r"[>#<]|[-+*](?:[ \t]|$)|[0-9]{1,9}[.)]|```|~~~")
+TAG = re.compile(r"<[^<>]*>")
+MARKUP = re.compile(r"\]\([^()]*\)|[\\`*_~<>\[\]]")
+WORD_END = re.compile(r"[\s()\[\]<>,;\"'*]+")
+PATH_WORD = re.compile(r"[/\\]|\.\w*[A-Za-z]")
 ADDRESS = re.compile(rb"[A-Za-z0-9._%+\-]@[A-Za-z0-9\-]{1,63}\.[A-Za-z]")
 LOCAL_PATH = re.compile(rb"[A-Za-z]:[\\/]{1,2}Users[\\/]|/home/[A-Za-z_]|/Users/[A-Za-z]")
 USER_PARENTS = {"home", "users", "documents and settings"}
@@ -224,9 +254,12 @@ def objects_directory(repo):
 	for name in ("alternates", "http-alternates"):
 		if os.path.lexists(objects / "info" / name):
 			raise InputError("the repository borrows objects from another place")
-	pending = [objects]
+	pending, count = [objects], 0
 	while pending:
 		for item in pending.pop().iterdir():
+			count += 1
+			if count > MAX_FILES:
+				raise InputError("the objects directory holds more files than the limit")
 			mode = item.lstat().st_mode
 			if is_link(item) or not (stat.S_ISDIR(mode) or stat.S_ISREG(mode)):
 				raise InputError("the objects directory holds a link or a special file")
@@ -254,6 +287,7 @@ class Objects:
 	def __init__(self, repo):
 		objects = objects_directory(repo)
 		git = find_git(repo)
+		self.total = 0
 		self.private = tempfile.TemporaryDirectory(prefix="inventory-")
 		home = pathlib.Path(self.private.name)
 		try:
@@ -300,8 +334,11 @@ class Objects:
 		if len(header) != 3 or not OBJECT_ID.match(header[0].decode("ascii", "replace")):
 			raise InputError("an object is missing or not unique: the history is not complete")
 		sha, found, size = header[0].decode("ascii"), header[1].decode("ascii"), int(header[2])
-		if found != kind or size > MAX_OBJECT:
-			raise InputError("an object has another type or is larger than the limit")
+		if found != kind:
+			raise InputError("an object has another type")
+		self.total += size
+		if size > {"commit": MAX_COMMIT, "tree": MAX_TREE}.get(kind, MAX_OBJECT) or self.total > MAX_READ:
+			raise InputError("an object, or all of them together, is larger than the limit")
 		content = self.process.stdout.read(size)
 		if len(content) != size or self.process.stdout.read(1) != b"\n":
 			raise InputError("git stopped")
@@ -324,6 +361,8 @@ def parse_commit(content):
 	for line in content.split(b"\n\n", 1)[0].split(b"\n"):
 		key, _, value = line.partition(b" ")
 		if key in (b"tree", b"parent"):
+			if len(trees) + len(parents) > MAX_PARENTS:
+				raise InputError("a commit has more parents than the limit")
 			(trees if key == b"tree" else parents).append(value.decode("ascii", "replace"))
 	if len(trees) != 1 or not all(OBJECT_ID.match(i) for i in trees + parents):
 		raise InputError("a commit cannot be read")
@@ -340,6 +379,8 @@ def parse_tree(content):
 		sha = content[end + 1:end + 21]
 		if end < 0 or not space or not name or b"/" in name or len(sha) != 20:
 			raise InputError("a tree cannot be read")
+		if len(items) >= MAX_PATHS or len(name) > MAX_PATH:
+			raise InputError("a tree has more entries or a longer name than the limit")
 		items.append((mode.decode("ascii", "replace"), name.decode("utf-8", "surrogateescape"), sha.hex()))
 		pos = end + 21
 	return items
@@ -348,7 +389,7 @@ def parse_tree(content):
 def read_commits(objects, start):
 	"""Root tree and parents of every commit that can be reached from `start`."""
 	commits = {}
-	pending = list(start)
+	pending, parents = list(start), 0
 	while pending:
 		sha = pending.pop()
 		if sha in commits:
@@ -356,6 +397,9 @@ def read_commits(objects, start):
 		if len(commits) >= MAX_COMMITS:
 			raise InputError("there are more commits than the limit")
 		commits[sha] = parse_commit(objects.read(sha, "commit")[1])
+		parents += len(commits[sha][1])
+		if parents > MAX_PARENTS:
+			raise InputError("the commits have more parents than the limit")
 		pending += commits[sha][1]
 	return commits
 
@@ -378,6 +422,16 @@ class Trees:
 		self.parsed = {}
 		self.seen = set()
 		self.found = set()
+		self.kept = self.characters = 0
+
+	def keep(self, length):
+		"""Called before one more name or path of this length is kept."""
+		self.kept += 1
+		self.characters += length
+		if self.kept > MAX_PATHS:
+			raise InputError("there are more names and paths than the limit")
+		if self.characters > MAX_CHARACTERS:
+			raise InputError("the names and paths have more characters than the limit")
 
 	def tree(self, sha):
 		if sha not in self.parsed:
@@ -385,6 +439,7 @@ class Trees:
 			# Names that one system tells apart and another one does not.
 			names = {}
 			for _, name, _ in items:
+				self.keep(len(name))
 				key = unicodedata.normalize("NFC", unicodedata.normalize("NFC", name).casefold())
 				names[key] = names.get(key, 0) + 1
 			self.parsed[sha] = [
@@ -394,44 +449,187 @@ class Trees:
 
 	def walk(self, root):
 		"""Adds every (id, mode, path, collision) below `root` to `found`."""
-		pending = [(root, "", False)]
+		pending = [(root, "", False, 0)]
 		while pending:
-			step = pending.pop()
-			if step in self.seen:
+			sha, prefix, below, depth = pending.pop()
+			if (sha, prefix, below) in self.seen:
 				continue
-			self.seen.add(step)
-			sha, prefix, below = step
+			self.keep(len(prefix))
+			self.seen.add((sha, prefix, below))
 			for mode, name, child, collision in self.tree(sha):
+				length, collision = len(prefix) + len(name) + 1, below or collision
+				if length > MAX_PATH:
+					raise InputError("a path is longer than the limit")
 				if mode in ("40000", "040000"):
-					pending.append((child, prefix + name + "/", below or collision))
+					if depth >= MAX_DEPTH:
+						raise InputError("a path is deeper than the limit")
+					step = (child, prefix + name + "/", collision)
+					if step not in self.seen:
+						self.keep(length)
+						pending.append((*step, depth + 1))
 				else:
-					self.found.add((child, mode, prefix + name, below or collision))
-			if len(self.seen) + len(pending) + len(self.found) > MAX_PATHS:
-				raise InputError("there are more paths than the limit")
+					item = (child, mode, prefix + name, collision)
+					if item not in self.found:
+						self.keep(length)
+						self.found.add(item)
 		return self.found
 
 
 # ---- the notices file ----
 
-def parse_notices(text, known_paths):
-	directories = {p[:i] for p in known_paths for i, c in enumerate(p) if c == "/"}
-	rows = []
-	for number, line in enumerate(text.splitlines(), start=1):
-		if not line.startswith("|"):
+def split_row(line):
+	"""The cells of a table line as GitHub splits it: one pipe on each side belongs to no cell, and
+	a pipe after a backslash is text."""
+	text = line.strip(" \t").removeprefix("|")
+	cells = CELL_END.split(text)
+	if len(cells) > 1 and not cells[-1]:
+		cells.pop()
+	return [c.strip().replace("\\|", "|") for c in cells]
+
+
+def words_of(text):
+	"""Forms of `text` without markup, so that markup inside a word or between two hides neither."""
+	text = unicodedata.normalize("NFKC", html.unescape(text))
+	text = "".join("-" if unicodedata.category(c) == "Pd" else c for c in text if unicodedata.category(c) != "Cf")
+	return [
+		" ".join(MARKUP.sub(mark, TAG.sub(tag, text) if tag is not None else text).split())
+		for mark in ("", " ") for tag in (None, "", " ")]
+
+
+def split_notices(text):
+	"""([(line, cells, licence column)], [(line, text outside the tables)]). Tables are read as
+	GitHub shows them. A pipe that is not in such a table, a row with another number of cells, or
+	a block that could hide or cut a table is an error: no part of a table is left out."""
+	rows, other = [], []
+	fence = header = table = None
+	free, joined = True, False
+
+	def fail(why):
+		raise InputError(f"notices line {number}: {why}")
+
+	number = 0
+	for number, line in enumerate(re.split(r"\r\n|\n|\r", text.removeprefix("\ufeff")), start=1):
+		body = line.lstrip(" ")
+		indented = len(line) - len(body) > 3 or body.startswith("\t")
+		blank = not line.strip(" \t")
+		if table and blank:
+			table, free, joined = None, True, False
 			continue
-		cells = [c.strip() for c in line.strip().strip("|").split("|")]
-		if len(cells) < 2 or all(re.fullmatch(r":?-+:?", c) for c in cells):
+		if header or table:
+			cells = split_row(line)
+			if indented or OTHER_BLOCK.match(body) or len(cells) != len(header or table[0]):
+				fail("a table row cannot be read (one blank line must follow a table)")
+			if header:
+				columns = [n for n, c in enumerate(header) if c.casefold() in LICENCE_HEADERS]
+				if not all(DELIMITER.fullmatch(c) for c in cells) or len(columns) != 1:
+					fail("a table needs a delimiter row and one licence column")
+				table, header = (header, columns[0]), None
+				rows.append((number - 1, *table))
+			else:
+				rows.append((number, cells, table[1]))
+			if len(rows) > MAX_ROWS:
+				fail("there are more rows than the limit")
 			continue
-		tokens = [t for t in re.findall(r"`([^`\s|]+)`", line) if t in known_paths or t.rstrip("/") in directories]
-		rows.append({
+		mark = None if indented else FENCE.fullmatch(body)
+		# Indented, it could be inside a list item, which ends with the next line that is not.
+		if mark and line != body:
+			fail("a code block cannot be read")
+		if not fence and not mark:
+			if not indented and body.startswith("<"):
+				fail("HTML can hide a table")
+			if "|" in line and free and line == body and not indented and not OTHER_BLOCK.match(body):
+				header = split_row(line)
+				continue
+			if not blank and ":" in line and DELIMITER.fullmatch(line.strip(" \t")):
+				fail("a table cannot be read")
+		if "|" in line:
+			fail("a table cannot be read")
+		heading = not fence and not indented and bool(HEADING.match(body))
+		if not blank:
+			if joined and not heading and not mark:
+				other[-1][1].append(line)
+			else:
+				other.append((number, [line]))
+		joined = not blank and not heading and not mark
+		free = not fence and (blank or heading)
+		if fence:
+			if mark and mark[1].startswith(fence) and not mark[2].strip(" \t"):
+				fence, free = None, True
+		elif mark:
+			if mark[1][0] == "`" and "`" in mark[2]:
+				fail("a code block cannot be read")
+			fence = mark[1]
+	if fence or header:
+		fail("a code block or a table does not end")
+	return rows, [(number, " ".join(lines)) for number, lines in other]
+
+
+def names_in(cell, number):
+	"""(code spans, other words that look like a path or are just a name) of a cell."""
+	spans, outside, end, n = [], [], 0, 0
+	marks = list(re.finditer("`+", cell))
+	while n < len(marks):
+		start = marks[n]
+		close = next((m for m in range(n + 1, len(marks)) if len(marks[m][0]) == len(start[0])), None)
+		if close is None or cell[:start.start()].endswith("\\"):
+			raise InputError(f"notices line {number}: a code span cannot be read")
+		spans.append(cell[start.end():marks[close].start()].strip())
+		outside.append(cell[end:start.start()])
+		end, n = marks[close].end(), close + 1
+	outside.append(cell[end:])
+	text = "".join(c for c in html.unescape(" ".join(outside)) if unicodedata.category(c) != "Cf")
+	return spans, [w for w in (w.rstrip(".:!?") for w in WORD_END.split(text)) if w]
+
+
+def resolves(name, known):
+	"""True when `name` is one of the sorted paths in `known` or a directory above one."""
+	def first(start):
+		n = bisect.bisect_left(known, start)
+		return known[n] if n < len(known) else None
+
+	if not name:
+		return False
+	if not name.endswith("/") and first(name) == name:
+		return True
+	prefix = name if name.endswith("/") else name + "/"
+	return (first(prefix) or "").startswith(prefix)
+
+
+def parse_notices(text, known, tree):
+	"""The table rows, and the line numbers of other text with refused or unconfirmed terms.
+	`known` (every path) and `tree` (the candidate) are sorted. A name that is no path of the
+	candidate tree is counted in `missing` and never dropped."""
+	raw_rows, other = split_notices(text)
+	rows, count = [], 0
+	for number, cells, column in raw_rows:
+		words = [w for c in cells for w in words_of(c)]
+		row = {
 			"line": number,
-			"tokens": tokens,
-			"unconfirmed": bool(UNCONFIRMED.search(line)),
-			"refused": bool(REFUSED_TERMS.search(cells[1])),
-			"afl": bool(AFL_TERMS.search(cells[1])),
-			"families": {name for name, rx in ROW_FAMILY.items() if rx.search(cells[1])},
-		})
-	return rows
+			"unconfirmed": any(UNCONFIRMED.search(w) for w in words),
+			"refused": any(REFUSED_TERMS.search(w) for w in words),
+			"afl": any(AFL_TERMS.search(w) for w in words),
+			# HTML can hide a licence or a name from the reader, so such a row credits nothing.
+			"families": {name for name, rx in ROW_FAMILY.items()
+				if rx.search(cells[column]) and not any("<" in c for c in cells)},
+		}
+		names, missing = [], 0
+		for cell in cells:
+			spans, others = names_in(cell, number)
+			names += spans
+			if row["unconfirmed"] or row["refused"]:
+				names += [w for w in others if PATH_WORD.search(w)]
+				# A plain word can be the name of a directory. It is too weak to cover its files,
+				# so it counts as a name that a person has to look up.
+				missing += sum(1 for w in others if not PATH_WORD.search(w) and resolves(w, known))
+		count += len(names)
+		if count > MAX_NAMES:
+			raise InputError("the notices file has more names than the limit")
+		row["tokens"] = [n for n in names if resolves(n, known)]
+		row["missing"] = missing + sum(1 for n in names if not resolves(n, tree))
+		rows.append(row)
+	return rows, [
+		number for number, paragraph in other
+		if any(UNCONFIRMED.search(w) or REFUSED_TERMS.search(w) for w in words_of(paragraph))]
 
 
 def row_covers(row, path):
@@ -444,9 +642,12 @@ def read_notices(path, tree_pairs, contents):
 	if len(found) != 1:
 		raise InputError("notices file not found in the candidate (use --no-notices if there is none)")
 	sha, mode = found[0]
-	if mode not in ("100644", "100755") or b"\0" in contents[sha]:
-		raise InputError("the notices file is not a text file")
-	return sha, contents[sha].decode("utf-8", "replace")
+	if mode not in ("100644", "100755") or b"\0" in contents[sha] or len(contents[sha]) > MAX_NOTICES:
+		raise InputError("the notices file is not a text file or is larger than the limit")
+	try:
+		return sha, contents[sha].decode("utf-8")
+	except UnicodeDecodeError:
+		raise InputError("the notices file is not valid UTF-8")
 
 
 # ---- licence text ----
@@ -466,6 +667,8 @@ def normalise(content):
 def parse_spdx(raw):
 	"""Identifiers of one SPDX expression; ValueError when it cannot be parsed."""
 	raw = raw.strip()
+	if len(raw) > MAX_SPDX:
+		raise ValueError("too long")
 	for end in LINE_ENDS:
 		raw = raw.removesuffix(end)
 	try:
@@ -530,6 +733,7 @@ class Facts:
 		self.families = {name for name, rx in FAMILIES.items() if rx.search(text)}
 		self.copyleft = bool(COPYLEFT.search(text))
 		unparseable = False
+		unknown = set()
 		for match in SPDX_TAG.finditer(content):
 			try:
 				ids = parse_spdx(match.group(1))
@@ -539,8 +743,11 @@ class Facts:
 			for ident in ids:
 				if SPDX_COPYLEFT.match(ident):
 					self.copyleft = True
-				else:
-					self.families.add(SPDX_FAMILY.get(ident.lower().rstrip("+"), "spdx:" + ident.lower()))
+				elif (known := SPDX_FAMILY.get(ident.lower().rstrip("+"))) is not None:
+					self.families.add(known)
+				elif len(unknown) < MAX_UNKNOWN_SPDX:
+					unknown.add("spdx:" + ident.lower())
+		self.families |= unknown
 		if b"\0" in content:
 			self.reasons.append(("binary-content", ""))
 		if unparseable:
@@ -598,14 +805,20 @@ def licence_reasons(blob, path, facts, result):
 			found.append(("licence-unconfirmed", f"notices line {row['line']}"))
 		if row["refused"]:
 			found.append(("refused-terms-row", f"notices line {row['line']}"))
-	checked = blob == result.checked_notices and path == result.notices
-	if facts.copyleft and not checked:
-		found.append(("copyleft-text", ""))
-	if is_document(path):
+	# The one exception: this content at this path was read by a person.
+	if blob == result.checked_notices and path == result.notices:
 		return found, bool(rows)
+	if facts.copyleft:
+		found.append(("copyleft-text", ""))
 	if facts.other_terms:
 		found.append(("other-terms", ""))
-	if not facts.copyleft:
+	if "afl" in facts.families:
+		found.append(("refused-terms-text", ""))
+	if is_document(path):
+		# A document may hold several known licences, and it is its own notice.
+		if any(f.startswith("spdx:") for f in facts.families):
+			found.append(("unknown-licence", "other SPDX identifier"))
+	elif not facts.copyleft:
 		named = set().union(*[r["families"] for r in rows])
 		if len(facts.families) > 1:
 			found.append(("ambiguous-licence", facts.family_names()))
@@ -618,6 +831,14 @@ def add_all(target, reasons):
 	for reason in reasons:
 		if reason not in target:
 			target.append(reason)
+
+
+def notices_entry(reason, detail):
+	entry = Entry("notices", 0, "candidate")
+	entry.paths.add("notices file")
+	entry.status = "unresolved"
+	entry.unresolved = [(reason, detail)]
+	return entry
 
 
 def gitlink_entry(sha, path, mode_reasons, scope):
@@ -667,29 +888,32 @@ def scan(repo, base, candidate, deny=None, notices=DEFAULT_NOTICES, checked_noti
 		for sha, mode, path, collision in source:
 			if mode != "160000":
 				target.setdefault(sha, set()).add((mode, path, collision))
-	tree_links = {(sha, path) for sha, mode, path, _ in in_tree if mode == "160000"}
 	for sha, mode, path, collision in sorted(everything, key=lambda x: (x[2], x[0], x[3])):
 		if mode != "160000":
 			continue
 		if (sha, mode, path, collision) in in_tree:
 			result.gitlink_entries.append(gitlink_entry(sha, path, path_reasons(path, mode, collision, deny_rx), "candidate"))
-		elif (sha, path) not in tree_links:
+		else:
 			result.history_gitlink_entries.append(
 				gitlink_entry(sha, path, path_reasons(path, mode, collision, deny_rx), "history"))
 	result.gitlinks = sorted({p for e in result.gitlink_entries for p in e.paths})
 	result.history_gitlinks = sorted({p for e in result.history_gitlink_entries for p in e.paths})
 
-	tree_paths = {path for _, _, path, _ in in_tree}
+	tree = sorted({path for _, _, path, _ in in_tree})
+	if any(path != notices and path.casefold() == DEFAULT_NOTICES.casefold() for path in tree):
+		raise InputError("the candidate has another notices file, which cannot be left out")
 	if notices is not None:
 		result.notices_blob, text = read_notices(notices, tree_pairs, notices_blobs)
-		result.rows = parse_notices(text, {path for _, _, path, _ in everything})
-	for row in result.rows:
-		if row["unconfirmed"] and not any(row_covers(row, p) for p in tree_paths):
-			entry = Entry("notices-row", 0, "candidate")
-			entry.paths.add("row of the notices file")
-			entry.status = "unresolved"
-			entry.unresolved = [("licence-unconfirmed-row", f"notices line {row['line']}")]
-			result.row_entries.append(entry)
+		result.rows, lines = parse_notices(text, sorted({path for _, _, path, _ in everything}), tree)
+		for row in result.rows:
+			detail = f"notices line {row['line']}, names that are not in the tree: {row['missing']}"
+			if row["unconfirmed"] and (row["missing"] or not row["tokens"]):
+				result.row_entries.append(notices_entry("licence-unconfirmed-row", detail))
+			if row["refused"] and row["missing"]:
+				result.row_entries.append(notices_entry("refused-terms-row-unresolved", detail))
+		if result.notices_blob != checked_notices:
+			for line in lines:
+				result.row_entries.append(notices_entry("notices-text-unchecked", f"notices line {line}"))
 
 	game_rx = compile_patterns(GAME)
 	for sha in blobs:
@@ -763,6 +987,9 @@ NOT_CHECKED = (
 	"where the content of any file comes from: a `no-marker` file has no text that the patterns know, and "
 	"that is all it means",
 	"whether the licence text or the credits of a file are complete or true",
+	"whether the text of the notices file outside its tables is right; its refused or unconfirmed terms "
+	"block until a person has checked the file",
+	"statements in other notices files, beyond the licence texts and identifiers that the patterns know",
 	"licence text in a form that the patterns do not know, in an image, in compressed data or in another language",
 	"commit messages, author data, tags, and objects that neither commit can reach",
 	"the content of submodules",
@@ -798,7 +1025,9 @@ def render(result):
 			f"(headings included), {sum(1 for r in result.rows if r['tokens'])} that name paths, "
 			f"{sum(1 for r in result.rows if r['unconfirmed'])} whose origin or licence is not confirmed; "
 			f"{sum(1 for r in result.rows if r['refused'] and r['tokens'])} that name paths have terms that the project "
-			"rules refuse as a source of code (this does not say that code was copied)")
+			"rules refuse as a source of code (this does not say that code was copied); "
+			"refused or unconfirmed rows with names that are not in the tree: "
+			f"{sum(1 for r in result.rows if r['missing'] and (r['refused'] or r['unconfirmed']))}")
 	lines += [
 		"- Notices blob checked by a person: " + (f"`{result.checked_notices}`" if result.checked_notices else "none given"),
 		f"- Denied path patterns: {len(DENY)} fixed, {len(result.deny) - len(DENY)} added",
@@ -828,6 +1057,7 @@ def render(result):
 		f"Submodule entries in history: {len(result.history_gitlink_entries)}.",
 		"",
 	]
+	size = 0
 	length = short_ids(result.entries + result.gitlink_entries + result.history_gitlink_entries)
 	for scope, title, note in (
 		("candidate", "Blocking items in the candidate tree",
@@ -843,10 +1073,13 @@ def render(result):
 			continue
 		lines += ["| Reason | Detail | Blob | In tree | Paths |", "| --- | --- | --- | --- | --- |"]
 		for e in sorted(items, key=lambda e: (sorted(e.paths)[0], e.blob)):
+			paths = clean_list(sorted(e.paths))
 			for reason, detail in (e.unresolved if scope == "candidate" else e.history_unresolved):
+				size += len(paths)
+				if size > MAX_REPORT:
+					raise InputError("the report is larger than the limit")
 				lines.append(
-					f"| {reason} | {detail} | {e.blob[:length]} | {'yes' if e.in_tree else 'no'} | "
-					f"{clean_list(sorted(e.paths))} |")
+					f"| {reason} | {detail} | {e.blob[:length]} | {'yes' if e.in_tree else 'no'} | {paths} |")
 		lines.append("")
 	flags = {}
 	for e in result.entries:

@@ -33,7 +33,26 @@ export component EngineScreen inherits Rectangle {
 			font-weight: Type.h1-weight;
 			font-size: Type.h1-size;
 		}
-		if !Ui.engine-pinned: Card {
+		if Ui.engine-unreadable: Card {
+			title: @tr("The engine status cannot be read");
+			Text {
+				text: Ui.engine-problem-code + " " + Ui.engine-problem;
+				color: Palette.status-danger;
+				wrap: word-wrap;
+				accessible-live-region: assertive;
+				font-family: Type.body-strong-family;
+				font-weight: Type.body-strong-weight;
+				font-size: Type.body-strong-size;
+			}
+			Text {
+				text: @tr("This does not mean that no engine is pinned. Check that the data folder and its settings can be read, then open this screen again.");
+				color: Palette.text-secondary;
+				wrap: word-wrap;
+				font-family: Type.body-family;
+				font-size: Type.body-size;
+			}
+		}
+		if !Ui.engine-pinned && !Ui.engine-unreadable: Card {
 			title: @tr("No engine is pinned yet");
 			Text {
 				text: Ui.engine-problem-code + " " + Ui.engine-problem;

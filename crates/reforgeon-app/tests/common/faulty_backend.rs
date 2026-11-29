@@ -19,17 +19,36 @@ use reforgeon_core::{
 /// What the next calls of `library_get` return instead of the real answer, oldest first.
 #[derive(Default)]
 pub struct Faults {
-	get: Mutex<Vec<(ErrorCode, &'static str)>>,
+	get: Mutex<Vec<(ErrorCode, &'static str, Option<&'static str>)>>,
+	engine: Mutex<Vec<(ErrorCode, &'static str)>>,
 }
 
 impl Faults {
 	/// The next `library_get` fails with this code.
 	pub fn fail_next_get(&self, code: ErrorCode, message: &'static str) {
-		self.get.lock().expect("faults").push((code, message));
+		self.get.lock().expect("faults").push((code, message, None));
+	}
+
+	/// The next `library_get` fails with this code and a detail (a core error can carry one).
+	pub fn fail_next_get_with_detail(
+		&self,
+		code: ErrorCode,
+		message: &'static str,
+		detail: &'static str,
+	) {
+		self.get
+			.lock()
+			.expect("faults")
+			.push((code, message, Some(detail)));
+	}
+
+	/// The next `engine_status` fails with this code.
+	pub fn fail_next_engine_status(&self, code: ErrorCode, message: &'static str) {
+		self.engine.lock().expect("faults").push((code, message));
 	}
 
 	pub fn pending(&self) -> usize {
-		self.get.lock().expect("faults").len()
+		self.get.lock().expect("faults").len() + self.engine.lock().expect("faults").len()
 	}
 }
 
@@ -63,8 +82,12 @@ impl Backend for Faulty {
 			drop(queued);
 			return self.inner.library_get(id);
 		}
-		let (code, message) = queued.remove(0);
-		Err(CoreError::library(code, message))
+		let (code, message, detail) = queued.remove(0);
+		let error = CoreError::library(code, message);
+		Err(match detail {
+			Some(d) => error.with_detail(d),
+			None => error,
+		})
 	}
 
 	fn library_remove(&self, id: &GameId, scope: RemoveScope) -> Result<RemoveReport, CoreError> {
@@ -96,7 +119,13 @@ impl Backend for Faulty {
 	}
 
 	fn engine_status(&self) -> Result<EngineStatus, CoreError> {
-		self.inner.engine_status()
+		let mut queued = self.faults.engine.lock().expect("faults");
+		if queued.is_empty() {
+			drop(queued);
+			return self.inner.engine_status();
+		}
+		let (code, message) = queued.remove(0);
+		Err(CoreError::storage(code, message))
 	}
 
 	fn is_offline(&self) -> bool {

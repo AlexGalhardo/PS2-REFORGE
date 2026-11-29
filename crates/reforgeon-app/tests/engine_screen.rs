@@ -97,3 +97,33 @@ fn offline_mode_is_shown_and_comes_from_the_flag() {
 	assert!(!online.ui().get_offline());
 	assert_ne!(online.ui().get_status_network(), "Network: offline");
 }
+
+#[test]
+fn an_engine_status_that_cannot_be_read_is_not_called_not_pinned() {
+	let app = App::new(true, false);
+	app.faults.fail_next_engine_status(
+		reforgeon_core::ErrorCode::IO_GENERIC,
+		"read stored file: other",
+	);
+	open_engine(&app);
+	let ui = app.ui();
+	assert!(!ui.get_engine_pinned());
+	assert!(ui.get_engine_unreadable());
+	assert_eq!(ui.get_engine_problem_code(), "RF-IO-001");
+	assert_eq!(ui.get_status_engine(), "Engine: cannot be read");
+	assert!(find(&app.window, "Prepare").is_empty());
+
+	// The next good read puts the real state back.
+	app.ctl.refresh();
+	open_engine(&app);
+	assert!(!ui.get_engine_unreadable());
+	assert_eq!(ui.get_status_engine(), "Engine: prepared");
+}
+
+#[test]
+fn an_engine_that_is_not_pinned_still_says_so() {
+	let app = App::unpinned();
+	open_engine(&app);
+	assert!(!app.ui().get_engine_unreadable());
+	assert_eq!(app.ui().get_status_engine(), "Engine: not pinned");
+}

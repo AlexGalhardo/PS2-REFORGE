@@ -160,6 +160,9 @@ fn fact(label: &str, value: &str) -> ui::Fact {
 	}
 }
 
+/// The registered code for an engine that is unknown or not pinned (SDD-000).
+const ENGINE_NOT_PINNED: &str = "RF-ENGINE-008";
+
 fn error_text(e: &CoreError) -> (String, String) {
 	let code = e.code().unwrap_or("cancelled").to_owned();
 	let mut message = e
@@ -774,21 +777,25 @@ impl Inner {
 		let entry = match self.backend.library_get(&game_id) {
 			Ok(entry) => entry,
 			Err(e) if e.code() == Some(ErrorCode::LIB_NOT_FOUND.as_str()) => {
-				// The game is gone (removed elsewhere): leave the detail view.
+				// The game is gone (removed elsewhere): leave the detail view, and say why.
 				self.st.borrow_mut().current_game = None;
 				self.with_ui(|ui| {
 					if ui.get_route() == Route::Detail {
 						ui.set_route(Route::Library);
 					}
 				});
+				self.notice(
+					"The game is not in the library",
+					"It was removed elsewhere, so there is nothing to open.",
+					false,
+				);
 				return;
 			}
 			Err(e) => {
 				// The read failed (for example the index file was replaced while it was read):
 				// that says nothing about the game (BUG-014). The user keeps their place and
 				// sees the failure; the next good read of the entry clears it.
-				let (code, message) = error_text(&e);
-				self.with_ui(|ui| ui.set_detail_error(ss(&format!("{code} {message}"))));
+				self.show_unreadable(&id, &e);
 				return;
 			}
 		};
@@ -884,6 +891,59 @@ impl Inner {
 		});
 	}
 
+	/// The detail view when the read of the game's entry failed. It names the game it was asked
+	/// for, never the one seen before; every action that needs the entry is off, because it
+	/// would act on data that could not be read; and the failure is shown under any error of a
+	/// job that is already in the line. The error shows its code and message and never its
+	/// detail, which could name a path.
+	fn show_unreadable(&self, id: &str, e: &CoreError) {
+		let code = e.code().unwrap_or("RF");
+		let message = e.body().map_or("", |b| b.message.as_str());
+		let read_error = sanitize(&format!("{code} {message}"), MAX_ERROR);
+		let job_error = self.st.borrow().detail_error.clone();
+		let shown = if job_error.is_empty() {
+			read_error
+		} else {
+			format!(
+				"{job_error}
+{read_error}"
+			)
+		};
+		let can_stop = self.running_for(id).iter().any(|j| j.kind == "run");
+		self.with_ui(|ui| {
+			if ui.get_game().id != id {
+				// Another game was shown: nothing of it may stay.
+				let title = sanitize(id, MAX_TITLE);
+				ui.set_game(ui::GameRow {
+					id: ss(id),
+					title: ss(&title),
+					serial: ss(&title),
+					monogram: ss("?"),
+					region: ss(""),
+					state: ss(""),
+					state_tone: 0,
+					level: 0,
+					image_ok: true,
+					last_played: ss(""),
+					tint: 0.0,
+				});
+				ui.set_build_label(ss("Build"));
+				ui.set_image_problem(ss(""));
+				self.models.ladder.set_vec(Vec::new());
+				self.models.identity.set_vec(Vec::new());
+				self.models.builds.set_vec(Vec::new());
+			}
+			ui.set_can_build(false);
+			ui.set_can_analyze(false);
+			ui.set_can_play(false);
+			ui.set_can_stop(can_stop);
+			ui.set_play_reason(ss(
+				"The game could not be read just now, so its actions are off.",
+			));
+			ui.set_detail_error(ss(&shown));
+		});
+	}
+
 	fn open_game(&self, id: &str) {
 		{
 			let mut st = self.st.borrow_mut();
@@ -892,6 +952,10 @@ impl Inner {
 			st.image_changed = false;
 		}
 		self.refresh_detail();
+		if self.st.borrow().current_game.is_none() {
+			// The game is not in the library: the notice says so, and there is no view to open.
+			return;
+		}
 		self.with_ui(|ui| {
 			ui.set_detail_tab(0);
 			ui.set_route(Route::Detail);
@@ -1334,6 +1398,7 @@ impl Inner {
 			match &status {
 				Ok(s) => {
 					ui.set_engine_pinned(true);
+					ui.set_engine_unreadable(false);
 					ui.set_engine_state(ss(state_word(s.state)));
 					ui.set_engine_tone(match s.state {
 						EngineState::Prepared => 2,
@@ -1350,8 +1415,16 @@ impl Inner {
 				}
 				Err(e) => {
 					let (code, message) = error_text(e);
+					// Only RF-ENGINE-008 says that no engine is pinned. Any other error (a settings
+					// or data folder file that cannot be read) says nothing about the pin.
+					let unreadable = e.code() != Some(ENGINE_NOT_PINNED);
 					ui.set_engine_pinned(false);
-					ui.set_engine_state(ss("not pinned"));
+					ui.set_engine_unreadable(unreadable);
+					ui.set_engine_state(ss(if unreadable {
+						"cannot be read"
+					} else {
+						"not pinned"
+					}));
 					ui.set_engine_tone(3);
 					ui.set_engine_problem_code(ss(&code));
 					ui.set_engine_problem(ss(&message));
@@ -1363,7 +1436,7 @@ impl Inner {
 
 	fn refresh_status(&self) {
 		self.with_ui(|ui| {
-			let engine = if ui.get_engine_pinned() {
+			let engine = if ui.get_engine_pinned() || ui.get_engine_unreadable() {
 				format!("Engine: {}", ui.get_engine_state())
 			} else {
 				"Engine: not pinned".to_owned()

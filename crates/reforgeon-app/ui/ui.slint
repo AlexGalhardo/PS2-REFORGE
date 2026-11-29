@@ -127,6 +127,8 @@ export global Ui {
 	in property <string> engine-problem-code;
 	in property <string> engine-problem;
 	in property <bool> engine-pinned;
+	// The status could not be read, which is not the same as no pinned engine.
+	in property <bool> engine-unreadable;
 	in property <bool> engine-tools-ok;
 	in property <bool> offline;
 	in property <bool> allow-download;

@@ -122,3 +122,160 @@ fn a_not_found_answer_leaves_the_detail_view_too() {
 	assert_eq!(app.faults.pending(), 0);
 	assert_eq!(app.ui().get_route(), Route::Library);
 }
+
+// ---- the view shows the game it was asked for, and nothing that would act on another one ----
+
+/// Opens the game and looks at the view at once: a later event may read the entry again and
+/// clear the line, which is the behaviour, but not what these tests look at.
+fn open(app: &App, id: &str) {
+	app.ui().invoke_open_game(id.into());
+}
+
+#[test]
+fn opening_a_game_whose_read_fails_never_shows_the_game_seen_before() {
+	let app = app_in_detail();
+	app.add("SLUS_000.02", "two.iso");
+	app.ui().invoke_navigate(Route::Library);
+	app.settle();
+	app.faults
+		.fail_next_get(ErrorCode::LIB_STORED_FILE, FILE_REPLACED);
+
+	open(&app, "SLUS-00002");
+
+	let ui = app.ui();
+	assert_eq!(
+		ui.get_route(),
+		Route::Detail,
+		"the user is in the view they asked for"
+	);
+	assert_eq!(
+		ui.get_game().id,
+		"SLUS-00002",
+		"the view must not show the game that was open before"
+	);
+	assert!(ui.get_detail_error().contains("RF-LIB-003"));
+	assert!(
+		!ui.get_can_build() && !ui.get_can_analyze() && !ui.get_can_play(),
+		"no action on data that could not be read"
+	);
+	assert!(!ui.get_play_reason().is_empty(), "the person is told why");
+
+	app.ctl.refresh();
+	app.settle();
+	assert_eq!(ui.get_game().serial, "SLUS-00002");
+	assert_eq!(ui.get_detail_error().to_string(), "");
+	assert!(
+		ui.get_can_build(),
+		"the next good read gives the actions back"
+	);
+}
+
+#[test]
+fn a_first_read_that_fails_still_names_the_game_and_offers_no_action() {
+	let app = App::new(true, false);
+	app.add("SLUS_000.01", "one.iso");
+	app.faults
+		.fail_next_get(ErrorCode::LIB_STORED_FILE, FILE_REPLACED);
+
+	open(&app, "SLUS-00001");
+
+	let ui = app.ui();
+	assert_eq!(ui.get_route(), Route::Detail);
+	assert_eq!(ui.get_game().id, "SLUS-00001");
+	assert!(ui.get_detail_error().contains("RF-LIB-003"));
+	assert!(!ui.get_can_build() && !ui.get_can_analyze() && !ui.get_can_play());
+}
+
+#[test]
+fn the_actions_are_off_while_the_read_fails_and_back_after_a_good_read() {
+	let app = app_in_detail();
+	assert!(app.ui().get_can_build());
+	app.faults
+		.fail_next_get(ErrorCode::LIB_STORED_FILE, FILE_REPLACED);
+	app.ctl.refresh();
+	app.settle();
+	let ui = app.ui();
+	assert!(!ui.get_can_build() && !ui.get_can_analyze() && !ui.get_can_play());
+	app.ctl.refresh();
+	app.settle();
+	assert!(ui.get_can_build() && ui.get_can_analyze());
+}
+
+#[test]
+fn a_failed_read_does_not_hide_the_error_of_a_job() {
+	let app = app_in_detail();
+	// Playing a game that was never built fails at once; its error stays in the line.
+	app.ui().invoke_play_game();
+	app.settle();
+	let ui = app.ui();
+	let job_error = ui.get_detail_error().to_string();
+	assert!(!job_error.is_empty(), "the run was refused with an error");
+
+	app.faults
+		.fail_next_get(ErrorCode::LIB_STORED_FILE, FILE_REPLACED);
+	app.ctl.refresh();
+	app.settle();
+	let both = ui.get_detail_error().to_string();
+	assert!(
+		both.contains(&job_error),
+		"the job's error is still there: {both:?}"
+	);
+	assert!(both.contains("RF-LIB-003"), "{both:?}");
+
+	app.ctl.refresh();
+	app.settle();
+	assert_eq!(ui.get_detail_error().to_string(), job_error);
+}
+
+#[test]
+fn opening_a_game_that_is_gone_stays_in_the_library_and_says_so() {
+	let app = App::new(true, false);
+	app.add("SLUS_000.01", "one.iso");
+	app.faults
+		.fail_next_get(ErrorCode::LIB_NOT_FOUND, "the game is not in the library");
+
+	open(&app, "SLUS-00001");
+
+	let ui = app.ui();
+	assert_eq!(ui.get_route(), Route::Library, "there is no view to show");
+	assert!(
+		!ui.get_notice_title().is_empty(),
+		"the click is not ignored in silence"
+	);
+	assert!(!ui.get_notice_danger());
+}
+
+#[test]
+fn the_error_line_is_announced_like_other_errors() {
+	let source = std::fs::read_to_string(
+		std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui/screens/detail.slint"),
+	)
+	.expect("read");
+	let at = source
+		.find("text: Ui.detail-error;")
+		.expect("the error line");
+	let line = &source[at..source[at..].find('}').map_or(source.len(), |e| at + e)];
+	assert!(
+		line.contains("accessible-live-region: assertive;"),
+		"the line needs the live region of a notice"
+	);
+}
+
+#[test]
+fn the_error_line_holds_no_detail_that_could_name_a_path() {
+	let app = app_in_detail();
+	app.faults.fail_next_get_with_detail(
+		ErrorCode::LIB_STORED_FILE,
+		FILE_REPLACED,
+		"C:/Users/someone/AppData/secret-folder/library.json",
+	);
+	app.ctl.refresh();
+	app.settle();
+	let shown = app.ui().get_detail_error().to_string();
+	assert!(shown.contains("RF-LIB-003"), "{shown:?}");
+	assert!(
+		!shown.contains("someone") && !shown.contains("secret-folder"),
+		"{shown:?}"
+	);
+	assert!(!shown.contains("Users"), "{shown:?}");
+}

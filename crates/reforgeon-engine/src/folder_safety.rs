@@ -7,10 +7,12 @@
 //! folder, or not exist; on Windows any reparse point counts as a link.
 //!
 //! What this does not cover: a swap of one of those folders for a link between the check and
-//! the removal. Closing it would need removal relative to an open folder handle, which the
-//! standard library does not offer without `unsafe`. The window is short and the swap needs a
-//! program that can already write in the engine folder, but it is real, it is not closed, and no
-//! decision accepts it (BUG-018).
+//! the removal or move. Closing it would need work relative to an open folder handle, which the
+//! standard library does not offer without `unsafe`. The window is short for a removal before
+//! the build. After the build there is one check for all the moves, so when a move has to copy
+//! (another drive) the window lasts as long as the copies do, and the removal of each copied
+//! source comes at its end. The swap needs a program that can already write in the engine
+//! folder, but it is real, it is not closed, and no decision accepts it (BUG-018).
 
 use std::fs;
 use std::path::{Component, Path};
@@ -19,7 +21,7 @@ use crate::error::EngineError;
 
 fn refused(what: &str) -> EngineError {
 	EngineError::Io {
-		detail: format!("{what} is a link or not a plain folder; nothing was removed"),
+		detail: format!("{what} is a link or not a plain folder, so it was not used"),
 		out_of_space: false,
 	}
 }
@@ -66,7 +68,7 @@ pub(crate) fn ensure_plain_chain<P: AsRef<Path>>(
 			.components()
 			.all(|c| matches!(c, Component::Normal(_)))
 		{
-			return Err(refused("a per-game folder name"));
+			return Err(refused("a folder name inside the engine folder"));
 		}
 	}
 	if !check_one(root, "the engine folder")? {
@@ -76,7 +78,7 @@ pub(crate) fn ensure_plain_chain<P: AsRef<Path>>(
 		let mut at = root.to_path_buf();
 		for part in target.as_ref().components() {
 			at.push(part);
-			if !check_one(&at, "a folder on the way to a per-game folder")? {
+			if !check_one(&at, "a folder inside the engine folder")? {
 				break;
 			}
 		}

@@ -323,7 +323,7 @@ pub(crate) fn verify_tree(
 			return Err(EngineError::Cancelled);
 		}
 		if let Some(seeded) = t.seeded_path() {
-			let found = hash_if_plain(&engine_root.join(seeded), ctx.cancel);
+			let found = hash_if_plain(&engine_root.join(seeded), ctx.cancel)?;
 			let ok = found.as_deref() == Some(t.archive_sha256.as_str());
 			let item = format!("archive:{}", t.name);
 			ctx.sink.emit(EngineEvent::VerifyResult {
@@ -434,6 +434,61 @@ mod tests {
 				let st = compute_status(dir.path(), &rref()).unwrap();
 				assert_eq!(st.state, EngineState::Partial);
 			}
+		}
+	}
+
+	/// Sets the cancel flag shortly after the event that comes before the archive is hashed.
+	struct CancelSoon(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+	impl crate::events::EngineEventSink for CancelSoon {
+		fn emit(&self, event: EngineEvent) {
+			if matches!(&event, EngineEvent::VerifyResult { item, .. } if item == "tool:t") {
+				let cancel = self.0.clone();
+				std::thread::spawn(move || {
+					std::thread::sleep(std::time::Duration::from_millis(20));
+					cancel.store(true, Ordering::SeqCst);
+				});
+			}
+		}
+	}
+
+	/// A cancel is not a damaged archive. If the cancel comes too late the check just passes,
+	/// so a slow computer cannot make this test fail.
+	#[test]
+	fn a_cancel_while_an_archive_is_hashed_does_not_mark_the_engine_as_drifted() {
+		let dir = tempfile::tempdir().unwrap();
+		let root = dir.path();
+		fs::create_dir_all(root.join(SEED_DIR)).unwrap();
+		let archive = root.join(SEED_DIR).join("a.zip");
+		fs::write(&archive, vec![7_u8; 64 << 20]).unwrap();
+		fs::write(root.join("f"), b"x").unwrap();
+		let mut rec = record_with("f", "f");
+		rec.snapshot.tree[0].sha256 = sha256_file(&root.join("f")).unwrap();
+		rec.snapshot.tree[0].size_bytes = 1;
+		rec.toolchain.push(ToolchainRecord {
+			name: "a".into(),
+			archive_sha256: sha256_file(&archive).unwrap(),
+			marker: "ok".into(),
+			file: "a.zip".into(),
+			size_bytes: 64 << 20,
+		});
+		write_record(root, &rec).unwrap();
+		let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+		let sink = CancelSoon(cancel.clone());
+		let mut ctx = RunCtx {
+			sink: &sink,
+			cancel: &cancel,
+			offline: true,
+		};
+		let result = verify_tree(root, &mut ctx);
+		assert!(
+			!root.join(DRIFT_FILE).exists(),
+			"a cancel marked the engine as drifted"
+		);
+		match result {
+			Err(EngineError::Cancelled) => {}
+			Ok(report) => assert!(report.ok, "{:?}", report.mismatches),
+			Err(e) => panic!("{e}"),
 		}
 	}
 

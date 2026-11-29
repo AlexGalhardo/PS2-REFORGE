@@ -10,6 +10,8 @@
 //! read from that same handle. What can still change after the check: a program that can write
 //! in the engine folder can replace or change the file before the script reads it (the handle
 //! is closed, so nothing denies writers), and the tools the script starts are not examined.
+//! Passing the check does not prove that a script uses no network: it can also download when
+//! it cannot hash or copy a right file, or when its own copy is wrong (SDD-030 section 7.1).
 
 use std::fs::{self, File};
 use std::io::Read;
@@ -152,26 +154,27 @@ pub(crate) fn check_seed(
 }
 
 /// Checks every archive in `specs`, after checking that the seed folder itself is plain.
-/// `what` names the step that was not started, for the message of a missing or damaged file.
+/// `script` names the script that waits for this check, or is `None` after the scripts.
 ///
 /// # Errors
 ///
-/// The first failure of [`check_seed`], with `what` added to a `NotPrepared` message.
+/// The first failure of [`check_seed`]. A `NotPrepared` message also says that `script` was
+/// not started.
 pub(crate) fn check_seeds(
 	engine_root: &Path,
 	specs: &[SeedSpec<'_>],
-	what: &str,
+	script: Option<&str>,
 	cancel: &AtomicBool,
 ) -> Result<(), EngineError> {
 	ensure_plain_chain(engine_root, &[SEED_DIR])?;
 	for spec in specs {
-		match check_seed(engine_root, spec, cancel) {
-			Err(EngineError::NotPrepared(d)) => {
+		match (check_seed(engine_root, spec, cancel), script) {
+			(Err(EngineError::NotPrepared(d)), Some(script)) => {
 				return Err(EngineError::NotPrepared(format!(
-					"{d}; {what} was not started so that it cannot download it"
+					"{d}; {script} was not started so that it cannot download it"
 				)));
 			}
-			other => other?,
+			(other, _) => other?,
 		}
 	}
 	Ok(())
@@ -179,14 +182,26 @@ pub(crate) fn check_seeds(
 
 /// SHA-256 of a seeded archive, or `None` when it is missing, not a plain file or unreadable.
 /// For the record check of `verify`, which reports the item instead of stopping.
-pub(crate) fn hash_if_plain(path: &Path, cancel: &AtomicBool) -> Option<String> {
+///
+/// # Errors
+///
+/// Only `Cancelled`: a cancel says nothing about the file, so it must not look like damage.
+pub(crate) fn hash_if_plain(
+	path: &Path,
+	cancel: &AtomicBool,
+) -> Result<Option<String>, EngineError> {
 	match fs::symlink_metadata(path) {
 		Ok(meta) if meta.is_file() && !is_link(&meta) => {}
-		_ => return None,
+		_ => return Ok(None),
 	}
-	let mut file = open_plain(path).ok()??;
-	let (found, _) = hash_handle(&mut file, cancel).ok()?;
-	same_file(&file, path).then_some(found)
+	let Ok(Some(mut file)) = open_plain(path) else {
+		return Ok(None);
+	};
+	match hash_handle(&mut file, cancel) {
+		Ok((found, _)) => Ok(same_file(&file, path).then_some(found)),
+		Err(EngineError::Cancelled) => Err(EngineError::Cancelled),
+		Err(_) => Ok(None),
+	}
 }
 
 #[cfg(test)]
@@ -312,7 +327,7 @@ mod tests {
 		let err = check_seeds(
 			&root,
 			&[spec(&sha)],
-			"the setup script",
+			Some("the setup script"),
 			&AtomicBool::new(false),
 		)
 		.unwrap_err();
@@ -323,6 +338,16 @@ mod tests {
 			"{text}"
 		);
 		assert!(!text.to_lowercase().contains("offline"), "{text}");
+	}
+
+	#[test]
+	fn the_check_after_the_scripts_does_not_say_that_a_script_was_not_started() {
+		let (_d, root) = world();
+		fs::remove_file(root.join(SEED_DIR).join("a.zip")).unwrap();
+		let sha = sha256_hex(BODY);
+		let err = check_seeds(&root, &[spec(&sha)], None, &AtomicBool::new(false)).unwrap_err();
+		let text = err.to_string();
+		assert!(!text.contains("not started"), "{text}");
 	}
 
 	#[test]
@@ -354,9 +379,18 @@ mod tests {
 			return;
 		}
 		let sha = sha256_hex(BODY);
-		let err =
-			check_seeds(&root, &[spec(&sha)], "a script", &AtomicBool::new(false)).unwrap_err();
+		let err = check_seeds(
+			&root,
+			&[spec(&sha)],
+			Some("a script"),
+			&AtomicBool::new(false),
+		)
+		.unwrap_err();
 		assert_eq!(err.code(), Some("RF-IO-001"));
+		// The text must be true for this caller too: nothing here is per game or a removal.
+		let text = err.to_string();
+		assert!(!text.contains("per-game"), "{text}");
+		assert!(!text.contains("removed"), "{text}");
 	}
 
 	#[test]
@@ -364,8 +398,11 @@ mod tests {
 		let (_d, root) = world();
 		let file = root.join(SEED_DIR).join("a.zip");
 		let cancel = AtomicBool::new(false);
-		assert_eq!(hash_if_plain(&file, &cancel), Some(sha256_hex(BODY)));
+		assert_eq!(
+			hash_if_plain(&file, &cancel).unwrap(),
+			Some(sha256_hex(BODY))
+		);
 		fs::remove_file(&file).unwrap();
-		assert_eq!(hash_if_plain(&file, &cancel), None);
+		assert_eq!(hash_if_plain(&file, &cancel).unwrap(), None);
 	}
 }

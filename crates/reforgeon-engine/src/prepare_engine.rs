@@ -429,12 +429,13 @@ impl NativeRecompEngine {
 			.collect::<Result<Vec<_>, _>>()?;
 		check_cancel(ctx)?;
 		// Each script downloads an archive itself when its copy is missing or wrong, so it only
-		// starts when every archive it can use is there and right (SDD-030 section 7.1).
+		// starts when every archive it can use is there and right. A script can still download
+		// after a pass, for example when it cannot make its own copy (SDD-030 section 7.1).
 		check_seeds_for(
 			&dirs.engine_root,
 			toolchain,
 			Some(ArchiveStage::Portable),
-			"the portable script",
+			Some("the portable script"),
 			ctx,
 		)?;
 		let spec = scripts.portable_spec(&dirs.engine_root, &script_scratch(dirs, "portable"));
@@ -445,14 +446,14 @@ impl NativeRecompEngine {
 			&dirs.engine_root,
 			toolchain,
 			Some(ArchiveStage::Setup),
-			"the setup script",
+			Some("the setup script"),
 			ctx,
 		)?;
 		let spec = scripts.setup_spec(&dirs.engine_root, &script_scratch(dirs, "setup"));
 		run_script(&spec, "engine-setup.log", dirs, ctx, build_failed)?;
 		let tools = check_setup_outputs(&dirs.engine_root, toolchain)?;
 		// The size check above is cheap; the engine is only ready when the hashes still match.
-		check_seeds_for(&dirs.engine_root, toolchain, None, "the final check", ctx)?;
+		check_seeds_for(&dirs.engine_root, toolchain, None, None, ctx)?;
 		let record = PreparedRecord {
 			schema_version: 1,
 			engine_ref: EngineRefRecord::of(&self.engine_ref),
@@ -474,7 +475,7 @@ fn check_seeds_for(
 	engine_root: &Path,
 	toolchain: &[PinnedArchive],
 	stage: Option<ArchiveStage>,
-	what: &str,
+	script: Option<&str>,
 	ctx: &RunCtx<'_>,
 ) -> Result<(), EngineError> {
 	let specs: Vec<SeedSpec<'_>> = toolchain
@@ -487,7 +488,7 @@ fn check_seeds_for(
 			size_bytes: a.size_bytes,
 		})
 		.collect();
-	check_seeds(engine_root, &specs, what, ctx.cancel)
+	check_seeds(engine_root, &specs, script, ctx.cancel)
 }
 
 fn build_failed(detail: String) -> EngineError {

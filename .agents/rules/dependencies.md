@@ -25,6 +25,7 @@ Dev-only: `proptest`, `tempfile`.
 | `i-slint-backend-testing` (dev) | `=1.19.1` | `reforgeon-app` | Headless UI tests |
 | `minisign-verify` | `=0.3.0` | `reforgeon-core` | Verify signed launcher updates (EPIC-023); MIT, no dependencies |
 | `fs4` | `=1.1.0` | `reforgeon-core` | Free disk space of a volume (`available_space`) for `FR-RECOMP-014` (EPIC-025, D-5); `MIT OR Apache-2.0`; `default-features = false, features = ["sync"]` |
+| `rfd` | `=0.18.0` | `reforgeon-app` (Windows only, `src/picker.rs` only) | The Windows window to choose one file or one folder (EPIC-025, D-3); MIT; under `[target.'cfg(windows)'.dependencies]` with `default-features = false` and no features. Conditions: plan 025 sections 6.5.1 and 6.5.2. Linux and macOS are not approved |
 
 Slint is GPL-3.0 here. ADR-0001 rule 2 is the only exception to the copyleft rule below: it covers `reforgeon-app` and Slint's own crates, which makes `reforgeon-app` GPL-3.0-only. No other crate may depend on them, and `deny.toml` grants the exception per crate, never globally.
 

@@ -418,11 +418,10 @@ mod tests {
 		// The largest u64 is a whole number; one more is read as a float and is not a count.
 		assert_eq!(read(&stats("18446744073709551615"), true), Ok(u64::MAX));
 		for bad in ["18446744073709551616", "8e0", "8.0", "1E2", "-0", "-1"] {
-			let got = read(&stats(bad), false);
-			// "-0" is the one text here that may read as zero; every other one is not a count.
-			assert!(
-				got == Err(WordCountProblem::NotACount) || bad == "-0",
-				"{bad}: {got:?}"
+			assert_eq!(
+				read(&stats(bad), false),
+				Err(WordCountProblem::NotACount),
+				"{bad}"
 			);
 		}
 		// A key that is given twice: the last one counts, as everywhere else the file is read.

@@ -755,6 +755,42 @@ mod tests {
 	}
 
 	#[test]
+	fn a_rebuild_gives_no_c2_for_hostile_text_in_the_stored_analysis() {
+		let (_dir, layout, store) = setup();
+		two_games(&store);
+		let id = GameId::new("SLUS-21672").expect("id");
+		let good = good_doc().to_string();
+		let open = good.strip_suffix('}').expect("object");
+		let count = |n: &str| good.replace(r#""words_swept":8"#, &format!(r#""words_swept":{n}"#));
+		let cap = usize::try_from(MAX_STORED_READ).expect("fits");
+		let bad = [
+			// A key given twice: the last one counts.
+			format!(r#"{open},"instruction_stats":{{}}}}"#),
+			format!(r#"{open},"instruction_stats":{{"words_swept":0}}}}"#),
+			format!(r#"{open},"evidence":{{"satisfied":false}}}}"#),
+			format!(r#"{open},"evidence":{{}}}}"#),
+			count("8,\"words_swept\":0"),
+			count("8.0"),
+			count("8e0"),
+			count("-0"),
+			count("18446744073709551616"),
+			count("1e999"),
+			format!("{open},\"x\":{}{}}}", "[".repeat(5000), "]".repeat(5000)),
+			format!("{good}{}", " ".repeat(cap)),
+			format!("{good}{good}"),
+		];
+		for text in bad {
+			fs::write(layout.analysis_path(&id), &text).expect("analysis");
+			let shown: String = text.chars().take(200).collect();
+			assert_eq!(rebuilt_levels(&store, &layout)[1].1, 1, "{shown}");
+		}
+		// The same text with nothing wrong gives C2, up to the exact read limit.
+		let full = format!("{good}{}", " ".repeat(cap - good.len()));
+		fs::write(layout.analysis_path(&id), full).expect("analysis");
+		assert_eq!(rebuilt_levels(&store, &layout)[1].1, 2);
+	}
+
+	#[test]
 	fn a_rebuild_does_not_trust_an_analysis_from_a_newer_version() {
 		let (_dir, layout, store) = setup();
 		two_games(&store);

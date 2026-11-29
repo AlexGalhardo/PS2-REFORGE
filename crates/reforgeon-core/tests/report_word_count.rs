@@ -270,6 +270,38 @@ fn a_zero_count_with_unsatisfied_criteria_is_a_correct_result_and_is_shown() {
 }
 
 #[test]
+fn hostile_text_in_the_stored_analysis_gives_no_c2_and_is_not_repeated() {
+	let env = env();
+	let build = analyzed_and_built(&env);
+	let good = fs::read_to_string(analysis_path(&env)).expect("analysis.json");
+	let open = good.trim_end().strip_suffix('}').expect("object");
+	let mark = "PRIVATE-MARK";
+	let bad = [
+		format!(r#"{open},"instruction_stats":{{"words_swept":"{mark}"}}}}"#),
+		format!(r#"{open},"instruction_stats":{{"{mark}":12}}}}"#),
+		format!(r#"{open},"instruction_stats":{{"words_swept":12,"words_swept":0}}}}"#),
+		format!(r#"{open},"instruction_stats":{{"words_swept":12.0}}}}"#),
+		format!(r#"{open},"evidence":{{"satisfied":false}}}}"#),
+		format!(r#"{open},"evidence":{{"satisfied":"{mark}"}}}}"#),
+		format!("{open},\"x\":{}{}}}", "[".repeat(5000), "]".repeat(5000)),
+		format!("{good}{}", " ".repeat(8 * 1024 * 1024)),
+	];
+	for text in bad {
+		fs::write(analysis_path(&env), &text).expect("write analysis.json");
+		let (result, json, markdown) = report(&env, &build);
+		let shown: String = text.chars().rev().take(100).collect();
+		assert_eq!(result["level"], "C1", "{shown}");
+		let entry = env.core.library().get(&env.id).expect("entry");
+		assert_eq!(entry.compat_level.number(), 1, "{shown}");
+		for out in [&result.to_string(), &json.to_string(), &markdown] {
+			assert!(!out.contains(mark), "{out}");
+		}
+	}
+	fs::write(analysis_path(&env), &good).expect("restore");
+	assert_eq!(report(&env, &build).0["level"], "C3");
+}
+
+#[test]
 fn a_stale_image_hash_still_says_stale_and_a_missing_file_still_says_missing() {
 	let (result, _, _) = report_after(|doc| {
 		doc["image_sha256"] = json!("f".repeat(64));

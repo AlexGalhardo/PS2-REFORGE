@@ -5,12 +5,16 @@
 //! decision first (see `docs/development/bugs/BUG-019.md`).
 #![expect(clippy::unwrap_used, reason = "test helpers")]
 
+use std::collections::HashSet;
 use std::sync::atomic::AtomicBool;
 
 use proptest::prelude::*;
-use reforgeon_analysis::test_support::{ElfBuilder, PF_R, PF_W, PF_X, offsets, patch_u32};
+use reforgeon_analysis::test_support::{
+	ElfBuilder, IopModuleBuilder, PF_R, PF_W, PF_X, offsets, patch_u32,
+};
 use reforgeon_analysis::{
-	Analysis, AnalysisInput, AnalysisLimits, ElfError, analyze_boot_executable,
+	Analysis, AnalysisInput, AnalysisLimits, ElfError, ModuleFile, W04_IOP_MODULE_MALFORMED,
+	analyze_boot_executable, inspect_iop_module,
 };
 
 const BASE: u32 = 0x0010_0000;
@@ -81,6 +85,13 @@ const P_FLAGS: usize = 24;
 
 fn overlapping(first: u32, second: u32) -> ElfError {
 	ElfError::OverlappingSegments { first, second }
+}
+
+fn sharing(index: u32) -> ElfError {
+	ElfError::InvalidSegment {
+		index,
+		reason: "executable segments share file bytes",
+	}
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -157,9 +168,200 @@ fn an_executable_memory_only_segment_over_code_is_refused() {
 }
 
 #[test]
-fn the_same_segment_twice_is_refused() {
-	let file = build(&[seg(BASE, 16, 0, PF_R | PF_W), seg(BASE, 16, 0, PF_R | PF_W)]);
-	assert_eq!(analyze(&file).unwrap_err(), overlapping(0, 1));
+fn equal_and_nested_ranges_with_their_own_file_bytes_are_refused() {
+	let rw = PF_R | PF_W;
+	for (a, b) in [
+		(seg(BASE, 16, 0, rw), seg(BASE, 16, 0, rw)),
+		(seg(BASE, 64, 0, rw), seg(BASE + 0x10, 4, 0, rw)),
+		(seg(BASE + 0x10, 4, 0, rw), seg(BASE, 64, 0, rw)),
+	] {
+		assert_eq!(
+			analyze(&build(&[a, b])).unwrap_err(),
+			overlapping(0, 1),
+			"{a:?} {b:?}"
+		);
+	}
+}
+
+#[test]
+fn the_same_file_bytes_at_the_same_addresses_are_refused() {
+	// Each shared address has one content: the second segment is the first one again, or starts
+	// in the middle of it, with its file offset moved by the same amount as its address.
+	for shift in [0, 8] {
+		for (flags, share) in [(PF_R | PF_W, false), (PF_R | PF_X, true)] {
+			let mut file = build(&[
+				seg(BASE, 16, 0, flags),
+				seg(BASE + shift, 16 - shift, 0, flags),
+			]);
+			let first = header_field(&file, 0, P_OFFSET);
+			set_header_field(&mut file, 1, P_OFFSET, first + shift);
+			let e = analyze(&file).unwrap_err();
+			if share {
+				// The check of shared file bytes runs first, so code gives the other error.
+				assert_eq!(e, sharing(1), "shift {shift}");
+			} else {
+				assert_eq!(e, overlapping(0, 1), "shift {shift}");
+			}
+			assert_eq!(e.code(), Some("RF-ELF-004"));
+		}
+	}
+}
+
+#[test]
+fn the_memory_rule_does_not_look_at_the_flags() {
+	// SDD-020 section 7 names executable segments only; the code refuses every pair.
+	let flags = [PF_R, PF_R | PF_W, PF_R | PF_X, PF_R | PF_W | PF_X, 0];
+	for a in flags {
+		for b in flags {
+			let file = build(&[seg(BASE, 16, 0, a), seg(BASE + 8, 16, 0, b)]);
+			assert_eq!(
+				analyze(&file).unwrap_err(),
+				overlapping(0, 1),
+				"flags {a} {b}"
+			);
+		}
+	}
+}
+
+#[test]
+fn an_executable_memory_only_segment_in_a_zero_filled_tail_is_refused() {
+	// Zeros when the program is loaded, but code may appear there later (an overlay window), so
+	// this is not the zero-over-zero case of data segments.
+	for (first, second) in [
+		(PF_R | PF_X, PF_R | PF_X),
+		(PF_R | PF_W, PF_R | PF_X),
+		(PF_R | PF_X, PF_R | PF_W),
+	] {
+		let file = build(&[seg(BASE, 8, 24, first), seg(BASE + 0x10, 0, 16, second)]);
+		assert_eq!(analyze(&file).unwrap_err(), overlapping(0, 1));
+	}
+}
+
+#[test]
+fn zero_filled_memory_starts_exactly_where_the_file_bytes_end() {
+	// Both are refused today. The first one shares only zeros, the second one also shares the
+	// last file byte of segment 0, so a future rule must tell them apart.
+	for start in [BASE + 8, BASE + 7] {
+		let file = build(&[seg(BASE, 8, 24, PF_R), seg(start, 0, 16, PF_R)]);
+		assert_eq!(analyze(&file).unwrap_err(), overlapping(0, 1));
+	}
+}
+
+#[test]
+fn the_error_names_the_first_pair_in_table_order_only() {
+	// All three segments meet. The error says nothing about the pairs after the first one.
+	let rw = PF_R | PF_W;
+	let all = build(&[
+		seg(BASE, 16, 0, rw),
+		seg(BASE + 4, 16, 0, rw),
+		seg(BASE + 8, 16, 0, rw),
+	]);
+	assert_eq!(analyze(&all).unwrap_err(), overlapping(0, 1));
+	// Only headers 1 and 2 meet, which gives the same error text as BUG-019.
+	let second = build(&[
+		seg(BASE, 16, 0, rw),
+		seg(BASE + 0x100, 16, 0, rw),
+		seg(BASE + 0x104, 16, 0, rw),
+	]);
+	let e = analyze(&second).unwrap_err();
+	assert_eq!(e, overlapping(1, 2));
+	assert!(
+		e.to_string().contains("segments 1 and 2 overlap in memory"),
+		"{e}"
+	);
+	// The pair (0, 3) comes before (1, 2). So an error for 1 and 2 also means that header 0, if it
+	// is loadable, meets nothing.
+	let order = build(&[
+		seg(BASE, 16, 0, rw),
+		seg(BASE + 0x100, 16, 0, rw),
+		seg(BASE + 0x104, 16, 0, rw),
+		seg(BASE + 4, 4, 0, rw),
+	]);
+	assert_eq!(analyze(&order).unwrap_err(), overlapping(0, 3));
+}
+
+#[test]
+fn ranges_that_end_at_the_top_of_the_address_space_do_not_wrap() {
+	let top = u32::MAX - 31;
+	let touching = build(&[seg(top, 16, 0, PF_R), seg(top + 16, 4, 12, PF_R)]);
+	assert!(analyze(&touching).is_ok(), "the second range ends at 2^32");
+	let meeting = build(&[seg(top, 16, 1, PF_R), seg(top + 16, 4, 12, PF_R)]);
+	assert_eq!(analyze(&meeting).unwrap_err(), overlapping(0, 1));
+	let low = build(&[seg(0, 16, 0, PF_R), seg(top, 4, 28, PF_R)]);
+	assert!(analyze(&low).is_ok(), "the end 2^32 is not address 0");
+	// One byte more overflows. This check runs before the overlap check.
+	let over = build(&[seg(top, 16, 1, PF_R), seg(top + 16, 4, 13, PF_R)]);
+	let e = analyze(&over).unwrap_err();
+	assert!(
+		matches!(e, ElfError::InvalidSegment { index: 1, reason } if reason.contains("overflows")),
+		"{e:?}"
+	);
+}
+
+#[test]
+fn addresses_are_compared_as_numbers_and_not_as_mirrors() {
+	// `docs/research/ps2-hardware.md` lists KSEG0 and KSEG1 as mirrors. The rule compares the
+	// addresses of the file only, so it does not see that these may be the same memory.
+	for mirror in [0x8000_0000, 0xA000_0000] {
+		let file = build(&[seg(BASE, 16, 0, PF_R), seg(BASE | mirror, 16, 0, PF_R)]);
+		assert!(analyze(&file).is_ok(), "mirror {mirror:#x}");
+	}
+}
+
+#[test]
+fn code_and_data_may_share_file_bytes_and_the_words_are_counted_once() {
+	let mut file = build(&[
+		seg(BASE, 16, 0, PF_R | PF_X),
+		seg(BASE + 0x1000, 16, 0, PF_R | PF_W),
+	]);
+	let first = header_field(&file, 0, P_OFFSET);
+	set_header_field(&mut file, 1, P_OFFSET, first);
+	assert_eq!(analyze(&file).unwrap().instruction_stats.words_swept, 4);
+}
+
+#[test]
+fn the_rule_also_refuses_iop_modules_and_the_inventory_then_misses_them() {
+	let good = IopModuleBuilder::new("m", 0x0101)
+		.text(&[0; 4])
+		.data(&[1; 16])
+		.build();
+	let loads: Vec<u32> = raw_segments(&good).iter().map(|s| s.index).collect();
+	assert_eq!(loads.len(), 2, "a text and a data segment");
+	let mut bad = good.clone();
+	let text = header_field(&bad, loads[0] as usize, P_VADDR);
+	set_header_field(&mut bad, loads[1] as usize, P_VADDR, text);
+	assert_eq!(
+		inspect_iop_module(&bad, &AnalysisLimits::default()).unwrap_err(),
+		overlapping(loads[0], loads[1])
+	);
+
+	for (module, found) in [(&good, 1), (&bad, 0)] {
+		let host = ElfBuilder::new()
+			.segment(BASE, vec![0; 16], 0, PF_R | PF_X)
+			.blob(module)
+			.build();
+		let a = analyze_boot_executable(
+			&AnalysisInput {
+				boot_name: "BOOT.ELF",
+				executable: &host,
+				modules: &[ModuleFile {
+					name: "M.IRX",
+					bytes: module,
+				}],
+			},
+			&AnalysisLimits::default(),
+			&AtomicBool::new(false),
+		)
+		.unwrap();
+		// One module inside the program and one as a file.
+		assert_eq!(a.iop_modules.len(), 2 * found);
+		let warnings = a
+			.warnings
+			.iter()
+			.filter(|w| w.code == W04_IOP_MODULE_MALFORMED)
+			.count();
+		assert_eq!(warnings, 2 - 2 * found);
+	}
 }
 
 #[test]
@@ -178,11 +380,7 @@ fn the_same_file_bytes_mapped_at_two_addresses_are_refused_for_code_only() {
 	]);
 	let first = header_field(&code, 0, P_OFFSET);
 	set_header_field(&mut code, 1, P_OFFSET, first);
-	let e = analyze(&code).unwrap_err();
-	assert!(
-		matches!(e, ElfError::InvalidSegment { index: 1, reason } if reason.contains("share file bytes")),
-		"{e:?}"
-	);
+	assert_eq!(analyze(&code).unwrap_err(), sharing(1));
 }
 
 #[test]
@@ -215,12 +413,23 @@ fn segments_that_only_touch_or_are_empty_are_accepted() {
 		]))
 		.is_ok()
 	);
-	// A segment with no memory occupies no address, wherever it points.
+	// The same in the other order of the table.
+	assert!(
+		analyze(&build(&[
+			seg(BASE + 16, 16, 0, PF_R),
+			seg(BASE, 8, 8, PF_R)
+		]))
+		.is_ok()
+	);
+	// A segment with no memory occupies no address, wherever it points and wherever it is in the
+	// table.
 	assert!(analyze(&build(&[seg(BASE, 16, 0, PF_R), seg(BASE + 8, 0, 0, PF_R)])).is_ok());
+	assert!(analyze(&build(&[seg(BASE + 8, 0, 0, PF_R), seg(BASE, 16, 0, PF_R)])).is_ok());
 }
 
 // ---------------------------------------------------------------------------------------------
-// The rule as a model, read from the bytes of the file and not from the code under test.
+// The rule as a model. It reads the bytes of the file and lists every address (or file offset)
+// one by one, so it cannot repeat a mistake of the range comparison in the code.
 // ---------------------------------------------------------------------------------------------
 
 #[derive(Clone, Copy, Debug)]
@@ -251,7 +460,8 @@ fn raw_segments(file: &[u8]) -> Vec<Raw> {
 }
 
 fn intersect(a_start: u64, a_len: u64, b_start: u64, b_len: u64) -> bool {
-	a_len > 0 && b_len > 0 && a_start < b_start + b_len && b_start < a_start + a_len
+	let a: HashSet<u64> = (0..a_len).map(|n| a_start + n).collect();
+	(0..b_len).any(|n| a.contains(&(b_start + n)))
 }
 
 /// What the rule must give for these segments: the first executable pair that shares file
@@ -274,16 +484,28 @@ fn model(segs: &[Raw]) -> Option<(&'static str, u32, u32)> {
 	None
 }
 
-fn arb_seg() -> impl Strategy<Value = Seg> {
+/// Segments in one window of 256 bytes that starts at `base`. Every size and distance is a
+/// multiple of `unit`. A range can end exactly where the window ends.
+fn arb_seg(base: u32, unit: u32) -> impl Strategy<Value = Seg> {
 	(
-		0u32..48,
-		0u32..9,
-		0u32..9,
-		prop::sample::select(vec![PF_R, PF_R | PF_W, PF_R | PF_X]),
+		0..=192 / unit,
+		0..=32 / unit,
+		0..=32 / unit,
+		prop::sample::select(vec![PF_R, PF_R | PF_W, PF_R | PF_X, PF_R | PF_W | PF_X]),
 	)
-		.prop_map(|(slot, file_words, extra_words, flags)| {
-			seg(BASE + slot * 4, file_words * 4, extra_words * 4, flags)
+		.prop_map(move |(at, file, extra, flags)| {
+			seg(base + at * unit, file * unit, extra * unit, flags)
 		})
+}
+
+/// One to four segments at one end of the address space or in main memory, with odd addresses
+/// and sizes too.
+fn arb_segs() -> impl Strategy<Value = Vec<Seg>> {
+	(
+		prop::sample::select(vec![0, BASE, u32::MAX - 255]),
+		prop::sample::select(vec![1, 4, 16]),
+	)
+		.prop_flat_map(|(base, unit)| prop::collection::vec(arb_seg(base, unit), 1..=4))
 }
 
 fn config() -> ProptestConfig {
@@ -301,7 +523,7 @@ proptest! {
 	/// bytes of the file shared between segments and with headers that are not loadable.
 	#[test]
 	fn the_rule_is_the_model(
-		segs in prop::collection::vec(arb_seg(), 1..=4),
+		segs in arb_segs(),
 		share in prop::collection::vec((0usize..4, 0usize..4), 0..3),
 		skip in prop::option::of(0usize..4),
 	) {
@@ -320,10 +542,7 @@ proptest! {
 		match (model(&raw), got) {
 			(None, Ok(_)) => {}
 			(Some(("memory", a, b)), Err(e)) => prop_assert_eq!(e, overlapping(a, b)),
-			(Some(("share", _, b)), Err(ElfError::InvalidSegment { index, reason })) => {
-				prop_assert_eq!(index, b);
-				prop_assert!(reason.contains("share file bytes"));
-			}
+			(Some(("share", _, b)), Err(e)) => prop_assert_eq!(e, sharing(b)),
 			(want, got) => prop_assert!(false, "model {:?}, analysis {:?}", want, got.map(|_| ())),
 		}
 	}
@@ -332,7 +551,7 @@ proptest! {
 	/// twice: the words that the sweep counts are the words that the executable segments hold.
 	#[test]
 	fn an_accepted_file_maps_each_address_once_and_counts_each_word_once(
-		segs in prop::collection::vec(arb_seg(), 1..=4),
+		segs in prop::collection::vec(arb_seg(BASE, 4), 1..=4),
 	) {
 		let file = build(&segs);
 		if let Ok(a) = analyze(&file) {

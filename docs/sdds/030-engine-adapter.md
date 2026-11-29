@@ -135,7 +135,7 @@ The registry used by core to pick an engine:
 
 ```rust
 // planned
-pub fn engine_for(kind: &str, commit: &str) -> Result<Box<dyn Engine>, EngineError>; // RF-ENGINE-006 on unknown pair
+pub fn engine_for(kind: &str, commit: &str) -> Result<Box<dyn Engine>, EngineError>; // RF-ENGINE-008 on unknown pair
 ```
 
 ## 5. On-disk layout and pins
@@ -175,7 +175,7 @@ sha256 = "<64 hex digits>"
 size_bytes = 0
 ```
 
-`toolchain_manifest_sha256` in `EngineRef` is the SHA-256 of the canonical bytes of the `[[toolchain.*]]` tables (keys sorted, no insignificant whitespace). A change of any pinned archive changes `EngineRef` and therefore the identity of every build made with it. `engine.commit` in `config.toml` may only select a commit for which the program carries a pin; any other value is RF-ENGINE-006 (no arbitrary commits, for supply-chain reasons).
+`toolchain_manifest_sha256` in `EngineRef` is the SHA-256 of the canonical bytes of the `[[toolchain.*]]` tables (keys sorted, no insignificant whitespace). A change of any pinned archive changes `EngineRef` and therefore the identity of every build made with it. `engine.commit` in `config.toml` may only select a commit for which the program carries a pin; any other value is RF-ENGINE-008 (no arbitrary commits, for supply-chain reasons).
 
 A project test compares the pinned toolchain table with the table inside the pinned snapshot's portable script (names, files, hashes, sizes) and fails on drift.
 
@@ -243,7 +243,7 @@ Complementary, proposed fork change (needs maintainer approval; fixes land in th
 2. If `.reforge-prepared.json` matches the pin and `verify` passes: return `Prepared` without network access.
 3. If the network is needed and `offline` is set or `network.allow_toolchain_download` is false: RF-NET-001 (exit 50).
 4. Snapshot: download the pinned archive to `cache/downloads/<name>.part` through a downloader (section 7.2), verify size and SHA-256, extract into `engine/<commit>.partial/`, verify each extracted file against the recorded tree on the second pass, then rename to `engine/<commit>/`. A mismatch deletes the partial download and fails with RF-ENGINE-002.
-5. Toolchain (Windows): run the snapshot's portable toolchain script in its check-and-download mode with the target directory inside `engine/<commit>/tools/portable`, the keep-archives option so the adapter can verify every archive hash against its own pin independently of the script, and the host-progress option whose `@app download <done> <total>` lines are turned into `engine.download.progress` events (this is a script output mode, not the engine's graphical app). A mismatch is RF-ENGINE-003. Linux and macOS: the engine expects system tools (a C++ compiler, CMake, Ninja, Python 3, bash 4 or newer, SDL2 development files, a Vulkan or Metal driver); `prepare` probes them and reports what is missing (RF-ENGINE-005) without installing anything.
+5. Toolchain (Windows): run the snapshot's portable toolchain script in its check-and-download mode with the target directory inside `engine/<commit>/tools/portable`, the keep-archives option so the adapter can verify every archive hash against its own pin independently of the script, and the host-progress option whose `@app download <done> <total>` lines are turned into `engine.download.progress` events (this is a script output mode, not the engine's graphical app). A mismatch is RF-ENGINE-002. Linux and macOS: the engine expects system tools (a C++ compiler, CMake, Ninja, Python 3, bash 4 or newer, SDL2 development files, a Vulkan or Metal driver); `prepare` probes them and reports what is missing (RF-ENGINE-005) without installing anything.
 6. Run the setup script with `--native-only` so that the translator tools are built and the native libraries are fetched during preparation, not during a later build. This is the second network consumer; its pins must be audited before the adapter enables it (open question O-4).
 7. Write `.reforge-prepared.json`; release the lock.
 
@@ -320,7 +320,7 @@ Both streams are read line by line.
 | Build tool progress `[k/N] ...` (if it reaches the output) | `Progress` for stage build; whether it appears is unverified (O-8) |
 | Anything else | `Log` event, written to `build.log` |
 
-The exit status decides success: zero is success; non-zero is failure of the stage that was open (RF-ENGINE-010 with the stage name; exit 21). A script that exits zero without printing stage 6, or without producing the executable, is RF-ENGINE-012.
+The exit status decides success: zero is success; non-zero is failure of the stage that was open (RF-ENGINE-004 with the stage name; exit 21). A script that exits zero without printing stage 6, or without producing the executable, is RF-ENGINE-005.
 
 ### 9.4 After success: artefacts and manifest
 
@@ -376,7 +376,7 @@ Command (working directory: `builds/<GameId>/<BuildId>/game`):
 
 with `PS2_SCALE` from `run.scale`. The optional `<elf>` argument is present only when the build used a patched or pre-extracted executable, taken from facts in the manifest and cross-checked in tests against the command line the script prints at the end of a build. Full screen (`run.fullscreen`) is passed as `--fullscreen` in place of `--window` (the runner treats it as a window flag as well). The runner takes the graphics back end only from the environment variable `PS2_GPU_BACKEND`, and knows `vulkan`, `dx12` and `d3d12` only; the adapter refuses any other back end (`metal`) with `RF-ENGINE-006` before anything is made or started, and does not yet pass the variable, so `auto`, `dx12` and `vulkan` all start the runner with its own default order. `reforgeon config` still reports both keys as "not yet applied" until the core part of EPIC-029 `TASK-572` lands. Evidence and sources: `docs/engine/runner-options.md`.
 
-Behaviour: emit `RunStarted` with the process id; stream output into `logs/run-<JobId>.log` (capped); wait for exit; `RunExited { exit_code, duration_ms }`. Exit zero is success; non-zero is RF-ENGINE-021 (exit 22); termination requested by the caller is cancellation (exit 40). One run per memory card at a time (the engine allows only one user of a card file); core enforces it with the per-game lock. The runner may write beside the card (backup and quarantine copies); [SDD-040](040-core.md) accounts for them.
+Behaviour: emit `RunStarted` with the process id; stream output into `logs/run-<JobId>.log` (capped); wait for exit; `RunExited { exit_code, duration_ms }`. Exit zero is success; non-zero is RF-ENGINE-006 (exit 22); termination requested by the caller is cancellation (exit 40). One run per memory card at a time (the engine allows only one user of a card file); core enforces it with the per-game lock. The runner may write beside the card (backup and quarantine copies); [SDD-040](040-core.md) accounts for them.
 
 The runner may compile newly seen code at run time with the toolchain, so the toolchain directories stay on the run `PATH`; this is the run-time path the spike did not exercise ([spike-s1.md](../research/spike-s1.md)).
 
@@ -408,25 +408,23 @@ Codes are registered in SDD-000. Exit codes follow the project brief.
 | --- | --- | --- |
 | RF-ENGINE-001 | Engine not prepared (or preparation record missing or stale) | 20 |
 | RF-ENGINE-002 | Snapshot hash or tree mismatch | 20 |
-| RF-ENGINE-003 | Toolchain archive hash mismatch | 20 |
-| RF-ENGINE-004 | Tool probe failed (a tool listed in the record does not run) | 20 |
-| RF-ENGINE-005 | Required system tool missing (Unix) or bash/Python too old | 20 |
-| RF-ENGINE-006 | Unknown engine kind or unpinned commit | 20 |
-| RF-ENGINE-007 | Engine path too long or unsuitable (Windows) | 20 |
-| RF-ENGINE-008 | Engine directory locked by another process | 1 |
-| RF-ENGINE-010 | Build failed in stage `n` (non-zero exit of the script) | 21 |
-| RF-ENGINE-011 | Build timed out | 21 |
-| RF-ENGINE-012 | Script succeeded but expected artefacts missing | 21 |
-| RF-ENGINE-013 | Exploration run exited abnormally (warning, not an error) | 0 |
-| RF-ENGINE-020 | Runner could not be started | 22 |
-| RF-ENGINE-021 | Runner exited with a non-zero status | 22 |
-| RF-ENGINE-030 | Private disc copy missing, changed or unreadable (re-copy attempted first) | 30 |
-| RF-ENGINE-040 | Cancelled | 40 |
+| RF-ENGINE-003 | Unpacking a toolchain archive failed | 20 |
+| RF-ENGINE-004 | Build failed in stage `n` (non-zero exit of the script) | 21 |
+| RF-ENGINE-005 | Script succeeded but expected artefacts missing (stage 6 or the runner executable) | 21 |
+| RF-ENGINE-006 | Runner could not be started, or exited with a non-zero status | 22 |
+| RF-ENGINE-007 | Build timed out (a child process exceeded a limit and was terminated) | 21 (build) or 22 (run) |
+| RF-ENGINE-008 | Unknown engine kind or unpinned commit; the pinned commit does not match `engine.commit` | 20 |
+| RF-ENGINE-009 | Private disc copy missing, changed or unreadable (re-copy attempted first) | 30 |
+| not registered in SDD-000 | Tool probe failed (a tool listed in the record does not run) | 20 |
+| not registered in SDD-000 | Required system tool missing (Unix) or bash/Python too old | 20 |
+| not registered in SDD-000 | Engine path too long or unsuitable (Windows) | 20 |
+| not registered in SDD-000 | Exploration run exited abnormally (warning, not an error) | 0 |
+| not registered in SDD-000 | Cancelled | 40 |
 | RF-NET-001 | Network needed but disabled (offline or setting) | 50 |
 | RF-NET-002 | Download failed or incomplete | 1 |
 | RF-IO-xxx | Out of disk space, permission denied in the data directory | 30 |
 
-`RF-ENGINE-010` and the other codes of this table keep their meaning. An operating system without a pinned toolchain is `RF-ENGINE-001` (EPIC-024 D-10); the launcher also checks it before any request (SDD-040 `simple_support`).
+`RF-ENGINE-004` and the other codes of this table keep their meaning. An operating system without a pinned toolchain is `RF-ENGINE-001` (EPIC-024 D-10); the launcher also checks it before any request (SDD-040 `simple_support`).
 
 Every failure event carries the code, the stage if any, and the last 20 log lines (redacted) in the human output; the full log stays in the build directory.
 
@@ -464,7 +462,7 @@ Tests:
 
 - Stage parser: table-driven over real-looking output, fragments split across reads, Windows line endings, unknown stage numbers.
 - Command builder: every generated command line is asserted to contain no path outside the data directory and never the original image path (the disc-protection invariant), for ISO and CHD inputs.
-- Disc protection end to end: run the fake engine in the mode that tries to write through `disc.iso`; assert the original's content hash, size and modification time are unchanged and the build reports RF-ENGINE-030 or a stage failure, never success with a modified original.
+- Disc protection end to end: run the fake engine in the mode that tries to write through `disc.iso`; assert the original's content hash, size and modification time are unchanged and the build reports RF-ENGINE-009 or a stage failure, never success with a modified original.
 - Cancellation: cancel during each stage; assert the whole fake process tree is gone within the grace period on Windows and Unix CI runners; timeout and log-cap behaviour.
 - Environment scrub: the fake engine dumps its environment; assert no inherited variables beyond the allow-list.
 - Prepare and verify: matching and mismatching hashes; interrupted download resumed; partial directory never renamed on failure; offline refusal (exit 50 path).

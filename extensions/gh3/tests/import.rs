@@ -569,3 +569,78 @@ fn a_link_among_the_song_folders_is_a_rejected_song_and_not_followed() {
 	assert_eq!(summary.rejected.len(), 1);
 	assert_eq!(summary.rejected[0].position, 1);
 }
+
+fn pack_fingerprint(dir: &Path) -> String {
+	reforgeon_gh3::validate_pack(dir, &AtomicBool::new(false))
+		.expect("valid pack")
+		.fingerprint
+}
+
+#[test]
+fn a_song_whose_id_collides_with_a_saved_song_is_rejected_and_the_library_stays_readable() {
+	let (_root, layout, game) = accepted();
+	let folder = tempfile::tempdir().expect("folder");
+	song(folder.path(), "a-clash", "clash");
+	song(folder.path(), "b-fine", "fine");
+	let fingerprint = pack_fingerprint(&folder.path().join("a-clash"));
+	// A saved song with the same first 12 digits and another fingerprint.
+	let other = format!("{}{}", &fingerprint[..12], "f".repeat(52));
+	assert_ne!(other, fingerprint);
+	let ext = ensure_ext_dir(&layout, &game).expect("dir");
+	support::write_records(
+		&layout,
+		&game,
+		&[support::record_json(
+			&other,
+			"Saved",
+			&ext.to_string_lossy(),
+		)],
+	);
+	let (summary, _) = finished(run(&layout, &game, folder.path()));
+	assert_eq!(summary.added.len(), 1, "only the other song is added");
+	assert_eq!(summary.rejected.len(), 1);
+	assert_eq!(summary.rejected[0].position, 1);
+	assert_eq!(summary.rejected[0].code, GhCode::SongState);
+	let library = Library::open(&layout, &game).expect("the library still opens");
+	assert_eq!(library.songs().len(), 2);
+}
+
+#[cfg(windows)]
+fn unpaired_surrogate_name() -> std::ffi::OsString {
+	use std::os::windows::ffi::OsStringExt;
+	std::ffi::OsString::from_wide(&[0x0061, 0xD800, 0x0062])
+}
+
+#[cfg(unix)]
+fn unpaired_surrogate_name() -> std::ffi::OsString {
+	use std::os::unix::ffi::OsStringExt;
+	std::ffi::OsString::from_vec(vec![b'a', 0xFF, 0xFE, b'b'])
+}
+
+#[test]
+fn a_song_folder_whose_name_is_not_unicode_is_rejected_alone() {
+	let (_root, layout, game) = accepted();
+	let folder = tempfile::tempdir().expect("folder");
+	let odd = folder.path().join(unpaired_surrogate_name());
+	if let Err(why) = fs::create_dir(&odd) {
+		eprintln!("skipped: this file system refuses a name that is not Unicode: {why}");
+		return;
+	}
+	write_pack(&odd);
+	song(folder.path(), "b-normal", "normal");
+	let result = run(&layout, &game, folder.path());
+	let (summary, events) = finished(result);
+	assert_eq!(summary.added.len(), 1, "the normal pack is imported");
+	assert_eq!(summary.rejected.len(), 1);
+	assert_eq!(summary.rejected[0].code, GhCode::PackRejected);
+	assert_eq!(summary.rejected[0].position, 1);
+	let text = format!("{summary:?}{events:?}");
+	assert!(
+		!text.contains('\u{FFFD}') && !text.contains("d800"),
+		"{text}"
+	);
+	assert_eq!(
+		Library::open(&layout, &game).expect("opens").songs().len(),
+		1
+	);
+}

@@ -50,3 +50,7 @@ pub const IMPORT_MAX_SCAN_ENTRIES: usize = 10_000;
 /// Library (D-8, Q-9): songs, and the bytes of `songs.json` that are read or written.
 pub const LIBRARY_MAX_SONGS: usize = 2_000;
 pub const LIBRARY_MAX_BYTES: u64 = 8 * 1024 * 1024;
+
+/// Bytes of the folder path that a library record may hold (added with the bound of one
+/// record; typical system path limits are lower).
+pub const LIBRARY_MAX_PATH_BYTES: usize = 4096;

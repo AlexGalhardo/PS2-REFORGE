@@ -248,3 +248,35 @@ impl Drop for WriteBlock {
 		let _ = fs::set_permissions(&self.dir, fs::Permissions::from_mode(0o700));
 	}
 }
+
+/// A stored song record with the given fingerprint (its id follows from it).
+pub fn record_json(fingerprint: &str, name: &str, path: &str) -> serde_json::Value {
+	serde_json::json!({
+		"id": format!("s-{}", &fingerprint[..12]),
+		"fingerprint": fingerprint,
+		"path": path,
+		"added_at": "2026-01-01T00:00:00Z",
+		"name": name,
+		"artist": null, "album": null, "genre": null, "year": null, "charter": null,
+		"length_ms": null, "delay_ms": null,
+		"chart_file": "notes.chart",
+		"total_bytes": 10,
+		"image_count": 0,
+		"audio": [],
+	})
+}
+
+/// Writes `songs.json` with these records, in the game's extension folder.
+pub fn write_records(layout: &DataDirLayout, game: &GameId, records: &[serde_json::Value]) {
+	let dir = reforgeon_gh3::ext_data::ensure_ext_dir(layout, game).expect("dir");
+	let file = serde_json::json!({
+		"schema_version": 1,
+		"updated_at": "2026-01-01T00:00:00Z",
+		"songs": records,
+	});
+	fs::write(
+		dir.join("songs.json"),
+		serde_json::to_vec_pretty(&file).expect("json"),
+	)
+	.expect("write");
+}

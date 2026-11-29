@@ -88,6 +88,18 @@ jobs:
             !**/node_modules
             !site/dist
 
+  # EPIC-028: the names the project had before REFORGEON stay only where the allow-list says.
+  old-names:
+    name: old names
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -I tools/release/check_old_names.py
+
   # EPIC-020: the extension has its own workspace and lock file under extensions/gh3.
   extension:
     name: extension (${{ matrix.os }})

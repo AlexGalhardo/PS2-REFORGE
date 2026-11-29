@@ -21,12 +21,18 @@ tasks:
     cmds:
       - cargo test --workspace
 
+  old-names:
+    desc: The names the project had before REFORGEON stay only where the allow-list says (EPIC-028); needs Python 3
+    cmds:
+      - python -I tools/release/check_old_names.py
+
   check:
-    desc: Formatting, lint and tests
+    desc: Formatting, lint, tests and the old-names check
     cmds:
       - task: fmt-check
       - task: lint
       - task: test
+      - task: old-names
 
   release-check:
     desc: Release script tests and checks (EPIC-017); needs Python 3
@@ -43,6 +49,6 @@ tasks:
       VERSION:
         sh: python -I -c "import tomllib; print(tomllib.load(open('Cargo.toml', 'rb'))['workspace']['package']['version'])"
     cmds:
-      - cargo build --release --locked -p reforge-cli
+      - cargo build --release --locked -p reforgeon-cli
       - python -I tools/release/gen_sbom.py --out dist/SBOM.cdx.json
       - python -I tools/release/package_windows.py --version {{.VERSION}} --target-dir target/release --out dist/

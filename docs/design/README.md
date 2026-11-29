@@ -20,6 +20,7 @@ Status: proposal for the maintainers' choice (EPIC-008, section 6). Nothing here
 | `tokens/<a\|b\|c>/*.json` | W3C DTCG tokens: `color.<mode>.json`, `typography.json`, `dimension.json`, `shadow.json`, `motion.json` |
 | `tokens/<a\|b\|c>/figcraft-variables.css` | The same variables exported back from the FigCraft files (`variable.export`), as a round-trip check |
 | `tokens/b/typography.v2.json`, `tokens/b/dimension.v2.json` | Version 2 additions of design system B (EPIC-030); version 1 files are unchanged |
+| `tools/fcbuild_b2.py`, `screens_b2*.py`, `copy_b2.py`, `build_launcher_v2.py` | Version 2 of design system B: the added components, the screens of the REFORGEON launcher and their text (EPIC-030). Design systems A and C and launcher model B version 1 are built by the same files as before |
 | `launcher-reforgeon.md` | REFORGEON launcher, version 2 of model B: audit, screens, focus order, copy and the specification for Slint (EPIC-030) |
 | `f1-menu.md` | Three designs for the in-game F1 settings menu (EPIC-021), the overlay contrast worst case and the recommendation |
 | `tools/` | The driver and builders (Python, standard library only) |
@@ -32,6 +33,7 @@ The FigCraft files and PNG exports are kept out of the repository, in the local-
 | `development/launcher-ui/ds-<a\|b\|c>/*.png` | `Components.png` and `Tokens — <mode>.png`, one per colour mode |
 | `development/launcher-ui/launcher-<a\|b\|c>/launcher-<k>.figcraft` | Each launcher model: the same variables, styles and component sets, plus a Screens page of instances |
 | `development/launcher-ui/f1-menu/f1-menu-<1\|2\|3>.figcraft` and `f1-menu/<n>/*.png` | The in-game F1 menu designs and their seven screens each |
+| `development/launcher-ui/launcher-b2/launcher-b2.figcraft` and `launcher-b2/<light\|dark\|high-contrast\|small-1280x720>/*.png` | The REFORGEON launcher, version 2 of model B: 32 screens at 1920×1080 in light and dark, three in high contrast, and every screen at 1280×720 (light). Status: proposal, awaiting the maintainer's review (`TASK-600`); not approved |
 | `development/launcher-ui/launcher-<a\|b\|c>/*.png` | Every screen at 1920×1080 plus a 1280×720 check (B also has a dark-mode library), named `<Model> — <Screen>.png` |
 
 ## The three systems compared
@@ -73,6 +75,8 @@ python -I tools/build_f1.py 1                   # also 2, 3: development/launche
 python -I tools/export_vars.py                 # tokens/<k>/figcraft-variables.css
 python -I tools/check_roundtrip.py b           # FigCraft variables equal the token files (after export_vars.py b)
 python -I tools/gen_ds_docs.py                 # design-system-<k>.md
+python -I tools/build_launcher_v2.py           # REFORGEON launcher, version 2 of model B: launcher-b2.figcraft and its PNG exports (EPIC-030)
+python -I tools/gen_copy_deck.py               # the copy deck of launcher-reforgeon.md (add --check to only verify)
 UI=../../development/launcher-ui
 "C:/Program Files/ArtCraft/FigCraft/figcraft-cli.exe" export $UI/launcher-a/launcher-a.figcraft --page Screens \
   --out $UI/launcher-a --automation-read-root $UI --automation-write-root $UI

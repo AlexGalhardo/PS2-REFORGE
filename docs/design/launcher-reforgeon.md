@@ -236,7 +236,7 @@ Every screen was exported at 1280 by 720 in light mode and looked at (`small-128
 | F09, F10, F11 | The game line under the title is hidden, because the step list needs the height |
 | L01 | Four tiles per row instead of seven; the view scrolls, so the last visible row is cut by the viewport, not by a layout fault |
 | L02 | Nine rows; the list scrolls |
-| L06 | The "Last build" card is hidden and the page scrolls; the compatibility card narrows and keeps one line per level |
+| L06 | The "Last build" card is hidden, the cover is smaller and the gaps shrink, so the whole page fits; the compatibility card narrows and keeps one line per level |
 | Toolbar | The search field narrows from 280 to 220 px |
 | Text size | Unchanged. Type does not shrink. At 200 percent text the columns reflow instead (not tested, EPIC-018) |
 
@@ -657,7 +657,7 @@ Each row lists the components, the data, the states and the focus order (section
 | Key-file prompt | `Dialog` (lg), text, optional warning `Notice`, three `Button`s | key rows of 7.5 | first ask, not found yet (`key-missing`) | the console epic that needs it (EPIC-035); designed here |
 | Library (`screens/library.slint`) | toolbar (title, `SearchField`, sort `Button`, view `Tab`s, "Build a game" `Button`), console filter `Tab`s with the count, `GameTile` grid or `ListRow` table, `Tray` | existing rows plus `console-filter` | grid, list, empty (card with "Your library is empty" and the main button), loading (grey placeholder shapes in `surface/hover` and the sentence, no spinner), tray visible while a build runs | `TASK-482` (empty state link), delivery 2 |
 | Game page (`screens/detail.slint`) | cover, title, `ConsoleBadge`, `Tag`, `Button` lg "Start the game" and "Build again", `Button` "Open folder", note, last-build `Card`, `Disclosure`, "Remove from library" ghost `Button` | existing `game`, `build-game`, `play-game`, `open-folder`, `remove-requested` | Details collapsed or expanded. "Start the game" is shown on a built game, never labelled "Play" (decision D-9); the note under it says it starts from REFORGEON with its own saves and that playing was not checked | `TASK-484` |
-| Game page, Details | section `Tab`s, compatibility card with `CBadge` per level, identity `FactList` (game state in its canonical name, disc ID, main program, disc image, build tools reference), Analyse and Game settings `Button`s | existing `ladder`, `identity-facts` | the page scrolls at 1280 by 720 | unchanged content, new place |
+| Game page, Details | section `Tab`s, compatibility card with `CBadge` per level, identity `FactList` (game state in its canonical name, disc ID, main program, disc image, build tools reference), Analyse and Game settings `Button`s | existing `ladder`, `identity-facts` | fits at 1280 by 720 without the last-build card | unchanged content, new place |
 | Settings (`screens/settings.slint`) | `Card` x3 (Appearance with the theme `Tab`s, Updates with a `Toggle`, About with the licence `Button`) | `theme-name`, `theme-toggled`, `auto-update`, `auto-update-changed` | The `Toggle` is off by default. The generic form of the registry is not drawn at global scope | `TASK-486` |
 | Details (`screens/jobs.slint`, `engine.slint`) | section `Tab`s (Builds, Build tools), the job list, `StageList`, `LogView`, `FactList` | existing job and engine rows; the download toggle is removed (decision D-6) | Builds shows the job list and the selected job; Build tools shows state, reference, used space | `TASK-483` (move), no new data |
 
@@ -740,7 +740,7 @@ Open the exports in `development/launcher-ui/launcher-b2/` (light and dark at 19
 7. **Details.** L06, F13, S02: every technical item is behind one control. Is anything a player needs hidden there?
 8. **Brand.** The logo is the approved file, black on light and white on dark, in the sidebar. There is no brand colour, because the logo has none; the blue accent of version 1 stays.
 9. **Contrast and focus.** `design-system-b.md` lists 147 checked pairs, all passing; the lowest text ratio is 4.98 in light, 5.85 in dark and 7.00 in high contrast. The focus ring is visible on F05, F11 and the high-contrast exports.
-10. **1280 by 720.** Every state fits, and only L01, L02 and L06 scroll.
+10. **1280 by 720.** Every state fits, and only L01 and L02 scroll (L01 also scrolls at 1920 by 1080: 18 games do not fit in two rows, and the third row is cut by the viewport above the tray).
 
 ### 8.2 Differences from the plan and the shared definitions
 

@@ -218,6 +218,10 @@ On Windows the engine's stage 1 hard-links the source image to `games/<name>/dis
 
 Effect on risk: the worst outcome of an engine defect is a damaged private copy, which is detected by the checks above and regenerated from the original. Because the private copy is read-only, a write attempt fails loudly instead of corrupting silently. The original is not touched, not linked, not renamed, not given new attributes, and not even opened by any child process.
 
+#### 6.3.1 The copy of a CHD image (agreed, not implemented: D-125 a, BUG-020)
+
+The copy is named by the image hash (the hash of the `.chd` file), but its bytes are the decoded ISO, so the hash that `PrivateDisc` carries and that the manifest writes as `image_sha256` is the hash of the bytes of the copy (SDD-000, build manifest). The adapter and the engine crate do not change. The core keeps the link between the two hashes in a record next to the copy and reuses a copy only after a full read that matches the record; it never decodes again for a good copy and never replaces one (SDD-040 sections 9.2.1 and 9.2.2). The cheap check of step 3 uses the size and the time of the copy; for a CHD the full re-hash compares with the hash of the record, not with the name.
+
 ### 6.4 Trade-offs and rejected alternatives
 
 | Aspect | Consequence |

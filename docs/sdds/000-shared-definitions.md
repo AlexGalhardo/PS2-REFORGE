@@ -582,7 +582,7 @@ Written by `build`, at the top of the build directory; also the object printed b
 | `schema_version` | integer | 1 |
 | `build_id` | string | `BuildId` |
 | `game_id` | string | `GameId` |
-| `image_sha256` | string | Hash of the disc image used |
+| `image_sha256` | string | SHA-256 of the bytes of the private disc copy that the engine received. For an ISO image this is the image hash. For a CHD image it is the hash of the decoded ISO, not of the `.chd` file; the link to the image hash is the record of SDD-040 section 9.2.2 (agreed, not implemented: until then a CHD build cannot be accepted by a report) |
 | `engine` | object | `EngineRef`: `{ kind, commit, toolchain_manifest_sha256 }` |
 | `engine_contract_version` | integer | Version of the adapter contract used |
 | `host` | object | `{ os: string, arch: string }` |
@@ -592,7 +592,7 @@ Written by `build`, at the top of the build directory; also the object printed b
 | `stages` | array | Six objects `{ stage: 1..6, name: string, status: "ok" or "failed" or "skipped", duration_ms: integer }` |
 | `exploration` | object | `{ rounds: integer, new_entry_points: integer }` |
 | `vu_programs_translated` | integer | Vector-unit programs translated |
-| `fallback_kind` | string | `none`, `runtime-translation` or `emulator`; the last means the result is not a static recompilation |
+| `fallback_kind` | string | `none`, `runtime-translation` or `emulator`; the last means the result is not a static recompilation. The engine writes `none` as a constant before any play, so a reader treats it as "not reported", not as evidence (SDD-040 section 10.1, planned) |
 | `outcome` | string | `succeeded` or `failed` |
 | `error_code` | string or null | `RF-` code when failed |
 | `artifacts` | object | `{ executable: string (relative path), executable_size_bytes: integer }`; null fields when failed |
@@ -614,7 +614,7 @@ One file per report, `games/<GameId>/reports/<BuildId>.json`; the `.md` file is 
 | `level` | string | Highest confirmed level, `C0` to `C9` |
 | `levels` | array | One record per level reached: `{ level: string, confirmed_at: string, method: "automated" or "manual", evidence: object, notes: string or null }`; `evidence` holds only metadata such as frame counts, statistics, exit status, durations |
 | `fallback_fraction` | number or null | Fraction (0 to 1) of executed code that came from a run-time fallback; null when not measured |
-| `fallback_kind` | string | As in the build manifest |
+| `fallback_kind` | string | `runtime-translation`, `emulator` or `not-measured`; a new report never writes `none` (planned, D-126 a: SDD-040 section 10.1; until implemented the value is copied from the build manifest). A stored `none` reads as "not measured" |
 | `environment` | object | `{ os: string, arch: string, gpu_class: string, backend: string }` |
 | `frame_time` | object or null | `{ mean_ms: number, p95_ms: number, p99_ms: number, samples: integer }`; required from C7 |
 | `known_issues` | array | `[ { id: string, summary: string, subsystem: string, severity: string } ]` |

@@ -7,10 +7,16 @@
 
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
 
-use reforgeon_core::{Core, CoreOptions, HasErrorCode, Source, registry};
+use reforgeon_core::{Core, CoreDeps, CoreOptions, HasErrorCode, Source, registry};
 use reforgeon_engine::{PinSet, engine_for};
 use serde_json::Value;
+
+#[path = "support/fake_engine.rs"]
+#[allow(dead_code, reason = "shared with the build and run tests")]
+mod fake_engine;
+use fake_engine::{COMMIT as FAKE_COMMIT, FakeEngine};
 
 const KIND: &str = "native-recomp";
 
@@ -76,8 +82,50 @@ fn the_default_names_an_engine_the_builder_accepts() {
 fn a_fresh_install_has_an_engine_status_instead_of_rf_engine_008() {
 	let dir = tempfile::tempdir().expect("temp dir");
 	let core = open(dir.path());
-	core.engine_status()
+	let status = core
+		.engine_status()
 		.expect("status of the pinned engine on a fresh directory");
+	assert_eq!(status.engine_ref.commit, last_pinned_commit());
+}
+
+fn open_with_fake(root: &Path) -> Core {
+	Core::open_with(
+		CoreOptions {
+			data_dir: root.join("data"),
+			offline: false,
+		},
+		CoreDeps::default().with_engine(Arc::new(FakeEngine::new(false))),
+	)
+	.expect("open")
+}
+
+#[test]
+fn a_supplied_engine_is_not_compared_with_the_default() {
+	let dir = tempfile::tempdir().expect("temp dir");
+	let core = open_with_fake(dir.path());
+	assert_ne!(FAKE_COMMIT, last_pinned_commit(), "test premise");
+	core.engine_status()
+		.expect("no commit was chosen, so the supplied engine is used");
+}
+
+#[test]
+fn a_chosen_commit_that_differs_from_the_supplied_engine_is_refused() {
+	let dir = tempfile::tempdir().expect("temp dir");
+	let core = open_with_fake(dir.path());
+	// The value equals the default, but the user chose it, so it is compared.
+	core.settings()
+		.set("engine.commit", &last_pinned_commit(), None)
+		.expect("set the pinned commit");
+	let err = core.engine_status().expect_err("differs from the engine");
+	assert_eq!(err.code(), Some("RF-ENGINE-008"));
+	core.settings()
+		.set("engine.commit", FAKE_COMMIT, None)
+		.expect("set the commit of the supplied engine");
+	core.engine_status().expect("the commits agree");
+	core.settings()
+		.unset("engine.commit", None)
+		.expect("back to the default");
+	core.engine_status().expect("the default is not compared");
 }
 
 #[test]

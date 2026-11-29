@@ -1,7 +1,7 @@
 //! The exit-code matrix of SDD-000 section 6.3 and the fake-engine slice of the roadmap release
 //! gate, end to end.
 //!
-//! The real binary has no engine pin, so a build cannot exist there. Every case below says
+//! The real binary's engine is never prepared in a test, so a build cannot exist there. Every case below says
 //! whether it spawns the real binary (`binary`) or runs the dispatcher in process over a core
 //! with an injected fake engine (`in process`); the matrix test lists them side by side.
 

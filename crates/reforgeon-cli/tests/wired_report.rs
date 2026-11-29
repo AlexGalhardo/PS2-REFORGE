@@ -1,5 +1,5 @@
 //! `report` through the dispatcher and a `CoreBackend` over a `Core` with an in-process fake
-//! engine (the real binary has no engine pin, so a build cannot exist there).
+//! engine (the real binary's engine is never prepared in a test, so a build cannot exist there).
 
 #![expect(clippy::expect_used, reason = "test helpers fail loudly by design")]
 

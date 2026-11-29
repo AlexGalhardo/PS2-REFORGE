@@ -56,7 +56,8 @@ impl App {
 		Self::custom(prepared, reduced, false, true)
 	}
 
-	/// No engine is pinned: the core resolves the (empty) built-in pin set.
+	/// No engine is pinned: the data directory chooses a commit that the built-in pin set does
+	/// not hold (the default is the release pin, so an override is needed).
 	pub fn unpinned() -> Self {
 		Self::custom(false, false, false, false)
 	}
@@ -83,6 +84,11 @@ impl App {
 			deps,
 		)
 		.expect("open");
+		if !with_engine {
+			core.settings()
+				.set("engine.commit", &"0".repeat(40), None)
+				.expect("choose a commit that no pin holds");
+		}
 		let backend = Arc::new(CoreBackend::new(core));
 		let window = AppWindow::new().expect("window");
 		let ctl = Controller::new(&window, backend.clone(), reduced);

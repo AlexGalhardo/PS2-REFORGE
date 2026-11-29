@@ -2,7 +2,7 @@
 //!
 //! Two ways to run a command, and every test says which one it uses:
 //! - `Rig::cli` runs the dispatcher in process over a `CoreBackend` whose `Core` was opened with
-//!   an injected fake engine (the real binary has no engine pin, so anything that needs an
+//!   an injected fake engine (the real binary's engine is never prepared in a test, so anything that needs an
 //!   engine cannot run there);
 //! - `Rig::binary` spawns the real `reforgeon` binary against the rig's own data directory.
 //!

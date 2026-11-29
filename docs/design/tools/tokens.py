@@ -195,7 +195,32 @@ DS = {
             ("focus/ring", "bg/base", "ui"), ("focus/ring", "surface/default", "ui"),
             ("border/strong", "surface/default", "ui"),
             ("text/disabled", "surface/default", "disabled"),
+            # Version 2 (EPIC-030): surfaces the simple flow adds or uses for text.
+            ("text/primary", "surface/sunken", "text"), ("text/secondary", "surface/sunken", "text"),
+            ("text/primary", "bg/raised", "text"), ("text/secondary", "bg/raised", "text"),
+            ("text/muted", "bg/raised", "text"),
+            ("text/primary", "surface/hover", "text"), ("text/secondary", "surface/hover", "text"),
+            ("text/secondary", "surface/selected", "text"),
+            ("accent/default", "surface/selected", "text"), ("accent/default", "surface/sunken", "text"),
+            ("status/success", "bg/base", "text"), ("status/warning", "bg/base", "text"),
+            ("status/danger", "bg/base", "text"), ("status/info", "bg/base", "text"),
+            ("status/danger", "surface/sunken", "text"), ("status/warning", "surface/sunken", "text"),
+            ("focus/ring", "surface/sunken", "ui"), ("focus/ring", "surface/selected", "ui"),
+            ("accent/default", "surface/sunken", "ui"),
         ],
+        # Version 2 additions (EPIC-030). They only add tokens: no version 1 value changes, so
+        # tokens/b/{color,dimension,typography,...}.json keep their exact content and the files
+        # `typography.v2.json` and `dimension.v2.json` carry the new names until delivery 2 merges them.
+        "v2": {
+            "type": {
+                "lead": ("body", "Regular", 18, 28, 0),
+                "lead-strong": ("body", "Semi Bold", 18, 28, 0),
+            },
+            "size": {
+                "control-height-lg": 48, "flow-width": 760, "drop-zone-height": 208,
+                "dialog-width": 480, "dialog-width-lg": 600, "logo-width": 192, "logo-width-lg": 320,
+            },
+        },
     },
     "c": {
         "name": "Phosphor",
@@ -381,6 +406,18 @@ def dtcg(key):
            "radius": {k: {"$type": "dimension", "$value": {"value": v, "unit": "px"}} for k, v in d["radius"].items()},
            "size": {k: {"$type": "dimension", "$value": {"value": v, "unit": "px"}} for k, v in d["size"].items()}}
     files["dimension.json"] = dim
+    v2 = d.get("v2")
+    if v2:
+        typo2 = {}
+        for name, (fam, style, size, lh, ls) in v2["type"].items():
+            weight = {"Regular": 400, "Medium": 500, "Semi Bold": 600, "Bold": 700}[style]
+            typo2[name] = {"$type": "typography", "$value": {
+                "fontFamily": d["fonts"][fam], "fontWeight": weight,
+                "fontSize": {"value": size, "unit": "px"}, "lineHeight": round(lh / size, 4),
+                "letterSpacing": {"value": ls, "unit": "px"}}}
+        files["typography.v2.json"] = {"$description": "Version 2 additions to typography.json (EPIC-030)", "typography": typo2}
+        files["dimension.v2.json"] = {"$description": "Version 2 additions to dimension.json (EPIC-030)", "size": {
+            k: {"$type": "dimension", "$value": {"value": v, "unit": "px"}} for k, v in v2["size"].items()}}
     sh = {}
     for k, s in d["shadow"].items():
         sh[k] = {"$type": "shadow", "$value": {"color": s["color"], "offsetX": {"value": s["x"], "unit": "px"},

@@ -1,0 +1,54 @@
+{
+	"$description": "Version 2 additions to dimension.json (EPIC-030)",
+	"size": {
+		"control-height-lg": {
+			"$type": "dimension",
+			"$value": {
+				"value": 48,
+				"unit": "px"
+			}
+		},
+		"flow-width": {
+			"$type": "dimension",
+			"$value": {
+				"value": 760,
+				"unit": "px"
+			}
+		},
+		"drop-zone-height": {
+			"$type": "dimension",
+			"$value": {
+				"value": 208,
+				"unit": "px"
+			}
+		},
+		"dialog-width": {
+			"$type": "dimension",
+			"$value": {
+				"value": 480,
+				"unit": "px"
+			}
+		},
+		"dialog-width-lg": {
+			"$type": "dimension",
+			"$value": {
+				"value": 600,
+				"unit": "px"
+			}
+		},
+		"logo-width": {
+			"$type": "dimension",
+			"$value": {
+				"value": 192,
+				"unit": "px"
+			}
+		},
+		"logo-width-lg": {
+			"$type": "dimension",
+			"$value": {
+				"value": 320,
+				"unit": "px"
+			}
+		}
+	}
+}

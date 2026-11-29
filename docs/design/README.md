@@ -19,6 +19,8 @@ Status: proposal for the maintainers' choice (EPIC-008, section 6). Nothing here
 | `launcher-models.md` | The three models side by side: rationale, navigation map, focus order, accessibility and the recommendation |
 | `tokens/<a\|b\|c>/*.json` | W3C DTCG tokens: `color.<mode>.json`, `typography.json`, `dimension.json`, `shadow.json`, `motion.json` |
 | `tokens/<a\|b\|c>/figcraft-variables.css` | The same variables exported back from the FigCraft files (`variable.export`), as a round-trip check |
+| `tokens/b/typography.v2.json`, `tokens/b/dimension.v2.json` | Version 2 additions of design system B (EPIC-030); version 1 files are unchanged |
+| `launcher-reforgeon.md` | REFORGEON launcher, version 2 of model B: audit, screens, focus order, copy and the specification for Slint (EPIC-030) |
 | `f1-menu.md` | Three designs for the in-game F1 settings menu (EPIC-021), the overlay contrast worst case and the recommendation |
 | `tools/` | The driver and builders (Python, standard library only) |
 
@@ -69,6 +71,7 @@ python -I tools/build_ds.py a                  # also b, c: development/launcher
 python -I tools/build_launcher.py a            # also b, c: development/launcher-ui/launcher-<k>/launcher-<k>.figcraft
 python -I tools/build_f1.py 1                   # also 2, 3: development/launcher-ui/f1-menu/f1-menu-<n>.figcraft
 python -I tools/export_vars.py                 # tokens/<k>/figcraft-variables.css
+python -I tools/check_roundtrip.py b           # FigCraft variables equal the token files (after export_vars.py b)
 python -I tools/gen_ds_docs.py                 # design-system-<k>.md
 UI=../../development/launcher-ui
 "C:/Program Files/ArtCraft/FigCraft/figcraft-cli.exe" export $UI/launcher-a/launcher-a.figcraft --page Screens \

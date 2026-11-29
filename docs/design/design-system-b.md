@@ -199,9 +199,74 @@ Computed by `tools/tokens.py` with the WCAG 2.x relative-luminance formula. Alph
 | `focus/ring` on `surface/default` | ui | 6.50 | 8.54 | 18.10 | 3.0 |
 | `border/strong` on `surface/default` | ui | 3.10 | 3.65 | 19.44 | 3.0 |
 | `text/disabled` on `surface/default` | disabled | 2.45 | 2.61 | 5.78 | exempt |
+| `text/primary` on `surface/sunken` | text | 15.69 | 15.58 | 21.00 | 4.5 |
+| `text/secondary` on `surface/sunken` | text | 7.45 | 9.29 | 16.83 | 4.5 |
+| `text/primary` on `bg/raised` | text | 17.92 | 15.00 | 21.00 | 4.5 |
+| `text/secondary` on `bg/raised` | text | 8.51 | 8.95 | 16.83 | 4.5 |
+| `text/muted` on `bg/raised` | text | 5.69 | 6.32 | 13.08 | 4.5 |
+| `text/primary` on `surface/hover` | text | 15.13 | 12.52 | 16.48 | 4.5 |
+| `text/secondary` on `surface/hover` | text | 7.18 | 7.47 | 13.21 | 4.5 |
+| `text/secondary` on `surface/selected` | text | 7.10 | 7.24 | 10.64 | 4.5 |
+| `accent/default` on `surface/selected` | text | 5.43 | 5.85 | 8.64 | 4.5 |
+| `accent/default` on `surface/sunken` | text | 5.69 | 7.51 | 13.65 | 4.5 |
+| `status/success` on `bg/base` | text | 5.00 | 9.62 | 15.61 | 4.5 |
+| `status/warning` on `bg/base` | text | 5.53 | 10.76 | 14.97 | 4.5 |
+| `status/danger` on `bg/base` | text | 6.06 | 7.97 | 7.57 | 4.5 |
+| `status/info` on `bg/base` | text | 6.01 | 8.54 | 13.65 | 4.5 |
+| `status/danger` on `surface/sunken` | text | 5.69 | 7.76 | 7.57 | 4.5 |
+| `status/warning` on `surface/sunken` | text | 5.19 | 10.48 | 14.97 | 4.5 |
+| `focus/ring` on `surface/sunken` | ui | 5.69 | 9.38 | 19.56 | 3.0 |
+| `focus/ring` on `surface/selected` | ui | 5.43 | 7.30 | 12.37 | 3.0 |
+| `accent/default` on `surface/sunken` | ui | 5.69 | 7.51 | 13.65 | 3.0 |
 | C0–C9 badge text, lowest of the ten | text | 5.72 | 7.38 | 10.56 | 4.5 |
 
-Result: 90 of 90 checked pairs pass; failures: 0.
+Result: 147 of 147 checked pairs pass; failures: 0.
+
+## Version 2 (EPIC-030)
+
+Version 2 serves the simple flow of `launcher-reforgeon.md`. It adds tokens and components and changes no value of version 1.
+
+### Changelog
+
+| Area | Change |
+| --- | --- |
+| Colour | No colour value changes. The 47 colour tokens of version 1 are unchanged in every mode, so `tokens/b/color.<mode>.json` keep their content. |
+| Typography | Two styles are added for the flow: `lead` and `lead-strong`, for the line under a heading and the status line of a build. |
+| Size | Seven size tokens are added: a large control, the reading column, the drop zone, two dialog widths and two logo widths. |
+| Components | Eight are added and two are changed: see Components above and `launcher-reforgeon.md`. |
+| Contrast | The report covers the surfaces the flow adds (sunken, raised, selected, hover) and the status colours on the page background. |
+
+The added tokens live in `tokens/b/typography.v2.json` and `tokens/b/dimension.v2.json`, not in the version 1 files, so the Slint token test keeps passing until delivery 2 merges them and regenerates the Slint tokens.
+
+### Added typography
+
+| Style | Family | Weight | Size/line (px) | Tracking (px) |
+| --- | --- | --- | --- | --- |
+| `lead` | Inter | Regular | 18/28 | 0 |
+| `lead-strong` | Inter | Semi Bold | 18/28 | 0 |
+
+### Added size
+
+| Size token | px | Use |
+| --- | --- | --- |
+| `size/control-height-lg` | 48 | The one primary action of a screen (Build, Start the game) |
+| `size/flow-width` | 760 | Width of the reading column of Home and of the game page |
+| `size/drop-zone-height` | 208 | Minimum height of the drop zone |
+| `size/dialog-width` | 480 | Stop confirmation and other short dialogs |
+| `size/dialog-width-lg` | 600 | Download consent and key-file prompt |
+| `size/logo-width` | 192 | The logo in the sidebar |
+| `size/logo-width-lg` | 320 | The logo on the first-run welcome |
+
+### Brand
+
+- The approved brand asset is `docs/assets/brand/logo-light.png` (black) and `logo-dark.png` (white), the chip and anvil with the word REFORGEON. It is monochrome, so it brings no brand colour. Version 2 therefore keeps the blue accent of version 1 and invents no colour.
+- Placement: the sidebar, top left, at `size/logo-width`, and the first-run welcome at `size/logo-width-lg`. Light mode uses the black file. Dark and high-contrast modes use the white file. The logo is never recoloured, stretched or placed on a cover.
+- The files are versioned in the repository, so no text wordmark replaces them.
+
+### Rules found by the contrast check
+
+- `border/strong` reaches 3:1 only on `surface/default` in light mode (3.10). On `surface/sunken` it gives 2.71 and on `bg/base` 2.89. A control outline that must be seen (the drop zone, the folder field, a secondary button) therefore sits on `surface/default`; `surface/sunken` is for quiet panels without an outline.
+- The status colours are tuned for `surface/default` and also pass on `bg/base`. They are not used on `surface/selected`.
 
 ## Not verified
 

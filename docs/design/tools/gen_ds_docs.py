@@ -142,11 +142,50 @@ def doc(key):
     L += [table(["Pair", "Use"] + modes + ["Minimum"], trows), ""]
     fails = [r for r in rows if r[4] < r[5]]
     L += [f"Result: {len(rows) - len(fails)} of {len(rows)} checked pairs pass; failures: {len(fails)}.", ""]
+    if key == "b":
+        L += version2(d, rows)
     L += ["## Not verified", "",
           "- Rendering in Slint (font hinting, shadow-based focus rings, gradient covers): FigCraft renders only.",
           "- Contrast of text over user-supplied cover images: the title is always printed below or beside the cover, never on it.",
           "- Colour-vision simulation of the compatibility palette; the glyph and text cues are the safeguard.", ""]
     return "\n".join(L)
+
+
+def version2(d, rows):
+    """Design system B, version 2 (EPIC-030): what changed, the added tokens and the brand decision."""
+    v2 = d["v2"]
+    L = ["## Version 2 (EPIC-030)", "",
+         "Version 2 serves the simple flow of `launcher-reforgeon.md`. It adds tokens and components and changes no value of version 1.", "",
+         "### Changelog", "",
+         table(["Area", "Change"], [
+             ["Colour", "No colour value changes. The 47 colour tokens of version 1 are unchanged in every mode, so `tokens/b/color.<mode>.json` keep their content."],
+             ["Typography", "Two styles are added for the flow: `lead` and `lead-strong`, for the line under a heading and the status line of a build."],
+             ["Size", "Seven size tokens are added: a large control, the reading column, the drop zone, two dialog widths and two logo widths."],
+             ["Components", "Eight are added and two are changed: see Components above and `launcher-reforgeon.md`."],
+             ["Contrast", "The report covers the surfaces the flow adds (sunken, raised, selected, hover) and the status colours on the page background."],
+         ]), "",
+         "The added tokens live in `tokens/b/typography.v2.json` and `tokens/b/dimension.v2.json`, not in the version 1 files, so the Slint token test keeps passing until delivery 2 merges them and regenerates the Slint tokens.", "",
+         "### Added typography", "",
+         table(["Style", "Family", "Weight", "Size/line (px)", "Tracking (px)"],
+               [[f"`{k}`", d["fonts"][f], w, f"{s}/{lh}", ls] for k, (f, w, s, lh, ls) in v2["type"].items()]), "",
+         "### Added size", "",
+         table(["Size token", "px", "Use"], [
+             ["`size/control-height-lg`", v2["size"]["control-height-lg"], "The one primary action of a screen (Build, Start the game)"],
+             ["`size/flow-width`", v2["size"]["flow-width"], "Width of the reading column of Home and of the game page"],
+             ["`size/drop-zone-height`", v2["size"]["drop-zone-height"], "Minimum height of the drop zone"],
+             ["`size/dialog-width`", v2["size"]["dialog-width"], "Stop confirmation and other short dialogs"],
+             ["`size/dialog-width-lg`", v2["size"]["dialog-width-lg"], "Download consent and key-file prompt"],
+             ["`size/logo-width`", v2["size"]["logo-width"], "The logo in the sidebar"],
+             ["`size/logo-width-lg`", v2["size"]["logo-width-lg"], "The logo on the first-run welcome"],
+         ]), "",
+         "### Brand", "",
+         "- The approved brand asset is `docs/assets/brand/logo-light.png` (black) and `logo-dark.png` (white), the chip and anvil with the word REFORGEON. It is monochrome, so it brings no brand colour. Version 2 therefore keeps the blue accent of version 1 and invents no colour.",
+         "- Placement: the sidebar, top left, at `size/logo-width`, and the first-run welcome at `size/logo-width-lg`. Light mode uses the black file. Dark and high-contrast modes use the white file. The logo is never recoloured, stretched or placed on a cover.",
+         "- The files are versioned in the repository, so no text wordmark replaces them.", "",
+         "### Rules found by the contrast check", "",
+         "- `border/strong` reaches 3:1 only on `surface/default` in light mode (3.10). On `surface/sunken` it gives 2.71 and on `bg/base` 2.89. A control outline that must be seen (the drop zone, the folder field, a secondary button) therefore sits on `surface/default`; `surface/sunken` is for quiet panels without an outline.",
+         "- The status colours are tuned for `surface/default` and also pass on `bg/base`. They are not used on `surface/selected`.", ""]
+    return L
 
 
 def main():

@@ -143,6 +143,8 @@ class Builder:
             self.rc("variable.create", {"collection": "dimension", "name": f"radius/{k}", "type": "number", "value": v})
         for k, v in d["size"].items():
             self.rc("variable.create", {"collection": "dimension", "name": f"size/{k}", "type": "number", "value": v})
+        for k, v in d.get("v2", {}).get("size", {}).items():
+            self.rc("variable.create", {"collection": "dimension", "name": f"size/{k}", "type": "number", "value": v})
         self.rc("variable.createCollection", {"name": "motion", "modes": ["default", "reduced"]})
         for k, v in d["motion"]["duration"].items():
             self.rc("variable.create", {"collection": "motion", "name": f"duration/{k}", "type": "number",
@@ -150,6 +152,10 @@ class Builder:
         self.rc("variable.create", {"collection": "motion", "name": "focus-scale", "type": "number",
                                     "values": {"default": d["motion"]["focus-scale"], "reduced": 1}})
         for name, (fam, weight, size, lh, ls) in d["type"].items():
+            self.rc("style.create", {"type": "text", "name": f"Type/{name}", "value": {
+                "fontFamily": d["fonts"][fam], "fontStyle": WEIGHT_STYLE[weight], "fontSize": size,
+                "lineHeight": lh, "letterSpacing": ls}})
+        for name, (fam, weight, size, lh, ls) in d.get("v2", {}).get("type", {}).items():
             self.rc("style.create", {"type": "text", "name": f"Type/{name}", "value": {
                 "fontFamily": d["fonts"][fam], "fontStyle": WEIGHT_STYLE[weight], "fontSize": size,
                 "lineHeight": lh, "letterSpacing": ls}})

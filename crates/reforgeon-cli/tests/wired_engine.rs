@@ -9,11 +9,16 @@
 
 use std::fs;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use reforgeon_cli::app::{self, Streams};
 use reforgeon_cli::args::{Action, parse};
 use reforgeon_cli::core_backend::CoreBackend;
 use reforgeon_cli::render::human::SystemClock;
+use reforgeon_core::engine::{
+	BuildOutcome, BuildRequest, Engine, EngineDirs, EngineError, EngineRef, EngineStatus,
+	PrepareRequest, RunCtx, RunOutcome, RunRequest, VerifyReport,
+};
 use reforgeon_core::{Core, CoreDeps, CoreOptions};
 use serde_json::Value;
 
@@ -50,28 +55,94 @@ impl Out {
 	}
 }
 
+/// The fake engine, which stops a build or a run at a limit (`RF-ENGINE-007`) when told to, as
+/// the real supervisor does; everything else is the fake's own.
+struct LimitEngine {
+	inner: Arc<FakeEngine>,
+	limit_build: AtomicBool,
+	limit_run: AtomicBool,
+}
+
+impl Engine for LimitEngine {
+	fn reference(&self) -> EngineRef {
+		self.inner.reference()
+	}
+
+	fn status(&self, dirs: &EngineDirs) -> Result<EngineStatus, EngineError> {
+		self.inner.status(dirs)
+	}
+
+	fn prepare(
+		&self,
+		req: &PrepareRequest,
+		dirs: &EngineDirs,
+		ctx: &mut RunCtx<'_>,
+	) -> Result<EngineStatus, EngineError> {
+		self.inner.prepare(req, dirs, ctx)
+	}
+
+	fn verify(&self, dirs: &EngineDirs, ctx: &mut RunCtx<'_>) -> Result<VerifyReport, EngineError> {
+		self.inner.verify(dirs, ctx)
+	}
+
+	fn build(
+		&self,
+		req: &BuildRequest,
+		dirs: &EngineDirs,
+		ctx: &mut RunCtx<'_>,
+	) -> Result<BuildOutcome, EngineError> {
+		if self.limit_build.load(Ordering::SeqCst) {
+			return Err(EngineError::LimitExceeded(
+				"build exceeded its wall-clock time".into(),
+			));
+		}
+		self.inner.build(req, dirs, ctx)
+	}
+
+	fn run(
+		&self,
+		req: &RunRequest,
+		dirs: &EngineDirs,
+		ctx: &mut RunCtx<'_>,
+	) -> Result<RunOutcome, EngineError> {
+		if self.limit_run.load(Ordering::SeqCst) {
+			return Err(EngineError::LimitExceeded(
+				"run exceeded its output limit".into(),
+			));
+		}
+		self.inner.run(req, dirs, ctx)
+	}
+}
+
 struct Rig {
 	dir: tempfile::TempDir,
 	backend: CoreBackend,
 	engine: Arc<FakeEngine>,
+	limits: Arc<LimitEngine>,
 }
 
 impl Rig {
 	fn new(prepared: bool, offline: bool) -> Self {
 		let dir = tempfile::tempdir().expect("temp dir");
 		let engine = Arc::new(FakeEngine::new(prepared));
+		let limits = Arc::new(LimitEngine {
+			inner: engine.clone(),
+			limit_build: AtomicBool::new(false),
+			limit_run: AtomicBool::new(false),
+		});
 		let core = Core::open_with(
 			CoreOptions {
 				data_dir: dir.path().join("data"),
 				offline,
 			},
-			CoreDeps::default().with_engine(engine.clone()),
+			CoreDeps::default().with_engine(limits.clone()),
 		)
 		.expect("open");
 		Self {
 			dir,
 			backend: CoreBackend::with_core(core),
 			engine,
+			limits,
 		}
 	}
 
@@ -195,6 +266,36 @@ fn a_failing_stage_exits_21() {
 	let human = rig.cli(&["build", GAME]);
 	assert_eq!(human.code, 21);
 	assert!(human.stderr.contains("RF-ENGINE-004"), "{}", human.stderr);
+}
+
+#[test]
+fn a_build_stopped_at_a_limit_exits_21_and_a_run_stopped_at_a_limit_exits_22() {
+	let rig = Rig::new(true, false);
+	rig.add_game();
+	rig.limits.limit_build.store(true, Ordering::SeqCst);
+	let build = rig.build();
+	assert_eq!(build.code, 21, "{}", build.stderr);
+	let last = build.lines().pop().expect("events");
+	assert_eq!(
+		(last["event"].as_str(), last["code"].as_str()),
+		(Some("job.failed"), Some("RF-ENGINE-007"))
+	);
+	assert_eq!(last["exit_code"], 21);
+
+	rig.limits.limit_build.store(false, Ordering::SeqCst);
+	assert_eq!(rig.build().code, 0);
+	rig.limits.limit_run.store(true, Ordering::SeqCst);
+	let run = rig.cli(&["--json", "run", GAME]);
+	assert_eq!(run.code, 22, "{}", run.stderr);
+	let last = run.lines().pop().expect("events");
+	assert_eq!(
+		(last["event"].as_str(), last["code"].as_str()),
+		(Some("job.failed"), Some("RF-ENGINE-007"))
+	);
+	assert_eq!(last["exit_code"], 22);
+	let human = rig.cli(&["run", GAME]);
+	assert_eq!(human.code, 22);
+	assert!(human.stderr.contains("RF-ENGINE-007"), "{}", human.stderr);
 }
 
 #[test]

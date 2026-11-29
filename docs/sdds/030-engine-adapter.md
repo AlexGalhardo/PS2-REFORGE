@@ -427,7 +427,7 @@ Codes are registered in SDD-000. Exit codes follow the project brief.
 | RF-ENGINE-004 | Build failed in stage `n` (non-zero exit of the script) | 21 |
 | RF-ENGINE-005 | The script exited with zero but stage 6 or the runner executable is missing, or it printed no outputs; also a `build-manifest.json` that is missing or malformed when a build is read | 21 |
 | RF-ENGINE-006 | Runner could not be started, or exited with a non-zero status | 22 |
-| RF-ENGINE-007 | A child process (a build, a run or a preparation script) exceeded the wall-clock time or the output size limit and was terminated; memory and disk limits are not enforced (section 8) | 21 in the program; SDD-000 gives 22 for a run (open question, see below) |
+| RF-ENGINE-007 | A child process (a build, a run or a preparation script) exceeded the wall-clock time or the output size limit and was terminated; memory and disk limits are not enforced (section 8) | 22 when a run is stopped, 21 otherwise (by the kind of the job) |
 | RF-ENGINE-008 | Unknown engine kind, a commit with no pin, a prepared commit that differs from the requested one, or a built-in pin file that is not valid; also two commits that share the same 12-digit engine folder name | 20 |
 | RF-ENGINE-009 | Private disc copy missing, changed, not read-only or outside the cache directory (a build makes a new copy first where the old one cannot be reused) | 30 |
 | no code | A tool listed in the record is missing: no error is raised; `status` reports the tools as not ok and the state stays `Prepared` (tested for the file check; no tool is run) | none |
@@ -440,8 +440,6 @@ Codes are registered in SDD-000. Exit codes follow the project brief.
 | RF-IO-xxx | Out of disk space, permission denied in the data directory | 30 |
 
 The `RF-ENGINE-001` to `RF-ENGINE-009` rows follow SDD-000 and the code of `reforgeon-engine`; the older numbers `RF-ENGINE-010` to `-013`, `-020`, `-021`, `-030` and `-040` of earlier drafts are not codes of the program and are not reused. A row without a code and an exit of "none" describes something the program does not report as an error. An operating system without a pinned toolchain is planned to be `RF-ENGINE-001` (EPIC-024 D-10, not yet in the code); the launcher also checks it before any request (SDD-040 `simple_support`).
-
-Open question: SDD-000 section 6.3 gives `RF-ENGINE-007` the exit code 22 when a run is stopped by a limit, but the core table maps `RF-ENGINE-007` to 21 in every case and no code path chooses 22. Either the table or the SDD-000 text has to change; this document follows the program.
 
 Every failure event carries the code, the stage if any, and the last 20 log lines (redacted) in the human output; the full log stays in the build directory.
 

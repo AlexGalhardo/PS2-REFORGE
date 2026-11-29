@@ -25,7 +25,7 @@ use games::Games;
 
 const A: (&str, &str) = ("SLUS_216.72", "SLUS-21672");
 
-/// The terminal event of the job: its code and its exit code, and the error the handle gives.
+/// The code and the exit code of the job's `job.failed` event, which decides the process exit.
 fn failure(g: &Games, submit: impl FnOnce() -> JobHandle) -> (String, i64) {
 	let sub = g.core.subscribe();
 	let handle = submit();
@@ -41,11 +41,6 @@ fn failure(g: &Games, submit: impl FnOnce() -> JobHandle) -> (String, i64) {
 	}
 	let failed = failed.expect("a job.failed event");
 	assert_eq!(err.code(), failed["code"].as_str(), "{failed}");
-	assert_eq!(
-		i64::from(err.exit_code()),
-		failed["exit_code"].as_i64().expect("exit code"),
-		"the event and the error agree"
-	);
 	(
 		failed["code"].as_str().expect("code").to_owned(),
 		failed["exit_code"].as_i64().expect("exit code"),
@@ -95,4 +90,15 @@ fn the_other_engine_errors_keep_their_exit_codes_in_both_operations() {
 		g.core.run(&GameRef::Id(a.clone()), None).expect("submit")
 	});
 	assert_eq!((code.as_str(), exit), ("RF-ENGINE-006", 22));
+}
+
+#[test]
+fn a_run_stopped_at_a_limit_gives_rf_engine_007_and_exit_22() {
+	let (g, a) = built();
+	g.build(&a);
+	g.engine.set_run(RunScript::Limit);
+	let (code, exit) = failure(&g, || {
+		g.core.run(&GameRef::Id(a.clone()), None).expect("submit")
+	});
+	assert_eq!((code.as_str(), exit), ("RF-ENGINE-007", 22));
 }

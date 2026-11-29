@@ -38,15 +38,81 @@ pub fn ext_dir(layout: &DataDirLayout, game: &GameId) -> Result<PathBuf, GhError
 		.map_err(|_| io_error("the extension directory is not inside the data directory"))
 }
 
-/// Creates the extension directory (and its parents) and returns it.
+/// Creates the extension directory and returns it. Each missing folder is made on its own,
+/// under the confined root, with mode 0700 on Unix (the core's rule for its own folders; on
+/// Windows the folder inherits the parent's permissions). Every folder on the way, existing or
+/// new, must be a real folder (no link, junction or file), checked before and after it is made.
+/// A folder that already exists keeps its permissions. A missing data root is made first, the
+/// way the core makes it.
+///
+/// What this does not cover: between the check of a folder and the creation of its child, a
+/// concurrent writer could swap the folder for a link, and std has no call that creates a
+/// folder relative to an open one. Two programs that make the same folder at the same time are
+/// fine: `AlreadyExists` counts only when the check then finds a real folder.
 ///
 /// # Errors
-/// `RF-GH-007` when the directory cannot be made.
+/// `RF-GH-007` when a folder cannot be made or one on the way is not a real folder.
 pub fn ensure_ext_dir(layout: &DataDirLayout, game: &GameId) -> Result<PathBuf, GhError> {
 	let dir = ext_dir(layout, game)?;
-	fs::create_dir_all(&dir).map_err(|_| io_error("cannot create the extension directory"))?;
+	let root = layout.root();
+	if !root.exists() {
+		let mut builder = fs::DirBuilder::new();
+		builder.recursive(true);
+		private_mode(&mut builder);
+		builder
+			.create(root)
+			.map_err(|_| io_error("cannot create the data directory"))?;
+	}
+	let relative = dir
+		.strip_prefix(root)
+		.map_err(|_| io_error("the extension directory is not inside the data directory"))?;
+	let mut current = root.to_path_buf();
+	for part in relative.components() {
+		current.push(part);
+		make_checked_dir(&current)?;
+	}
 	// The directory now exists, so the confinement can see any link the creation crossed.
 	ext_dir(layout, game)
+}
+
+#[cfg(unix)]
+fn private_mode(builder: &mut fs::DirBuilder) {
+	use std::os::unix::fs::DirBuilderExt;
+	builder.mode(0o700);
+}
+
+#[cfg(not(unix))]
+fn private_mode(_builder: &mut fs::DirBuilder) {}
+
+/// Whether `path` is a real folder: `Ok(false)` when absent, an error for a link, a junction,
+/// a file or anything else.
+fn is_real_dir(path: &Path) -> Result<bool, GhError> {
+	match fs::symlink_metadata(path) {
+		Ok(meta) if meta.is_dir() && !crate::pack::is_link(&meta) => Ok(true),
+		Ok(_) => Err(io_error("a folder on the way is not a real folder")),
+		Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+		Err(_) => Err(io_error("cannot inspect a folder on the way")),
+	}
+}
+
+/// Makes one folder when it is missing: checked before, made without creating parents, and
+/// checked again.
+fn make_checked_dir(path: &Path) -> Result<(), GhError> {
+	if is_real_dir(path)? {
+		return Ok(());
+	}
+	let mut builder = fs::DirBuilder::new();
+	private_mode(&mut builder);
+	match builder.create(path) {
+		Ok(()) => {}
+		Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+		Err(_) => return Err(io_error("cannot create the extension directory")),
+	}
+	if is_real_dir(path)? {
+		Ok(())
+	} else {
+		Err(io_error("a folder vanished while it was being made"))
+	}
 }
 
 /// Reads `path` when it is a regular file of at most `cap` bytes. `Ok(None)` when absent.

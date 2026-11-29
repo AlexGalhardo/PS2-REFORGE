@@ -564,6 +564,9 @@ fn dispatch(
 		Command::Status { game } => Ok(status(layout, &game_of(game)?, io)),
 		Command::NoticeAccept { game } => {
 			let game = game_of(game)?;
+			// The arguments and the game come first; the folders are made only then.
+			supported(&game)?;
+			prepare(layout)?;
 			accept(layout, &game)?;
 			emit_ok(
 				io,
@@ -583,6 +586,14 @@ fn dispatch(
 			let game = game_of(game)?;
 			offered(layout, &game)?;
 			let id = SongId::parse(id)?;
+			// A song that is not there needs no folder and no lock file.
+			if Library::open(layout, &game)?.get(&id).is_none() {
+				return Err(GhError::new(
+					GhCode::SongState,
+					"the song is not in the library",
+				));
+			}
+			prepare(layout)?;
 			Library::remove(layout, &game, &id)?;
 			emit_ok(
 				io,
@@ -612,6 +623,15 @@ fn emit_ok(io: &mut Io<'_>, value: &Value, human: &str) {
 	} else {
 		io.out(human);
 	}
+}
+
+/// Makes the data folder and the core's fixed folders (user-only on Unix), as the core does,
+/// before the first write of a command. Called only after the checks of the command, and
+/// after the gate when it has one.
+fn prepare(layout: &DataDirLayout) -> Result<(), GhError> {
+	layout
+		.ensure_dirs()
+		.map_err(|_| GhError::new(GhCode::InvalidValue, "cannot create the data folders"))
 }
 
 /// The gate for a command that changes the library.
@@ -778,7 +798,12 @@ fn songs_add(
 		if let Ok(text) = notice_text("en") {
 			io.err(&sanitize_lines(&text));
 		}
+		prepare(layout)?;
 		accept(layout, game)?;
+	}
+	// Folders are made only when the notice is accepted, so that a refused import makes none.
+	if is_accepted(layout, game)? {
+		prepare(layout)?;
 	}
 	let mut human_lines: Vec<String> = Vec::new();
 	let json = io.json;

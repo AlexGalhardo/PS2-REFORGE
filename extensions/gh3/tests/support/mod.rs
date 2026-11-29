@@ -280,3 +280,16 @@ pub fn write_records(layout: &DataDirLayout, game: &GameId, records: &[serde_jso
 	)
 	.expect("write");
 }
+
+/// Makes a link to a folder: a junction on Windows (no privilege needed), a symbolic link on
+/// Unix. `Err` carries why it could not be made.
+pub fn dir_link(target: &Path, link: &Path) -> Result<(), String> {
+	#[cfg(windows)]
+	{
+		junction(target, link)
+	}
+	#[cfg(unix)]
+	{
+		std::os::unix::fs::symlink(target, link).map_err(|e| e.to_string())
+	}
+}

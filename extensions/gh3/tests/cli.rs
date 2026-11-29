@@ -106,6 +106,10 @@ fn golden(name: &str, actual: &str) {
 		.join("golden")
 		.join(name);
 	if std::env::var_os("GH3_BLESS_GOLDEN").is_some() {
+		assert!(
+			std::env::var_os("CI").is_none(),
+			"the goldens are never blessed under CI"
+		);
 		fs::create_dir_all(path.parent().expect("dir")).expect("dir");
 		fs::write(&path, actual).expect("bless");
 	}
@@ -905,4 +909,188 @@ fn the_real_program_runs_with_an_explicit_data_folder() {
 		Some(0),
 		"notice show needs no data folder"
 	);
+}
+
+// ---- Folders: only after the gate, only when a command writes ----
+
+/// A parent folder that holds a data folder that does not exist yet.
+struct Fresh {
+	parent: tempfile::TempDir,
+}
+
+impl Fresh {
+	fn new() -> Self {
+		Self {
+			parent: tempfile::tempdir().expect("parent"),
+		}
+	}
+	fn data(&self) -> PathBuf {
+		self.parent.path().join("data")
+	}
+}
+
+#[test]
+fn read_only_commands_create_nothing_also_when_the_data_folder_does_not_exist() {
+	let fresh = Fresh::new();
+	let before = snapshot(fresh.parent.path());
+	for args in [
+		vec!["status", GAME],
+		vec!["status", GAME, "--json"],
+		vec!["songs", "list", GAME],
+		vec!["songs", "show", GAME, "s-0123456789ab"],
+		vec!["notice", "show"],
+	] {
+		let out = run_in(&fresh.data(), &args);
+		assert!(out.code == 0 || out.code == 1, "{args:?}: {}", out.stderr);
+		assert_eq!(snapshot(fresh.parent.path()), before, "{args:?}");
+		assert!(!fresh.data().exists(), "{args:?}: the data folder was made");
+	}
+}
+
+#[test]
+fn commands_that_the_gate_refuses_create_nothing_not_even_the_data_folder() {
+	let fresh = Fresh::new();
+	let before = snapshot(fresh.parent.path());
+	for args in [
+		vec!["songs", "add", GAME, "nowhere"],
+		vec!["songs", "add", GAME, "nowhere", "--accept-notice"],
+		vec!["songs", "remove", GAME, "s-0123456789ab", "--yes"],
+		vec!["mod", "build", GAME],
+	] {
+		let out = run_in(&fresh.data(), &args);
+		assert_eq!(out.code, 1, "{args:?}");
+		assert!(out.stderr.contains("RF-GH-002"), "{args:?}: {}", out.stderr);
+		assert_eq!(snapshot(fresh.parent.path()), before, "{args:?}");
+		assert!(!fresh.data().exists());
+	}
+}
+
+#[test]
+fn notice_accept_checks_its_arguments_first_and_then_makes_the_folders_it_writes_in() {
+	let fresh = Fresh::new();
+	let before = snapshot(fresh.parent.path());
+	for args in [
+		vec!["notice", "accept", "not-a-game"],
+		vec!["notice", "accept", "SLUS-20000"],
+	] {
+		let out = run_in(&fresh.data(), &args);
+		assert!(out.code == 1 || out.code == 2, "{args:?}");
+		assert_eq!(
+			snapshot(fresh.parent.path()),
+			before,
+			"{args:?}: nothing was made"
+		);
+		assert!(!fresh.data().exists());
+	}
+	let out = run_in(&fresh.data(), &["notice", "accept", GAME]);
+	assert_eq!(out.code, 0, "{}", out.stderr);
+	// The core's own folders are made first, as the core does, then the extension's.
+	for part in ["games", "cache", "logs", "engine", "builds", "diagnostics"] {
+		assert!(fresh.data().join(part).is_dir(), "{part}");
+	}
+	assert!(
+		fresh
+			.data()
+			.join("games")
+			.join(GAME)
+			.join("extensions")
+			.join("gh3")
+			.join("config.toml")
+			.is_file()
+	);
+}
+
+#[test]
+fn removing_a_song_that_is_not_in_the_library_creates_nothing() {
+	let data = offered();
+	let before = snapshot(data.path());
+	let out = run_in(
+		data.path(),
+		&["songs", "remove", GAME, "s-0123456789ab", "--yes"],
+	);
+	assert_eq!(out.code, 1);
+	assert!(out.stderr.contains("RF-GH-004"), "{}", out.stderr);
+	assert_eq!(snapshot(data.path()), before, "no folder, no lock file");
+}
+
+#[test]
+fn songs_add_without_an_accepted_notice_creates_nothing() {
+	let data = offered();
+	let folder = tempfile::tempdir().expect("folder");
+	song(folder.path(), "a", "one");
+	let before = snapshot(data.path());
+	let typed = folder.path().to_string_lossy().into_owned();
+	let out = run_in(data.path(), &["songs", "add", GAME, &typed]);
+	assert_eq!(out.code, 1);
+	assert!(out.stderr.contains("RF-GH-005"));
+	assert_eq!(snapshot(data.path()), before);
+}
+
+#[test]
+fn a_blessing_of_the_goldens_is_refused_in_ci() {
+	// A run that may rewrite the expected files must never pass by doing so under CI.
+	assert!(
+		std::env::var_os("CI").is_none() || std::env::var_os("GH3_BLESS_GOLDEN").is_none(),
+		"GH3_BLESS_GOLDEN is set under CI"
+	);
+}
+
+/// Unix: the real program, started through a shell that sets umask 022 for that child only,
+/// makes every new folder with mode 0700 and leaves an existing folder alone. The program
+/// path and every other path are arguments of the shell, never shell text.
+#[cfg(unix)]
+#[test]
+fn the_real_program_makes_user_only_folders_even_with_a_permissive_umask() {
+	use std::os::unix::fs::{MetadataExt, PermissionsExt};
+	fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+		for entry in fs::read_dir(dir).expect("read dir") {
+			let path = entry.expect("entry").path();
+			if path.is_dir() {
+				out.push(path.clone());
+				walk(&path, out);
+			}
+		}
+	}
+	if !Path::new("/bin/sh").exists() {
+		eprintln!("skipped: /bin/sh is not available");
+		return;
+	}
+	let fresh = Fresh::new();
+	let data = fresh.data();
+	// An existing parent keeps its mode.
+	fs::create_dir(&data).expect("root");
+	fs::set_permissions(&data, fs::Permissions::from_mode(0o755)).expect("mode");
+	fs::create_dir(data.join("games")).expect("games");
+	fs::set_permissions(data.join("games"), fs::Permissions::from_mode(0o755)).expect("mode");
+	let scratch = tempfile::tempdir().expect("scratch");
+	let mut command = Process::new("/bin/sh");
+	command
+		.env_clear()
+		.env("TMPDIR", scratch.path())
+		.args(["-c", "umask 022; exec \"$0\" \"$@\""])
+		.arg(env!("CARGO_BIN_EXE_reforgeon-gh3"))
+		.args(["notice", "accept", GAME, "--data-dir"])
+		.arg(&data);
+	let out = command.output().expect("the shell starts");
+	assert_eq!(
+		out.status.code(),
+		Some(0),
+		"{}",
+		String::from_utf8_lossy(&out.stderr)
+	);
+	assert_eq!(fs::metadata(&data).expect("meta").mode() & 0o777, 0o755);
+	assert_eq!(
+		fs::metadata(data.join("games")).expect("meta").mode() & 0o777,
+		0o755
+	);
+	let mut found = Vec::new();
+	walk(&data, &mut found);
+	assert!(found.len() >= 8, "{found:?}");
+	for dir in found {
+		if dir == data.join("games") {
+			continue;
+		}
+		let mode = fs::metadata(&dir).expect("meta").mode() & 0o777;
+		assert_eq!(mode, 0o700, "{}", dir.display());
+	}
 }

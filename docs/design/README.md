@@ -33,7 +33,7 @@ The FigCraft files and PNG exports are kept out of the repository, in the local-
 | `development/launcher-ui/ds-<a\|b\|c>/*.png` | `Components.png` and `Tokens — <mode>.png`, one per colour mode |
 | `development/launcher-ui/launcher-<a\|b\|c>/launcher-<k>.figcraft` | Each launcher model: the same variables, styles and component sets, plus a Screens page of instances |
 | `development/launcher-ui/f1-menu/f1-menu-<1\|2\|3>.figcraft` and `f1-menu/<n>/*.png` | The in-game F1 menu designs and their seven screens each |
-| `development/launcher-ui/launcher-b2/launcher-b2.figcraft` and `launcher-b2/<light\|dark\|high-contrast\|small-1280x720>/*.png` | The REFORGEON launcher, version 2 of model B: 32 screens at 1920×1080 in light and dark, three in high contrast, and every screen at 1280×720 (light). Status: proposal, awaiting the maintainer's review (`TASK-600`); not approved |
+| `development/launcher-ui/launcher-b2/launcher-b2.figcraft` and `launcher-b2/<light\|dark\|high-contrast\|small-1280x720>/*.png` | The REFORGEON launcher, version 2 of model B: 32 screens at 1920×1080 in light and dark, three in high contrast, and every screen at 1280×720 (light). Status: approved on 2026-11-28 (section "Review of the REFORGEON launcher") |
 | `development/launcher-ui/launcher-<a\|b\|c>/*.png` | Every screen at 1920×1080 plus a 1280×720 check (B also has a dark-mode library), named `<Model> — <Screen>.png` |
 
 ## The three systems compared
@@ -62,6 +62,19 @@ The FigCraft files and PNG exports are kept out of the repository, in the local-
 - Focus is never trapped. Escape and gamepad B close the topmost layer (FR-INPUT-003), and the button prompts follow the last used device (FR-INPUT-006).
 - Reduced motion zeroes every duration through the `motion` collection's `reduced` mode (NFR-A11Y-004). Each system has a high-contrast mode with a yellow focus ring.
 - Covers are neutral generated gradients with the title's number, or the user's own local image (FR-LIB-008). The title is always printed outside the cover, so cover contrast never carries information.
+
+## Review of the REFORGEON launcher (EPIC-030)
+
+The maintainer reviewed the screens of the REFORGEON launcher, version 2 of model B, and approved them on 2026-11-28 (`TASK-600`). The reviewed set is commit `e26be56`, with the screens in `launcher-reforgeon.md`. The maintainer changed none of the six recommendations put to them:
+
+1. The button says "Start the game" (decision D-9).
+2. The library shows a game's state in plain words. The canonical name stays in Details and in the accessible description. This is an exception to SDD-000 section 3.1 and `FR-LIB-002`.
+3. "This folder works only on this computer" stays. `TASK-481` will be changed to allow it.
+4. On F14, "Start the game" is the primary action (applied by `TASK-601`).
+5. The PlayStation Portable key-file screens (E04, E05) stay as design only. Nothing is implemented now.
+6. The console badge is text with a neutral glyph.
+
+Delivery 2 starts after EPIC-028 is integrated.
 
 ## How to rebuild
 

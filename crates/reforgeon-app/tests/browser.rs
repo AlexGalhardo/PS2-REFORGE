@@ -873,19 +873,39 @@ mod flow {
 			a.faults.identified().len() == 2 && a.ui().get_import_phase() == ImportPhase::Ready
 		});
 		assert_eq!(app.faults.identified(), [image.clone(), image.clone()]);
+		// While the dialog is open, another text is a typed path, never the chosen file.
+		let typed = shelf.join("typed.iso");
+		app.ui().invoke_import_check(text(&typed).into());
+		app.wait("the typed path is checked", |a| {
+			a.ui().get_import_phase() == ImportPhase::Error
+		});
+		assert_eq!(app.faults.identified().last(), Some(&typed));
+		// The shown text stands for the chosen file again.
+		app.ui().invoke_import_check(shown.clone());
+		app.wait("the chosen file is checked again", |a| {
+			a.ui().get_import_phase() == ImportPhase::Ready
+		});
+		assert_eq!(app.faults.identified().last(), Some(&image));
+		let checks = app.faults.identified().len();
 		app.ui().invoke_import_add();
 		app.wait("the disc is added", |a| {
 			a.ui().get_import_phase() == ImportPhase::Done
 		});
-		assert_eq!(app.faults.identified().len(), 2, "Add made no new check");
-		// Another text is a typed path again.
-		let typed = shelf.join("typed.iso");
+		assert_eq!(
+			app.faults.identified().len(),
+			checks,
+			"Add made no new check"
+		);
+		// The chosen file is forgotten when the dialog closes.
 		app.ui().invoke_import_cancel();
 		app.ui().invoke_add_disc();
 		app.settle();
-		app.ui().invoke_import_check(text(&typed).into());
+		app.ui().invoke_import_check(shown.clone());
 		app.settle();
-		assert_eq!(app.faults.identified().last(), Some(&typed));
+		assert_eq!(
+			app.faults.identified().last().map(|p| text(p)).as_deref(),
+			Some(shown.as_str())
+		);
 	}
 
 	#[test]

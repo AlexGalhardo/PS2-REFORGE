@@ -139,6 +139,9 @@ export component Gallery inherits Window {
 		ButtonPrompt { glyph: @tr("Esc"); text: @tr("Back"); }
 		Button { text: @tr("Gallery large"); variant: ButtonVariant.primary; size: ButtonSize.lg; clicked => { root.clicks += 1; } }
 		ConsoleBadge { text: @tr("Gallery console"); }
+		ConsoleBadge { text: @tr("Gallery console short"); full-name: @tr("Gallery console full name"); }
+		Button { text: @tr("Gallery collapsed"); height: Metrics.space-0; }
+		Button { text: @tr("Gallery collapsed"); }
 		ConsoleBadge { text: @tr("Gallery long console with a name that is far too long for one chip"); }
 		Notice { kind: NoticeKind.info; title: @tr("Gallery notice info"); message: @tr("Message"); }
 		Notice { kind: NoticeKind.success; title: @tr("Gallery notice success"); message: @tr("Message"); }

@@ -1,21 +1,39 @@
 import { Palette, Metrics, Type } from "../theme.slint";
 
-// The name of the console a game belongs to, as a short word on a neutral chip.
+// The name of the console a game belongs to, as a short word on a neutral chip, after a neutral
+// drawn square: the console is detected, never asked, and it has no logo.
 export component ConsoleBadge inherits Rectangle {
 	in property <string> text;
+	// What a screen reader says when `text` is the short form ("PS2"): the full name, as in the design.
+	in property <string> full-name;
+	// The room before the text: padding, the square and the gap.
+	property <length> lead: Metrics.space-2 + Metrics.space-3 + Metrics.space-1;
 	height: Metrics.space-6;
-	preferred-width: label.preferred-width + Metrics.space-4;
+	preferred-width: root.lead + label.preferred-width + Metrics.space-2;
 	background: Palette.surface-sunken;
 	border-radius: Metrics.radius-sm;
 	border-width: Metrics.border-width;
 	border-color: Palette.border-subtle;
 	accessible-role: AccessibleRole.text;
-	accessible-label: root.text;
+	accessible-label: root.full-name != "" ? root.full-name : root.text;
+	Rectangle {
+		x: Metrics.space-2;
+		y: (parent.height - self.height) / 2;
+		width: Metrics.space-3;
+		height: Metrics.space-3;
+		border-radius: Metrics.radius-sm / 2;
+		border-width: Metrics.border-width;
+		border-color: Palette.text-secondary;
+		background: transparent;
+	}
 	label := Text {
 		accessible-role: AccessibleRole.none;
+		x: root.lead;
+		width: max(parent.width - root.lead - Metrics.space-2, Metrics.space-0);
+		height: parent.height;
 		text: root.text;
 		color: Palette.text-secondary;
-		horizontal-alignment: center;
+		horizontal-alignment: left;
 		vertical-alignment: center;
 		font-family: Type.caption-family;
 		font-weight: Type.label-weight;

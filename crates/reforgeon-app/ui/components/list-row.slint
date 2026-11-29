@@ -5,6 +5,7 @@ import { CBadge, BadgeSize } from "cbadge.slint";
 import { Tag, TagTone, Tones } from "tag.slint";
 import { ConsoleBadge } from "console-badge.slint";
 import { FocusRing } from "focus-ring.slint";
+import { RowColumns } from "row-columns.slint";
 
 export component ListRow inherits Rectangle {
 	in property <GameRow> game;
@@ -112,8 +113,7 @@ export component ListRow inherits Rectangle {
 			overflow: elide;
 		}
 		Rectangle {
-			// The columns of the design: 176, 152 and 96 px, so rows line up.
-			width: Metrics.space-24 + Metrics.space-10 * 2;
+			width: RowColumns.console;
 			horizontal-stretch: 0;
 			ConsoleBadge {
 				x: 0;
@@ -123,7 +123,7 @@ export component ListRow inherits Rectangle {
 			}
 		}
 		Rectangle {
-			width: Metrics.space-24 + Metrics.space-10 + Metrics.space-4;
+			width: RowColumns.status;
 			horizontal-stretch: 0;
 			Tag {
 				x: 0;
@@ -136,7 +136,7 @@ export component ListRow inherits Rectangle {
 		Text {
 			accessible-role: AccessibleRole.none;
 			text: root.game.last-played;
-			width: Metrics.space-24;
+			width: RowColumns.played;
 			horizontal-stretch: 0;
 			color: Palette.text-muted;
 			vertical-alignment: center;

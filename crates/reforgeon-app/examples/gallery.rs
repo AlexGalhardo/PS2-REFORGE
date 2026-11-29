@@ -15,7 +15,7 @@ use reforgeon_app::ui::{Gallery, Motion, Palette, StageRow, ThemeMode};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 /// One name per component and state; each must exist exactly as written in the gallery.
-const NAMES: [&str; 31] = [
+pub const NAMES: [&str; 32] = [
 	"Gallery primary",
 	"Gallery large",
 	"Gallery disabled",
@@ -26,6 +26,7 @@ const NAMES: [&str; 31] = [
 	"Gallery toast info. Message",
 	"Gallery toast danger. Message",
 	"Gallery console",
+	"Gallery console full name",
 	"Gallery notice info. Message",
 	"Gallery notice success. Message",
 	"Gallery notice warning. Message",
@@ -49,17 +50,20 @@ const NAMES: [&str; 31] = [
 	"1 read: done",
 ];
 
-/// A name is missing when nothing carries it, or when what carries it has no size: a component
-/// that is named but draws nothing is as wrong as one that is absent.
-fn missing(gallery: &Gallery, names: &[&'static str]) -> Vec<&'static str> {
+/// A name is missing when nothing carries it, or when any element that carries it has no size: a
+/// component that is named but draws nothing is as wrong as one that is absent, and a name that
+/// several items share (a tile, a row) must be drawn by each of them.
+pub fn missing(gallery: &Gallery, names: &[&'static str]) -> Vec<&'static str> {
 	names
 		.iter()
 		.copied()
 		.filter(|name| {
-			!ElementHandle::find_by_accessible_label(gallery, name).any(|e| {
-				let size = e.size();
-				size.width > 0.0 && size.height > 0.0
-			})
+			let carriers: Vec<_> = ElementHandle::find_by_accessible_label(gallery, name).collect();
+			carriers.is_empty()
+				|| carriers.iter().any(|e| {
+					let size = e.size();
+					!(size.width > 0.0 && size.height > 0.0)
+				})
 		})
 		.collect()
 }
@@ -79,7 +83,7 @@ fn stages() -> ModelRc<StageRow> {
 	]))
 }
 
-fn run() -> Result<(), String> {
+pub fn run() -> Result<(), String> {
 	i_slint_backend_testing::init_no_event_loop();
 	for (mode, name) in [
 		(ThemeMode::Light, "light"),

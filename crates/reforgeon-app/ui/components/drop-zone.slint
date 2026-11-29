@@ -14,7 +14,6 @@ export component DropZone inherits Rectangle {
 	public function grab-focus() {
 		fs.focus();
 	}
-	out property <bool> has-focus: fs.has-focus;
 	min-height: Metrics.size-drop-zone-height;
 	background: !root.enabled ? Palette.surface-sunken : root.state == DropState.drag-over ? Palette.surface-selected : ta.has-hover ? Palette.surface-hover : Palette.surface-default;
 	border-radius: Metrics.radius-lg;

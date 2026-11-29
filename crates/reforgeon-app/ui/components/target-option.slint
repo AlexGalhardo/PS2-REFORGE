@@ -11,7 +11,6 @@ export component TargetOption inherits Rectangle {
 	public function grab-focus() {
 		fs.focus();
 	}
-	out property <bool> has-focus: fs.has-focus;
 	function choose() {
 		if (root.enabled) {
 			root.chosen();

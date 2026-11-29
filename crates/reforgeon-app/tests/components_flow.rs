@@ -57,6 +57,18 @@ fn components_console_badge_is_named_text() {
 }
 
 #[test]
+fn components_console_badge_says_its_full_name_when_it_shows_the_short_one() {
+	// design: label is the full name in both sizes (launcher-reforgeon.md 7.4)
+	let g = gallery();
+	let named = one(&g, "Gallery console full name", AccessibleRole::Text);
+	assert!(named.size().width > 0.0);
+	assert!(
+		find(&g, "Gallery console short").is_empty(),
+		"the short text is what is drawn, the full name is what is read"
+	);
+}
+
+#[test]
 fn components_notice_names_its_kind_and_announces_politely_but_danger_loudly() {
 	let g = gallery();
 	for (kind, live) in [

@@ -205,9 +205,18 @@ fn open_dialog(g: &Gallery) {
 }
 
 #[test]
+fn components_dialog_with_the_current_scrim_keeps_focus_escape_and_clicks_inside() {
+	dialog_swallows_clicks_and_keeps_focus(false);
+}
+
+#[test]
 fn components_dialog_with_the_new_scrim_keeps_focus_escape_and_clicks_inside() {
+	dialog_swallows_clicks_and_keeps_focus(true);
+}
+
+fn dialog_swallows_clicks_and_keeps_focus(v2: bool) {
 	let g = gallery();
-	g.set_dialog_v2(true);
+	g.set_dialog_v2(v2);
 	open_dialog(&g);
 	let focus = g.global::<Focus>();
 	assert_eq!(focus.get_current(), "Gallery dialog cancel");
@@ -259,4 +268,43 @@ fn components_new_looks_hold_in_every_theme_with_reduced_motion() {
 	open_dialog(&g);
 	press(g.window(), SlintKey::Escape);
 	assert!(!g.get_dialog_open());
+}
+
+#[test]
+fn components_row_columns_are_176_152_and_96_pixels_so_rows_line_up() {
+	// design: console 176 px, status 152 px, last played 96 px (launcher-reforgeon.md 7.4)
+	let g = gallery();
+	let items = find(&g, "Sample Game, PS2, Ready");
+	let row = items
+		.iter()
+		.find(|e| e.size().width > g.global::<Metrics>().get_size_tile_width() + 1.0)
+		.expect("the row");
+	let spacing = g.global::<Metrics>().get_space_4();
+	let badge = row
+		.query_descendants()
+		.match_type_name("ConsoleBadge")
+		.find_first()
+		.expect("badge");
+	let tag = row
+		.query_descendants()
+		.match_type_name("Tag")
+		.find_first()
+		.expect("tag");
+	let played = row
+		.query_descendants()
+		.match_type_name("Text")
+		.find_all()
+		.into_iter()
+		.max_by(|a, b| a.absolute_position().x.total_cmp(&b.absolute_position().x))
+		.expect("last played");
+	let close = |a: f32, b: f32| (a - b).abs() < 0.01;
+	assert!(close(
+		tag.absolute_position().x - badge.absolute_position().x,
+		176.0 + spacing
+	));
+	assert!(close(
+		played.absolute_position().x - tag.absolute_position().x,
+		152.0 + spacing
+	));
+	assert!(close(played.size().width, 96.0));
 }

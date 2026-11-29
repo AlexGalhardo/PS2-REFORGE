@@ -10,7 +10,7 @@ use std::fs;
 use std::io::Read;
 use std::path::Path;
 
-use reforgeon_engine::{EngineState, PinSet, PinnedArchive};
+use reforgeon_engine::{EngineError, EngineState, PinSet, PinnedArchive};
 use sha2::{Digest, Sha256};
 
 use crate::adapters::from_engine;
@@ -21,6 +21,7 @@ use crate::output::{
 	SpaceReport, check_space,
 };
 use crate::patches::hex_lower;
+use crate::scan::{is_link, is_same_file};
 use crate::user_path::{PathUse, screen_user_path};
 
 use super::support::{Support, support_for};
@@ -37,7 +38,9 @@ pub struct DownloadItem {
 	pub name: String,
 	/// The file name in the download cache; never a path.
 	pub file: String,
-	/// The host the archive comes from (`github.com`); empty for a local-only artifact.
+	/// The host of the first request for the archive (`github.com`); a server can redirect to
+	/// another one. Empty only for a local-only artifact. This item alone is not enough for a
+	/// consent: it has no address and no hash, and the cache can change after the plan.
 	pub host: String,
 	/// The size the pin states.
 	pub size_bytes: u64,
@@ -57,7 +60,8 @@ pub enum DownloadBlock {
 /// The state of the build tools.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EngineNeed {
-	/// Prepared: no dialog, the job can start.
+	/// Prepared, by the quick check of the engine, which reads no hash. A preparation reads the
+	/// hashes and can need a download, so this is no consent to one.
 	Ready,
 	/// Not prepared. `remaining_bytes` leaves out the verified items of the cache.
 	Download {
@@ -77,7 +81,8 @@ pub enum EngineNeed {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SimplePlan {
 	pub engine: EngineNeed,
-	/// Set only when a download is needed and cannot start without a permission.
+	/// Set only for [`EngineNeed::Download`], also when every archive is in the cache and nothing
+	/// is left to download.
 	pub blocked: Option<DownloadBlock>,
 	/// The space of the volume of the data folder. The output folder is another volume to ask
 	/// about, and is the business of `simple_check_output`.
@@ -116,7 +121,7 @@ impl Core {
 		};
 		let image_bytes = image_size(input.image)?;
 
-		let engine = svc.engine_with_pins(input.pins)?;
+		let engine = svc.engine_of_pin(&kind, &commit, input.pins)?;
 		let dirs = svc.engine_dirs(&engine.reference(), None)?;
 		let status = engine.status(&dirs).map_err(|e| from_engine(&e))?;
 		let (need, blocked) = if status.state == EngineState::Prepared {
@@ -127,10 +132,12 @@ impl Core {
 				.get(TOOLCHAIN_OS)
 				.map_or(&[][..], Vec::as_slice);
 			let downloads = svc.downloads_dir();
+			let readable = is_plain_folder(&svc.layout.cache_dir()) && is_plain_folder(&downloads);
+			let cache = readable.then_some(downloads.as_path());
 			let items = std::iter::once(&pin.snapshot)
 				.chain(toolchain)
-				.map(|archive| item_of(archive, &downloads))
-				.collect::<Vec<_>>();
+				.map(|archive| item_of(archive, cache))
+				.collect::<Result<Vec<_>, _>>()?;
 			let remaining_bytes = items
 				.iter()
 				.filter(|item| !item.cached)
@@ -197,38 +204,51 @@ fn image_size(image: &Path) -> Result<u64, CoreError> {
 	}
 }
 
-fn item_of(archive: &PinnedArchive, downloads: &Path) -> DownloadItem {
-	DownloadItem {
+/// `cache` is `None` when the folder of the downloads is not a plain folder: nothing counts as
+/// cached then.
+///
+/// # Errors
+/// `RF-ENGINE-008` when the archive has an address but no host that can be shown.
+fn item_of(archive: &PinnedArchive, cache: Option<&Path>) -> Result<DownloadItem, CoreError> {
+	let host = archive.url.as_deref().map_or_default(host_of);
+	if archive.url.is_some() && host.is_empty() {
+		return Err(from_engine(&EngineError::UnknownEngine(
+			"an archive of the pin has no host that can be shown".into(),
+		)));
+	}
+	Ok(DownloadItem {
 		name: archive.name.clone(),
 		file: archive.file.clone(),
-		host: archive.url.as_deref().map_or_default(host_of),
+		host,
 		size_bytes: archive.size_bytes,
-		cached: is_cached(archive, &downloads.join(&archive.file)),
-	}
+		cached: cache.is_some_and(|folder| is_cached(archive, &folder.join(&archive.file))),
+	})
 }
 
-/// The host of an address, for the consent dialog: after the scheme and any user part, before
-/// the port, the path, a query or a fragment. A backslash ends the host as a slash does, as a
-/// browser reads it. Anything that is not a plain host name is empty: a dot-separated list of
-/// labels of letters, digits and hyphens, none empty or longer than 63, none starting or
-/// ending with a hyphen.
+/// A folder that is not a link or another reparse point.
+fn is_plain_folder(path: &Path) -> bool {
+	fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir() && !is_link(&meta))
+}
+
+/// The host of an address, for the consent dialog. It is the host of the first request: a server
+/// can redirect to another host, and the download follows up to 5 HTTPS redirects.
+///
+/// The dialog shows only a host, so every address that says more, or that another program can
+/// read in another way, gives an empty text. It must start with `https://`, as the download
+/// asks, and have no user part, port, backslash, brackets or braces (curl expands them), and
+/// only visible ASCII characters. The host is a dot-separated list of labels of letters, digits
+/// and hyphens, none empty or longer than 63, none starting or ending with a hyphen. The last
+/// label starts with a letter, because curl reads `127.1` and `0x7f.0.0.1` as 127.0.0.1.
 fn host_of(url: &str) -> String {
-	let rest = match url.split_once("://") {
-		Some((scheme, rest))
-			if !scheme.is_empty()
-				&& scheme
-					.bytes()
-					.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.')) =>
-		{
-			rest
-		}
-		// "://" inside a path or a query of an address with no scheme names no host.
-		Some(_) => return String::new(),
-		None => url,
+	let plain = url
+		.bytes()
+		.all(|b| b.is_ascii_graphic() && !matches!(b, b'\\' | b'[' | b']' | b'{' | b'}'));
+	let rest = if plain {
+		url.strip_prefix("https://").unwrap_or_default()
+	} else {
+		""
 	};
-	let authority = rest.split(['/', '\\', '?', '#']).next().unwrap_or_default();
-	let host = authority.rsplit('@').next().unwrap_or_default();
-	let host = host.split(':').next().unwrap_or_default();
+	let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
 	if is_plain_host(host) {
 		host.to_ascii_lowercase()
 	} else {
@@ -237,7 +257,9 @@ fn host_of(url: &str) -> String {
 }
 
 fn is_plain_host(host: &str) -> bool {
+	let last = host.rsplit('.').next().unwrap_or_default();
 	host.len() <= 253
+		&& last.starts_with(|c: char| c.is_ascii_alphabetic())
 		&& host.split('.').all(|label| {
 			(1..=63).contains(&label.len())
 				&& !label.starts_with('-')
@@ -249,20 +271,40 @@ fn is_plain_host(host: &str) -> bool {
 }
 
 /// A plain file with the size and the SHA-256 of the pin: the test of the preparation before it
-/// reuses an archive, with one difference. A link is never counted here, although the
-/// preparation follows it, so a plan may name a download that the preparation then skips: the
-/// number errs on the safe side. It reads the file and changes nothing.
+/// reuses an archive, with one difference. A link is never counted here, also when it is the
+/// folder of the downloads or the cache folder above it. The preparation follows links, so a
+/// plan may name a download that the preparation then skips: the number errs on the safe side.
+/// It reads the file and changes nothing. A program of the same user can still swap a folder
+/// for a link between the check of the folder and the open (D-068).
 fn is_cached(archive: &PinnedArchive, path: &Path) -> bool {
 	let Ok(meta) = fs::symlink_metadata(path) else {
 		return false;
 	};
-	if !meta.is_file() || (archive.size_bytes != 0 && meta.len() != archive.size_bytes) {
+	if is_link(&meta)
+		|| !meta.is_file()
+		|| (archive.size_bytes != 0 && meta.len() != archive.size_bytes)
+	{
 		return false;
 	}
-	let Ok(file) = fs::File::open(path) else {
+	let mut options = fs::OpenOptions::new();
+	options.read(true);
+	#[cfg(windows)]
+	{
+		use std::os::windows::fs::OpenOptionsExt;
+		// A link that took the place of the file is opened as itself, and then refused.
+		const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+		options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+	}
+	let Ok(file) = options.open(path) else {
 		return false;
 	};
-	digest_matches(file, meta.len(), &archive.sha256)
+	let same = file.metadata().is_ok_and(|opened| {
+		opened.is_file()
+			&& !is_link(&opened)
+			&& is_same_file(&meta, &opened)
+			&& opened.len() == meta.len()
+	});
+	same && digest_matches(file, meta.len(), &archive.sha256)
 }
 
 /// Whether `source` holds exactly `len` bytes with the SHA-256 `sha256`. It reads one byte more
@@ -345,14 +387,9 @@ mod tests {
 		for (url, host) in [
 			("https://github.com/o/r/a.zip", "github.com"),
 			("https://www.python.org/ftp/b.zip", "www.python.org"),
-			("https://Example.ORG:8443/x?y=1#z", "example.org"),
-			("https://user:secret@frippery.org/p", "frippery.org"),
+			("https://Example.ORG/x?y=1#z", "example.org"),
 			("https://host.example", "host.example"),
-			("host.example/path", "host.example"),
 			("https://xn--bcher-kva.example/", "xn--bcher-kva.example"),
-			// A backslash ends the host as a browser reads it.
-			("https://good.example\\@evil.example/x", "good.example"),
-			("https://good.example\\x", "good.example"),
 		] {
 			assert_eq!(host_of(url), host, "{url}");
 		}
@@ -386,6 +423,41 @@ mod tests {
 		assert_eq!(host_of(&format!("https://{label}a.example/")), "");
 		let long = [label.as_str(); 4].join(".");
 		assert_eq!(host_of(&format!("https://{long}/")), "", "over 253 bytes");
+	}
+
+	/// The dialog shows only a host, so an address that says more, or that another program can read
+	/// in another way, names no host. curl reads `2130706433`, `127.1` and `0x7f.0.0.1` as
+	/// 127.0.0.1, and the download refuses everything that does not start with `https://`.
+	#[test]
+	fn an_address_that_can_mean_another_host_names_none() {
+		let shown: Vec<_> = [
+			"https://2130706433/x",
+			"https://127.1/x",
+			"https://0x7f.0.0.1/x",
+			"https://127.0.0.0x1/x",
+			"https://10.0.0.1/x",
+			"host.example/path",
+			"http://host.example/x",
+			"HTTPS://host.example/x",
+			"ftp://host.example/x",
+			"https://user:secret@host.example/x",
+			"https://host.example:8443/x",
+			"https://host.example:/x",
+			"https://good.example\\@evil.example/x",
+			"https://good.example\\x",
+			"https://host.example/a\tb",
+			"https://host.example/a b",
+			"https://host.example/caf\u{e9}",
+			"https://host.example/{a,b}",
+			"https://host.example/[1-9]",
+		]
+		.into_iter()
+		.filter(|url| !host_of(url).is_empty())
+		.collect();
+		assert_eq!(shown, Vec::<&str>::new());
+		assert_eq!(host_of("https://Host.Example/x"), "host.example");
+		assert_eq!(host_of("https://host.example?x"), "host.example");
+		assert_eq!(host_of("https://host.example#x"), "host.example");
 	}
 
 	#[test]

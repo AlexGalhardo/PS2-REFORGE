@@ -27,17 +27,6 @@ use crate::state::JobKind;
 impl Services {
 	/// The engine to use: the one a caller supplied, or the pinned engine of the settings.
 	pub(crate) fn engine(&self) -> Result<Arc<dyn Engine>, CoreError> {
-		self.engine_from(None)
-	}
-
-	/// [`Services::engine`] with the pins given by the caller: the plan of the simple flow reads
-	/// the state of the engine of a pin that is not the built-in one in its tests.
-	pub(crate) fn engine_with_pins(&self, pins: &PinSet) -> Result<Arc<dyn Engine>, CoreError> {
-		self.engine_from(Some(pins))
-	}
-
-	/// The built-in pins are read only when they are needed, as `engine` always did.
-	fn engine_from(&self, pins: Option<&PinSet>) -> Result<Arc<dyn Engine>, CoreError> {
 		if let Some(engine) = &self.engine {
 			return Ok(Arc::clone(engine));
 		}
@@ -49,13 +38,22 @@ impl Services {
 				"no engine commit is configured (engine.commit)".into(),
 			)));
 		};
-		let builtin;
-		let pins = if let Some(pins) = pins {
-			pins
-		} else {
-			builtin = PinSet::builtin();
-			&builtin
-		};
+		let engine = engine_for(kind, commit, &PinSet::builtin()).map_err(|e| from_engine(&e))?;
+		Ok(Arc::from(engine))
+	}
+
+	/// The engine a caller supplied, or the one of `kind` and `commit` in `pins`. It does not read
+	/// the settings, so the plan of the simple flow cannot list the archives of one commit and
+	/// read the state of another when a setting changes in between.
+	pub(crate) fn engine_of_pin(
+		&self,
+		kind: &str,
+		commit: &str,
+		pins: &PinSet,
+	) -> Result<Arc<dyn Engine>, CoreError> {
+		if let Some(engine) = &self.engine {
+			return Ok(Arc::clone(engine));
+		}
 		let engine = engine_for(kind, commit, pins).map_err(|e| from_engine(&e))?;
 		Ok(Arc::from(engine))
 	}

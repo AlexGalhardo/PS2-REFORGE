@@ -28,7 +28,8 @@ impl Core {
 	/// What Build will do for `image`: whether the build tools are ready, what a download
 	/// would fetch (host, size, and whether each file is already in the cache), why a download
 	/// is blocked, and the space of the volume of the data folder. It opens no connection,
-	/// starts no job and writes nothing.
+	/// starts no job and writes nothing. The system can still use the network by itself to find
+	/// the size of the image, when the image is on a network drive or behind a link to one.
 	///
 	/// It is synchronous and not cheap: it reads and hashes every archive of the download cache
 	/// that has the size of the pin (361 MB for the built-in pin), in the calling thread. A
@@ -38,7 +39,8 @@ impl Core {
 	/// # Errors
 	/// `RF-DISC-001` when the image cannot be read as a file; `RF-IO-003` when the data
 	/// folder's volume has less room than the estimate; `RF-CFG-*` and `RF-ENGINE-*` when the
-	/// settings or the engine cannot be read.
+	/// settings or the engine cannot be read; `RF-ENGINE-008` also when an archive to download
+	/// has an address but no host that can be shown.
 	pub fn simple_plan(&self, image: &Path) -> Result<SimplePlan, CoreError> {
 		self.plan_build(&PlanInput {
 			image,

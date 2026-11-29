@@ -489,6 +489,80 @@ fn a_directory_link_named_like_an_archive_is_not_a_cached_archive() {
 	assert!(target.join("inside").is_file(), "nothing was changed");
 }
 
+/// Nothing outside the cache is read: the folder of the downloads, or the cache folder above it,
+/// can be a link to a place that holds files with the right content.
+#[test]
+fn a_cache_behind_a_folder_link_is_not_read() {
+	let (snap, tools) = archives();
+	let pins = pin_set(&commit(), &snap, &tools);
+	let mut read = Vec::new();
+	for linked in ["downloads", "cache"] {
+		let rig = Rig::new(false, false);
+		rig.cache(snap.file, &snap.bytes);
+		let link = match linked {
+			"cache" => rig.core.layout().cache_dir(),
+			_ => rig.downloads(),
+		};
+		// The folder of this test moves outside the data folder, and a link takes its place.
+		let elsewhere = rig.tmp.path().join("elsewhere");
+		fs::rename(&link, &elsewhere).expect("move the folder of this test");
+		if !links::link_made_or_skip(links::try_dir_link(&elsewhere, &link)) {
+			return;
+		}
+		let plan = rig
+			.core
+			.simple_plan_with(&rig.image, &pins, WINDOWS, X86_64, &Free::plenty())
+			.expect("plans");
+		let (items, _, _) = download(&plan);
+		if items.iter().any(|i| i.cached) {
+			read.push(linked);
+		}
+	}
+	assert_eq!(read, Vec::<&str>::new());
+}
+
+/// A person cannot agree to a host that the dialog cannot show. A local archive has no address
+/// and stays in the plan with an empty host.
+#[test]
+fn an_archive_with_an_address_but_no_host_to_show_stops_the_plan() {
+	let mut planned = Vec::new();
+	for url in [
+		"http://host.example/a.zip",
+		"https://127.1/a.zip",
+		"https://user@host.example/a.zip",
+		"https://host.example:8443/a.zip",
+		"https://[::1]/a.zip",
+	] {
+		for in_snapshot in [false, true] {
+			let (mut snap, mut tools) = archives();
+			if in_snapshot {
+				snap.url = url;
+			} else {
+				tools[1].url = url;
+			}
+			let rig = Rig::new(false, false);
+			match rig.plan(&pin_set(&commit(), &snap, &tools)) {
+				Ok(_) => planned.push(url),
+				Err(e) => {
+					assert_eq!(e.code(), Some("RF-ENGINE-008"), "{url}");
+					let text = format!("{e} {e:?}");
+					assert!(!text.contains("example") && !text.contains("127"), "{text}");
+				}
+			}
+			rig.assert_no_engine_work(false);
+		}
+	}
+	assert_eq!(planned, Vec::<&str>::new());
+	// A prepared engine downloads nothing, so nothing has to be shown.
+	let (snap, mut tools) = archives();
+	tools[0].url = "http://host.example/a.zip";
+	let ready = Rig::new(true, false);
+	let plan = ready
+		.plan(&pin_set(&commit(), &snap, &tools))
+		.expect("plans");
+	assert_eq!(plan.engine, EngineNeed::Ready);
+}
+
 #[test]
 fn a_download_folder_that_is_a_file_gives_no_cached_archive_and_no_error() {
 	let (snap, tools) = archives();

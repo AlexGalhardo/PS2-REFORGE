@@ -18,7 +18,7 @@ use crate::records::{
 	IdentityRecord, LibraryEntry, LibraryFile, RECORD_POLICY, RECORD_SCHEMA_VERSION,
 	is_persisted_state,
 };
-use crate::schema::{read_versioned, write_versioned};
+use crate::schema::{presence, read_versioned, write_versioned};
 use crate::state::{BUILD_FROM, GameEvent, GameState, next_state};
 use crate::time::utc_now;
 
@@ -313,7 +313,9 @@ impl LibraryStore {
 
 	pub(crate) fn load_index(&self) -> Result<LibraryFile, CoreError> {
 		let path = self.layout.library_path();
-		if !path.exists() {
+		// Only a file that is not there is an empty library. A failure to look at it is an error:
+		// an empty index returned here would be written back over the real one by the next add.
+		if !presence(fs::symlink_metadata(&path).map(|_| ()))? {
 			return Ok(LibraryFile::empty(utc_now()));
 		}
 		let mut index: LibraryFile = read_versioned(&path, &RECORD_POLICY)?;
@@ -1106,5 +1108,47 @@ mod tests {
 			"{:?}",
 			started.elapsed()
 		);
+	}
+
+	/// Gives the folder its mode back, also when an assertion fails.
+	#[cfg(unix)]
+	struct Restore(std::path::PathBuf);
+
+	#[cfg(unix)]
+	impl Drop for Restore {
+		fn drop(&mut self) {
+			use std::os::unix::fs::PermissionsExt;
+			let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
+		}
+	}
+
+	/// A failure to look at `library.json` used to read as "no file": an empty library, which the
+	/// next add wrote over the real one (BUG-016).
+	#[cfg(unix)]
+	#[test]
+	fn an_index_that_cannot_be_looked_at_is_an_error_and_not_an_empty_library() {
+		use std::os::unix::fs::PermissionsExt;
+		let (dir, layout, store) = store();
+		store
+			.add(&identity("SLUS-21672", SHA_A), "/x/a.iso")
+			.expect("add");
+		let _restore = Restore(dir.path().to_path_buf());
+		fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o000)).expect("chmod");
+		if fs::symlink_metadata(layout.library_path()).is_ok() {
+			// The tests run with rights that ignore the mode (root): the failure cannot be made.
+			return;
+		}
+		assert_eq!(code(store.list()), Some("RF-IO-002"));
+		assert_eq!(code(store.get(&id("SLUS-21672"))), Some("RF-IO-002"));
+		drop(_restore);
+		assert_eq!(store.list().expect("readable again").len(), 1);
+	}
+
+	#[test]
+	fn a_missing_index_is_still_an_empty_library() {
+		let (_dir, layout, store) = store();
+		assert!(!layout.library_path().exists());
+		assert_eq!(store.list().expect("empty").len(), 0);
+		assert_eq!(code(store.get(&id("SLUS-21672"))), Some("RF-LIB-001"));
 	}
 }

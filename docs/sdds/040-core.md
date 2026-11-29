@@ -184,6 +184,8 @@ Every file core writes (JSON or TOML) uses one function:
 
 A reader sees either the old or the new file, never a partial one. Start-up recovery deletes temporary files older than one minute whose owner lock is not held.
 
+A reader of a stored JSON file (`read_regular_capped`) takes no lock. It looks at the path (a link, a reparse point or a file that is not regular is refused), opens it, and checks that the handle is the file it looked at (device and inode on Unix). A rename between the two looks is a normal replacement, not corruption: the reader looks again from the start, at most four times and without waiting, and reads the file of the try that agreed. A file that changed on every try is reported as `RF-IO-001` ("stored file changed while it was read"), never as `RF-LIB-003`. A failure to look at a file that is not "not found" is an error, never an absent file: no reader starts from an empty default because of it.
+
 ### 4.3 Schema versions and migration
 
 Every JSON and TOML file has an integer `schema_version` at top level.

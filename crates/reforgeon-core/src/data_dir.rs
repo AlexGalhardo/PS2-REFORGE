@@ -56,7 +56,7 @@ use crate::layout::{DataDirLayout, PREPARED_RECORD};
 use crate::library::LibraryStore;
 use crate::locks::{LockManager, LockName};
 use crate::patches::hex_lower;
-use crate::schema::{MAX_STORED_READ, read_regular_capped};
+use crate::schema::{MAX_STORED_READ, presence, read_regular_capped};
 use crate::settings::MAX_FILE_BYTES;
 
 /// Name of the data directory.
@@ -709,7 +709,8 @@ fn rewrite_stored_paths(new: &Path, old: &Path) -> Rewrite {
 
 fn rewrite_settings(layout: &DataDirLayout, new: &Path, old: &Path) -> Result<usize, ()> {
 	let path = layout.config_path();
-	if !path.exists() {
+	// A file that cannot be looked at is not an absent one: the step is then left for the next start.
+	if !presence(fs::symlink_metadata(&path).map(|_| ())).map_err(|_| ())? {
 		return Ok(0);
 	}
 	// Taken before the read: a setting changed while this waits for the lock must be kept.
@@ -743,7 +744,7 @@ fn rewrite_settings(layout: &DataDirLayout, new: &Path, old: &Path) -> Result<us
 }
 
 fn rewrite_library(layout: &DataDirLayout, new: &Path, old: &Path) -> Result<usize, ()> {
-	if !layout.library_path().exists() {
+	if !presence(fs::symlink_metadata(layout.library_path()).map(|_| ())).map_err(|_| ())? {
 		return Ok(0);
 	}
 	let store = LibraryStore::unchecked(layout);

@@ -15,7 +15,7 @@ use serde_json::{Map, Value};
 
 use crate::atomic::write_atomic;
 use crate::error::{CoreError, ErrorCode};
-use crate::scan::{is_link, is_same_file};
+use crate::scan::is_link;
 
 /// Unknown fields of a record, to be flattened into it: `#[serde(flatten)] extra: Extra`.
 pub type Extra = Map<String, Value>;
@@ -63,6 +63,21 @@ fn read_error(err: &std::io::Error) -> CoreError {
 		CoreError::storage(ErrorCode::IO_GENERIC, "stored file does not exist")
 	} else {
 		CoreError::from_io(err, "read stored file")
+	}
+}
+
+/// Whether a stored file is there, from the result of a `symlink_metadata` on it. Only a file that
+/// is not found is absent. Any other failure (permission, I/O) is an error and never an absent
+/// file: a reader that took it for one would start from an empty default and write that back
+/// over the real file (BUG-016).
+///
+/// # Errors
+/// An `RF-IO-*` code for every failure that is not "not found".
+pub(crate) fn presence(stat: std::io::Result<()>) -> Result<bool, CoreError> {
+	match stat {
+		Ok(()) => Ok(true),
+		Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+		Err(e) => Err(CoreError::from_io(&e, "look at stored file")),
 	}
 }
 
@@ -130,34 +145,113 @@ pub fn read_versioned<T: DeserializeOwned>(
 /// # Errors
 /// `RF-LIB-003` for a refused file; an `RF-IO-*` code when it cannot be read.
 pub fn read_regular_capped(path: &Path, cap: u64) -> Result<Vec<u8>, CoreError> {
-	let meta = fs::symlink_metadata(path).map_err(|e| read_error(&e))?;
-	if is_link(&meta) || !meta.file_type().is_file() {
-		return Err(corrupt("not a regular file"));
+	read_capped_with(&RealSteps { between: &|| {} }, path, cap)
+}
+
+/// How many times the read looks at the file before it gives up because the file was replaced
+/// between its two looks each time. Small and fixed, with no wait: a replacement by `write_atomic`
+/// is over in microseconds, and a hostile writer cannot make a read spin.
+const READ_ATTEMPTS: usize = 4;
+
+/// What one look at a file said, in the terms the checks use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Seen {
+	link: bool,
+	file: bool,
+	len: u64,
+	/// Device and inode on Unix, where an open follows links and `fstat` never reports one.
+	/// None elsewhere: on Windows the handle is opened as itself and `link` finds a swapped link.
+	identity: Option<(u64, u64)>,
+}
+
+impl Seen {
+	fn of(meta: &fs::Metadata) -> Self {
+		#[cfg(unix)]
+		let identity = {
+			use std::os::unix::fs::MetadataExt;
+			Some((meta.dev(), meta.ino()))
+		};
+		#[cfg(not(unix))]
+		let identity = None;
+		Self {
+			link: is_link(meta),
+			file: meta.file_type().is_file(),
+			len: meta.len(),
+			identity,
+		}
 	}
-	if meta.len() > cap {
-		return Err(corrupt("file is larger than the read limit"));
+}
+
+/// The two looks of the read, so that a test can put a replacement between them.
+trait Steps {
+	/// `symlink_metadata` of the path.
+	fn lstat(&self, path: &Path) -> std::io::Result<Seen>;
+	/// Opens the path (a reparse point as itself on Windows) and looks at the handle.
+	fn open(&self, path: &Path) -> std::io::Result<(fs::File, Seen)>;
+}
+
+struct RealSteps<'a> {
+	/// Called after the first look and before the open.
+	between: &'a dyn Fn(),
+}
+
+impl Steps for RealSteps<'_> {
+	fn lstat(&self, path: &Path) -> std::io::Result<Seen> {
+		fs::symlink_metadata(path).map(|m| Seen::of(&m))
 	}
-	let mut options = OpenOptions::new();
-	options.read(true);
-	#[cfg(windows)]
-	{
-		use std::os::windows::fs::OpenOptionsExt;
-		const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
-		options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+
+	fn open(&self, path: &Path) -> std::io::Result<(fs::File, Seen)> {
+		(self.between)();
+		let mut options = OpenOptions::new();
+		options.read(true);
+		#[cfg(windows)]
+		{
+			use std::os::windows::fs::OpenOptionsExt;
+			const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+			options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+		}
+		let file = options.open(path)?;
+		let seen = Seen::of(&file.metadata()?);
+		Ok((file, seen))
 	}
-	let file = options.open(path).map_err(|e| read_error(&e))?;
-	let opened = file.metadata().map_err(|e| read_error(&e))?;
-	if is_link(&opened) || !is_same_file(&meta, &opened) || !opened.file_type().is_file() {
-		return Err(corrupt("not a regular file"));
+}
+
+fn read_capped_with(steps: &dyn Steps, path: &Path, cap: u64) -> Result<Vec<u8>, CoreError> {
+	for _ in 0..READ_ATTEMPTS {
+		let before = steps.lstat(path).map_err(|e| read_error(&e))?;
+		if before.link || !before.file {
+			return Err(corrupt("not a regular file"));
+		}
+		if before.len > cap {
+			return Err(corrupt("file is larger than the read limit"));
+		}
+		let (file, opened) = steps.open(path).map_err(|e| read_error(&e))?;
+		if opened.link {
+			return Err(corrupt("not a regular file"));
+		}
+		if before.identity != opened.identity {
+			// Not the file the first look checked: a normal replacement by rename, or a link
+			// swapped in. Nothing was read from it. Look again from the start, so that a link or
+			// a special file is refused by the first check of the next try.
+			continue;
+		}
+		if !opened.file {
+			return Err(corrupt("not a regular file"));
+		}
+		let mut bytes = Vec::new();
+		file.take(cap.saturating_add(1))
+			.read_to_end(&mut bytes)
+			.map_err(|e| read_error(&e))?;
+		if bytes.len() as u64 > cap {
+			return Err(corrupt("file is larger than the read limit"));
+		}
+		return Ok(bytes);
 	}
-	let mut bytes = Vec::new();
-	file.take(cap.saturating_add(1))
-		.read_to_end(&mut bytes)
-		.map_err(|e| read_error(&e))?;
-	if bytes.len() as u64 > cap {
-		return Err(corrupt("file is larger than the read limit"));
-	}
-	Ok(bytes)
+	// Replaced every time: the file is not shown to be corrupt, only not readable just now.
+	Err(CoreError::storage(
+		ErrorCode::IO_GENERIC,
+		"stored file changed while it was read",
+	))
 }
 
 /// Like [`read_versioned`], but for a file that may be hostile: a bounded read of a regular
@@ -522,5 +616,230 @@ mod tests {
 		);
 		assert_eq!(code(read_version(&path)), Some("RF-LIB-003"));
 		assert_eq!(code(read_version(dir.path())), Some("RF-LIB-003"));
+	}
+
+	// ---- BUG-016: a file replaced between the two looks of the capped read ----------------------
+
+	use std::cell::{Cell, RefCell};
+	use std::collections::VecDeque;
+
+	fn seen(len: u64, inode: u64) -> Seen {
+		Seen {
+			link: false,
+			file: true,
+			len,
+			identity: Some((1, inode)),
+		}
+	}
+
+	/// The looks of each try are scripted, so the decision logic runs on every system; the file
+	/// that is really opened (and read) is `real`.
+	struct Scripted<'a> {
+		real: &'a Path,
+		before: RefCell<VecDeque<Seen>>,
+		opened: RefCell<VecDeque<Seen>>,
+		lstats: Cell<usize>,
+		opens: Cell<usize>,
+	}
+
+	impl<'a> Scripted<'a> {
+		fn new(real: &'a Path, before: Vec<Seen>, opened: Vec<Seen>) -> Self {
+			Self {
+				real,
+				before: RefCell::new(before.into()),
+				opened: RefCell::new(opened.into()),
+				lstats: Cell::new(0),
+				opens: Cell::new(0),
+			}
+		}
+	}
+
+	impl Steps for Scripted<'_> {
+		fn lstat(&self, _: &Path) -> std::io::Result<Seen> {
+			self.lstats.set(self.lstats.get() + 1);
+			Ok(self
+				.before
+				.borrow_mut()
+				.pop_front()
+				.expect("a scripted look"))
+		}
+
+		fn open(&self, _: &Path) -> std::io::Result<(fs::File, Seen)> {
+			self.opens.set(self.opens.get() + 1);
+			let seen = self
+				.opened
+				.borrow_mut()
+				.pop_front()
+				.expect("a scripted look");
+			Ok((fs::File::open(self.real)?, seen))
+		}
+	}
+
+	#[test]
+	fn a_file_replaced_between_the_looks_is_looked_at_again_and_the_new_content_is_read() {
+		let (_dir, path) = put("new content");
+		let steps = Scripted::new(
+			&path,
+			vec![seen(11, 1), seen(11, 2)],
+			vec![seen(11, 2), seen(11, 2)],
+		);
+		let bytes = read_capped_with(&steps, &path, 100).expect("a normal replacement");
+		assert_eq!(bytes, b"new content");
+		assert_eq!((steps.lstats.get(), steps.opens.get()), (2, 2));
+	}
+
+	#[test]
+	fn a_file_that_keeps_changing_gives_an_io_error_that_is_not_corruption_after_the_fixed_tries() {
+		let (_dir, path) = put("x");
+		let tries = READ_ATTEMPTS;
+		let before = (0..tries).map(|n| seen(1, 10 + n as u64)).collect();
+		let opened = (0..tries).map(|n| seen(1, 100 + n as u64)).collect();
+		let steps = Scripted::new(&path, before, opened);
+		let err = read_capped_with(&steps, &path, 100).expect_err("never stable");
+		assert_eq!(err.code(), Some("RF-IO-001"));
+		assert_eq!((steps.lstats.get(), steps.opens.get()), (tries, tries));
+	}
+
+	#[test]
+	fn the_number_of_tries_is_small_and_fixed() {
+		assert!((2..=5).contains(&READ_ATTEMPTS));
+	}
+
+	#[test]
+	fn a_link_that_takes_the_place_of_the_file_is_refused_on_the_look_that_follows() {
+		let (_dir, path) = put("secret");
+		let link = Seen {
+			link: true,
+			file: false,
+			len: 0,
+			identity: Some((1, 9)),
+		};
+		let steps = Scripted::new(&path, vec![seen(6, 1), link], vec![seen(6, 2)]);
+		let err = read_capped_with(&steps, &path, 100).expect_err("a link");
+		assert_eq!(err.code(), Some("RF-LIB-003"));
+		assert_eq!(steps.opens.get(), 1, "the link was never opened");
+	}
+
+	#[test]
+	fn a_special_file_that_takes_the_place_of_the_file_is_refused_on_the_look_that_follows() {
+		let (_dir, path) = put("x");
+		let special = Seen {
+			link: false,
+			file: false,
+			len: 0,
+			identity: Some((1, 9)),
+		};
+		let steps = Scripted::new(&path, vec![seen(1, 1), special], vec![seen(1, 2)]);
+		let err = read_capped_with(&steps, &path, 100).expect_err("not a regular file");
+		assert_eq!(err.code(), Some("RF-LIB-003"));
+		assert_eq!(steps.opens.get(), 1);
+	}
+
+	#[test]
+	fn a_handle_that_is_a_link_is_refused_at_once_without_another_try() {
+		let (_dir, path) = put("x");
+		let link = Seen {
+			link: true,
+			file: false,
+			len: 0,
+			identity: None,
+		};
+		let steps = Scripted::new(&path, vec![seen(1, 1), seen(1, 1)], vec![link, seen(1, 1)]);
+		let err = read_capped_with(&steps, &path, 100).expect_err("a link");
+		assert_eq!(err.code(), Some("RF-LIB-003"));
+		assert_eq!(steps.lstats.get(), 1);
+	}
+
+	#[test]
+	fn the_size_limit_holds_on_every_try() {
+		let (_dir, path) = put("x");
+		let steps = Scripted::new(&path, vec![seen(1, 1), seen(101, 2)], vec![seen(1, 2)]);
+		let err = read_capped_with(&steps, &path, 100).expect_err("grown past the cap");
+		assert_eq!(err.code(), Some("RF-LIB-003"));
+		assert_eq!(steps.opens.get(), 1);
+	}
+
+	#[test]
+	fn a_file_that_grows_after_the_looks_is_still_cut_at_the_cap() {
+		let (_dir, path) = put("0123456789ABCDEF");
+		let steps = Scripted::new(&path, vec![seen(4, 1)], vec![seen(4, 1)]);
+		let err = read_capped_with(&steps, &path, 10).expect_err("more bytes than looked at");
+		assert_eq!(err.code(), Some("RF-LIB-003"));
+	}
+
+	#[test]
+	fn without_identities_the_looks_cannot_disagree() {
+		let (_dir, path) = put("abc");
+		let none = Seen {
+			link: false,
+			file: true,
+			len: 3,
+			identity: None,
+		};
+		let steps = Scripted::new(&path, vec![none], vec![none]);
+		assert_eq!(read_capped_with(&steps, &path, 100).expect("read"), b"abc");
+		assert_eq!(steps.lstats.get(), 1);
+	}
+
+	/// The real thing: the file is replaced by a rename after the first look, as `write_atomic`
+	/// does. On Unix the inode changes, which used to be reported as `RF-LIB-003`.
+	#[test]
+	fn a_real_replacement_between_the_looks_is_not_reported_as_corruption() {
+		let (dir, path) = put(r#"{"schema_version":1,"name":"old"}"#);
+		let replaced = Cell::new(0);
+		let swap = || {
+			if replaced.get() == 0 {
+				let temp = dir.path().join("record.json.tmp");
+				fs::write(&temp, r#"{"schema_version":1,"name":"new"}"#).expect("temp");
+				fs::rename(&temp, &path).expect("replace");
+			}
+			replaced.set(replaced.get() + 1);
+		};
+		let bytes = read_capped_with(&RealSteps { between: &swap }, &path, 1000).expect("read");
+		let record: Record = serde_json::from_slice(&bytes).expect("json");
+		assert_eq!(
+			record.name, "new",
+			"the read file is the one that was checked"
+		);
+		if cfg!(unix) {
+			assert_eq!(replaced.get(), 2, "one look again, no more");
+		}
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn a_real_link_swapped_in_after_the_first_look_is_never_read() {
+		let dir = tempfile::tempdir().expect("tempdir");
+		let path = dir.path().join("record.json");
+		let outside = dir.path().join("outside.json");
+		fs::write(&path, r#"{"schema_version":1,"name":"old"}"#).expect("file");
+		fs::write(&outside, r#"{"schema_version":1,"name":"outside"}"#).expect("outside");
+		let swap = || {
+			if fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_file()) {
+				fs::remove_file(&path).expect("remove");
+				std::os::unix::fs::symlink(&outside, &path).expect("link");
+			}
+		};
+		let err = read_capped_with(&RealSteps { between: &swap }, &path, 1000).expect_err("a link");
+		assert_eq!(err.code(), Some("RF-LIB-003"));
+	}
+
+	#[test]
+	fn only_a_file_that_is_not_found_is_absent() {
+		use std::io::{Error, ErrorKind};
+		assert!(presence(Ok(())).expect("there"));
+		assert!(!presence(Err(Error::from(ErrorKind::NotFound))).expect("absent"));
+		assert_eq!(
+			code(presence(Err(Error::from(ErrorKind::PermissionDenied)))),
+			Some("RF-IO-002")
+		);
+		assert_eq!(
+			code(presence(Err(Error::from(ErrorKind::Other)))),
+			Some("RF-IO-001")
+		);
+		assert_eq!(
+			code(presence(Err(Error::from(ErrorKind::TimedOut)))),
+			Some("RF-IO-001")
+		);
 	}
 }

@@ -258,6 +258,25 @@ fn check_stale_files(core: &Core) -> (DoctorCheck, DoctorCheck) {
 	(temps, locks)
 }
 
+/// Stable id of the check that reports a directory of the old name next to the data directory.
+pub const LEGACY_DIR_CHECK: &str = "legacy-data-dir";
+
+/// Present only when the data directory is the default `reforgeon` one and a `ps2-reforge`
+/// directory exists next to it (ADR-0019 rule 2): both exist, the new one is used and the old one
+/// was left untouched. The message never repeats a path.
+fn check_legacy_dir(core: &Core) -> Option<DoctorCheck> {
+	let old = crate::data_dir::legacy_sibling(core.layout().root())?;
+	fs::symlink_metadata(old).ok()?;
+	Some(check(
+		LEGACY_DIR_CHECK,
+		CheckStatus::Warn,
+		Some(
+			"a data directory of the old name still exists next to this one and was left untouched; check that nothing is missing here, then remove it by hand"
+				.to_owned(),
+		),
+	))
+}
+
 fn check_settings(core: &Core, folders: &[String]) -> DoctorCheck {
 	let mut result = core.settings().list(None).map(drop);
 	for name in folders {
@@ -320,7 +339,7 @@ impl Core {
 			),
 		};
 		let (temps, locks) = check_stale_files(self);
-		let checks = vec![
+		let mut checks = vec![
 			writable,
 			check_schema_versions(self, &folders),
 			check_settings(self, &folders),
@@ -330,6 +349,7 @@ impl Core {
 			locks,
 			check("platform", CheckStatus::Ok, Some(platform_text())),
 		];
+		checks.extend(check_legacy_dir(self));
 		let count = |s: CheckStatus| {
 			u32::try_from(checks.iter().filter(|c| c.status == s).count()).unwrap_or(u32::MAX)
 		};

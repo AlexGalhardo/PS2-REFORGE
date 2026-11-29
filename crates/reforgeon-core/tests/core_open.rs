@@ -677,3 +677,29 @@ fn doctor_messages_carry_no_user_supplied_text() {
 		}
 	}
 }
+
+#[test]
+fn doctor_reports_a_leftover_old_data_directory_only_when_it_exists() {
+	let parent = tempfile::tempdir().expect("temporary parent");
+	let current = parent.path().join("reforgeon");
+	let core = Core::open(options(&current)).expect("open");
+	let has = |report: &DoctorReport| report.checks.iter().any(|c| c.id == "legacy-data-dir");
+	assert!(!has(&core.doctor().expect("doctor")), "no old directory");
+
+	fs::create_dir(parent.path().join("ps2-reforge")).expect("old directory");
+	let report = core.doctor().expect("doctor");
+	let found = check(&report, "legacy-data-dir");
+	assert_eq!(found.status, CheckStatus::Warn);
+	let message = found.message.as_deref().expect("a message");
+	assert!(
+		!message.contains(&*parent.path().to_string_lossy()),
+		"{message}"
+	);
+	assert_eq!(report.warnings, 1);
+	assert!(parent.path().join("ps2-reforge").is_dir(), "left untouched");
+
+	// A directory with another name has no old sibling to report, even if one exists.
+	let other = parent.path().join("elsewhere");
+	let core = Core::open(options(&other)).expect("open");
+	assert!(!has(&core.doctor().expect("doctor")));
+}

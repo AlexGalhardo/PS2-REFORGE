@@ -239,11 +239,11 @@ Complementary, proposed fork change (needs maintainer approval; fixes land in th
 
 ### 7.1 Steps (`prepare`)
 
-1. Lock the engine directory (an exclusive advisory lock on a lock file; the standard library's file locking). Concurrent prepares serialise; a second caller waits or fails with RF-ENGINE-008.
+1. Lock the engine directory (an exclusive advisory lock on a lock file; the standard library's file locking). The engine crate takes this lock without waiting: when another process holds it, the call fails at once with a generic I/O error whose detail says that the engine directory is locked (read in the code, not covered by a test). The core takes its own engine lock first and polls for it until a timeout of 10 seconds, then fails with RF-LIB-006 (tested for the lock manager). No SDD-000 code is specific to a locked engine directory; whether to register one is an open question for the owner.
 2. If `.reforge-prepared.json` matches the pin and `verify` passes: return `Prepared` without network access.
 3. If the network is needed and `offline` is set or `network.allow_toolchain_download` is false: RF-NET-001 (exit 50).
 4. Snapshot: download the pinned archive to `cache/downloads/<name>.part` through a downloader (section 7.2), verify size and SHA-256, extract into `engine/<commit>.partial/`, verify each extracted file against the recorded tree on the second pass, then rename to `engine/<commit>/`. A mismatch deletes the partial download and fails with RF-ENGINE-002.
-5. Toolchain (Windows): run the snapshot's portable toolchain script in its check-and-download mode with the target directory inside `engine/<commit>/tools/portable`, the keep-archives option so the adapter can verify every archive hash against its own pin independently of the script, and the host-progress option whose `@app download <done> <total>` lines are turned into `engine.download.progress` events (this is a script output mode, not the engine's graphical app). A mismatch is RF-ENGINE-002. Linux and macOS: the engine expects system tools (a C++ compiler, CMake, Ninja, Python 3, bash 4 or newer, SDL2 development files, a Vulkan or Metal driver); `prepare` probes them and reports what is missing (RF-ENGINE-005) without installing anything.
+5. Toolchain (Windows): run the snapshot's portable toolchain script in its check-and-download mode with the target directory inside `engine/<commit>/tools/portable`, the keep-archives option so the adapter can verify every archive hash against its own pin independently of the script, and the host-progress option whose `@app download <done> <total>` lines are turned into `engine.download.progress` events (this is a script output mode, not the engine's graphical app). A mismatch is RF-ENGINE-002. Linux and macOS: the engine expects system tools (a C++ compiler, CMake, Ninja, Python 3, bash 4 or newer, SDL2 development files, a Vulkan or Metal driver); the program does not probe or install them: the toolchain archives are pinned for Windows only, and a refusal of `prepare` on another system with RF-ENGINE-001 is planned in EPIC-024 D-10, not yet in the code.
 6. Run the setup script with `--native-only` so that the translator tools are built and the native libraries are fetched during preparation, not during a later build. This is the second network consumer; its pins must be audited before the adapter enables it (open question O-4).
 7. Write `.reforge-prepared.json`; release the lock.
 
@@ -406,25 +406,27 @@ Codes are registered in SDD-000. Exit codes follow the project brief.
 
 | Code | Situation | Exit |
 | --- | --- | --- |
-| RF-ENGINE-001 | Engine not prepared (or preparation record missing or stale) | 20 |
-| RF-ENGINE-002 | Snapshot hash or tree mismatch | 20 |
+| RF-ENGINE-001 | Engine not prepared: no preparation record, a record that is invalid or stale, a tree that no longer matches its record, or no trusted location for a helper program | 20 |
+| RF-ENGINE-002 | A downloaded archive (the snapshot or a toolchain archive) failed its SHA-256 check in `prepare`, or `verify` found a prepared file that does not match its recorded hash | 20 |
 | RF-ENGINE-003 | Unpacking a toolchain archive failed | 20 |
 | RF-ENGINE-004 | Build failed in stage `n` (non-zero exit of the script) | 21 |
-| RF-ENGINE-005 | Script succeeded but expected artefacts missing (stage 6 or the runner executable) | 21 |
+| RF-ENGINE-005 | The script exited with zero but stage 6 or the runner executable is missing, or it printed no outputs; also a `build-manifest.json` that is missing or malformed when a build is read | 21 |
 | RF-ENGINE-006 | Runner could not be started, or exited with a non-zero status | 22 |
-| RF-ENGINE-007 | Build timed out (a child process exceeded a limit and was terminated) | 21 (build) or 22 (run) |
-| RF-ENGINE-008 | Unknown engine kind or unpinned commit; the pinned commit does not match `engine.commit` | 20 |
-| RF-ENGINE-009 | Private disc copy missing, changed or unreadable (re-copy attempted first) | 30 |
-| not registered in SDD-000 | Tool probe failed (a tool listed in the record does not run) | 20 |
-| not registered in SDD-000 | Required system tool missing (Unix) or bash/Python too old | 20 |
-| not registered in SDD-000 | Engine path too long or unsuitable (Windows) | 20 |
-| not registered in SDD-000 | Exploration run exited abnormally (warning, not an error) | 0 |
-| not registered in SDD-000 | Cancelled | 40 |
+| RF-ENGINE-007 | A child process (a build, a run or a preparation script) exceeded the wall-clock time or the output size limit and was terminated; memory and disk limits are not enforced (section 8) | 21 in the program; SDD-000 gives 22 for a run (open question, see below) |
+| RF-ENGINE-008 | Unknown engine kind, a commit with no pin, a prepared commit that differs from the requested one, or a built-in pin file that is not valid; also two commits that share the same 12-digit engine folder name | 20 |
+| RF-ENGINE-009 | Private disc copy missing, changed, not read-only or outside the cache directory (a build makes a new copy first where the old one cannot be reused) | 30 |
+| no code | A tool listed in the record is missing: no error is raised; `status` reports the tools as not ok and the state stays `Prepared` (tested for the file check; no tool is run) | none |
+| no code | Required system tool missing (Unix) or bash/Python too old: the program does not check this; open question | none |
+| no code | Engine path too long or unsuitable (Windows): the program does not check this; open question | none |
+| no code | Exploration run exited abnormally: recorded as a warning in the build result; it does not fail the build | none (0) |
+| no code | Cancelled: not an error and has no code (SDD-000 section 8.2, rule 4); the command ends with exit 40 | 40 |
 | RF-NET-001 | Network needed but disabled (offline or setting) | 50 |
 | RF-NET-002 | Download failed or incomplete | 1 |
 | RF-IO-xxx | Out of disk space, permission denied in the data directory | 30 |
 
-`RF-ENGINE-004` and the other codes of this table keep their meaning. An operating system without a pinned toolchain is `RF-ENGINE-001` (EPIC-024 D-10); the launcher also checks it before any request (SDD-040 `simple_support`).
+The `RF-ENGINE-001` to `RF-ENGINE-009` rows follow SDD-000 and the code of `reforgeon-engine`; the older numbers `RF-ENGINE-010` to `-013`, `-020`, `-021`, `-030` and `-040` of earlier drafts are not codes of the program and are not reused. A row without a code and an exit of "none" describes something the program does not report as an error. An operating system without a pinned toolchain is planned to be `RF-ENGINE-001` (EPIC-024 D-10, not yet in the code); the launcher also checks it before any request (SDD-040 `simple_support`).
+
+Open question: SDD-000 section 6.3 gives `RF-ENGINE-007` the exit code 22 when a run is stopped by a limit, but the core table maps `RF-ENGINE-007` to 21 in every case and no code path chooses 22. Either the table or the SDD-000 text has to change; this document follows the program.
 
 Every failure event carries the code, the stage if any, and the last 20 log lines (redacted) in the human output; the full log stays in the build directory.
 

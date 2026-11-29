@@ -7,7 +7,7 @@ Exact text for the orchestrator to merge **before `TASK-472`** (the registry dri
 Checks made on 2026-11-28 against `release/v0.6.0`, `epic/021-in-game-menu`, `epic/013-input-app`, `epic/024-macos` and the EPIC-023 plan branch:
 
 - `RF-OUT-001` to `-003` and `RF-NET-004` are used nowhere (`RF-NET-004` is the first free `NET` number; EPIC-023 uses its own area `UPD`, `RF-UPD-001` to `-007`).
-- `RF-ENGINE-010` to `-013`, `-020`, `-021`, `-030` and `-040` are defined in SDD-030 section 12 and SDD-050 section 7. They are not reused. EPIC-024 D-10 fixes "unsupported system" as `RF-ENGINE-001` (exit 20), so this epic adds no engine code.
+- `RF-ENGINE-010` to `-013`, `-020`, `-021`, `-030` and `-040` were numbers of earlier drafts of SDD-030 section 12 and SDD-050 section 7. They are not codes of the program or of SDD-000 (plan 004 D-2: SDD-000 wins, and those documents now use `RF-ENGINE-001` to `-009`), and they are not reused. EPIC-024 D-10 fixes "unsupported system" as `RF-ENGINE-001` (exit 20), so this epic adds no engine code.
 - Area `OUT` is new. SDD-000 section 8 lists the areas, so the sentence changes. EPIC-021 adds `SAVE` to that sentence and EPIC-023 adds `UPD`; the merged sentence must hold all of them.
 - The new job kind, event and settings key are additive. Consumers that match exhaustively (CLI renderers, the app's job view, `exit_code_for` and its table test, the registry drift test, the SDD-050 exit table test) are changed in the task that adds the contract (`TASK-472`, `TASK-477`, `TASK-478`); the plan lists them.
 
@@ -112,7 +112,7 @@ An exported game folder (SDD-000 section 11.10) is started by a generated start 
 
 ### Section 12, failure modes: no row is added
 
-Add one sentence under the table: "`RF-ENGINE-010` and the other codes of this table keep their meaning. An operating system without a pinned toolchain is `RF-ENGINE-001` (EPIC-024 D-10); the launcher also checks it before any request (SDD-040 `simple_support`)."
+Add one sentence under the table: "The `RF-ENGINE-001` to `RF-ENGINE-009` rows follow SDD-000 and the code of the engine crate; the older numbers `RF-ENGINE-010` to `-013`, `-020`, `-021`, `-030` and `-040` are not codes of the program. An operating system without a pinned toolchain is `RF-ENGINE-001` (EPIC-024 D-10); the launcher also checks it before any request (SDD-040 `simple_support`)."
 
 ## SDD-040 (core)
 
@@ -203,7 +203,7 @@ Example, human mode (values fictional):
 | RF-NET-004 | 50 |
 ```
 
-and in the row that lists `RF-IO-xxx, RF-ENGINE-030` keep it as is. The mapping stays one exhaustive function with a table test (`TASK-478`).
+and in the row that lists `RF-IO-xxx, RF-ENGINE-009` keep it as is (it was `RF-ENGINE-030` in earlier drafts). The mapping stays one exhaustive function with a table test (`TASK-478`).
 
 ## Documents outside the SDDs
 

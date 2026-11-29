@@ -91,3 +91,87 @@ pub fn link_made_or_skip(result: Result<(), String>) -> bool {
 		}
 	}
 }
+
+// ---- Synthetic packs (TASK-416 and later). Every byte below is made up for the tests. ----
+
+/// A few bytes that carry the Ogg signature; nothing here is audio.
+pub const OGG: &[u8] = b"OggS\x00\x02synthetic";
+/// A few bytes that carry the PNG signature; nothing here is an image.
+pub const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
+pub const INI: &str = "[song]\nname = Fixture\nartist = Nobody\n";
+pub const CHART: &str = "[Song]\n{\n  Resolution = 192\n  MusicStream = \"song.ogg\"\n}\n\
+[SyncTrack]\n{\n  0 = B 120000\n}\n[ExpertSingle]\n{\n  0 = N 0 0\n}\n";
+
+/// Writes `bytes` to `dir/rel`, making the folders in between.
+pub fn put(dir: &Path, rel: &str, bytes: &[u8]) {
+	let path = dir.join(rel);
+	if let Some(parent) = path.parent() {
+		fs::create_dir_all(parent).expect("folder");
+	}
+	fs::write(path, bytes).expect("file");
+}
+
+/// A valid synthetic pack: `song.ini`, `notes.chart`, `song.ogg`, `guitar.ogg`, `album.png`.
+pub fn write_pack(dir: &Path) {
+	fs::create_dir_all(dir).expect("pack dir");
+	put(dir, "song.ini", INI.as_bytes());
+	put(dir, "notes.chart", CHART.as_bytes());
+	put(dir, "song.ogg", OGG);
+	put(dir, "guitar.ogg", b"OggS\x00\x02other");
+	put(dir, "album.png", PNG);
+}
+
+/// A name and size listing of every file under `dir`, with modification times, to prove
+/// that nothing in it changed.
+pub fn snapshot(dir: &Path) -> Vec<String> {
+	fn walk(dir: &Path, base: &Path, out: &mut Vec<String>) {
+		let mut entries: Vec<_> = fs::read_dir(dir)
+			.expect("read dir")
+			.map(|e| e.expect("entry"))
+			.collect();
+		entries.sort_by_key(fs::DirEntry::file_name);
+		for entry in entries {
+			let meta = fs::symlink_metadata(entry.path()).expect("meta");
+			let rel = entry
+				.path()
+				.strip_prefix(base)
+				.expect("inside")
+				.to_string_lossy()
+				.replace('\\', "/");
+			out.push(format!("{rel} {} {:?}", meta.len(), meta.modified().ok()));
+			if meta.is_dir() {
+				walk(&entry.path(), base, out);
+			}
+		}
+	}
+	let mut out = Vec::new();
+	walk(dir, dir, &mut out);
+	out
+}
+
+/// Big-file tests run one at a time: each may reserve a few hundred MiB on Windows.
+pub static BIG_FILES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Makes `path` `len` bytes long with `set_len` only, so that no content is written (the
+/// file is sparse where the file system makes it so; Windows may reserve the space).
+/// `Err` means there was no room or the file system refused; the caller skips.
+pub fn big_file(path: &Path, len: u64) -> Result<(), String> {
+	let file = fs::File::create(path).map_err(|e| e.to_string())?;
+	file.set_len(len).map_err(|e| e.to_string())
+}
+
+/// Makes a directory junction on Windows; `Err` carries why it could not be made.
+#[cfg(windows)]
+pub fn junction(target: &Path, link: &Path) -> Result<(), String> {
+	let out = std::process::Command::new("cmd")
+		.args(["/C", "mklink", "/J"])
+		.arg(link)
+		.arg(target)
+		.output()
+		.map_err(|e| e.to_string())?;
+	if out.status.success() {
+		Ok(())
+	} else {
+		Err("mklink /J failed".to_owned())
+	}
+}

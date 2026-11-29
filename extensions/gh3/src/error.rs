@@ -130,6 +130,8 @@ impl std::error::Error for GhError {}
 pub enum RejectFile {
 	SongIni,
 	Chart,
+	/// The pack folder as a whole (its layout, names, sizes and file kinds).
+	Pack,
 }
 
 impl RejectFile {
@@ -139,6 +141,7 @@ impl RejectFile {
 		match self {
 			RejectFile::SongIni => "song.ini",
 			RejectFile::Chart => "chart",
+			RejectFile::Pack => "pack",
 		}
 	}
 }
@@ -175,6 +178,44 @@ pub enum Reason {
 	TickOverflow,
 	TooManyEvents,
 	TooManyNotes,
+	/// The pack folder path was refused by the core screening.
+	FolderRefused,
+	/// The pack path is not a plain folder.
+	NotAFolder,
+	/// A link, junction or other reparse point.
+	Link,
+	/// A device, pipe, socket or other special file.
+	SpecialFile,
+	/// A file or folder name that is not allowed.
+	BadName,
+	/// Two names that differ only by letter case.
+	NameCollision,
+	/// More entries than a pack may hold.
+	TooManyEntries,
+	/// A folder nested deeper than allowed.
+	TooDeep,
+	/// A file whose extension is not on the allow-list.
+	BadExtension,
+	/// A file without the signature of its kind.
+	BadSignature,
+	/// An audio file larger than allowed.
+	AudioTooLarge,
+	/// A pack larger than allowed in total.
+	PackTooLarge,
+	/// No `song.ini`.
+	MissingIni,
+	/// More than one `song.ini`.
+	TooManyInis,
+	/// No chart.
+	MissingChart,
+	/// More than one chart.
+	TooManyCharts,
+	/// A file differs from what was seen when the pack was listed.
+	Changed,
+	/// A file or folder could not be read.
+	ReadFailed,
+	/// The check was cancelled; this is not a rejection of the song.
+	Cancelled,
 }
 
 impl Reason {
@@ -211,6 +252,25 @@ impl Reason {
 			Reason::TickOverflow => "a tick plus a length does not fit the allowed range",
 			Reason::TooManyEvents => "there are more tempo or section events than allowed",
 			Reason::TooManyNotes => "a track has more notes than allowed",
+			Reason::FolderRefused => "the folder path is not allowed",
+			Reason::NotAFolder => "the pack path is not a plain folder",
+			Reason::Link => "a link, junction or other reparse point is not allowed",
+			Reason::SpecialFile => "a device, pipe or other special file is not allowed",
+			Reason::BadName => "a file or folder name is not allowed",
+			Reason::NameCollision => "two names differ only by letter case",
+			Reason::TooManyEntries => "the pack has more files and folders than allowed",
+			Reason::TooDeep => "a folder is nested deeper than allowed",
+			Reason::BadExtension => "a file has an extension that is not allowed",
+			Reason::BadSignature => "a file does not carry the signature of its kind",
+			Reason::AudioTooLarge => "an audio file is larger than allowed",
+			Reason::PackTooLarge => "the pack is larger than allowed",
+			Reason::MissingIni => "the pack has no song.ini",
+			Reason::TooManyInis => "the pack has more than one song.ini",
+			Reason::MissingChart => "the pack has no chart",
+			Reason::TooManyCharts => "the pack has more than one chart",
+			Reason::Changed => "a file changed while the pack was being checked",
+			Reason::ReadFailed => "a file or folder could not be read",
+			Reason::Cancelled => "the check was cancelled",
 		}
 	}
 }

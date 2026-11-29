@@ -33,3 +33,20 @@ pub const MAX_NUMBER_DIGITS: usize = 10;
 /// `song.ini` numeric ranges: milliseconds.
 pub const LENGTH_MS_MAX: u32 = 86_400_000;
 pub const DELAY_MS_MAX: i32 = 60_000;
+
+/// Pack folder (D-8, D-9): entries (files and folders together), folder depth, one audio
+/// file, the pack in total, one name, and the block a file is hashed in.
+pub const PACK_MAX_ENTRIES: usize = 128;
+pub const PACK_MAX_DEPTH: usize = 3;
+pub const PACK_MAX_AUDIO_BYTES: u64 = 256 * 1024 * 1024;
+pub const PACK_MAX_TOTAL_BYTES: u64 = 1024 * 1024 * 1024;
+pub const PACK_MAX_NAME_BYTES: usize = 255;
+pub const PACK_HASH_BLOCK: usize = 64 * 1024;
+
+/// Import folder (D-8): song folders, and every entry the scan looks at before it gives up.
+pub const IMPORT_MAX_SONG_FOLDERS: usize = 2_000;
+pub const IMPORT_MAX_SCAN_ENTRIES: usize = 10_000;
+
+/// Library (D-8, Q-9): songs, and the bytes of `songs.json` that are read or written.
+pub const LIBRARY_MAX_SONGS: usize = 2_000;
+pub const LIBRARY_MAX_BYTES: u64 = 8 * 1024 * 1024;

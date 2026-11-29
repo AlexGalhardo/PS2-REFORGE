@@ -11,6 +11,7 @@ pub mod ini;
 pub mod limits;
 pub mod model;
 pub mod notice;
+pub mod pack;
 pub mod target;
 pub mod textin;
 
@@ -19,6 +20,7 @@ pub use error::{GhCode, GhError, PackRejection, Reason, RejectFile};
 pub use gate::{Gate, GateReport, LevelUnavailable, SUPPORTED_GAMES, check, gate, latest_level};
 pub use ini::{SongMeta, parse_song_ini};
 pub use notice::notice_text;
+pub use pack::{PackReport, PackStage, validate_pack};
 
 /// Version of this package.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

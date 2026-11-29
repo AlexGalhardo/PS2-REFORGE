@@ -35,10 +35,14 @@ impl Iso9660 {
 	/// # Errors
 	///
 	/// The error of the source; `RF-DISC-003` when there is no primary volume descriptor,
-	/// `RF-DISC-004` for a malformed descriptor, `RF-DISC-007` when the descriptor sequence has
-	/// no terminator within `limits.max_volume_descriptors`.
+	/// `RF-DISC-004` for a malformed descriptor, `RF-DISC-007` when the source or the volume
+	/// exceeds `limits.max_logical_bytes` (a partial last sector counts as one sector), or the
+	/// descriptor sequence has no terminator within `limits.max_volume_descriptors`.
 	pub fn open(mut source: Box<dyn SectorSource>, limits: &DiscLimits) -> Result<Self, DiscError> {
 		let limits = limits.clamped();
+		if source.logical_sectors() > limits.max_logical_bytes.div_ceil(SECTOR as u64) {
+			return Err(DiscError::LimitExceeded("image exceeds the size limit"));
+		}
 		let pvd = read_pvd(source.as_mut(), &limits)?;
 		Ok(Self {
 			limits,

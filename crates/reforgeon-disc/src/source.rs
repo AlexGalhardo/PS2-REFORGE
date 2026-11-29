@@ -112,6 +112,12 @@ impl IsoSource {
 			.metadata()
 			.map_err(|e| DiscError::io(&e, "reading image metadata"))?
 			.len();
+		Self::with_size(file, size, limits)
+	}
+
+	/// [`IsoSource::open`] for a caller that already read the size, so that every fact about the
+	/// image comes from one reading.
+	pub(crate) fn with_size(file: File, size: u64, limits: &DiscLimits) -> Result<Self, DiscError> {
 		if size > limits.clamped().max_logical_bytes {
 			return Err(DiscError::LimitExceeded("image exceeds the size limit"));
 		}
@@ -252,6 +258,20 @@ mod tests {
 		assert!(e.to_string().contains("raw"));
 		let e = detect_format(&mut file_with(b"hello")).unwrap_err();
 		assert_eq!(e.code(), Some("RF-DISC-002"));
+	}
+
+	#[test]
+	fn open_iso_source_uses_the_size_it_was_given_up_to_the_ceiling() {
+		let wild = DiscLimits {
+			max_logical_bytes: u64::MAX,
+			..DiscLimits::default()
+		};
+		let open = |size| IsoSource::with_size(file_with(&[7; 3 * SECTOR]), size, &wild);
+		assert_eq!(open(SECTOR_U64 + 1).unwrap().logical_sectors(), 2);
+		let most = crate::limits::ceiling::LOGICAL_BYTES;
+		assert!(open(most).is_ok());
+		let e = open(most + 1).err().unwrap();
+		assert_eq!(e.code(), Some("RF-DISC-007"));
 	}
 
 	#[test]

@@ -241,6 +241,47 @@ mod suite {
 		assert_eq!(e.code(), Some("RF-DISC-004"));
 	}
 
+	/// A valid image whose source reports a chosen number of sectors.
+	struct Claims(MemSource, u64);
+
+	impl SectorSource for Claims {
+		fn logical_sectors(&self) -> u64 {
+			self.1
+		}
+
+		fn read_sector(&mut self, lba: u64, buf: &mut [u8; SECTOR_BYTES]) -> Result<(), DiscError> {
+			self.0.read_sector(lba, buf)
+		}
+	}
+
+	#[test]
+	fn container_volume_applies_the_size_limit_to_any_source() {
+		let image = sample().build();
+		let sectors = 2 * (image.len() / SECTOR_BYTES) as u64;
+		let open = |claimed: u64, max_logical_bytes: u64| {
+			let limits = DiscLimits {
+				max_logical_bytes,
+				..DiscLimits::default()
+			};
+			let source = Box::new(Claims(MemSource(image.clone()), claimed));
+			Iso9660::open(source, &limits)
+				.map(|_| ())
+				.map_err(|e| e.code())
+		};
+		let exact = sectors * SECTOR_BYTES as u64;
+		assert_eq!(open(sectors, exact), Ok(()));
+		assert_eq!(open(sectors + 1, exact), Err(Some("RF-DISC-007")));
+		assert_eq!(
+			open(sectors, exact - 1),
+			Ok(()),
+			"a partial last sector counts as one sector, as in an ISO file"
+		);
+		let ceiling = reforgeon_disc::ceiling::LOGICAL_BYTES / SECTOR_BYTES as u64;
+		assert_eq!(open(ceiling, u64::MAX), Ok(()));
+		assert_eq!(open(ceiling + 1, u64::MAX), Err(Some("RF-DISC-007")));
+		assert_eq!(open(u64::MAX, u64::MAX), Err(Some("RF-DISC-007")));
+	}
+
 	#[test]
 	fn container_volume_keeps_the_limits_of_the_disc_crate() {
 		let image = IsoBuilder::new().file("A.TXT", vec![1; 5000]).build();

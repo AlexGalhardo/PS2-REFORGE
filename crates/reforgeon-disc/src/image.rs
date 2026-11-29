@@ -100,7 +100,7 @@ impl DiscImage {
 		let file_size = meta.len();
 		let format = detect_format(&mut file)?;
 		let source: Box<dyn SectorSource> = match format {
-			ImageFormat::Iso => Box::new(IsoSource::open(file, limits)?),
+			ImageFormat::Iso => Box::new(IsoSource::with_size(file, file_size, limits)?),
 			ImageFormat::Chd => Box::new(ChdSource::open(file, limits)?),
 		};
 		Ok(Self {

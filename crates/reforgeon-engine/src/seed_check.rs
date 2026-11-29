@@ -117,6 +117,19 @@ pub(crate) fn check_seed(
 	let Some(mut file) = open_plain(&path)? else {
 		return Err(not_plain(spec, "is not a plain file"));
 	};
+	// The size is read from the open handle first: a file of another size is refused without
+	// reading it, as the cheap status does. It is measured again below, on what was read.
+	let on_disk = file
+		.metadata()
+		.map_err(|e| EngineError::io("reading a seeded archive", &e))?
+		.len();
+	if spec.size_bytes != 0 && on_disk != spec.size_bytes {
+		return Err(EngineError::HashMismatch {
+			item: spec.name.to_owned(),
+			expected: format!("{} bytes", spec.size_bytes),
+			found: format!("{on_disk} bytes"),
+		});
+	}
 	let (found, size) = hash_handle(&mut file, cancel)?;
 	if !same_file(&file, &path) {
 		return Err(not_plain(spec, "changed while it was checked"));
@@ -230,6 +243,16 @@ mod tests {
 		same_size[0] ^= 1;
 		fs::write(&file, same_size).unwrap();
 		assert_eq!(code(&root, &sha), Some("RF-ENGINE-002"));
+	}
+
+	#[test]
+	fn a_wrong_size_is_refused_before_the_file_is_hashed() {
+		let (_d, root) = world();
+		fs::write(root.join(SEED_DIR).join("a.zip"), b"shorter").unwrap();
+		// A set cancel flag would stop the hashing at once: a refusal for the size must come first.
+		let cancel = AtomicBool::new(true);
+		let err = check_seed(&root, &spec(&sha256_hex(BODY)), &cancel).unwrap_err();
+		assert_eq!(err.code(), Some("RF-ENGINE-002"), "{err}");
 	}
 
 	#[test]

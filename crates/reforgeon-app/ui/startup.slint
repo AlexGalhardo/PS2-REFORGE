@@ -13,11 +13,13 @@ export component StartupWindow inherits Window {
 	in property <string> theme: "system";
 	callback closed();
 	title: @tr("REFORGEON");
-	icon: @image-url("assets/icon-512.png");
+	// The same brand icon as the application window; `tests/window_icon.rs` reads it back.
+	out property <image> icon-image: @image-url("assets/icon-512.png");
+	icon: root.icon-image;
 	background: Palette.bg-base;
 	preferred-width: Metrics.size-tile-width * 3;
-	min-width: Metrics.size-tile-width * 2;
-	min-height: Metrics.size-tile-height / 2;
+	// A narrower window would wrap the sentence into more lines than the height holds.
+	min-width: Metrics.size-tile-width * 3;
 	property <bool> system-dark: SystemPalette.color-scheme == ColorScheme.dark;
 	function apply-theme() {
 		if (root.theme == "light") {

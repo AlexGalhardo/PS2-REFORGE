@@ -11,6 +11,7 @@ mod common;
 use std::path::Path;
 
 use common::app::App;
+use reforgeon_app::ui::StartupWindow;
 
 const ASSET: &str = "ui/assets/icon-512.png";
 const BRAND: &str = "../../docs/assets/brand/icon-512.png";
@@ -42,6 +43,16 @@ fn window_icon_is_embedded_and_decodes() {
 }
 
 #[test]
+fn window_icon_start_up_window_has_the_same_icon() {
+	common::init();
+	let window = StartupWindow::new().expect("window");
+	let icon = window.get_icon_image();
+	assert_eq!((icon.size().width, icon.size().height), (512, 512));
+	let pixels = icon.to_rgba8().expect("the icon decodes to pixels");
+	assert!(pixels.as_slice().iter().any(|p| p.a > 0));
+}
+
+#[test]
 fn window_icon_is_the_icon_of_the_window() {
 	let source =
 		std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("ui/app.slint"))
@@ -51,4 +62,12 @@ fn window_icon_is_the_icon_of_the_window() {
 		"the window must use icon-image as its icon"
 	);
 	assert!(source.contains("@image-url(\"assets/icon-512.png\")"));
+	let start_up =
+		std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("ui/startup.slint"))
+			.expect("read");
+	assert!(
+		start_up.contains("icon: root.icon-image;"),
+		"the start-up window must use icon-image as its icon"
+	);
+	assert!(start_up.contains("@image-url(\"assets/icon-512.png\")"));
 }

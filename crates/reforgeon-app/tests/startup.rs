@@ -12,11 +12,12 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use common::app::App;
 use common::{find, press, settle};
-use i_slint_backend_testing::AccessibleRole;
+use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 use reforgeon_app::args;
 use reforgeon_app::startup::{self, Failure};
-use reforgeon_app::ui::{AppWindow, Palette, StartupWindow, ThemeMode, Ui};
+use reforgeon_app::ui::{AppWindow, Metrics, Palette, StartupWindow, ThemeMode, Ui};
 use reforgeon_core::{Core, CoreOptions};
 use slint::ComponentHandle;
 use slint::platform::Key;
@@ -115,9 +116,9 @@ fn startup_the_joined_warnings_appear_once_in_the_notice_slot() {
 	let ui = window.global::<Ui>();
 	assert_eq!(
 		ui.get_notice_message().as_str(),
-		"one
-two
-three"
+		"One.
+Two.
+Three."
 	);
 	assert_eq!(ui.get_notice_title().as_str(), "Start-up");
 	assert!(!ui.get_notice_danger());
@@ -126,10 +127,109 @@ three"
 #[test]
 fn startup_the_warnings_become_one_notice() {
 	assert_eq!(startup::join_notice(&[], None), None);
-	let one = startup::join_notice(&["a".to_owned()], None);
-	assert_eq!(one.as_deref(), Some("a"));
-	let both = startup::join_notice(&["a".to_owned(), "b".to_owned()], Some("m"));
-	assert_eq!(both.as_deref(), Some("a\nb\nm"));
+	let one = startup::join_notice(&["a b".to_owned()], None);
+	assert_eq!(one.as_deref(), Some("A b."));
+	let both = startup::join_notice(&["a b".to_owned(), "c d.".to_owned()], Some("m (n)"));
+	assert_eq!(both.as_deref(), Some("A b.\nC d.\nM (n)."));
+}
+
+#[test]
+fn startup_the_notice_reads_as_sentences() {
+	// The core's notices are lower case clauses; the notice shows them as sentences.
+	let kept = startup::join_notice(
+		&[],
+		Some(
+			"warning: another program is using the old data directory, so it was not renamed; the old directory keeps being used",
+		),
+	);
+	assert_eq!(
+		kept.as_deref(),
+		Some(
+			"Another program is using the old data directory, so it was not renamed; the old directory keeps being used."
+		)
+	);
+}
+
+#[test]
+fn startup_the_notice_box_holds_all_its_text() {
+	// Two old variable names and the migration notice are the longest message a start can show.
+	let warnings = [
+		"the environment variable REFORGE_DATA_DIR is deprecated; use REFORGEON_DATA_DIR instead (the old name is removed in version 0.9.0)".to_owned(),
+		"the environment variable REFORGE_OFFLINE is deprecated; use REFORGEON_OFFLINE instead (the old name is removed in version 0.9.0)".to_owned(),
+	];
+	let migration = "the data directory was renamed to reforgeon (nothing was copied or deleted); some stored paths could not be updated yet and are tried again at the next start";
+	let text = startup::join_notice(&warnings, Some(migration)).expect("text");
+	let app = App::new(true, false);
+	app.window.show().expect("show");
+	startup::show_notice(&app.window, &text);
+	settle();
+	let height = f64::from(app.window.window().size().height);
+	let toasts: Vec<ElementHandle> =
+		ElementHandle::find_by_element_type_name(&app.window, "Toast").collect();
+	assert_eq!(toasts.len(), 1, "one notice");
+	let bottom =
+		|e: &ElementHandle| f64::from(e.absolute_position().y) + f64::from(e.size().height);
+	let box_bottom = bottom(&toasts[0]);
+	let texts = toasts[0]
+		.query_descendants()
+		.match_type_name("Text")
+		.find_all();
+	assert!(texts.len() >= 2, "the title and the message");
+	for t in &texts {
+		assert!(
+			bottom(t) <= box_bottom + 0.5,
+			"a line of the notice ends at {} below its box at {box_bottom}",
+			bottom(t)
+		);
+	}
+	assert!(box_bottom <= height, "the notice leaves the window");
+}
+
+#[test]
+fn startup_a_short_notice_keeps_the_box_it_always_had() {
+	let app = App::new(true, false);
+	app.window.show().expect("show");
+	startup::show_notice(&app.window, "Short.");
+	settle();
+	let metrics = app.window.global::<Metrics>();
+	let expected = metrics.get_size_toolbar_height() + metrics.get_space_8();
+	let toasts: Vec<ElementHandle> =
+		ElementHandle::find_by_element_type_name(&app.window, "Toast").collect();
+	assert_eq!(toasts.len(), 1);
+	assert!((toasts[0].size().height - expected).abs() < 0.5);
+}
+
+#[test]
+fn startup_the_notice_does_not_replace_an_error_that_is_already_shown() {
+	common::init();
+	let window = AppWindow::new().expect("window");
+	let ui = window.global::<Ui>();
+	ui.set_notice_title("RF-LIB-003".into());
+	ui.set_notice_message("The library could not be listed.".into());
+	ui.set_notice_danger(true);
+	startup::show_notice(&window, "A warning of the launch.");
+	assert_eq!(ui.get_notice_title().as_str(), "RF-LIB-003");
+	assert!(ui.get_notice_danger(), "an error stays an error");
+	let message = ui.get_notice_message();
+	assert!(
+		message.contains("The library could not be listed."),
+		"{message}"
+	);
+	assert!(message.contains("A warning of the launch."), "{message}");
+}
+
+#[test]
+fn startup_the_texts_say_what_to_do_next() {
+	let say = |f: &Failure| startup::report(f).text;
+	assert!(say(&Failure::Window).contains("graphics driver"));
+	assert!(say(&Failure::EventLoop).contains("graphics driver"));
+	assert!(
+		say(&Failure::Core {
+			code: Some("RF-IO-003")
+		})
+		.contains("free space")
+	);
+	assert!(say(&Failure::Usage).contains("without a file"));
 }
 
 #[test]

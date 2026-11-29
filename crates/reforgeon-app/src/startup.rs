@@ -80,7 +80,7 @@ pub fn report(failure: &Failure) -> Report {
 		Failure::Usage => Report {
 			exit_code: 2,
 			code: None,
-			text: "REFORGEON did not understand how it was started. Start it again without options.",
+			text: "REFORGEON did not understand how it was started. Start it again from its icon, without a file or options.",
 		},
 		Failure::Core { code } => Report {
 			exit_code: 1,
@@ -95,7 +95,7 @@ pub fn report(failure: &Failure) -> Report {
 		Failure::EventLoop => Report {
 			exit_code: 1,
 			code: None,
-			text: "REFORGEON stopped because its window failed. Start it again.",
+			text: "REFORGEON stopped because its window failed. Check that the graphics driver is installed and up to date, then start REFORGEON again.",
 		},
 	}
 }
@@ -111,6 +111,9 @@ fn core_text(code: Option<&str>) -> &'static str {
 		Some("RF-CFG-002") => {
 			"A setting or an environment variable has a value that REFORGEON cannot use. Correct it, then start REFORGEON again."
 		}
+		Some("RF-IO-003") => {
+			"There is no free space left for REFORGEON's data. Free some space on the drive, then start REFORGEON again."
+		}
 		Some(c) if c.starts_with("RF-IO-") => {
 			"REFORGEON cannot use its data folder. Check that the drive is connected and that you can write to it, then start REFORGEON again."
 		}
@@ -120,14 +123,31 @@ fn core_text(code: Option<&str>) -> &'static str {
 	}
 }
 
-/// Joins the warnings of the launch and the migration notice into one message, because the
-/// launcher has one notice slot. `None` when there is nothing to say.
+/// One of the core's notices as a sentence: they are lower case clauses, and the migration notice
+/// can start with `warning:`, which the notice title already says.
+fn sentence(raw: &str) -> String {
+	let text = raw.trim();
+	let text = text.strip_prefix("warning:").map_or(text, str::trim_start);
+	let mut chars = text.chars();
+	let mut out: String = chars
+		.next()
+		.map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect());
+	if !out.ends_with(['.', '!', '?']) {
+		out.push('.');
+	}
+	out
+}
+
+/// Joins the warnings of the launch and the migration notice into one message of sentences,
+/// because the launcher has one notice slot. `None` when there is nothing to say.
 #[must_use]
 pub fn join_notice(warnings: &[String], migration: Option<&str>) -> Option<String> {
-	let parts: Vec<&str> = warnings
+	let parts: Vec<String> = warnings
 		.iter()
 		.map(String::as_str)
 		.chain(migration)
+		.filter(|p| !p.trim().is_empty())
+		.map(sentence)
 		.collect();
 	(!parts.is_empty()).then(|| parts.join("\n"))
 }
@@ -157,11 +177,22 @@ pub fn show(report: &Report, theme: &str) -> Result<(), slint::PlatformError> {
 }
 
 /// Puts the joined warnings of the launch into the one notice slot of the application window.
+///
+/// The controller may already have put an error there (for example a library that could not be
+/// listed); that notice keeps its title and its kind, and the warnings are added under its text.
+/// Showing the same text twice changes nothing.
 pub fn show_notice(window: &AppWindow, text: &str) {
 	let ui = window.global::<Ui>();
-	ui.set_notice_title("Start-up".into());
-	ui.set_notice_message(text.into());
-	ui.set_notice_danger(false);
+	if ui.get_notice_title().is_empty() {
+		ui.set_notice_title("Start-up".into());
+		ui.set_notice_message(text.into());
+		ui.set_notice_danger(false);
+		return;
+	}
+	let current = ui.get_notice_message();
+	if !current.contains(text) {
+		ui.set_notice_message(format!("{current}\n{text}").into());
+	}
 }
 
 /// Writes the report to [`FALLBACK_NAME`] in `dir`, replacing an earlier file or link without

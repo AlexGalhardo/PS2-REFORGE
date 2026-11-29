@@ -105,6 +105,12 @@ impl Core {
     pub fn mods(&self) -> ModsApi<'_>;
     pub fn report(&self, id: &GameId, opts: ReportOptions) -> Result<ReportPaths, CoreError>;
 
+    // simple build flow (EPIC-025)
+    pub fn simple_support(&self) -> Support;                                            // no I/O; Windows x86-64 only today
+    pub fn simple_plan(&self, image: &Path) -> Result<SimplePlan, CoreError>;           // no network, no job
+    pub fn simple_check_output(&self, parent: &Path, image_bytes: u64) -> Result<OutputCheck, CoreError>;
+    pub fn simple_build(&self, req: SimpleRequest) -> Result<JobHandle, CoreError>;     // job `simple-build`
+
     pub fn doctor(&self, opts: DoctorOptions) -> Result<DoctorReport, CoreError>;
 }
 
@@ -115,10 +121,31 @@ pub enum JobRequest {
     Build { game: GameId, opts: BuildOptions },
     Run { game: GameId, build: Option<BuildId> },
     Report { game: GameId, opts: ReportOptions },
+    SimpleBuild { request: SimpleRequest },
 }
 ```
 
 `Core` re-exports the types the front ends use (`GameId`, `BuildId`, `EngineRef`, event and error types) so that the CLI and GUI do not depend on the lower crates.
+
+### 3.2 Types and result of the simple flow
+
+```text
+Support { Available, UnavailableOnThisSystem }
+OutputCheck { folder, free_bytes (optional), needed_bytes, synced_online }
+DownloadConsent { NotGiven, Given }   Given allows one run to download; it never overrides offline mode
+SimpleRequest { image, output_parent, download }
+DownloadItem { name, file, host, size_bytes, cached }
+DownloadBlock { OfflineFlag, Configuration }
+EngineNeed { Ready, Download { items, remaining_bytes, installed_estimate_bytes }, NotConfigured, UnsupportedSystem }
+SimplePlan { engine, blocked (optional), space }
+SpaceReport { needed_bytes, free_bytes (optional), drive, estimate_is_partial }
+
+`simple-result` (job result, schema_version 1): game_id, build_id, output_dir (absolute path; redacted in reports),
+folder_name, bytes, files, elapsed_ms, start_file, synced_online, leftover (name or null), warnings (fixed sentences),
+phases (list of { phase, status, duration_ms }).
+```
+
+Behaviour, in one list: `simple_plan` and `simple_support` never open a connection; `simple_build` without `DownloadConsent::Given` on an unprepared engine fails with `RF-NET-004` before any request; offline mode fails with `RF-NET-001` whatever the consent; the phases are `prepare`, `read`, `check`, `build`, `save`; an existing `RF-LIB-002` (already added) continues; nothing in the chosen folder is replaced or deleted and the only deletion is the job's own staging folder (EPIC-025 section 6.3).
 
 ## 4. Storage layout and atomic writes
 
@@ -258,7 +285,7 @@ A job is a unit of work with a `JobId`, a kind, optional `GameId`, and a state i
 
 | Class | Kinds | Concurrency |
 | --- | --- | --- |
-| Heavy | `engine-prepare`, `build` | One at a time across the whole data directory (CPU, disk, and the engine root are exclusive) |
+| Heavy | `engine-prepare`, `build`, `simple-build` | One at a time across the whole data directory (CPU, disk, and the engine root are exclusive) |
 | Light | `identify`, `analyze`, `report`, `scan` | Up to two at a time; never for the same game as a heavy job on that game. A `scan` holds one Light slot for its whole length (EPIC-009 D-13) |
 | Interactive | `run` | One per game; may overlap with other games' jobs; starting a run does not wait for heavy jobs of other games |
 
@@ -360,6 +387,12 @@ Advisory exclusive locks (the standard library's file locking) on files in `cach
 
 Lock order: `settings` or `library` before `game` before `engine`; never the reverse. A process that cannot take a lock within its timeout fails with a clear code (RF-LIB-006) instead of waiting forever. Readers do not lock; they rely on atomic replacement.
 
+A `simple-build` job takes the engine lock alone for its `prepare` phase, the library lock briefly for `read`, and from `check` on the game lock, with the engine lock under it for `build`, so the order above holds; it holds no lock between phases that it does not hold in the existing jobs.
+
+### 9.2.1 The private disc copy
+
+The private disc copy `cache/disc/<image hash>.iso` may be in use by a game started from an exported folder. A build or run shall not remove or rewrite an existing copy whose hash is right, and no cache cleanup, uninstall helper or diagnostic tool shall delete a file of `cache/disc` without the user's explicit request naming it.
+
 ### 9.3 Interrupted work
 
 Each running job writes `cache/locks/<JobId>.pid.json` (process id, start time, kind, game) and, for child processes, the child's id and start time. Locks are released by the operating system when a process dies, so stale locks cannot wedge the store.
@@ -426,6 +459,8 @@ Codes are registered in SDD-000 section 8.1, which wins over the meanings below 
 | RF-CFG-003 | File written by a newer version; not modified | 1 |
 | RF-CFG-004 | File corrupt and no usable backup | 1 |
 | RF-IO-001 | Write failed (permissions, disk full, path problems) | 30 |
+
+The registry in SDD-000 section 8.1 wins. For the simple build flow: `RF-NET-004` (exit 50) reports a download that was not agreed.
 
 The brief's exit-code table has no entries for RF-LIB or RF-CFG; this draft maps as shown (open question O-7).
 

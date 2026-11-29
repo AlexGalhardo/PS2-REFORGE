@@ -164,6 +164,7 @@ A terminal job is never reopened; a retry creates a new `JobId`. In the CLI, eac
 | `run` | `run` | Saves and logs | `job.*`, `run.started`, `run.exited` |
 | `report` | `report` | `reports/<BuildId>.json` and `.md` | `job.*` |
 | `scan` | `library scan` | `games/<GameId>/identity.json` and the library index for each image added | `job.*`, `job.progress` |
+| `simple-build` | `make`, the launcher's Build button | `games/<GameId>/identity.json` and `analysis.json`, `builds/<GameId>/<BuildId>/`, `engine/<12 digits>/` on first use, and one new folder in the folder the user chose | `job.*`, `simple.phase`, `engine.download.progress`, `engine.verify.result`, `build.stage` |
 
 ## 5. Compatibility levels
 
@@ -223,6 +224,7 @@ The desktop application `reforgeon-app` (EPIC-008) takes no subcommand and accep
 | `reforgeon engine prepare` | Download and verify the pinned snapshot and toolchain, unpack inside `engine/<commit>/` | `engine-prepare` | `{ engine_ref, prepared }` |
 | `reforgeon engine verify` | Re-verify every file hash of the prepared engine and toolchain | `engine-prepare` | `{ engine_ref, ok, mismatches }` |
 | `reforgeon build <GameId>` | Recompile through the engine; emits stage events | `build` | The build manifest |
+| `reforgeon make <image> --out <folder> [--allow-download]` | Prepare the build tools if needed (only with `--allow-download`), import, identify, analyse and build the game, then save a game folder inside `<folder>`. The disc image is only read; nothing in `<folder>` is replaced or deleted. Fails on a system that cannot build games before doing anything | `simple-build` | The `simple-result` object (SDD-040 section 3.2) |
 | `reforgeon run <GameId> [--build <BuildId>]` | Start the built game; the latest successful build when `--build` is absent | `run` | `{ build_id, exit_status }` |
 | `reforgeon report <GameId>` | Write the compatibility report (`.json` and `.md`) from the recorded evidence | `report` | The `compat-report` object |
 | `reforgeon config get <key>` | Print one setting | none | `{ key, value, source, not_applied }` |
@@ -245,7 +247,7 @@ The desktop application `reforgeon-app` (EPIC-008) takes no subcommand and accep
 | `reforgeon saves restore <GameId> <BackupId> --yes` | Restore a backup over the current files, after backing up the current files; files not in the backup are kept | none | `{ backup_id, restored, kept, previous_backup, pruned }` |
 | `reforgeon saves delete <GameId> <name> --yes` | Delete one save file (backed up first) or one backup (`backups/<BackupId>`) | none | `{ deleted, backup }` |
 
-Additional flags are limited to those in the table (`--build`, `--game`, `--yes`, `--description`, `--author`, `--overwrite`, `--everything`). `--overwrite` is valid only for `saves export` and `--everything` only for `library remove`; `--yes` also confirms `saves restore` ("confirm the restore; the current files are backed up first") and `saves delete` ("confirm deleting the save file or backup; a save file is backed up first"). The `--yes` help text is per command: for `patch remove` "confirm deleting the stored patch"; for `patch lookup` "confirm sending the game serial and executable CRC to the provider named in the disclosure". A new command or flag is added to this table before it is implemented.
+Additional flags are limited to those in the table (`--build`, `--game`, `--yes`, `--description`, `--author`, `--overwrite`, `--everything`, `--out`, `--allow-download`). `--overwrite` is valid only for `saves export` and `--everything` only for `library remove`; `--out` and `--allow-download` are valid only for `make`, and `--allow-download` never overrides `--offline` or `REFORGEON_OFFLINE`; `--yes` also confirms `saves restore` ("confirm the restore; the current files are backed up first") and `saves delete` ("confirm deleting the save file or backup; a save file is backed up first"). The `--yes` help text is per command: for `patch remove` "confirm deleting the stored patch"; for `patch lookup` "confirm sending the game serial and executable CRC to the provider named in the disclosure". A new command or flag is added to this table before it is implemented.
 
 ### 6.3 Exit codes
 
@@ -262,7 +264,7 @@ Additional flags are limited to those in the table (`--build`, `--game`, `--yes`
 | 22 | Engine run failed (also: run requested without a successful build) | `RF-ENGINE-006`, `RF-ENGINE-007` (during run), `RF-LIB-004` |
 | 30 | I/O error | `RF-IO-*`, `RF-ENGINE-009` |
 | 40 | Cancelled | none |
-| 50 | Network needed but disabled | `RF-NET-001` |
+| 50 | Network needed but disabled, or a download that was not agreed | `RF-NET-001`, `RF-NET-004` |
 
 When several errors apply, the first one that stopped the job decides the exit code. Exit codes never change meaning within a major version.
 
@@ -294,6 +296,7 @@ Every event has these fields.
 | `engine.download.progress` | `artifact` (name of the pinned archive), `bytes_done`, `bytes_total` (integer or null), `index`, `count` | One archive of the toolchain or snapshot is downloading |
 | `engine.verify.result` | `artifact`, `ok` (boolean), `expected_sha256`, `actual_sha256`, `index`, `count` | One archive or file was verified |
 | `build.stage` | `stage` (integer 1 to 6), `name`, `status` (`started`, `ok`, `failed`), `duration_ms` (integer or null until `ok` or `failed`), `engine_line` (the raw `== [n/6]` line, short string) | Stage of the engine build |
+| `simple.phase` | `phase` (`prepare`, `read`, `check`, `build`, `save`), `index` (integer 1 to 5), `of` (integer, 5), `status` (`started`, `ok`, `failed`, `skipped`), `duration_ms` (integer or null until `ok` or `failed`) | A phase of a `simple-build` job. A phase that is not needed (`prepare` on a prepared engine) is `skipped` |
 | `run.started` | `build_id`, `pid` (integer), `command_id` (opaque string identifying the launch configuration, not the command line) | The game process started |
 | `run.exited` | `build_id`, `exit_status` (integer or null if killed), `signal` (string or null), `duration_ms` | The game process ended |
 | `run.overlay_dropped` | `build_id`, `dropped` (integer), `reasons` (object: reason name to count) | Once, at the end of a run in which in-game menu events or lines were dropped (wrong token, bad value, rate or size cap, a lock timeout). Never one event per dropped line |

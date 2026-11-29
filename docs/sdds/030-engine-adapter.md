@@ -426,6 +426,8 @@ Codes are registered in SDD-000. Exit codes follow the project brief.
 | RF-NET-002 | Download failed or incomplete | 1 |
 | RF-IO-xxx | Out of disk space, permission denied in the data directory | 30 |
 
+`RF-ENGINE-010` and the other codes of this table keep their meaning. An operating system without a pinned toolchain is `RF-ENGINE-001` (EPIC-024 D-10); the launcher also checks it before any request (SDD-040 `simple_support`).
+
 Every failure event carries the code, the stage if any, and the last 20 log lines (redacted) in the human output; the full log stays in the build directory.
 
 ## 13. Adding a second engine

@@ -77,6 +77,19 @@ UI=../../development/launcher-ui
 
 The driver (`tools/fcmcp.py`) starts `figcraft-cli mcp` confined with `--automation-read-root` and `--automation-write-root` set to this folder and to `development/launcher-ui/`, and speaks newline-delimited JSON-RPC (protocol 2025-06-18). Each build is headless and leaves no process running. FigCraft's online sharing was never used.
 
+### Tool versions
+
+Checked again on 2026-11-28 for EPIC-030, before any design change (`TASK-591`). The commands above work from the repository root and from `docs/design/`, because every script finds its folders from its own file. The build scripts now create the output folder when it does not exist, so a fresh checkout needs no manual step.
+
+| Tool | Version | Check |
+| --- | --- | --- |
+| FigCraft command line | 0.18.1 | `figcraft-cli --version` |
+| FigCraft MCP server | 0.18.1, protocol 2025-06-18 | `serverInfo` of the `initialize` reply |
+| Python | 3.14 (standard library only) | `python --version` |
+| markdownlint | markdownlint-cli2 0.24.2 (markdownlint 0.42.2), run from the local cache | `npx --offline --no-install markdownlint-cli2 --config .markdownlint.jsonc "docs/design/*.md"` |
+
+`python -I docs/design/tools/build_ds.py b` rebuilt `ds-b.figcraft` headless from a checkout with no `development/` folder, and `figcraft-cli info` read it back. Nothing was installed or updated.
+
 ## Not verified
 
 - How any of this renders in Slint 1.19. FigCraft has no Slint export, so components must be written by hand from these documents (`docs/research/slint.md`).

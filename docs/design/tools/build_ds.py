@@ -77,6 +77,7 @@ def tokens_page(b: Builder) -> None:
 
 def main(key: str) -> None:
     out = os.path.join(UI_ROOT, f"ds-{key}", f"ds-{key}.figcraft")
+    os.makedirs(os.path.dirname(out), exist_ok=True)
     with FigCraft() as fc:
         b = Builder(fc, key)
         b.setup_tokens()

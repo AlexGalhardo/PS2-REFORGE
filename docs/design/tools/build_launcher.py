@@ -20,6 +20,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
 def main(key: str) -> None:
     out = os.path.join(UI_ROOT, f"launcher-{key}", f"launcher-{key}.figcraft")
+    os.makedirs(os.path.dirname(out), exist_ok=True)
     mod = importlib.import_module(f"screens_{key}")
     with FigCraft() as fc:
         b = Builder(fc, key)

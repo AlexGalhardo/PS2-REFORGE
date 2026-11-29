@@ -1242,6 +1242,7 @@ class NoticesTables(Case):
 		):
 			result = self.scan_notices("| Component | Licence | Notes | Where |\n| --- | --- | --- | --- |\n" + text + "\n")
 			self.assertIn("refused-terms-row", self.reasons(self.entry(result, "a.cpp")), text)
+			self.assertIn("afl-row", self.entry(result, "a.cpp").flags, text)
 
 	def test_a_table_that_cannot_be_read_stops_the_run(self):
 		head = "| Component | Licence | Where |\n| --- | --- | --- |\n"
@@ -1286,6 +1287,15 @@ class NoticesTables(Case):
 		):
 			with self.assertRaisesRegex(inv.InputError, "^notices line [0-9]+: ", msg=text):
 				self.scan_notices(text.replace("@", chr(10)))
+
+	def test_a_whole_table_in_html_or_after_other_text_stops_the_run(self):
+		table = NOTICES_HEAD[NOTICES_HEAD.index("|"):] + row("Lib", "BSD", "`a.cpp`")
+		self.assertEqual(self.scan_notices(table).row_entries, [])
+		for before, message in (
+			("<!--@@", "HTML can hide"), ("   <script>@@", "HTML can hide"), ("text@", "a table cannot be read"),
+		):
+			with self.assertRaisesRegex(inv.InputError, message):
+				self.scan_notices(before.replace("@", chr(10)) + table + chr(10) + "end" + chr(10))
 
 	def test_a_row_with_html_credits_nothing(self):
 		for n, (licence, where) in enumerate((

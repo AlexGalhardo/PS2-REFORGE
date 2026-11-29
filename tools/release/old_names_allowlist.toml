@@ -1,0 +1,19 @@
+# Where the names the project had before REFORGEON may stay (EPIC-028, ADR-0019).
+# Every entry needs a reason. An entry that covers nothing fails the check, so remove an
+# entry when its occurrences are gone. Format: see check_old_names.py.
+
+[[allow]]
+path = "CHANGELOG.md"
+reason = "History of published versions keeps the names and links they had (ADR-0019 rule 4)."
+
+[[allow]]
+path = "docs/research/*"
+reason = "Research notes are dated records and are not edited (EPIC-028 section 5.3)."
+
+[[allow]]
+path = "tools/release/check_old_names.py"
+reason = "Defines the old names the check searches for."
+
+[[allow]]
+path = "tools/release/tests/test_check_old_names.py"
+reason = "Fixtures of the check."

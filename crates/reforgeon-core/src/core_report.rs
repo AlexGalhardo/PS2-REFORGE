@@ -31,7 +31,7 @@ use crate::report::{
 	NewEvidence, ReportInput, ReportMeta, RunSummary, build_report, evaluate_levels, render_json,
 	render_markdown,
 };
-use crate::report::{plain_word, plan_transition};
+use crate::report::{plain_word, plan_transition, read_word_count};
 use crate::scheduler::{JobCtx, JobHandle};
 use crate::schema::{MAX_STORED_READ, read_regular_capped, read_versioned};
 use crate::state::JobKind;
@@ -92,20 +92,21 @@ fn analysis_facts(path: &Path) -> Option<AnalysisFacts> {
 		.get("evidence")
 		.and_then(|e| e.get("satisfied"))
 		.and_then(Value::as_bool)?;
+	let (total_words, count_problem) = match read_word_count(&value, satisfied) {
+		Ok(words) => (words, None),
+		Err(problem) => (0, Some(problem)),
+	};
 	Some(AnalysisFacts {
 		image_sha256: value.get("image_sha256")?.as_str()?.to_owned(),
 		satisfied,
 		analyzed_at: value.get("analyzed_at")?.as_str()?.to_owned(),
 		summary: AnalysisSummary {
-			total_words: value
-				.get("instruction_stats")
-				.and_then(|s| s.get("total_words"))
-				.and_then(Value::as_u64)
-				.unwrap_or(0),
+			total_words,
 			iop_module_count: count("iop_modules"),
 			warning_count: count("warnings"),
 			criteria_satisfied: satisfied,
 		},
+		count_problem,
 	})
 }
 

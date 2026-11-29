@@ -19,8 +19,8 @@ pub use evidence::{
 	EvidenceKind, EvidenceRead, EvidenceRecord, EvidenceStore, MAX_EVIDENCE_LINE,
 	MAX_EVIDENCE_RECORDS, NewEvidence,
 };
-pub use levels::AnalysisFacts;
-pub(crate) use levels::plain_word;
+pub use levels::{AnalysisFacts, WordCountProblem};
+pub(crate) use levels::{plain_word, read_word_count};
 pub use markdown::render_markdown;
 pub use privacy::{MAX_RUN_SUMMARIES, ReportMeta, build_report, render_json};
 pub(crate) use state_map::plan_transition;

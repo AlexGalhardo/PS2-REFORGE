@@ -112,6 +112,7 @@ fn analysis() -> AnalysisFacts {
 			warning_count: 0,
 			criteria_satisfied: true,
 		},
+		count_problem: None,
 	}
 }
 

@@ -92,8 +92,8 @@ pub use report::{
 	AnalysisFacts, AnalysisSummary, BuildSummary, CompatReport, DiscInfo, Environment,
 	EvidenceKind, EvidenceRead, EvidenceRecord, EvidenceStore, FirstFailing, FrameTime, KnownIssue,
 	LevelEvaluation, LevelRecord, MAX_EVIDENCE_LINE, MAX_EVIDENCE_RECORDS, MAX_RUN_SUMMARIES,
-	Method, NewEvidence, REPORT_SCHEMA_VERSION, ReportInput, ReportMeta, RunSummary, build_report,
-	evaluate_levels, render_json, render_markdown,
+	Method, NewEvidence, REPORT_SCHEMA_VERSION, ReportInput, ReportMeta, RunSummary,
+	WordCountProblem, build_report, evaluate_levels, render_json, render_markdown,
 };
 #[cfg(feature = "test-support")]
 pub use saves::SavesFaults;

@@ -3,7 +3,7 @@
 //! Each function either grants the level with its record or gives the reason it is not
 //! granted. Nothing here reads a file; the job gathers the inputs.
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::types::{AnalysisSummary, LevelRecord, Method};
 use crate::build::BuildManifest;
@@ -23,6 +23,51 @@ pub struct AnalysisFacts {
 	pub satisfied: bool,
 	pub analyzed_at: String,
 	pub summary: AnalysisSummary,
+	/// Why the word count of the analysis cannot be trusted; `None` for a usable count. With a
+	/// problem, `summary.total_words` is not a measured value: the report does not show it and
+	/// C2 is not granted.
+	pub count_problem: Option<WordCountProblem>,
+}
+
+/// Why the instruction word count of `analysis.json` is not usable (BUG-021).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WordCountProblem {
+	/// `instruction_stats.words_swept` is not there.
+	Missing,
+	/// It is there but is not a whole number of at least zero that fits in 64 bits.
+	NotACount,
+	/// It is zero while the criteria say satisfied: the file contradicts itself.
+	ZeroButSatisfied,
+}
+
+impl WordCountProblem {
+	/// The reason shown for C2. It never says that the file is missing and quotes no value.
+	#[must_use]
+	pub fn reason(self) -> &'static str {
+		match self {
+			Self::Missing => "analysis.json has no instruction word count",
+			Self::NotACount => {
+				"the instruction word count of analysis.json is not a whole number of zero or more"
+			}
+			Self::ZeroButSatisfied => {
+				"the instruction word count of analysis.json is zero although its criteria are satisfied"
+			}
+		}
+	}
+}
+
+/// The count of words the sweep read, from `instruction_stats.words_swept` of a stored analysis
+/// (SDD-020 section 5.6; plan 003, D-5). `satisfied` is `evidence.satisfied` of the same file.
+pub(crate) fn read_word_count(doc: &Value, satisfied: bool) -> Result<u64, WordCountProblem> {
+	let raw = doc
+		.get("instruction_stats")
+		.and_then(|s| s.get("words_swept"))
+		.ok_or(WordCountProblem::Missing)?;
+	let count = raw.as_u64().ok_or(WordCountProblem::NotACount)?;
+	if count == 0 && satisfied {
+		return Err(WordCountProblem::ZeroButSatisfied);
+	}
+	Ok(count)
 }
 
 fn level(n: u8) -> Option<CompatLevel> {
@@ -101,6 +146,9 @@ pub(crate) fn measure_analysis(
 	}
 	if !analysis.satisfied {
 		return Err("the analysis criteria are not satisfied".into());
+	}
+	if let Some(problem) = analysis.count_problem {
+		return Err(problem.reason().into());
 	}
 	record(
 		2,
@@ -205,6 +253,7 @@ pub(crate) mod fixtures {
 				warning_count: 0,
 				criteria_satisfied: true,
 			},
+			count_problem: None,
 		}
 	}
 
@@ -278,6 +327,85 @@ mod tests {
 		let mut unsatisfied = analysis();
 		unsatisfied.satisfied = false;
 		assert!(measure_analysis(Some(&id), Some(&unsatisfied)).is_err());
+	}
+
+	#[test]
+	fn c2_is_refused_with_its_own_reason_for_every_unusable_count() {
+		let id = identity();
+		for problem in [
+			WordCountProblem::Missing,
+			WordCountProblem::NotACount,
+			WordCountProblem::ZeroButSatisfied,
+		] {
+			let mut facts = analysis();
+			facts.count_problem = Some(problem);
+			let reason = measure_analysis(Some(&id), Some(&facts)).unwrap_err();
+			assert_eq!(reason, problem.reason());
+			assert!(!reason.contains("missing"), "{reason}");
+			assert!(reason.contains("instruction word count"), "{reason}");
+		}
+		// A stale image and an unsatisfied verdict keep their own reasons.
+		let mut stale = analysis();
+		stale.count_problem = Some(WordCountProblem::Missing);
+		stale.image_sha256 = "f".repeat(64);
+		assert!(
+			measure_analysis(Some(&id), Some(&stale))
+				.unwrap_err()
+				.contains("stale")
+		);
+		let mut unsatisfied = analysis();
+		unsatisfied.count_problem = Some(WordCountProblem::Missing);
+		unsatisfied.satisfied = false;
+		assert_eq!(
+			measure_analysis(Some(&id), Some(&unsatisfied)).unwrap_err(),
+			"the analysis criteria are not satisfied"
+		);
+	}
+
+	#[test]
+	fn the_word_count_is_words_swept_and_nothing_else_counts() {
+		let doc = |stats: Value| json!({ "instruction_stats": stats });
+		assert_eq!(
+			read_word_count(&doc(json!({"words_swept": 12})), true),
+			Ok(12)
+		);
+		assert_eq!(
+			read_word_count(&doc(json!({"words_swept": 0})), false),
+			Ok(0)
+		);
+		assert_eq!(
+			read_word_count(&doc(json!({"words_swept": u64::MAX})), true),
+			Ok(u64::MAX)
+		);
+		assert_eq!(
+			read_word_count(&doc(json!({"words_swept": 0})), true),
+			Err(WordCountProblem::ZeroButSatisfied)
+		);
+		for missing in [json!({}), json!({"total_words": 12}), Value::Null] {
+			assert_eq!(
+				read_word_count(&doc(missing), true),
+				Err(WordCountProblem::Missing)
+			);
+		}
+		assert_eq!(
+			read_word_count(&json!({}), false),
+			Err(WordCountProblem::Missing)
+		);
+		for bad in [
+			json!(-1),
+			json!("12"),
+			json!(1.5),
+			json!(1e30),
+			json!(null),
+			json!([12]),
+			json!(true),
+		] {
+			assert_eq!(
+				read_word_count(&doc(json!({ "words_swept": bad })), false),
+				Err(WordCountProblem::NotACount),
+				"{bad}"
+			);
+		}
 	}
 
 	#[test]

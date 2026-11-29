@@ -159,8 +159,12 @@ pub fn build_report(input: &ReportInput, meta: &ReportMeta) -> Result<CompatRepo
 			..r.clone()
 		})
 		.collect();
-	let analysis_summary: Option<AnalysisSummary> =
-		input.analysis.as_ref().map(|a| a.summary.clone());
+	// A count that cannot be trusted is not shown, not even as zero (BUG-021).
+	let analysis_summary: Option<AnalysisSummary> = input
+		.analysis
+		.as_ref()
+		.filter(|a| a.count_problem.is_none())
+		.map(|a| a.summary.clone());
 
 	Ok(CompatReport {
 		schema_version: REPORT_SCHEMA_VERSION,

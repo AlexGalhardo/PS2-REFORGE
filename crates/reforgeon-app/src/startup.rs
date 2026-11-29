@@ -1,0 +1,169 @@
+//! What a person sees when the launcher cannot start (EPIC-040 TASK-842).
+//!
+//! The release launcher has no terminal, so a failure that only reaches stderr would be silent.
+//! [`report`] maps each failure to its exit code, its error code (only where one exists) and a
+//! fixed sentence. A sentence never holds the detail of an error or the text of an argument,
+//! because both can contain a path. `main` only calls these functions.
+
+use std::fs::OpenOptions;
+use std::io::{self, Write as _};
+use std::path::{Path, PathBuf};
+
+use slint::ComponentHandle;
+
+use crate::ui::StartupWindow;
+
+/// Name of the file written when no window can be created at all, in the temporary directory.
+pub const FALLBACK_NAME: &str = "reforgeon-startup-error.txt";
+
+/// An early exit of `main` that a double click, or a shortcut with arguments, can reach.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Failure {
+	/// The command line or the environment cannot be used.
+	Usage,
+	/// The core could not open the data directory; `code` is the registered code of the error.
+	Core { code: Option<&'static str> },
+	/// The application window could not be created.
+	Window,
+	/// The window was created and its event loop failed.
+	EventLoop,
+}
+
+/// What `main` shows and returns for one failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Report {
+	/// The process exit code; it does not depend on how the failure is shown.
+	pub exit_code: u8,
+	pub code: Option<&'static str>,
+	pub text: &'static str,
+}
+
+impl Report {
+	/// The line under the sentence: `Error code: RF-...`, or empty when there is no code.
+	#[must_use]
+	pub fn code_line(&self) -> String {
+		self.code
+			.map_or_else(String::new, |c| format!("Error code: {c}"))
+	}
+
+	/// The whole text: the window shows it, and the fallback file holds exactly this.
+	#[must_use]
+	pub fn shown(&self) -> String {
+		match self.code {
+			Some(_) => format!("{}\n{}\n", self.text, self.code_line()),
+			None => format!("{}\n", self.text),
+		}
+	}
+}
+
+/// Maps a failure to its report. Exit codes are those of the launcher before this change.
+#[must_use]
+pub fn report(failure: &Failure) -> Report {
+	match failure {
+		Failure::Usage => Report {
+			exit_code: 2,
+			code: None,
+			text: "REFORGEON did not understand how it was started. Start it again without options.",
+		},
+		Failure::Core { code } => Report {
+			exit_code: 1,
+			code: *code,
+			text: core_text(*code),
+		},
+		Failure::Window => Report {
+			exit_code: 1,
+			code: None,
+			text: "REFORGEON could not open its window. Check that the graphics driver is installed and up to date.",
+		},
+		Failure::EventLoop => Report {
+			exit_code: 1,
+			code: None,
+			text: "REFORGEON stopped because its window failed. Start it again.",
+		},
+	}
+}
+
+fn core_text(code: Option<&str>) -> &'static str {
+	match code {
+		Some("RF-LIB-003") => {
+			"A file of your library was written by a newer version of REFORGEON, or it is damaged. Update REFORGEON, or restore your data from a copy."
+		}
+		Some("RF-CFG-003") => {
+			"A settings file could not be read. Repair or remove the file, then start REFORGEON again."
+		}
+		Some(c) if c.starts_with("RF-IO-") => {
+			"REFORGEON cannot use its data folder. Check that the drive is connected and that you can write to it, then start REFORGEON again."
+		}
+		_ => {
+			"REFORGEON could not open its data. Start it again. If this repeats, restart the computer."
+		}
+	}
+}
+
+/// Joins the warnings of the launch and the migration notice into one message, because the
+/// launcher has one notice slot. `None` when there is nothing to say.
+#[must_use]
+pub fn join_notice(warnings: &[String], migration: Option<&str>) -> Option<String> {
+	let parts: Vec<&str> = warnings
+		.iter()
+		.map(String::as_str)
+		.chain(migration)
+		.collect();
+	(!parts.is_empty()).then(|| parts.join("\n"))
+}
+
+/// Puts a report into a start-up window.
+pub fn fill(window: &StartupWindow, report: &Report, theme: &str) {
+	window.set_message(report.text.into());
+	window.set_code_line(report.code_line().into());
+	window.set_theme(theme.into());
+}
+
+/// Shows the report in a window and returns when the person closes it.
+///
+/// # Errors
+/// The platform error when the window cannot be created or run.
+pub fn show(report: &Report, theme: &str) -> Result<(), slint::PlatformError> {
+	let window = StartupWindow::new()?;
+	fill(&window, report, theme);
+	let weak = window.as_weak();
+	window.on_closed(move || {
+		if let Some(w) = weak.upgrade() {
+			// A window that cannot be hidden is already gone.
+			let _ = w.hide();
+		}
+	});
+	window.run()
+}
+
+/// Writes the report to [`FALLBACK_NAME`] in `dir`, replacing an earlier file or link without
+/// following it. The file holds the text and nothing else.
+///
+/// # Errors
+/// The I/O error when the file cannot be created.
+pub fn write_fallback(dir: &Path, report: &Report) -> io::Result<PathBuf> {
+	let path = dir.join(FALLBACK_NAME);
+	// `remove_file` removes a link itself, never what it points to; `create_new` then refuses to
+	// open anything that was put there in the meantime, so a link is never followed.
+	match std::fs::remove_file(&path) {
+		Ok(()) => {}
+		Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+		Err(e) => return Err(e),
+	}
+	let mut file = OpenOptions::new()
+		.write(true)
+		.create_new(true)
+		.open(&path)?;
+	file.write_all(report.shown().as_bytes())?;
+	Ok(path)
+}
+
+/// Shows the report; if no window can be created, writes it to the temporary directory.
+pub fn announce(report: &Report, theme: &str) {
+	if show(report, theme).is_ok() {
+		return;
+	}
+	if let Err(e) = write_fallback(&std::env::temp_dir(), report) {
+		eprintln!("reforgeon-app: the start-up error could not be shown or saved ({e})");
+	}
+}

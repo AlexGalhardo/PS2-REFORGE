@@ -1,0 +1,188 @@
+//! Visible start-up errors (EPIC-040 TASK-842).
+//!
+//! `main` only calls `startup::report`, so the mapping from a failure to its exit code, code and
+//! text is tested here through the library. The window is tested with the headless backend. What
+//! a person sees on a double click is a manual check (TASK-852).
+
+#![allow(clippy::expect_used, reason = "test helpers fail loudly by design")]
+
+mod common;
+
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use common::{find, press, settle};
+use i_slint_backend_testing::AccessibleRole;
+use reforgeon_app::startup::{self, Failure};
+use reforgeon_app::ui::{Palette, StartupWindow, ThemeMode};
+use slint::ComponentHandle;
+use slint::platform::Key;
+
+const ALL: [Failure; 5] = [
+	Failure::Usage,
+	Failure::Core {
+		code: Some("RF-IO-006"),
+	},
+	Failure::Core { code: None },
+	Failure::Window,
+	Failure::EventLoop,
+];
+
+#[test]
+fn startup_each_early_exit_keeps_its_exit_code() {
+	let codes: Vec<u8> = ALL.iter().map(|f| startup::report(f).exit_code).collect();
+	assert_eq!(codes, vec![2, 1, 1, 1, 1]);
+}
+
+#[test]
+fn startup_a_code_is_shown_only_where_one_exists() {
+	assert_eq!(startup::report(&ALL[0]).code, None, "usage has no code");
+	assert_eq!(startup::report(&ALL[1]).code, Some("RF-IO-006"));
+	assert_eq!(startup::report(&ALL[2]).code, None);
+	assert_eq!(startup::report(&ALL[3]).code, None, "window has no code");
+	assert_eq!(startup::report(&ALL[4]).code, None);
+	let with = startup::report(&ALL[1]);
+	assert!(with.shown().contains("RF-IO-006"), "{}", with.shown());
+	let without = startup::report(&ALL[0]);
+	assert!(!without.shown().contains("RF-"), "{}", without.shown());
+}
+
+#[test]
+fn startup_the_text_holds_no_path_and_no_detail() {
+	for f in &ALL {
+		let r = startup::report(f);
+		for bad in [char::from(92), '/', ':'] {
+			assert!(!r.text.contains(bad), "{f:?} shows {bad:?}: {}", r.text);
+		}
+		assert!(r.code.is_none_or(|c| c.starts_with("RF-")));
+		assert!(r.text.len() > 20, "{f:?} has no sentence");
+		assert!(r.text.ends_with('.'), "{f:?}: {}", r.text);
+	}
+	// The reports are fixed sentences chosen by the failure: the same failure always gives the
+	// same text, so an error's detail or an argument can never reach it.
+	assert_eq!(startup::report(&ALL[1]), startup::report(&ALL[1]));
+}
+
+#[test]
+fn startup_the_warnings_become_one_notice() {
+	assert_eq!(startup::join_notice(&[], None), None);
+	let one = startup::join_notice(&["a".to_owned()], None);
+	assert_eq!(one.as_deref(), Some("a"));
+	let both = startup::join_notice(&["a".to_owned(), "b".to_owned()], Some("m"));
+	assert_eq!(both.as_deref(), Some("a\nb\nm"));
+}
+
+#[test]
+fn startup_the_window_shows_the_message_and_closes_from_the_keyboard() {
+	common::init();
+	let report = startup::report(&ALL[1]);
+	let window = StartupWindow::new().expect("window");
+	startup::fill(&window, &report, "light");
+	window.show().expect("show");
+	settle();
+	assert_eq!(find(&window, report.text).len(), 1, "the sentence is read");
+	assert_eq!(find(&window, "Error code: RF-IO-006").len(), 1);
+	let button = find(&window, "Close");
+	assert_eq!(button.len(), 1);
+	assert_eq!(button[0].accessible_role(), Some(AccessibleRole::Button));
+	let closed = std::rc::Rc::new(std::cell::Cell::new(0));
+	let seen = closed.clone();
+	window.on_closed(move || seen.set(seen.get() + 1));
+	press(window.window(), Key::Escape);
+	settle();
+	assert_eq!(closed.get(), 1, "Escape closes");
+	// The button has the focus when the window opens: Enter closes it.
+	press(window.window(), Key::Return);
+	settle();
+	assert_eq!(closed.get(), 2, "Enter closes");
+}
+
+#[test]
+fn startup_the_window_follows_every_theme() {
+	common::init();
+	let window = StartupWindow::new().expect("window");
+	let report = startup::report(&ALL[0]);
+	for (name, mode) in [
+		("light", ThemeMode::Light),
+		("dark", ThemeMode::Dark),
+		("high-contrast", ThemeMode::HighContrast),
+	] {
+		startup::fill(&window, &report, name);
+		settle();
+		assert_eq!(window.global::<Palette>().get_mode(), mode, "{name}");
+	}
+}
+
+fn scratch(tag: &str) -> common::TempDir {
+	common::TempDir::new(tag)
+}
+
+#[test]
+fn startup_the_fallback_file_has_a_fixed_name_and_only_the_text() {
+	let dir = scratch("fallback");
+	let report = startup::report(&ALL[3]);
+	let path = startup::write_fallback(dir.path(), &report).expect("write");
+	assert_eq!(
+		path.file_name().and_then(|n| n.to_str()),
+		Some(startup::FALLBACK_NAME)
+	);
+	assert_eq!(
+		std::fs::read_to_string(&path).expect("read"),
+		report.shown()
+	);
+	// A second failure replaces the file: there is still nothing else in it.
+	let again = startup::write_fallback(dir.path(), &startup::report(&ALL[1])).expect("write");
+	assert_eq!(
+		std::fs::read_to_string(again).expect("read"),
+		startup::report(&ALL[1]).shown()
+	);
+}
+
+#[cfg(unix)]
+#[test]
+fn startup_the_fallback_file_does_not_follow_a_link() {
+	let dir = scratch("link");
+	let victim = dir.path().join("victim.txt");
+	std::fs::write(&victim, "keep").expect("write");
+	std::os::unix::fs::symlink(&victim, dir.path().join(startup::FALLBACK_NAME)).expect("link");
+	startup::write_fallback(dir.path(), &startup::report(&ALL[3])).expect("write");
+	assert_eq!(std::fs::read_to_string(&victim).expect("read"), "keep");
+}
+
+#[test]
+fn startup_version_prints_and_opens_no_window() {
+	let dir = scratch("version");
+	let mut child = Command::new(env!("CARGO_BIN_EXE_reforgeon-app"))
+		.arg("--version")
+		.env("LOCALAPPDATA", dir.path())
+		.env("HOME", dir.path())
+		.env("XDG_DATA_HOME", dir.path())
+		.stdin(Stdio::null())
+		.stdout(Stdio::piped())
+		.stderr(Stdio::piped())
+		.spawn()
+		.expect("spawn");
+	let end = Instant::now() + Duration::from_secs(30);
+	let status = loop {
+		if let Some(s) = child.try_wait().expect("wait") {
+			break s;
+		}
+		assert!(
+			Instant::now() < end,
+			"--version did not exit: a window may have opened"
+		);
+		std::thread::sleep(Duration::from_millis(20));
+	};
+	let out = child.wait_with_output().expect("output");
+	assert!(status.success());
+	let text = String::from_utf8_lossy(&out.stdout);
+	assert_eq!(text.trim(), reforgeon_app::args::version_line());
+	assert_eq!(
+		std::fs::read_dir(Path::new(dir.path()))
+			.expect("dir")
+			.count(),
+		0,
+		"--version must not create anything in the data directory"
+	);
+}

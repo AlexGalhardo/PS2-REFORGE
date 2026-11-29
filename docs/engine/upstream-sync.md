@@ -76,6 +76,30 @@ Pin record: docs/engine/pin-record.md
 Outcome: seen, not merged. Reason: the pin is the audited commit used by the first spikes, and a merge needs its own audit. The attribution commits change the fork's head, so anything distributed later shall use the commit that carries the reviewed attribution (a second pin entry). Next review date: 2026-12-28
 ```
 
+### 4.3 Source prepared for the engine import (EPIC-026 `TASK-492`)
+
+**Status: prepared locally, NOT approved.** Nothing here is a pin, a tag or an approval. The import waits until the open items below are cleared and the independent reviews are done.
+
+```text
+Source candidate: 301f007d2079cf17e0b70b16a041c28453208c8b   (a local branch of a fresh clone, not pushed, no tag)
+Built from: the pinned commit 955a125 and the heads of the two unmerged fork branches, e3d07ac and 28dd251, joined by two merge commits
+Added on top: the libchdr licence text and its holder (Romain Tisserand) in tools/ps2_disc_toolkit/containers.py and in sections 5.3 and 5.6 of
+              THIRD_PARTY_NOTICES.md; the checked revisions of the mymc and ps2sdk memory-card sources in the notices table
+Ancestors: e3d07ac yes, 28dd251 yes (both as merge parents)
+Inventory: docs/engine/licence-inventory.md, command of TASK-491 with --candidate set to the source candidate
+Open items that block the import (all in the inventory report):
+  1. runtime/src/iop/sio2.cpp and scripts/mcformat.py: the ECC and card-layout rules cite mymc and the ps2sdk memory card module (mcman, AFL 2.0)
+     as sources. mymc: the three files that the code cites say "Public Domain" in their headers (ps2dev/mymc, commit db5d9e1c141c...), but that
+     repository has no licence file. mcman: Copyright (c) 2009 jimmikaelkael, Academic Free License 2.0; whether code was copied is not recorded,
+     and ADR-0001 rules out AFL code as a source of code. BLOCKED: neither origin can be proven from the repository.
+  2. tools/ps2_disc_toolkit/containers.py: the notices row for the CISO/maxcso container driver says "no code is known to be taken; licence to
+     be confirmed if any is". The inventory treats that row as unconfirmed.
+History (methods A and B only): the old game patch under docs/urban-reign/ and four old versions of the memory-card files.
+Tag: not created. Name proposed by the plan: reforgeon-import-<commit7>, after approval.
+Fork tests: scripts/test_memcard.py --checker-only passed (disc-free, no build). The C++ tests were not run: the runtime build needs the
+wgpu-native headers, which come from a download outside this task.
+```
+
 ## 5. Pin update procedure
 
 Each step is written in the audit record.

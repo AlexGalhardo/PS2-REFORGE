@@ -426,6 +426,18 @@ Each entry has these fields.
 - Payment condition: the macOS item with `TASK-474`, the two drives with `TASK-477`, the junction with `TASK-489`. The OneDrive item before the first release announced publicly. The older launcher item when the settings format changes next.
 - Owner: Senior A. Status: open.
 
+### TD-042: Launcher components, residual items of EPIC-030 delivery 2
+
+- Area: ui. Severity: LOW. Created: 2026-11-29.
+- Description: found by the reviews of the components of delivery 2. The tests use a testing backend. Nobody has looked at the components in a real window.
+  - **Logo.** The logo of `TASK-603` is not in these components. Section 7.2 of the design puts it in that task, and the window that shows it belongs to `TASK-482`. `TASK-603` is not complete.
+  - **Parts with no task.** No task covers the header row of the list, the filter tabs with counts, the loading placeholders and the tray.
+  - **Icon shapes.** Nobody has checked the shapes of the new icons by eye.
+  - **Where the enums are.** The enums of the components are in the component files, not in `types.slint`. Two properties, on `Notice` and `Disclosure`, have names that are different from the first proposal.
+- Impact: screens that need these parts cannot be finished, and a wrong shape may be seen late.
+- Payment condition: the logo before `TASK-603` is complete. Give the parts with no task to a task before the screens that need them. A person checks the icon shapes with the pictures of `TASK-604`. The enums when that code changes next.
+- Owner: Senior D. Status: open.
+
 ## How to use this register
 
 1. Add an entry when you leave a known gap; a task that creates debt is not done until the entry exists.

@@ -334,3 +334,87 @@ fn run_options_inherited_backend_probe() {
 	assert_eq!(lines.len(), 1, "{vulkan}");
 	assert!(lines[0].ends_with("PS2_GPU_BACKEND=vulkan"), "{}", lines[0]);
 }
+
+/// Variables of the runner that would change the controllers (`docs/engine/runner-options.md`):
+/// a script of virtual controllers, a log of the pad, the key file, a key test and SDL's own
+/// controller mappings.
+const INPUT_VARIABLES: [&str; 6] = [
+	"PS2_PAD_SCRIPT",
+	"PS2_PAD_LOG",
+	"PS2_KEYS",
+	"PS2_TEST_KEYS",
+	"SDL_GAMECONTROLLERCONFIG",
+	"SDL_GAMECONTROLLERCONFIG_FILE",
+];
+
+/// Variables of the runner that change what happens to the sound.
+const AUDIO_VARIABLES: [&str; 5] = [
+	"PS2_AUDIO_DUMP",
+	"PS2_AUDIO_HEARD",
+	"PS2_AUDIO_STRETCH",
+	"PS2_AUDIO_STRETCH_MAX",
+	"SDL_AUDIODRIVER",
+];
+
+/// Starts this test binary again with every variable of `names` set, running the probe `probe`.
+fn with_parent_variables(probe: &str, names: &[&str]) {
+	let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+	command
+		.args(["--exact", probe, "--nocapture"])
+		.env(PROBE_MARK, "1");
+	for name in names {
+		command.env(name, "from-the-parent");
+	}
+	let output = command.output().unwrap();
+	let text = String::from_utf8_lossy(&output.stdout).into_owned();
+	assert!(output.status.success(), "{text}");
+	assert!(text.contains("1 passed"), "the probe did not run: {text}");
+}
+
+/// The probe: the parent has every variable of `names`; the runner has none of them.
+fn assert_runner_has_none_of(names: &[&str]) {
+	for name in names {
+		assert_eq!(
+			std::env::var(name).as_deref(),
+			Ok("from-the-parent"),
+			"premise: the parent has {name}"
+		);
+	}
+	for backend in [Backend::Auto, Backend::Vulkan] {
+		let log = received_environment(backend);
+		assert!(log.contains("ENV PATH="), "the dump ran: {log}");
+		let upper = log.to_ascii_uppercase();
+		for name in names {
+			assert!(
+				!upper.contains(&format!("ENV {name}=")),
+				"{name} reached the runner: {log}"
+			);
+		}
+	}
+}
+
+#[test]
+fn input_profile_the_users_controller_variables_never_reach_the_runner() {
+	with_parent_variables("input_profile_probe", &INPUT_VARIABLES);
+}
+
+/// Only does anything when started by the test above.
+#[test]
+fn input_profile_probe() {
+	if std::env::var_os(PROBE_MARK).is_some() {
+		assert_runner_has_none_of(&INPUT_VARIABLES);
+	}
+}
+
+#[test]
+fn audio_event_the_users_sound_variables_never_reach_the_runner() {
+	with_parent_variables("audio_event_probe", &AUDIO_VARIABLES);
+}
+
+/// Only does anything when started by the test above.
+#[test]
+fn audio_event_probe() {
+	if std::env::var_os(PROBE_MARK).is_some() {
+		assert_runner_has_none_of(&AUDIO_VARIABLES);
+	}
+}

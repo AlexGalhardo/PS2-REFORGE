@@ -405,3 +405,26 @@ fn run_options_starts_that_are_not_a_game_run_get_no_backend() {
 		None
 	);
 }
+
+#[test]
+fn input_profile_the_run_command_has_no_input_option() {
+	// The pinned runner takes no controller mapping on its command line or through any option that
+	// the launcher passes (`docs/engine/runner-options.md`), so the arguments are exactly the known
+	// ones for every combination, and the only other typed values are the scale and the snapshot.
+	let w = world();
+	for fullscreen in [false, true] {
+		let options = RunOptions {
+			backend: Backend::Auto,
+			scale: 1,
+			fullscreen,
+		};
+		let spec = run_spec_for(&w, options).unwrap();
+		let flag = if fullscreen {
+			"--fullscreen"
+		} else {
+			"--window"
+		};
+		assert_eq!(strings(&spec.args), expected_run_args(&w, flag));
+		assert_eq!(spec.jobs, None);
+	}
+}

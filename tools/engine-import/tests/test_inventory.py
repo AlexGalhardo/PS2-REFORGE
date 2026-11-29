@@ -1,6 +1,7 @@
 import io
 import pathlib
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -31,7 +32,12 @@ class Case(unittest.TestCase):
 		self.repo = helpers.Repo(self.tmp)
 
 	def scan(self, base, candidate=None, **kw):
-		return inv.scan(self.repo.path, base, candidate or base, **kw)
+		candidate = candidate or base
+		if "notices" not in kw:
+			present = subprocess.run(["git", "-C", str(self.repo.path), "cat-file", "-e", f"{candidate}:{inv.DEFAULT_NOTICES}"],
+				capture_output=True).returncode == 0
+			kw["notices"] = inv.DEFAULT_NOTICES if present else None
+		return inv.scan(self.repo.path, base, candidate, **kw)
 
 	def entry(self, result, path, scope="candidate"):
 		found = [e for e in result.entries if path in e.paths and e.scope == scope]
@@ -328,18 +334,25 @@ class PathsAndContent(Case):
 		self.assertEqual(self.entry(result, "bad.txt").status, "project")
 
 
+def run_cli(*args):
+	out, err = io.StringIO(), io.StringIO()
+	with redirect_stdout(out), redirect_stderr(err):
+		try:
+			code = inv.main(list(args))
+		except SystemExit as stop:
+			code = stop.code
+	return code, out.getvalue(), err.getvalue()
+
+
 class CommandLine(Case):
 	def run_main(self, *args):
-		out, err = io.StringIO(), io.StringIO()
-		with redirect_stdout(out), redirect_stderr(err):
-			code = inv.main(list(args))
-		return code, out.getvalue(), err.getvalue()
+		return run_cli(*args)
 
 	def test_clean_repository_exits_zero_and_writes_the_report(self):
 		self.repo.write("a.cpp", "int a;\n")
 		head = self.repo.commit()
 		report = self.tmp / "report.md"
-		code, _, _ = self.run_main("--repo", str(self.repo.path), "--base", head, "--candidate", head, "--report", str(report))
+		code, _, _ = self.run_main("--repo", str(self.repo.path), "--base", head, "--candidate", head, "--report", str(report), "--no-notices")
 		self.assertEqual(code, 0)
 		text = report.read_text(encoding="utf-8")
 		self.assertIn("Engine licence inventory", text)
@@ -349,7 +362,7 @@ class CommandLine(Case):
 		self.repo.write("lib/t.cpp", BSD)
 		head = self.repo.commit()
 		report = self.tmp / "report.md"
-		code, _, _ = self.run_main("--repo", str(self.repo.path), "--base", head, "--candidate", head, "--report", str(report))
+		code, _, _ = self.run_main("--repo", str(self.repo.path), "--base", head, "--candidate", head, "--report", str(report), "--no-notices")
 		self.assertEqual(code, 1)
 		self.assertTrue(report.exists())
 
@@ -358,7 +371,7 @@ class CommandLine(Case):
 		first = self.repo.commit()
 		self.repo.remove("x/game.pnach")
 		head = self.repo.commit()
-		args = ("--repo", str(self.repo.path), "--base", first, "--candidate", head)
+		args = ("--repo", str(self.repo.path), "--base", first, "--candidate", head, "--no-notices")
 		code, _, _ = self.run_main(*args, "--report", str(self.tmp / "r1.md"))
 		self.assertEqual(code, 0)
 		code, _, _ = self.run_main(*args, "--report", str(self.tmp / "r2.md"), "--history-blocks")
@@ -385,6 +398,296 @@ class CommandLine(Case):
 		code, _, _ = self.run_main("--repo", str(self.repo.path), "--base", head, "--candidate", head, "--report", str(report))
 		self.assertEqual(code, 2)
 		self.assertEqual(report.read_text(encoding="utf-8"), "keep")
+
+
+def with_row(*rows):
+	return NOTICES_HEAD + "".join(rows)
+
+
+class PlumbingMixin:
+	def add_plumbing(self, mode, path, content):
+		blob = self.repo.git("hash-object", "-w", "--stdin", input=content)
+		self.repo.git("-c", "core.protectNTFS=false", "update-index", "--add", "--cacheinfo", f"{mode},{blob},{path}")
+		return blob
+
+
+class HistoryReasons(PlumbingMixin, Case):
+	"""Finding 1: a blob in the tree is also checked against every old path and mode."""
+
+	def test_renamed_denied_file_is_blocking_for_history(self):
+		self.repo.write("x/game.pnach", "same content\n")
+		first = self.repo.commit()
+		self.repo.git("mv", "x/game.pnach", "x/game.txt")
+		head = self.repo.commit()
+		result = self.scan(first, head)
+		entry = self.entry(result, "x/game.txt")
+		self.assertEqual(entry.status, "project")
+		self.assertEqual(result.blocking("candidate"), [])
+		self.assertEqual([e.blob for e in result.blocking("history")], [entry.blob])
+		self.assertEqual({r for r, _ in entry.history_unresolved}, {"disallowed-path"})
+
+	def test_old_unsafe_path_of_a_current_blob_is_blocking_for_history(self):
+		self.add_plumbing("100644", "old\\name.txt", "data\n")
+		self.repo.git("commit", "-q", "-m", "one")
+		first = self.repo.git("rev-parse", "HEAD")
+		self.repo.git("-c", "core.protectNTFS=false", "update-index", "-z", "--index-info",
+			input="0 " + "0" * 40 + "\told\\name.txt\0")
+		self.add_plumbing("100644", "new.txt", "data\n")
+		self.repo.git("commit", "-q", "-m", "two")
+		result = self.scan(first, self.repo.git("rev-parse", "HEAD"))
+		self.assertEqual(result.blocking("candidate"), [])
+		self.assertEqual(len(result.blocking("history")), 1)
+
+	def test_old_symlink_mode_of_a_current_blob_is_blocking_for_history(self):
+		self.add_plumbing("120000", "ln", "target")
+		self.repo.git("commit", "-q", "-m", "one")
+		first = self.repo.git("rev-parse", "HEAD")
+		self.repo.git("rm", "-q", "--cached", "ln")
+		self.add_plumbing("100644", "plain.txt", "target")
+		self.repo.git("commit", "-q", "-m", "two")
+		result = self.scan(first, self.repo.git("rev-parse", "HEAD"))
+		self.assertEqual(result.blocking("candidate"), [])
+		self.assertEqual(len(result.blocking("history")), 1)
+
+	def test_report_lists_the_history_reason_of_a_current_blob(self):
+		self.repo.write("x/game.pnach", "same content\n")
+		first = self.repo.commit()
+		self.repo.git("mv", "x/game.pnach", "x/game.txt")
+		head = self.repo.commit()
+		text = inv.render(self.scan(first, head))
+		section = text.split("## Blocking items that exist only in history")[1].split("## Review flags")[0]
+		self.assertIn("disallowed-path", section)
+		self.assertIn("x/game.pnach", section)
+
+
+class HistoricalSubmodules(PlumbingMixin, Case):
+	"""Finding 2."""
+
+	def test_added_then_removed_submodule_is_blocking_for_history(self):
+		self.repo.write("keep.txt", "k\n")
+		self.repo.commit()
+		self.repo.git("update-index", "--add", "--cacheinfo", "160000," + "2" * 40 + ",vendor/sub")
+		self.repo.git("commit", "-q", "-m", "sub")
+		first = self.repo.git("rev-parse", "HEAD")
+		self.repo.git("rm", "-q", "--cached", "vendor/sub")
+		self.repo.git("commit", "-q", "-m", "gone")
+		result = self.scan(first, self.repo.git("rev-parse", "HEAD"))
+		self.assertEqual(result.blocking("candidate"), [])
+		items = result.blocking("history")
+		self.assertEqual(len(items), 1)
+		self.assertEqual({r for r, _ in items[0].unresolved}, {"gitlink"})
+		self.assertEqual(result.history_gitlinks, ["vendor/sub"])
+		self.assertIn("Submodule entries in history: 1", inv.render(result))
+
+	def test_historical_submodule_gets_the_path_checks(self):
+		self.repo.git("update-index", "--add", "--cacheinfo", "160000," + "3" * 40 + ",docs/urban-reign/sub")
+		self.repo.git("commit", "-q", "-m", "sub")
+		first = self.repo.git("rev-parse", "HEAD")
+		self.repo.git("rm", "-q", "--cached", "docs/urban-reign/sub")
+		self.repo.write("a.txt", "a\n")
+		head = self.repo.commit()
+		result = self.scan(first, head)
+		reasons = {r for r, _ in result.blocking("history")[0].unresolved}
+		self.assertEqual(reasons, {"gitlink", "disallowed-path"})
+
+	def test_submodule_still_in_the_tree_is_not_listed_twice(self):
+		self.repo.git("update-index", "--add", "--cacheinfo", "160000," + "4" * 40 + ",sub")
+		self.repo.git("commit", "-q", "-m", "sub")
+		result = self.scan(self.repo.git("rev-parse", "HEAD"))
+		self.assertEqual(len(result.blocking("candidate")), 1)
+		self.assertEqual(result.blocking("history"), [])
+
+
+class ExemptionByName(Case):
+	"""Finding 3."""
+
+	def test_source_file_named_like_a_licence_is_not_a_document(self):
+		self.repo.write("src/license.c", BSD)
+		self.repo.write("src/notice.py", GNU)
+		head = self.repo.commit()
+		result = self.scan(head)
+		self.assertEqual(self.reasons(self.entry(result, "src/license.c")), {"notice-missing"})
+		self.assertEqual(self.reasons(self.entry(result, "src/notice.py")), {"copyleft-text"})
+
+	def test_known_document_names_stay_documents(self):
+		for name in ("LICENSE", "license.txt", "COPYING", "NOTICE.md", "authors.rst", "sub/LICENSE"):
+			self.repo.write(name, "MIT License\n\n" + MIT + f"unique {name}\n")
+		head = self.repo.commit()
+		for e in self.scan(head).entries:
+			self.assertEqual(e.status, "licence-document", e.paths)
+
+	def test_copyleft_text_in_a_licence_file_blocks(self):
+		self.repo.write("COPYING", GNU)
+		head = self.repo.commit()
+		self.assertEqual(self.reasons(self.entry(self.scan(head), "COPYING")), {"copyleft-text"})
+
+	def test_reviewed_notices_file_is_the_only_copyleft_exception(self):
+		self.repo.write("THIRD_PARTY_NOTICES.md", NOTICES_HEAD + GNU)
+		self.repo.write("docs/THIRD_PARTY_NOTICES.md", NOTICES_HEAD + GNU + "other\n")
+		head = self.repo.commit()
+		result = inv.scan(self.repo.path, head, head, notices="THIRD_PARTY_NOTICES.md")
+		self.assertEqual(self.entry(result, "THIRD_PARTY_NOTICES.md").status, "licence-document")
+		self.assertEqual(self.reasons(self.entry(result, "docs/THIRD_PARTY_NOTICES.md")), {"copyleft-text"})
+
+	def test_privacy_and_serial_checks_run_on_documents(self):
+		self.repo.write("LICENSE", "contact a.b@mailbox.example\nC:\\Users\\someone\\x\nSLUS-21672\n")
+		head = self.repo.commit()
+		entry = self.entry(self.scan(head), "LICENSE")
+		self.assertTrue({"email-text", "local-path", "serial-in-content"} <= entry.flags)
+
+	def test_binary_document_is_still_unresolved(self):
+		self.repo.write("LICENSE", b"MIT\x00License")
+		head = self.repo.commit()
+		self.assertEqual(self.reasons(self.entry(self.scan(head), "LICENSE")), {"binary-content"})
+
+	def test_nul_byte_after_the_first_8000_bytes_is_binary(self):
+		self.repo.write("late.bin", b"a" * 9000 + b"\x00tail")
+		head = self.repo.commit()
+		self.assertEqual(self.reasons(self.entry(self.scan(head), "late.bin")), {"binary-content"})
+
+
+class LicenceParsing(Case):
+	"""Finding 4."""
+
+	def spdx(self, expression, tail=""):
+		self.repo.write("f.cpp", f"// SPDX-License-Identifier: {expression}{tail}\n")
+		head = self.repo.commit()
+		return self.entry(self.scan(head), "f.cpp")
+
+	def test_copyleft_anywhere_in_the_expression_blocks(self):
+		for n, expression in enumerate((
+			"MIT AND GPL-2.0-only", "(MIT OR GPL-3.0-only)", "MIT OR (Apache-2.0 AND LGPL-2.1-or-later)",
+			"GPL-2.0-only WITH Classpath-exception-2.0", "AGPL-3.0-only", "mit and gpl-2.0-only",
+		)):
+			self.repo.write(f"f{n}.cpp", f"// SPDX-License-Identifier: {expression}\n")
+		head = self.repo.commit()
+		for e in self.scan(head).entries:
+			self.assertEqual(self.reasons(e), {"copyleft-text"}, e.paths)
+
+	def test_expression_that_cannot_be_parsed_blocks(self):
+		for n, expression in enumerate(("MIT WITH", "(MIT", "MIT AND", "@@bad", "MIT GPL-2.0-only", "()", "")):
+			self.repo.write(f"f{n}.cpp", f"// SPDX-License-Identifier: {expression}\n")
+		head = self.repo.commit()
+		for e in self.scan(head).entries:
+			self.assertEqual(self.reasons(e), {"unparseable-licence"}, e.paths)
+
+	def test_comment_terminators_are_not_part_of_the_expression(self):
+		self.assertEqual(self.reasons(self.spdx("Zlib", " */")), {"notice-missing"})
+
+	def test_two_permissive_choices_are_ambiguous(self):
+		self.assertEqual(self.reasons(self.spdx("MIT OR Apache-2.0")), {"ambiguous-licence"})
+
+	def test_prose_that_wraps_over_comment_lines_is_found(self):
+		self.repo.write("a.cpp", "/*\n * This program is licensed under the GNU General\n * Public License, version 2.\n */\n")
+		self.repo.write("b.cpp", "# Redistribution and use in source and\n#   binary forms, with or without\n")
+		head = self.repo.commit()
+		result = self.scan(head)
+		self.assertEqual(self.reasons(self.entry(result, "a.cpp")), {"copyleft-text"})
+		self.assertEqual(self.reasons(self.entry(result, "b.cpp")), {"notice-missing"})
+
+
+class NoticesAreRequired(Case):
+	"""Finding 5."""
+
+	def test_missing_notices_file_is_an_input_error(self):
+		self.repo.write("a.txt", "a\n")
+		head = self.repo.commit()
+		with self.assertRaises(inv.InputError):
+			inv.scan(self.repo.path, head, head)
+
+	def test_notices_path_that_is_not_a_file_is_an_input_error(self):
+		self.repo.write("THIRD_PARTY_NOTICES.md/inner.txt", "x\n")
+		head = self.repo.commit()
+		with self.assertRaises(inv.InputError):
+			inv.scan(self.repo.path, head, head)
+
+	def test_explicit_option_allows_a_repository_without_notices(self):
+		self.repo.write("a.txt", "a\n")
+		head = self.repo.commit()
+		self.assertEqual(inv.scan(self.repo.path, head, head, notices=None).blocking("candidate"), [])
+
+	def test_command_line_exit_two_without_notices_and_zero_with_the_option(self):
+		self.repo.write("a.txt", "a\n")
+		head = self.repo.commit()
+		args = ("--repo", str(self.repo.path), "--base", head, "--candidate", head)
+		code, _, err = run_cli(*args, "--report", str(self.tmp / "a.md"))
+		self.assertEqual(code, 2)
+		self.assertIn("notices", err)
+		code, _, _ = run_cli(*args, "--report", str(self.tmp / "b.md"), "--no-notices")
+		self.assertEqual(code, 0)
+
+	def test_unconfirmed_row_that_matches_no_path_blocks(self):
+		self.repo.write("a.cpp", "x\n")
+		self.repo.write("THIRD_PARTY_NOTICES.md", with_row(row("Ghost", "licence to be confirmed", "`gone/file.cpp`")))
+		head = self.repo.commit()
+		result = self.scan(head)
+		items = result.blocking("candidate")
+		self.assertEqual(len(items), 1)
+		self.assertEqual({r for r, _ in items[0].unresolved}, {"licence-unconfirmed-row"})
+		self.assertIn("Ghost", inv.render(result))
+
+	def test_unconfirmed_row_that_covers_only_deleted_files_blocks(self):
+		self.repo.write("old.cpp", "x\n")
+		self.repo.write("THIRD_PARTY_NOTICES.md", with_row(row("Old", "licence to be confirmed", "`old.cpp`")))
+		first = self.repo.commit()
+		self.repo.remove("old.cpp")
+		head = self.repo.commit()
+		self.assertEqual(len(self.scan(first, head).blocking("candidate")), 1)
+
+
+class PrivateDataInOutput(Case):
+	"""Finding 6."""
+
+	LEAKS = ("someone.private", "mailbox", "privateperson")
+
+	def build(self):
+		self.repo.write("contact/someone.private@mailbox.example.txt", "one\n")
+		self.repo.write("data/home/privateperson/notes.txt", "two\n")
+		self.repo.write("gone/Users/privateperson/old@mailbox.example.txt", "three\n")
+		first = self.repo.commit()
+		self.repo.remove("gone/Users/privateperson/old@mailbox.example.txt")
+		return first, self.repo.commit()
+
+	def test_paths_are_redacted_in_the_report_and_flagged(self):
+		first, head = self.build()
+		result = self.scan(first, head)
+		text = inv.render(result)
+		for leak in self.LEAKS:
+			self.assertNotIn(leak, text)
+		for e in result.entries:
+			self.assertIn("redacted-path", e.flags)
+		self.assertGreaterEqual(len(text.split("redacted-path")) - 1, 3)
+
+	def test_screen_and_error_output_hold_no_private_data(self):
+		first, head = self.build()
+		report = self.tmp / "r.md"
+		code, out, err = run_cli("--repo", str(self.repo.path), "--base", first, "--candidate", head,
+			"--report", str(report), "--no-notices")
+		for leak in self.LEAKS:
+			self.assertNotIn(leak, out + err + report.read_text(encoding="utf-8"))
+		code, out, err = run_cli("--repo", str(self.repo.path), "--base", "nosuch@mailbox.example", "--candidate", head,
+			"--report", str(self.tmp / "r2.md"), "--no-notices")
+		self.assertEqual(code, 2)
+		self.assertNotIn("mailbox", out + err)
+
+	def test_blocking_row_for_a_private_path_is_identified_by_blob(self):
+		self.repo.write("data/home/privateperson/game.pnach", "patch\n")
+		head = self.repo.commit()
+		result = self.scan(head)
+		text = inv.render(result)
+		self.assertNotIn("privateperson", text)
+		self.assertIn(self.entry(result, "data/home/privateperson/game.pnach").blob[:12], text)
+
+
+class CommandLineErrors(Case):
+	def test_invalid_pattern_and_unwritable_report_are_usage_errors(self):
+		self.repo.write("a.txt", "a\n")
+		head = self.repo.commit()
+		base = ("--repo", str(self.repo.path), "--base", head, "--candidate", head, "--no-notices")
+		code, _, _ = run_cli(*base, "--report", str(self.tmp / "a.md"), "--deny", "(")
+		self.assertEqual(code, 2)
+		code, _, _ = run_cli(*base, "--report", str(self.tmp / "missing-dir" / "a.md"))
+		self.assertEqual(code, 2)
 
 
 if __name__ == "__main__":

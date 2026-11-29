@@ -108,6 +108,71 @@ fn a_relative_or_screened_path_is_refused() {
 }
 
 #[test]
+fn the_root_of_a_drive_is_accepted() {
+	let dir = tempfile::tempdir().expect("temp dir");
+	let core = open(dir.path());
+	core.settings()
+		.set("paths.output_dir", &absolute(""), None)
+		.expect("a drive root is a local folder");
+}
+
+/// SDD-000: a remembered folder that does not pass the screening any more is dropped. It must
+/// not make the other settings unreadable.
+#[test]
+fn a_stored_folder_that_is_refused_now_is_dropped_and_the_rest_still_loads() {
+	let dir = tempfile::tempdir().expect("temp dir");
+	let config = open(dir.path()).layout().config_path();
+	let mut bad = vec!["relative/dir".to_owned(), "a".repeat(2000)];
+	if cfg!(windows) {
+		bad.push("//server/share/x".to_owned());
+	}
+	for value in bad {
+		std::fs::write(
+			&config,
+			format!("[paths]\noutput_dir = \"{value}\"\n\n[engine]\njobs = 3\n"),
+		)
+		.expect("write");
+		let core = open(dir.path());
+		let got = |key| core.settings().get(key, None).expect("readable").value;
+		assert_eq!(got("paths.output_dir"), json!(""));
+		assert_eq!(got("engine.jobs"), json!(3));
+		core.settings()
+			.set("engine.jobs", "4", None)
+			.expect("the other settings can be changed");
+		let text = std::fs::read_to_string(&config).expect("read");
+		assert!(!text.contains("output_dir"), "{text}");
+	}
+}
+
+#[test]
+fn a_settings_file_without_the_key_still_loads() {
+	let dir = tempfile::tempdir().expect("temp dir");
+	let config = open(dir.path()).layout().config_path();
+	std::fs::write(&config, "[engine]\njobs = 3\n").expect("write");
+	let core = open(dir.path());
+	let got = |key| core.settings().get(key, None).expect("readable");
+	assert_eq!(got("engine.jobs").value, json!(3));
+	assert_eq!(got("paths.output_dir").source, Source::Default);
+}
+
+#[test]
+fn no_error_repeats_a_refused_value() {
+	let dir = tempfile::tempdir().expect("temp dir");
+	let core = open(dir.path());
+	for value in [
+		"secret/relative".to_owned(),
+		format!("{}\n", absolute("secret")),
+	] {
+		let err = core
+			.settings()
+			.set("paths.output_dir", &value, None)
+			.expect_err("refused");
+		let text = format!("{err} {err:?} {:?}", err.detail());
+		assert!(!text.contains("secret"), "{text}");
+	}
+}
+
+#[test]
 fn the_key_is_global_only() {
 	let dir = tempfile::tempdir().expect("temp dir");
 	let core = open(dir.path());

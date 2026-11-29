@@ -841,7 +841,13 @@ fn flatten(
 			.with_detail(format!("key {key}")));
 		}
 		let json = toml_to_json(value).ok_or_else(|| def.invalid("unsupported value type"))?;
-		out.insert(key, def.validate(&json, None)?);
+		let valid = def.validate(&json, None);
+		// SDD-000: a remembered folder that does not pass the screening any more is dropped. The
+		// user did not type it, so it must not make the other settings unreadable.
+		if matches!(def.kind, Kind::Path) && json.is_string() && valid.is_err() {
+			continue;
+		}
+		out.insert(key, valid?);
 	}
 	Ok(())
 }

@@ -501,7 +501,7 @@ Rules:
 
 Default: `%LOCALAPPDATA%\reforgeon` (Windows), `$XDG_DATA_HOME/reforgeon` or `~/.local/share/reforgeon` (Linux), `~/Library/Application Support/reforgeon` (macOS). Overridden by `--data-dir` or `REFORGEON_DATA_DIR`. The directory is created with user-only permissions where the platform supports them. Nothing is written outside it, except by the user's explicit request (for example exporting a report).
 
-On first start, when the directory `reforgeon` does not exist and the old directory of the same parent (the name from before the rename, in SDD-040 section 4.1) does, the old one is renamed (never copied or deleted). The preparation record of every engine under `engine/` is then set aside, so that each engine counts as not prepared and the user prepares it again (SDD-040 section 4.1). If the rename fails, the old directory keeps being used and the reason is reported; if both exist, `reforgeon` is used and `doctor` reports the old one. An explicit `--data-dir` or `REFORGEON_DATA_DIR` never triggers a migration.
+On first start, when the directory `reforgeon` does not exist and the old directory of the same parent (the name from before the rename, in SDD-040 section 4.1) does, the old one is renamed (never copied or deleted). The preparation record of every engine under `engine/` is then set aside, so that each engine counts as not prepared and the user prepares it again (SDD-040 section 4.1). If an engine cannot be checked for this, or the rename fails, the old directory keeps being used and the reason is reported; if both exist, `reforgeon` is used and `doctor` reports the old one. An explicit `--data-dir` or `REFORGEON_DATA_DIR` never triggers a migration.
 
 ### 11.2 Layout
 

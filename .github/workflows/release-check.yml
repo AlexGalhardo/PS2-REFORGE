@@ -79,7 +79,7 @@ jobs:
       - name: Build the release binaries
         shell: bash
         run: |
-          packages="-p reforge-cli"
+          packages="-p reforgeon-cli"
           if [ -d crates/reforgeon-app ]; then packages="$packages -p reforgeon-app"; fi
           cargo build --release --locked $packages
       - name: Version agreement
@@ -87,7 +87,7 @@ jobs:
         run: |
           app=""
           if [ -f target/release/reforgeon-app.exe ]; then app="--app target/release/reforgeon-app.exe"; fi
-          python -I tools/release/check_version.py --tag "v$VERSION" --bin target/release/reforge.exe $app
+          python -I tools/release/check_version.py --tag "v$VERSION" --bin target/release/reforgeon.exe $app
       - name: Statements, notices and repository tree
         shell: bash
         run: |
@@ -105,14 +105,14 @@ jobs:
         run: python -I tools/release/package_windows.py --version "$VERSION" --target-dir target/release --out dist/
       - name: Content check on the zip
         shell: bash
-        run: python -I tools/release/check_content.py "dist/ps2-reforge-$VERSION-windows-x64-portable.zip"
+        run: python -I tools/release/check_content.py "dist/reforgeon-$VERSION-windows-x64-portable.zip"
       - name: Release notes
         shell: bash
         run: python -I tools/release/notes.py --version "$VERSION" --dist dist/ --out dist/RELEASE_NOTES.md
       - name: Checksums
         shell: bash
         run: |
-          python -I tools/release/write_checksums.py "dist/ps2-reforge-$VERSION-windows-x64-portable.zip" dist/SBOM.cdx.json dist/RELEASE_NOTES.md --out dist/SHA256SUMS
+          python -I tools/release/write_checksums.py "dist/reforgeon-$VERSION-windows-x64-portable.zip" dist/SBOM.cdx.json dist/RELEASE_NOTES.md --out dist/SHA256SUMS
           python -I tools/release/verify_checksums.py dist/SHA256SUMS
           cd dist && sha256sum --check SHA256SUMS
       - name: Upload the staging output (7 days, nothing is published)
@@ -145,10 +145,10 @@ jobs:
           echo "VERSION=$version" >> "$GITHUB_ENV"
       - name: Build the installer (pinned Inno Setup, hash verified before use)
         shell: bash
-        run: python -I tools/release/build_installer.py build --zip "dist/ps2-reforge-$VERSION-windows-x64-portable.zip" --work "$RUNNER_TEMP/installer-work" --out installer-out
+        run: python -I tools/release/build_installer.py build --zip "dist/reforgeon-$VERSION-windows-x64-portable.zip" --work "$RUNNER_TEMP/installer-work" --out installer-out
       - name: Install, compare with the payload and uninstall on the runner
         shell: bash
-        run: python -I tools/release/verify_installer.py --setup "installer-out/ps2-reforge-$VERSION-windows-x64-setup.exe" --payload "$RUNNER_TEMP/installer-work/payload/ps2-reforge-$VERSION" --work "$RUNNER_TEMP/installer-verify"
+        run: python -I tools/release/verify_installer.py --setup "installer-out/reforgeon-$VERSION-windows-x64-setup.exe" --payload "$RUNNER_TEMP/installer-work/payload/reforgeon-$VERSION" --work "$RUNNER_TEMP/installer-verify"
       - name: Upload the verified installer (7 days, not a release asset)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

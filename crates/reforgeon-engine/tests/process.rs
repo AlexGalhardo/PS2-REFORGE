@@ -229,6 +229,8 @@ fn a_missing_program_is_a_spawn_error() {
 
 const PROCESSOR_ARCHITECTURE: &str = "PROCESSOR_ARCHITECTURE";
 const INNER_MARKER: &str = "REFORGEON_TEST_INNER_PROCESSOR_ARCHITECTURE";
+/// Printed only after the check of the inner test: a test that returns at once also "passes".
+const INNER_CHECKED: &str = "INNER-CHECKED";
 
 /// What a supervised child must see: the fixed value on Windows x64, what the system adds on
 /// Windows on Arm (`SYSTEM_ENV`), and nothing elsewhere.
@@ -279,6 +281,7 @@ fn inner_child_of_the_parent_value_test() {
 		processor_architecture_seen_by_a_supervised_child().as_deref(),
 		expected_processor_architecture()
 	);
+	println!("{INNER_CHECKED}");
 }
 
 /// The test binary starts itself with a different, empty, missing or hostile value, so the
@@ -311,7 +314,7 @@ fn the_parent_value_never_reaches_the_child() {
 		let out = cmd.output().unwrap();
 		let text = String::from_utf8_lossy(&out.stdout).into_owned();
 		assert!(
-			out.status.success() && text.contains("1 passed"),
+			out.status.success() && text.contains("1 passed") && text.contains(INNER_CHECKED),
 			"parent value {value:?}: {text} {}",
 			String::from_utf8_lossy(&out.stderr)
 		);

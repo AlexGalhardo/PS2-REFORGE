@@ -1,0 +1,91 @@
+import { Palette, Metrics, Type, Motion, Focus } from "../theme.slint";
+import { FocusRing } from "focus-ring.slint";
+
+export enum DropState { idle, drag-over, wrong-type }
+
+// A large target for a file: dropped on it, or opened with a key or a click. The state is
+// said in words (`hint`), and the border only supports it.
+export component DropZone inherits Rectangle {
+	in property <string> title;
+	in property <string> hint;
+	in property <DropState> state: DropState.idle;
+	in property <bool> enabled: true;
+	callback clicked();
+	public function grab-focus() {
+		fs.focus();
+	}
+	out property <bool> has-focus: fs.has-focus;
+	min-height: Metrics.size-drop-zone-height;
+	background: !root.enabled ? Palette.surface-sunken : root.state == DropState.drag-over ? Palette.surface-selected : ta.has-hover ? Palette.surface-hover : Palette.surface-default;
+	border-radius: Metrics.radius-lg;
+	border-width: Metrics.border-width * 2;
+	border-color: !root.enabled ? Palette.border-subtle
+		: root.state == DropState.drag-over ? Palette.accent-default
+		: root.state == DropState.wrong-type ? Palette.status-danger
+		: Palette.border-strong;
+	accessible-role: AccessibleRole.button;
+	accessible-label: root.title;
+	accessible-description: root.hint;
+	accessible-enabled: root.enabled;
+	accessible-action-default => {
+		if (root.enabled) {
+			root.clicked();
+		}
+	}
+	animate background { duration: Motion.duration-fast; }
+	VerticalLayout {
+		alignment: center;
+		spacing: Metrics.space-2;
+		padding: Metrics.space-4;
+		Text {
+			accessible-role: AccessibleRole.none;
+			text: root.title;
+			color: root.enabled ? Palette.text-primary : Palette.text-disabled;
+			horizontal-alignment: center;
+			wrap: word-wrap;
+			font-family: Type.h3-family;
+			font-weight: Type.h3-weight;
+			font-size: Type.h3-size;
+		}
+		Text {
+			accessible-role: AccessibleRole.none;
+			text: root.hint;
+			color: root.state == DropState.wrong-type && root.enabled ? Palette.status-danger : root.enabled ? Palette.text-secondary : Palette.text-disabled;
+			horizontal-alignment: center;
+			wrap: word-wrap;
+			font-family: Type.body-family;
+			font-size: Type.body-size;
+		}
+	}
+	ta := TouchArea {
+		enabled: root.enabled;
+		clicked => {
+			fs.focus();
+			root.clicked();
+		}
+	}
+	fs := FocusScope {
+		enabled: root.enabled;
+		changed has-focus => {
+			if (self.has-focus) {
+				Focus.current = root.title;
+				Focus.window-active = true;
+				Focus.focus-x = root.absolute-position.x;
+				Focus.focus-y = root.absolute-position.y;
+				Focus.focus-height = root.height;
+				Focus.changes += 1;
+			}
+		}
+		key-pressed(event) => {
+			if (root.enabled && !event.modifiers.control && (event.text == Key.Return || event.text == " ")) {
+				root.clicked();
+				return accept;
+			}
+			return reject;
+		}
+	}
+	FocusRing {
+		active: fs.has-focus && root.enabled;
+		corner: Metrics.radius-lg;
+	}
+}

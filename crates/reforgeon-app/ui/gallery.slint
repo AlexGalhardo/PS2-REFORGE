@@ -1,5 +1,11 @@
 import { Palette, Metrics, Type } from "theme.slint";
-import { Button, ButtonVariant } from "components/button.slint";
+import { Button, ButtonVariant, ButtonSize } from "components/button.slint";
+import { ConsoleBadge } from "components/console-badge.slint";
+import { Notice, NoticeKind } from "components/notice.slint";
+import { Disclosure } from "components/disclosure.slint";
+import { TargetOption } from "components/target-option.slint";
+import { DropZone, DropState } from "components/drop-zone.slint";
+import { PathField } from "components/path-field.slint";
 import { Tag, TagTone } from "components/tag.slint";
 import { CBadge, BadgeSize } from "components/cbadge.slint";
 import { ProgressBar } from "components/progress-bar.slint";
@@ -24,6 +30,7 @@ export component Gallery inherits Window {
 	preferred-height: Metrics.window-height;
 	in-out property <int> clicks;
 	in-out property <bool> dialog-open;
+	in-out property <int> target: 1;
 	in property <GameRow> sample: {
 		id: "SLUS-00000",
 		title: @tr("Sample Game"),
@@ -124,6 +131,29 @@ export component Gallery inherits Window {
 		StageList { stages: root.stages; }
 		LogView { lines: root.lines; empty-text: @tr("No log lines yet"); height: Metrics.size-tile-width; }
 		ButtonPrompt { glyph: @tr("Esc"); text: @tr("Back"); }
+		Button { text: @tr("Gallery large"); variant: ButtonVariant.primary; size: ButtonSize.lg; clicked => { root.clicks += 1; } }
+		ConsoleBadge { text: @tr("Gallery console"); }
+		ConsoleBadge { text: @tr("Gallery long console with a name that is far too long for one chip"); }
+		Notice { kind: NoticeKind.info; title: @tr("Gallery notice info"); message: @tr("Message"); }
+		Notice { kind: NoticeKind.success; title: @tr("Gallery notice success"); message: @tr("Message"); }
+		Notice { kind: NoticeKind.warning; title: @tr("Gallery notice warning"); message: @tr("Message"); }
+		Notice { kind: NoticeKind.danger; title: @tr("Gallery notice danger"); message: @tr("Message"); }
+		Notice { title: @tr("Gallery long notice"); message: @tr("A very long message that has to wrap or elide inside the notice instead of running out of it"); }
+		disclosure := Disclosure { title: @tr("Gallery disclosure"); }
+		if disclosure.expanded: Text { text: @tr("Gallery disclosure body"); color: Palette.text-primary; }
+		Disclosure { title: @tr("Gallery long disclosure with a title that is far too long for the width of the window"); }
+		TargetOption { text: @tr("Gallery target a"); hint: @tr("Hint"); selected: root.target == 1; chosen => { root.target = 1; } }
+		TargetOption { text: @tr("Gallery target b"); selected: root.target == 2; chosen => { root.target = 2; } }
+		TargetOption { text: @tr("Gallery target gone"); enabled: false; chosen => { root.target = 3; } }
+		TargetOption { text: @tr("Gallery long target with a name that is far too long for the width of the window"); }
+		DropZone { title: @tr("Gallery drop idle"); hint: @tr("Drop a file here"); clicked => { root.clicks += 1; } }
+		DropZone { title: @tr("Gallery drop over"); hint: @tr("Release to add"); state: DropState.drag-over; }
+		DropZone { title: @tr("Gallery drop wrong"); hint: @tr("This file type is not supported"); state: DropState.wrong-type; }
+		DropZone { title: @tr("Gallery drop disabled"); hint: @tr("Drop a file here"); enabled: false; clicked => { root.clicks += 100; } }
+		DropZone { title: @tr("Gallery long drop with a title that is far too long for the width of the window"); hint: @tr("Hint"); }
+		PathField { label: @tr("Gallery path"); choose-text: @tr("Gallery choose"); choose => { root.clicks += 1; } }
+		PathField { label: @tr("Gallery path error"); choose-text: @tr("Gallery choose again"); error: @tr("That folder cannot be used"); }
+		PathField { label: @tr("Gallery path disabled"); choose-text: @tr("Gallery choose disabled"); enabled: false; }
 		opener := Button {
 			text: @tr("Gallery open dialog");
 			clicked => {

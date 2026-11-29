@@ -1,0 +1,25 @@
+import { Palette, Metrics, Type } from "../theme.slint";
+
+// The name of the console a game belongs to, as a short word on a neutral chip.
+export component ConsoleBadge inherits Rectangle {
+	in property <string> text;
+	height: Metrics.space-6;
+	preferred-width: label.preferred-width + Metrics.space-4;
+	background: Palette.surface-sunken;
+	border-radius: Metrics.radius-sm;
+	border-width: Metrics.border-width;
+	border-color: Palette.border-subtle;
+	accessible-role: AccessibleRole.text;
+	accessible-label: root.text;
+	label := Text {
+		accessible-role: AccessibleRole.none;
+		text: root.text;
+		color: Palette.text-secondary;
+		horizontal-alignment: center;
+		vertical-alignment: center;
+		font-family: Type.caption-family;
+		font-weight: Type.label-weight;
+		font-size: Type.caption-size;
+		overflow: elide;
+	}
+}

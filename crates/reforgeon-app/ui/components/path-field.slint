@@ -1,0 +1,48 @@
+import { Palette, Metrics, Type } from "../theme.slint";
+import { Button } from "button.slint";
+import { SearchField } from "search-field.slint";
+
+// A folder or file path with a Choose button. A refused value shows a line with a glyph and the
+// reason, announced politely; the input says the same in its description.
+export component PathField inherits VerticalLayout {
+	in property <string> label;
+	in property <string> choose-text;
+	in property <string> error;
+	in property <bool> enabled: true;
+	in-out property <string> text <=> field.text;
+	callback edited(string);
+	callback choose();
+	spacing: Metrics.space-1;
+	public function grab-focus() {
+		field.grab-focus();
+	}
+	HorizontalLayout {
+		spacing: Metrics.space-2;
+		field := SearchField {
+			horizontal-stretch: 1;
+			placeholder: root.label;
+			description: root.error;
+			enabled: root.enabled;
+			edited(t) => {
+				root.edited(t);
+			}
+		}
+		Button {
+			text: root.choose-text;
+			enabled: root.enabled;
+			clicked => {
+				root.choose();
+			}
+		}
+	}
+	if root.error != "": Text {
+		accessible-role: AccessibleRole.text;
+		accessible-label: root.error;
+		accessible-live-region: polite;
+		text: root.error;
+		color: Palette.status-danger;
+		wrap: word-wrap;
+		font-family: Type.caption-family;
+		font-size: Type.caption-size;
+	}
+}

@@ -42,7 +42,7 @@ export component Toast inherits Rectangle {
 	border-color: root.ink;
 	accessible-role: AccessibleRole.groupbox;
 	accessible-label: root.title + ". " + root.message;
-	accessible-live-region: assertive;
+	accessible-live-region: root.kind == ToastKind.danger ? AccessibleLiveness.assertive : AccessibleLiveness.polite;
 	HorizontalLayout {
 		padding: Metrics.space-3;
 		spacing: Metrics.space-3;

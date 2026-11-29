@@ -2,11 +2,13 @@ import { Palette, Metrics, Type, Motion, Focus } from "../theme.slint";
 import { FocusRing } from "focus-ring.slint";
 
 export enum ButtonVariant { primary, secondary, ghost, danger }
+export enum ButtonSize { md, lg }
 
 export component Button inherits Rectangle {
 	in property <string> text;
 	in property <string> glyph;
 	in property <ButtonVariant> variant: ButtonVariant.secondary;
+	in property <ButtonSize> size: ButtonSize.md;
 	in property <bool> enabled: true;
 	callback clicked();
 	public function grab-focus() {
@@ -24,7 +26,7 @@ export component Button inherits Rectangle {
 		: root.variant == ButtonVariant.primary ? Palette.text-on-accent
 		: root.variant == ButtonVariant.danger ? Palette.status-danger
 		: Palette.text-primary;
-	height: Metrics.size-control-height;
+	height: root.size == ButtonSize.lg ? Metrics.size-control-height-lg : Metrics.size-control-height;
 	min-width: Metrics.size-touch-min;
 	preferred-width: label-row.preferred-width + Metrics.space-6;
 	background: root.fill;
@@ -58,10 +60,10 @@ export component Button inherits Rectangle {
 			text: root.text;
 			color: root.ink;
 			vertical-alignment: center;
-			font-family: Type.label-family;
-			font-weight: Type.label-weight;
-			font-size: Type.label-size;
-			letter-spacing: Type.label-tracking;
+			font-family: root.size == ButtonSize.lg ? Type.lead-strong-family : Type.label-family;
+			font-weight: root.size == ButtonSize.lg ? Type.lead-strong-weight : Type.label-weight;
+			font-size: root.size == ButtonSize.lg ? Type.lead-strong-size : Type.label-size;
+			letter-spacing: root.size == ButtonSize.lg ? Type.lead-strong-tracking : Type.label-tracking;
 		}
 	}
 	ta := TouchArea {

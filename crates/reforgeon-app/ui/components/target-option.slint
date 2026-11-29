@@ -1,0 +1,106 @@
+import { Palette, Metrics, Type, Motion, Focus } from "../theme.slint";
+import { FocusRing } from "focus-ring.slint";
+
+// One choice among a few (a radio button). The page keeps which one is chosen.
+export component TargetOption inherits Rectangle {
+	in property <string> text;
+	in property <string> hint;
+	in property <bool> selected;
+	in property <bool> enabled: true;
+	callback chosen();
+	public function grab-focus() {
+		fs.focus();
+	}
+	out property <bool> has-focus: fs.has-focus;
+	function choose() {
+		if (root.enabled) {
+			root.chosen();
+		}
+	}
+	min-height: Metrics.size-touch-min;
+	preferred-height: Metrics.size-control-height-lg;
+	background: !root.enabled ? Palette.surface-sunken : root.selected ? Palette.surface-selected : ta.has-hover ? Palette.surface-hover : Palette.surface-default;
+	border-radius: Metrics.radius-md;
+	border-width: Metrics.border-width;
+	border-color: !root.enabled ? Palette.border-subtle : root.selected ? Palette.accent-default : Palette.border-strong;
+	accessible-role: AccessibleRole.radio-button;
+	accessible-label: root.text;
+	accessible-description: root.hint;
+	accessible-checkable: true;
+	accessible-checked: root.selected;
+	accessible-enabled: root.enabled;
+	accessible-action-default => {
+		root.choose();
+	}
+	animate background { duration: Motion.duration-fast; }
+	HorizontalLayout {
+		padding: Metrics.space-3;
+		spacing: Metrics.space-3;
+		Rectangle {
+			width: Metrics.space-5;
+			height: Metrics.space-5;
+			y: (parent.height - self.height) / 2;
+			border-radius: Metrics.radius-pill;
+			border-width: Metrics.border-width;
+			border-color: root.enabled ? Palette.border-strong : Palette.border-subtle;
+			background: transparent;
+			if root.selected: Rectangle {
+				width: parent.width - Metrics.space-2 * 2;
+				height: parent.height - Metrics.space-2 * 2;
+				background: root.enabled ? Palette.accent-default : Palette.text-disabled;
+				border-radius: Metrics.radius-pill;
+			}
+		}
+		VerticalLayout {
+			horizontal-stretch: 1;
+			alignment: center;
+			Text {
+				accessible-role: AccessibleRole.none;
+				text: root.text;
+				color: root.enabled ? Palette.text-primary : Palette.text-disabled;
+				overflow: elide;
+				font-family: Type.label-family;
+				font-weight: Type.label-weight;
+				font-size: Type.label-size;
+			}
+			if root.hint != "": Text {
+				accessible-role: AccessibleRole.none;
+				text: root.hint;
+				color: root.enabled ? Palette.text-secondary : Palette.text-disabled;
+				overflow: elide;
+				font-family: Type.caption-family;
+				font-size: Type.caption-size;
+			}
+		}
+	}
+	ta := TouchArea {
+		enabled: root.enabled;
+		clicked => {
+			fs.focus();
+			root.choose();
+		}
+	}
+	fs := FocusScope {
+		enabled: root.enabled;
+		changed has-focus => {
+			if (self.has-focus) {
+				Focus.current = root.text;
+				Focus.window-active = true;
+				Focus.focus-x = root.absolute-position.x;
+				Focus.focus-y = root.absolute-position.y;
+				Focus.focus-height = root.height;
+				Focus.changes += 1;
+			}
+		}
+		key-pressed(event) => {
+			if (root.enabled && !event.modifiers.control && (event.text == Key.Return || event.text == " ")) {
+				root.choose();
+				return accept;
+			}
+			return reject;
+		}
+	}
+	FocusRing {
+		active: fs.has-focus && root.enabled;
+	}
+}

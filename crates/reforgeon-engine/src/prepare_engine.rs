@@ -19,6 +19,7 @@ use crate::prepared::{
 	scan_tree, verify_tree, write_record,
 };
 use crate::process::{LogOverflow, ProcessSpec, SuperviseError, Supervision, supervise};
+use crate::seed_check::{SeedSpec, check_seeds};
 use crate::types::{EngineDirs, EngineState, EngineStatus, PrepareRequest, ProcessLimits};
 
 fn check_cancel(ctx: &RunCtx<'_>) -> Result<(), EngineError> {
@@ -427,13 +428,31 @@ impl NativeRecompEngine {
 			.map(script_record)
 			.collect::<Result<Vec<_>, _>>()?;
 		check_cancel(ctx)?;
+		// Each script downloads an archive itself when its copy is missing or wrong, so it only
+		// starts when every archive it can use is there and right (SDD-030 section 7.1).
+		check_seeds_for(
+			&dirs.engine_root,
+			toolchain,
+			Some(ArchiveStage::Portable),
+			"the portable script",
+			ctx,
+		)?;
 		let spec = scripts.portable_spec(&dirs.engine_root, &script_scratch(dirs, "portable"));
 		run_script(&spec, "engine-portable.log", dirs, ctx, EngineError::Unpack)?;
 		check_portable_install(&dirs.engine_root, toolchain)?;
 		check_cancel(ctx)?;
+		check_seeds_for(
+			&dirs.engine_root,
+			toolchain,
+			Some(ArchiveStage::Setup),
+			"the setup script",
+			ctx,
+		)?;
 		let spec = scripts.setup_spec(&dirs.engine_root, &script_scratch(dirs, "setup"));
 		run_script(&spec, "engine-setup.log", dirs, ctx, build_failed)?;
 		let tools = check_setup_outputs(&dirs.engine_root, toolchain)?;
+		// The size check above is cheap; the engine is only ready when the hashes still match.
+		check_seeds_for(&dirs.engine_root, toolchain, None, "the final check", ctx)?;
 		let record = PreparedRecord {
 			schema_version: 1,
 			engine_ref: EngineRefRecord::of(&self.engine_ref),
@@ -448,6 +467,27 @@ impl NativeRecompEngine {
 		write_record(&dirs.engine_root, &record)?;
 		self.status(dirs)
 	}
+}
+
+/// Checks the seeded copies of the archives of one stage (all of them when `stage` is `None`).
+fn check_seeds_for(
+	engine_root: &Path,
+	toolchain: &[PinnedArchive],
+	stage: Option<ArchiveStage>,
+	what: &str,
+	ctx: &RunCtx<'_>,
+) -> Result<(), EngineError> {
+	let specs: Vec<SeedSpec<'_>> = toolchain
+		.iter()
+		.filter(|a| stage.is_none_or(|s| a.stage == s))
+		.map(|a| SeedSpec {
+			name: &a.name,
+			file: &a.file,
+			sha256: &a.sha256,
+			size_bytes: a.size_bytes,
+		})
+		.collect();
+	check_seeds(engine_root, &specs, what, ctx.cancel)
 }
 
 fn build_failed(detail: String) -> EngineError {

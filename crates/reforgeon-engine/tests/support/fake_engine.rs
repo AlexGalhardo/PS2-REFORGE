@@ -58,10 +58,90 @@ fn script_mode() -> String {
 		.to_owned()
 }
 
+/// Counts one start of a script: one line per start in `script-runs.txt` in the logs folder
+/// (two levels above the engine folder), which a second prepare does not replace.
+fn note_run(name: &str) {
+	if let Ok(mut f) = std::fs::OpenOptions::new()
+		.create(true)
+		.append(true)
+		.open("../../logs/script-runs.txt")
+	{
+		let _ = writeln!(f, "{name}");
+	}
+}
+
+/// What the real scripts do when a seeded archive is missing or wrong: they download it. The
+/// fake never downloads; it writes the file name to `would-download.txt` instead. The plan
+/// `fake-seed-plan.txt` has `file|sha256|stage|library` per archive, separated by `;`. A
+/// setup-stage archive is only used when its library file is absent, as in `setup.sh`.
+fn note_downloads(stage: &str) {
+	let plan = std::fs::read_to_string("fake-seed-plan.txt").unwrap_or_default();
+	for line in plan.split(';') {
+		let mut parts = line.split('|');
+		let (Some(file), Some(sha), Some(st), Some(library)) =
+			(parts.next(), parts.next(), parts.next(), parts.next())
+		else {
+			continue;
+		};
+		if st != stage || (st == "setup" && std::path::Path::new(library).is_file()) {
+			continue;
+		}
+		let path = std::path::Path::new("downloads").join(file);
+		let valid = path.is_file()
+			&& std::fs::read(&path)
+				.is_ok_and(|b| reforgeon_engine::test_support::sha256_hex(&b) == sha);
+		if !valid
+			&& let Ok(mut f) = std::fs::OpenOptions::new()
+				.create(true)
+				.append(true)
+				.open("../../logs/would-download.txt")
+		{
+			let _ = writeln!(f, "{file}");
+		}
+	}
+}
+
+/// `damage-seed:<kind>:<file>` damages a seeded archive after the portable script ran.
+fn damage_seed(mode: &str) {
+	let Some(rest) = mode.strip_prefix("damage-seed:") else {
+		return;
+	};
+	let Some((kind, file)) = rest.split_once(':') else {
+		return;
+	};
+	let path = std::path::Path::new("downloads").join(file);
+	match kind {
+		"delete" => {
+			let _ = std::fs::remove_file(&path);
+		}
+		"truncate" => {
+			if let Ok(mut b) = std::fs::read(&path) {
+				b.pop();
+				let _ = std::fs::write(&path, b);
+			}
+		}
+		"flip" => {
+			if let Ok(mut b) = std::fs::read(&path) {
+				if let Some(first) = b.first_mut() {
+					*first ^= 1;
+				}
+				let _ = std::fs::write(&path, b);
+			}
+		}
+		"dir" => {
+			let _ = std::fs::remove_file(&path);
+			let _ = std::fs::create_dir(&path);
+		}
+		_ => {}
+	}
+}
+
 /// Stands in for `powershell.exe ... -File scripts\portable.ps1 -Dir <dir> ...`: records its
 /// arguments and writes the markers and probe files named by `fake-portable-plan.txt`
 /// (`name|marker text|probe path` per line).
 fn fake_portable(args: &[String]) -> ExitCode {
+	note_run("portable");
+	note_downloads("portable");
 	if std::fs::write("portable-args.txt", args.join("\n")).is_err() {
 		return ExitCode::from(9);
 	}
@@ -102,12 +182,15 @@ fn fake_portable(args: &[String]) -> ExitCode {
 		}
 	}
 	println!("@app download 100 100");
+	damage_seed(&mode);
 	ExitCode::SUCCESS
 }
 
 /// Stands in for `bash scripts/setup.sh --native-only`: records its arguments and the seeded
 /// downloads it can see, then creates the translator tools and library files.
 fn fake_setup(args: &[String]) -> ExitCode {
+	note_run("setup");
+	note_downloads("setup");
 	let seeded = std::fs::read_dir("downloads").map_or(0, Iterator::count);
 	if std::fs::write(
 		"setup-args.txt",
@@ -124,6 +207,9 @@ fn fake_setup(args: &[String]) -> ExitCode {
 	}
 	if let Some(file) = mode.strip_prefix("replace-seed:") {
 		let _ = std::fs::write(std::path::Path::new("downloads").join(file), "replaced");
+	}
+	if let Some(file) = mode.strip_prefix("flip-seed:") {
+		damage_seed(&format!("damage-seed:flip:{file}"));
 	}
 	let suffix = std::env::consts::EXE_SUFFIX;
 	let mut files = vec![
@@ -342,10 +428,51 @@ fn audio_lines(case: &str) -> bool {
 	true
 }
 
+/// Stands in for `bash scripts/port.sh <game> <iso> --native-only ...`. Like the real script
+/// (`port.sh` line 84) it runs the set-up script again when a translator tool is not there,
+/// then prints the stages and creates the artifacts.
+fn fake_port(args: &[String]) -> ExitCode {
+	note_run("port");
+	if std::fs::write(
+		"port-args.txt",
+		args.join(
+			"
+",
+		),
+	)
+	.is_err()
+	{
+		return ExitCode::from(9);
+	}
+	let suffix = std::env::consts::EXE_SUFFIX;
+	let tools = [
+		format!("build/tools/eerecomp{suffix}"),
+		format!("build/tools/vurecomp{suffix}"),
+	];
+	if !tools.iter().all(|t| std::path::Path::new(t).is_file()) {
+		let setup = ["scripts/setup.sh".to_owned(), "--native-only".to_owned()];
+		if format!("{:?}", fake_setup(&setup)) != format!("{:?}", ExitCode::SUCCESS) {
+			return ExitCode::from(1);
+		}
+	}
+	let game = args.get(1).cloned().unwrap_or_default();
+	stages(6);
+	println!("[port] testing round 1 of at most 8");
+	println!("round 1: no new code, 0 new entry points, 0 new window images");
+	println!("boots SCUS_974.81");
+	println!("[port] ps2run exited with code 0");
+	println!("play: native/ps2run --disc disc.iso");
+	if !game.is_empty() && create_artifacts(&game).is_err() {
+		return ExitCode::from(7);
+	}
+	ExitCode::SUCCESS
+}
+
 #[expect(clippy::too_many_lines, reason = "one match arm per fake mode")]
 fn main() -> ExitCode {
 	let all: Vec<String> = std::env::args().skip(1).collect();
 	match all.first().map(String::as_str) {
+		Some("scripts/port.sh") => return fake_port(&all),
 		Some("-NoProfile") => return fake_portable(&all),
 		Some("scripts/setup.sh") => return fake_setup(&all),
 		_ => {}

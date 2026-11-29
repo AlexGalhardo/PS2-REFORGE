@@ -29,6 +29,11 @@ pub const NAMES: [&str; 9] = [
 	"sdl2",
 	"dxc",
 ];
+pub const LIBRARIES: [&str; 3] = [
+	"third_party/wgpu-native/lib/libwgpu_native.a",
+	"third_party/sdl2/lib/libSDL2.dll.a",
+	"third_party/dxc/dxcompiler.dll",
+];
 const PROBES: [&str; 6] = [
 	"bin/clang++.exe",
 	"bin/cmake.exe",
@@ -84,6 +89,7 @@ pub fn world(mode: &str) -> World {
 	let artifacts = dir.path().join("artifacts");
 	fs::create_dir_all(&artifacts).expect("artifacts");
 	let mut plan = String::new();
+	let mut seed_plan = String::new();
 	let mut pin_text = String::new();
 	for (i, name) in NAMES.iter().enumerate() {
 		let bytes = archive_bytes(name);
@@ -97,6 +103,14 @@ pub fn world(mode: &str) -> World {
 			bytes.len()
 		)
 		.expect("string");
+		let library = LIBRARIES.get(i.wrapping_sub(6)).copied().unwrap_or("-");
+		write!(
+			seed_plan,
+			"{}|{}|{stage}|{library};",
+			file_of(name),
+			sha256_hex(&bytes)
+		)
+		.expect("string");
 		if let Some(probe) = PROBES.get(i) {
 			write!(plan, "{name}|{}|{probe};", sha256_hex(&bytes)).expect("string");
 		}
@@ -107,6 +121,7 @@ pub fn world(mode: &str) -> World {
 		(format!("{prefix}/scripts/setup.sh"), "# script".into()),
 		(format!("{prefix}/README.md"), "hello".into()),
 		(format!("{prefix}/fake-portable-plan.txt"), plan),
+		(format!("{prefix}/fake-seed-plan.txt"), seed_plan),
 	];
 	if !mode.is_empty() {
 		files.push((format!("{prefix}/fake-script-mode"), mode.to_owned()));
@@ -168,6 +183,46 @@ pub fn engine(w: &World) -> NativeRecompEngine {
 	)
 	.expect("engine")
 	.with_scripts(SetupScripts::new(program.clone(), Some(program)))
+}
+
+/// Like [`engine`], with another extractor and the fake program as the build script's bash.
+pub fn engine_with(
+	w: &World,
+	extractor: Box<dyn Extractor>,
+	launcher: PortScriptLauncher,
+) -> NativeRecompEngine {
+	let pin = w
+		.pins
+		.lookup("native-recomp", COMMIT)
+		.expect("pinned")
+		.clone();
+	let program = fake_program();
+	NativeRecompEngine::with_parts(
+		pin,
+		Box::new(launcher),
+		Box::new(FileSource::new(w.artifacts.clone())),
+		extractor,
+	)
+	.expect("engine")
+	.with_scripts(SetupScripts::new(program.clone(), Some(program)))
+}
+
+/// The script starts the fake recorded, one name per line (`portable`, `setup`, `port`).
+pub fn script_runs(w: &World) -> Vec<String> {
+	fs::read_to_string(w.dirs.logs_root.join("script-runs.txt"))
+		.unwrap_or_default()
+		.lines()
+		.map(str::to_owned)
+		.collect()
+}
+
+/// The archives a fake script found missing or wrong, which a real script would download.
+pub fn would_download(w: &World) -> Vec<String> {
+	fs::read_to_string(w.dirs.logs_root.join("would-download.txt"))
+		.unwrap_or_default()
+		.lines()
+		.map(str::to_owned)
+		.collect()
 }
 
 pub fn prepare(

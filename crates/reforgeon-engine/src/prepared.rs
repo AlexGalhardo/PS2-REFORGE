@@ -9,6 +9,7 @@ use crate::contract::{EngineKind, EngineRef, RunCtx};
 use crate::error::EngineError;
 use crate::events::EngineEvent;
 use crate::hash::sha256_file;
+use crate::seed_check::hash_if_plain;
 use crate::types::{EngineState, EngineStatus, VerifyReport};
 use std::sync::atomic::Ordering;
 
@@ -322,7 +323,7 @@ pub(crate) fn verify_tree(
 			return Err(EngineError::Cancelled);
 		}
 		if let Some(seeded) = t.seeded_path() {
-			let found = sha256_file(&engine_root.join(seeded)).ok();
+			let found = hash_if_plain(&engine_root.join(seeded), ctx.cancel);
 			let ok = found.as_deref() == Some(t.archive_sha256.as_str());
 			let item = format!("archive:{}", t.name);
 			ctx.sink.emit(EngineEvent::VerifyResult {

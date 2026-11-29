@@ -40,6 +40,7 @@ mod prepare;
 mod prepare_engine;
 mod prepared;
 mod process;
+mod seed_check;
 mod stage;
 mod stages;
 #[cfg(feature = "test-support")]

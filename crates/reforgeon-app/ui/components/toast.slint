@@ -10,6 +10,9 @@ export component Toast inherits Rectangle {
 	in property <string> title;
 	in property <string> message;
 	in property <string> dismiss-text;
+	// Interrupts the screen reader although the toast is not an error: for a message that must not
+	// be missed. The design announces an info toast politely, so this is off unless a host asks.
+	in property <bool> urgent;
 	callback dismissed();
 	// The height the whole message needs: the host gives the box this much, or less, and the
 	// message scrolls when it gets less.
@@ -42,7 +45,7 @@ export component Toast inherits Rectangle {
 	border-color: root.ink;
 	accessible-role: AccessibleRole.groupbox;
 	accessible-label: root.title + ". " + root.message;
-	accessible-live-region: root.kind == ToastKind.danger ? AccessibleLiveness.assertive : AccessibleLiveness.polite;
+	accessible-live-region: root.kind == ToastKind.danger || root.urgent ? AccessibleLiveness.assertive : AccessibleLiveness.polite;
 	HorizontalLayout {
 		padding: Metrics.space-3;
 		spacing: Metrics.space-3;

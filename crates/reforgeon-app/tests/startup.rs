@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use common::app::App;
 use common::{find, press, settle};
-use i_slint_backend_testing::{AccessibleRole, ElementHandle};
+use i_slint_backend_testing::{AccessibleLiveness, AccessibleRole, ElementHandle};
 use reforgeon_app::args;
 use reforgeon_app::router;
 use reforgeon_app::startup::{self, Failure};
@@ -916,5 +916,37 @@ fn startup_the_pinned_notice_texts_match_the_core() {
 	assert!(
 		removed_in.len() <= "0.8.0".len(),
 		"REMOVED_IN {removed_in:?} is longer than the pinned one: the warnings are longer"
+	);
+}
+
+#[test]
+fn startup_the_start_up_notice_is_assertive_and_other_notices_stay_polite() {
+	// After the migration the notice says to prepare the engine again before the next build:
+	// it must not be missed, although the design announces an info toast politely.
+	let app = App::new(true, false);
+	app.window.show().expect("show");
+	startup::show_notice(&app.window, "The engine must be prepared again.");
+	settle();
+	assert_eq!(
+		find_toast(&app).accessible_live_region(),
+		Some(AccessibleLiveness::Assertive),
+		"the start-up notice interrupts"
+	);
+	let ui = app.window.global::<Ui>();
+	ui.set_notice_title("Scan finished".into());
+	ui.set_notice_message("The library folders were scanned.".into());
+	ui.set_notice_danger(false);
+	settle();
+	assert_eq!(
+		find_toast(&app).accessible_live_region(),
+		Some(AccessibleLiveness::Polite),
+		"a confirmation does not interrupt"
+	);
+	ui.set_notice_danger(true);
+	settle();
+	assert_eq!(
+		find_toast(&app).accessible_live_region(),
+		Some(AccessibleLiveness::Assertive),
+		"an error does"
 	);
 }

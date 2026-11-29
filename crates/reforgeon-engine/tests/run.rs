@@ -369,6 +369,11 @@ fn with_parent_variables(probe: &str, names: &[&str]) {
 	let text = String::from_utf8_lossy(&output.stdout).into_owned();
 	assert!(output.status.success(), "{text}");
 	assert!(text.contains("1 passed"), "the probe did not run: {text}");
+	// A probe that returns at once also "passes"; this line is printed only after every check.
+	assert!(
+		text.contains(&format!("PROBE-CHECKED {}", names.len())),
+		"the probe ended before its checks: {text}"
+	);
 }
 
 /// The probe: the parent has every variable of `names`; the runner has none of them.
@@ -391,6 +396,7 @@ fn assert_runner_has_none_of(names: &[&str]) {
 			);
 		}
 	}
+	println!("PROBE-CHECKED {}", names.len());
 }
 
 #[test]

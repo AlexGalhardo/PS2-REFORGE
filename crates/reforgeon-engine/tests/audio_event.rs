@@ -13,8 +13,15 @@ use reforgeon_engine::{
 
 const FAKE: &str = env!("CARGO_BIN_EXE_reforgeon-fake-engine");
 
-/// Final state and every transition the watch reported while the fake runner ran.
-fn watch(case: &str) -> (AudioState, Vec<AudioState>) {
+/// What one run of the fake runner gave the watch.
+struct Seen {
+	state: AudioState,
+	transitions: Vec<AudioState>,
+	stderr_lines: usize,
+	stdout_lines: usize,
+}
+
+fn run_case(case: &str) -> Seen {
 	let dir = tempfile::tempdir().unwrap();
 	let spec = ProcessSpec {
 		program: FAKE.into(),
@@ -36,15 +43,30 @@ fn watch(case: &str) -> (AudioState, Vec<AudioState>) {
 		pid_record: None,
 	};
 	let mut audio = AudioWatch::new();
-	let mut seen = Vec::new();
+	let (mut transitions, mut stderr_lines, mut stdout_lines) = (Vec::new(), 0, 0);
 	let out = supervise(&spec, &sup, &mut |_| {}, &mut |stream: LogStream, line| {
+		match stream {
+			LogStream::Stderr => stderr_lines += 1,
+			LogStream::Stdout => stdout_lines += 1,
+		}
 		if let Some(state) = audio.observe(stream, line) {
-			seen.push(state);
+			transitions.push(state);
 		}
 	})
 	.unwrap();
-	assert_eq!(out.exit_code, Some(0));
-	(audio.state(), seen)
+	assert_eq!(out.exit_code, Some(0), "{case}");
+	Seen {
+		state: audio.state(),
+		transitions,
+		stderr_lines,
+		stdout_lines,
+	}
+}
+
+/// Final state and every transition the watch reported while the fake runner ran.
+fn watch(case: &str) -> (AudioState, Vec<AudioState>) {
+	let seen = run_case(case);
+	(seen.state, seen.transitions)
 }
 
 #[test]
@@ -64,7 +86,7 @@ fn audio_event_the_generic_open_lines_mean_opened() {
 
 #[test]
 fn audio_event_no_sound_device_means_failed() {
-	for case in ["failed", "failed-empty"] {
+	for case in ["failed", "failed-empty", "failed-bare"] {
 		assert_eq!(
 			watch(case),
 			(AudioState::Failed, vec![AudioState::Failed]),
@@ -116,6 +138,55 @@ fn audio_event_a_repeated_line_gives_one_event() {
 #[test]
 fn audio_event_overlong_lines_are_ignored() {
 	assert_eq!(watch("long"), (AudioState::Unknown, vec![]));
+}
+
+/// A result of `Unknown` proves nothing when the fake printed nothing. Every case is therefore
+/// pinned with the number of lines that really came through the supervisor: the first error
+/// line of every case is the runner's start-up line.
+#[test]
+fn audio_event_every_case_delivers_the_lines_it_prints() {
+	for (case, stderr, stdout) in [
+		("opened", 3, 0),
+		("opened-generic", 2, 0),
+		("opened-no-stretch", 2, 0),
+		("failed", 2, 0),
+		("failed-empty", 2, 0),
+		("failed-bare", 2, 0),
+		("none", 2, 0),
+		("stdout-only", 1, 2),
+		("stdout-forge-after-failure", 2, 1),
+		("forged-after-failure", 3, 0),
+		("forged-after-opened", 3, 0),
+		("late", 402, 0),
+		("repeated", 1001, 0),
+		("long", 3, 0),
+		("split", 2, 0),
+		("crlf", 3, 0),
+		("lookalikes", 14, 0),
+	] {
+		let seen = run_case(case);
+		assert_eq!(
+			(seen.stderr_lines, seen.stdout_lines),
+			(stderr, stdout),
+			"{case}"
+		);
+	}
+}
+
+/// The real runner writes through the C library, which ends a line with a carriage return and
+/// a line feed on Windows.
+#[test]
+fn audio_event_lines_that_end_with_carriage_return_and_line_feed_are_read() {
+	assert_eq!(
+		watch("crlf"),
+		(AudioState::Opened, vec![AudioState::Opened])
+	);
+}
+
+#[test]
+fn audio_event_a_case_the_fake_does_not_know_fails_the_test() {
+	let result = std::panic::catch_unwind(|| run_case("no-such-case"));
+	assert!(result.is_err(), "an unknown case must not look like a run");
 }
 
 #[test]

@@ -242,7 +242,8 @@ fn out_line(text: &str) {
 }
 
 /// Prints what the runner prints about the sound device, or text that only looks like it.
-fn audio_lines(case: &str) {
+/// Returns false for a case it does not know, so that a misspelt case cannot look like a run.
+fn audio_lines(case: &str) -> bool {
 	err_line("[run] started with: ps2run.exe --disc x.iso --window");
 	match case {
 		"opened" => {
@@ -254,7 +255,14 @@ fn audio_lines(case: &str) {
 			"[audio] stretching is off: the sound is played as it comes, with silence where the game was too slow",
 		),
 		"failed" => err_line(AUDIO_NONE),
-		"failed-empty" => err_line("[audio] no sound device:"),
+		// What the runner prints when SDL has no error text: the format ends with a space.
+		"failed-empty" => err_line("[audio] no sound device: "),
+		"failed-bare" => err_line("[audio] no sound device:"),
+		"crlf" => {
+			let mut e = std::io::stderr();
+			let _ = write!(e, "{AUDIO_NAMED}\r\n{AUDIO_STRETCH}\r\n");
+			let _ = e.flush();
+		}
 		"none" => err_line("[gpu] NVIDIA GeForce on Direct3D 12"),
 		"stdout-only" => {
 			out_line(AUDIO_NAMED);
@@ -318,8 +326,9 @@ fn audio_lines(case: &str) {
 				err_line(line);
 			}
 		}
-		_ => {}
+		_ => return false,
 	}
+	true
 }
 
 #[expect(clippy::too_many_lines, reason = "one match arm per fake mode")]
@@ -501,8 +510,11 @@ fn main() -> ExitCode {
 		}
 		"audio-lines" => {
 			let case = args.next().unwrap_or_default();
-			audio_lines(&case);
-			ExitCode::SUCCESS
+			if audio_lines(&case) {
+				ExitCode::SUCCESS
+			} else {
+				ExitCode::FAILURE
+			}
 		}
 		"exit-code" => {
 			let code: u8 = args.next().and_then(|a| a.parse().ok()).unwrap_or(1);

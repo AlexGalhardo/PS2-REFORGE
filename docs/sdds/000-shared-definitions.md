@@ -87,7 +87,7 @@ Every compatibility record and every build manifest carries the full `EngineRef`
 Source: [EPIC-031](../plans/031-console-registry-and-engine-contract-v2.md) sections 6.1, 6.2 and 7. Nothing in this section is implemented until the tasks named there are integrated.
 
 - `ConsoleId` is a **closed, registered set**. It is serialised as a short lower-case string. A new value is added to this table first, then to the code.
-- A **title** is identified by the pair (`ConsoleId`, identifier of that console). The current `GameId` stays the identifier form of `ps2`, so a PlayStation 2 title is (`ps2`, `SLUS-21672`).
+- A **title** is identified by the pair (`ConsoleId`, identifier of that console). The current `GameId` stays the identifier form of `ps2`, so a PlayStation 2 title is (`ps2`, its `GameId`) and nothing else is a valid `ps2` identifier.
 - The storage key and every directory under the data directory that today holds a `GameId` use the pair. A data directory that holds only PlayStation 2 titles migrates by inserting the console; the migration is reversible until the first write (`docs/sdds/040-core.md` section 4.3).
 - A stored record that names a title carries the console in a field named `console` (a `ConsoleId` string); command-line JSON output carries `console` as well.
 - The console registry maps a disc to at most one console **by content**, never by file extension, and reports "not recognised" with a stable code. Consoles are tried in the fixed order in which they are registered, never in an order that depends on the file system.

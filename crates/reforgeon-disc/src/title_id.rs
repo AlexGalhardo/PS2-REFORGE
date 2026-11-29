@@ -1,9 +1,9 @@
 //! Console and title identity (SDD-000 section 2.4): which console a disc is for, and the pair
 //! that names one title of that console.
 //!
-//! The text forms here are provisional: the plan leaves the text form of a [`TitleId`] and the
-//! allowed identifier characters open (SDD-000 Q-1 and Q-2). They are strict on purpose, so that
-//! a later decision can only widen them.
+//! A PS2 identifier is a [`GameId`]. The text form of a [`TitleId`] (SDD-000 Q-1) and the
+//! characters and length that other consoles may use (Q-2) are open. What is here is provisional
+//! and can change, so nothing may store it, show it or build a path from it yet.
 
 use std::fmt;
 use std::str::FromStr;
@@ -123,13 +123,17 @@ impl TitleId {
 	///
 	/// # Errors
 	///
-	/// Returns [`TitleIdError`] when the identifier is not 1 to 32 characters of `A-Z`, `0-9`,
-	/// `-` and `_`.
+	/// Returns [`TitleIdError`] when the identifier is not a [`GameId`] for the PS2, or not 1 to
+	/// 32 characters of `A-Z`, `0-9`, `-` and `_` for another console (provisional, SDD-000 Q-2).
 	pub fn new(console: ConsoleId, identifier: &str) -> Result<Self, TitleIdError> {
-		let valid = (1..=MAX_IDENTIFIER).contains(&identifier.len())
-			&& identifier
-				.bytes()
-				.all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'-' || b == b'_');
+		let valid = if console == ConsoleId::PS2 {
+			GameId::new(identifier).is_ok()
+		} else {
+			(1..=MAX_IDENTIFIER).contains(&identifier.len())
+				&& identifier
+					.bytes()
+					.all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+		};
 		if valid {
 			Ok(Self {
 				console,
@@ -184,6 +188,7 @@ impl FromStr for TitleId {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use crate::test_support::FAKE_CONSOLE;
 
 	fn id(text: &str) -> TitleId {
 		text.parse().unwrap()
@@ -237,46 +242,71 @@ mod tests {
 	#[test]
 	fn title_id_accepts_and_round_trips_valid_titles() {
 		for (console, ident) in [
-			(ConsoleId::PS2, "SLUS-21672"),
-			(ConsoleId::PS2, "A"),
-			(ConsoleId::PS2, "0"),
-			(ConsoleId::PS2, "A_B-9"),
-			(ConsoleId::PS2, &"X".repeat(32)),
+			(ConsoleId::PS2, "TEST-00001"),
+			(FAKE_CONSOLE, "A"),
+			(FAKE_CONSOLE, "0"),
+			(FAKE_CONSOLE, "A_B-9"),
+			(FAKE_CONSOLE, &"X".repeat(32)),
 		] {
 			let t = TitleId::new(console, ident).unwrap();
 			assert_eq!(t.console(), console);
 			assert_eq!(t.identifier(), ident);
 			let text = t.to_string();
 			assert_eq!(text, format!("{}:{ident}", console.as_str()));
-			assert_eq!(text.parse::<TitleId>().unwrap(), t);
+			assert_eq!(
+				text.parse::<TitleId>().ok(),
+				(console == ConsoleId::PS2).then_some(t)
+			);
 		}
-		assert_eq!(id("ps2:SLUS-21672").identifier(), "SLUS-21672");
+		assert_eq!(id("ps2:TEST-00001").identifier(), "TEST-00001");
 	}
 
 	#[test]
 	fn title_id_rejects_bad_identifiers() {
 		for bad in [
 			"",
-			"slus-21672",
-			"SLUS 21672",
-			"SLUS.21672",
-			"SLUS/21672",
-			"SLUS\\21672",
-			"SLUS:21672",
-			"SLUS\0",
-			"SLUS\n",
-			"\u{c0}LUS-21672",
-			"SLUS-\u{661}",
-			" SLUS-21672",
-			"SLUS-21672 ",
+			"test-00001",
+			"TEST 00001",
+			"TEST.00001",
+			"TEST/00001",
+			"TEST\\00001",
+			"TEST:00001",
+			"TEST\0",
+			"TEST\n",
+			"\u{c0}EST-00001",
+			"TEST-\u{661}",
+			" TEST-00001",
+			"TEST-00001 ",
 			"..",
 			".",
 			&"X".repeat(33),
 			&"X".repeat(100_000),
 		] {
-			let e = TitleId::new(ConsoleId::PS2, bad).unwrap_err();
-			assert!(e.input().chars().count() <= ECHO_CHARS, "{bad:?}");
-			assert!(e.to_string().len() < 400);
+			for console in [ConsoleId::PS2, FAKE_CONSOLE] {
+				let e = TitleId::new(console, bad).unwrap_err();
+				assert!(e.input().chars().count() <= ECHO_CHARS, "{bad:?}");
+				assert!(e.to_string().len() < 400);
+			}
+		}
+	}
+
+	#[test]
+	fn title_id_of_ps2_is_always_a_game_id() {
+		for bad in [
+			"A",
+			"0",
+			"A_B-9",
+			"TEST_00001",
+			"TEST-0001",
+			"TEST-000001",
+			"TES1-00001",
+			"TEST-0000A",
+			&"X".repeat(32),
+		] {
+			assert!(GameId::new(bad).is_err(), "{bad:?}");
+			assert!(TitleId::new(FAKE_CONSOLE, bad).is_ok(), "{bad:?}");
+			assert!(TitleId::new(ConsoleId::PS2, bad).is_err(), "{bad:?}");
+			assert!(format!("ps2:{bad}").parse::<TitleId>().is_err(), "{bad:?}");
 		}
 	}
 
@@ -287,17 +317,17 @@ mod tests {
 			":",
 			"ps2",
 			"ps2:",
-			":SLUS-21672",
-			"ps2::SLUS-21672",
-			"ps2:SLUS:21672",
-			"PS2:SLUS-21672",
-			"psp:SLUS-21672",
-			"ps2 :SLUS-21672",
-			"ps2: SLUS-21672",
-			" ps2:SLUS-21672",
-			"ps2:SLUS-21672\n",
-			"ps2/SLUS-21672",
-			"SLUS-21672",
+			":TEST-00001",
+			"ps2::TEST-00001",
+			"ps2:TEST:00001",
+			"PS2:TEST-00001",
+			"psp:TEST-00001",
+			"ps2 :TEST-00001",
+			"ps2: TEST-00001",
+			" ps2:TEST-00001",
+			"ps2:TEST-00001\n",
+			"ps2/TEST-00001",
+			"TEST-00001",
 		] {
 			assert!(bad.parse::<TitleId>().is_err(), "{bad:?}");
 		}
@@ -305,7 +335,7 @@ mod tests {
 
 	#[test]
 	fn title_id_ps2_title_of_a_game_id() {
-		for text in ["SLUS-21672", "SCES-50001", "SLPM-65000"] {
+		for text in ["TEST-00001", "ABCD-12345", "ZZZZ-99999"] {
 			let game: GameId = text.parse().unwrap();
 			let t = TitleId::ps2(&game);
 			assert_eq!(t.console(), ConsoleId::PS2);
@@ -317,8 +347,8 @@ mod tests {
 
 	#[test]
 	fn title_id_orders_by_console_then_identifier() {
-		let a = TitleId::new(ConsoleId::PS2, "A").unwrap();
-		let b = TitleId::new(ConsoleId::PS2, "B").unwrap();
+		let a = TitleId::new(ConsoleId::PS2, "TEST-00001").unwrap();
+		let b = TitleId::new(ConsoleId::PS2, "TEST-00002").unwrap();
 		assert!(a < b);
 		let set: std::collections::HashSet<_> = [a.clone(), b, a].into_iter().collect();
 		assert_eq!(set.len(), 2);

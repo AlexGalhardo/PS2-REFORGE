@@ -61,7 +61,7 @@ Format `RF-<AREA>-NNN`. Areas: `DISC`, `ELF`, `ENGINE`, `LIB`, `SAVE`, `CFG`, `I
 and a block of rows for the new area, after the last row of the current file order (or after `RF-IO-007`, as the maintainer's current order prefers):
 
 ```text
-| `RF-OUT-001` | The output folder was refused or the output name could not be placed. The detail is one of a fixed list: missing, not a folder, not local, link, name taken, drive cannot hold the files | 30 |
+| `RF-OUT-001` | The output folder was refused or the output name could not be placed. The detail is one of a fixed list: missing, not a folder, not local, link, unsupported character, name taken, drive cannot hold the files | 30 |
 | `RF-OUT-002` | The output path would be too long (more than 240 characters on Windows) | 30 |
 | `RF-OUT-003` | The build output cannot be saved safely (a link, device or other entry in it, a missing listed file, a size or count over the cap, or a file that changed while it was copied) | 30 |
 ```

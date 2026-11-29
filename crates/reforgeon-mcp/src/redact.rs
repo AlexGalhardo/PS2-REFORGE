@@ -41,8 +41,12 @@
 //!   hidden, but a relative path such as `games\X` stays visible. A data directory with no
 //!   separator after trimming (empty, `/`, `C:\`, `RF`) is never used, so no path becomes relative
 //!   by accident.
-//! - The data directory text and the user and host names are matched without regard to case on every
-//!   host, and the two separators are the same character.
+//! - The data directory text is matched without regard to case on every host, and the two separators
+//!   are the same character.
+//! - The user and host names are cleaned like the text (rule 7), folded with a case folding that can
+//!   change the length (`ss` and `\u{df}`), and looked for together in one pass over the original
+//!   text: the longest match wins at a position, a marker is never replaced again, and a name is a
+//!   whole word when no letter or digit touches it on a side where the name itself ends in one.
 
 use std::path::PathBuf;
 
@@ -54,6 +58,8 @@ use crate::limits::{MAX_ENGINE_TEXT_CHARS, MAX_STRING_CHARS};
 pub const MAX_DEPTH: usize = 64;
 
 const PATH_MARK: &str = "<path>";
+const USER_MARK: &str = "<user>";
+const HOST_MARK: &str = "<host>";
 const CUT_MARK: &str = "...";
 
 // Counts the steps of the scanners in the tests, so that a test can show that the work grows
@@ -107,8 +113,14 @@ pub fn redact_value(value: Value, ctx: &RedactContext) -> Value {
 /// The context in the form the scanners use, built once per call.
 struct Prepared {
 	data_dir: Vec<char>,
-	user: Vec<char>,
-	host: Vec<char>,
+	/// The user name first, then the host name: at an equal length the user wins.
+	names: Vec<Name>,
+}
+
+/// A name to hide, case-folded, and the marker that replaces it.
+struct Name {
+	folded: Vec<char>,
+	marker: &'static str,
 }
 
 impl Prepared {
@@ -124,15 +136,20 @@ impl Prepared {
 			} else {
 				Vec::new()
 			},
-			user: name_chars(ctx.user.as_deref()),
-			host: name_chars(ctx.host.as_deref()),
+			names: [(&ctx.user, USER_MARK), (&ctx.host, HOST_MARK)]
+				.into_iter()
+				.filter_map(|(name, marker)| name_of(name.as_deref(), marker))
+				.collect(),
 		}
 	}
 }
 
-fn name_chars(name: Option<&str>) -> Vec<char> {
-	let trimmed = name.map(str::trim).filter(|n| !n.is_empty());
-	trimmed.map_or_else(Vec::new, |n| n.chars().collect())
+/// The name cleaned like the text (rule 7), trimmed and case-folded; none when nothing is left.
+fn name_of(name: Option<&str>, marker: &'static str) -> Option<Name> {
+	let cleaned = clean_chars(name?);
+	let chars: Vec<char> = cleaned.trim().chars().collect();
+	let (folded, _) = fold_with_origin(&chars);
+	(!folded.is_empty()).then_some(Name { folded, marker })
 }
 
 fn walk(value: Value, depth: usize, prepared: &Prepared) -> Value {
@@ -178,9 +195,8 @@ fn filter_text(text: &str, cap: usize, prepared: &Prepared) -> String {
 fn filter_cleaned(cleaned: &str, cap: usize, prepared: &Prepared) -> String {
 	let relative = relative_to_data_dir(cleaned, &prepared.data_dir);
 	let no_paths = replace_paths(&relative);
-	let no_user = replace_word(&no_paths, &prepared.user, "<user>");
-	let no_host = replace_word(&no_user, &prepared.host, "<host>");
-	cut(&no_host, cap)
+	let no_names = replace_names(&no_paths, &prepared.names);
+	cut(&no_names, cap)
 }
 
 // ---- rule 7 ----
@@ -510,31 +526,118 @@ fn replace_paths(text: &str) -> String {
 
 // ---- rule 4 ----
 
-/// Replaces every whole-word, case-insensitive occurrence of `word` by `replacement`.
-fn replace_word(text: &str, word: &[char], replacement: &str) -> String {
-	if word.is_empty() {
+/// Case folding that can change the length: every character goes to upper case and then to lower
+/// case (`\u{df}` becomes `ss`, `\u{130}` becomes `i` and a combining dot). The second vector says
+/// which character of the input each folded character came from.
+fn fold_with_origin(chars: &[char]) -> (Vec<char>, Vec<usize>) {
+	let mut folded = Vec::with_capacity(chars.len());
+	let mut origin = Vec::with_capacity(chars.len());
+	for (index, &c) in chars.iter().enumerate() {
+		step();
+		for upper in c.to_uppercase() {
+			for lower in upper.to_lowercase() {
+				folded.push(lower);
+				origin.push(index);
+			}
+		}
+	}
+	(folded, origin)
+}
+
+/// Every start of `needle` in `haystack`, overlapping ones too, in linear time.
+fn find_all(haystack: &[char], needle: &[char]) -> Vec<usize> {
+	let m = needle.len();
+	let mut found = Vec::new();
+	if m == 0 || haystack.len() < m {
+		return found;
+	}
+	let mut fail = vec![0usize; m];
+	let mut k = 0;
+	for i in 1..m {
+		step();
+		while k > 0 && needle[i] != needle[k] {
+			k = fail[k - 1];
+		}
+		if needle[i] == needle[k] {
+			k += 1;
+		}
+		fail[i] = k;
+	}
+	k = 0;
+	for (i, &c) in haystack.iter().enumerate() {
+		step();
+		while k > 0 && c != needle[k] {
+			k = fail[k - 1];
+		}
+		if c == needle[k] {
+			k += 1;
+		}
+		if k == m {
+			found.push(i + 1 - m);
+			k = fail[m - 1];
+		}
+	}
+	found
+}
+
+/// The end of a marker (`<path>`, `<user>`, `<host>`) that starts at `start`, the filter's own or a
+/// text that looks like one: names are never looked for inside it.
+fn is_marker(chars: &[char], start: usize) -> Option<usize> {
+	[PATH_MARK, USER_MARK, HOST_MARK].iter().find_map(|mark| {
+		let length = mark.chars().count();
+		chars
+			.get(start..start + length)
+			.filter(|window| window.iter().copied().eq(mark.chars()))
+			.map(|_| start + length)
+	})
+}
+
+/// Rule 4: replaces the user and the host name, wherever they stand as whole words, in one pass over
+/// the text. At a position where both match, the longer one wins (and the user, at an equal
+/// length), so `alice` and `alice-ThinkPad` cannot leave `<user>-ThinkPad`. The replacements are
+/// not looked at again: a marker is never replaced, whatever the names are. A name is a whole word
+/// when no letter or digit touches it on a side where the name itself ends in a letter or a digit.
+fn replace_names(text: &str, names: &[Name]) -> String {
+	if names.is_empty() {
 		return text.to_owned();
 	}
 	let chars: Vec<char> = text.chars().collect();
-	let mut out = String::with_capacity(text.len());
-	let mut i = 0;
-	while i < chars.len() {
-		let end = i + word.len();
-		let fits = chars.get(i..end).is_some_and(|w| {
-			w.iter().zip(word).all(|(a, b)| same_char(*a, *b))
-				&& i.checked_sub(1)
-					.map(|p| chars[p])
-					.is_none_or(|c| !c.is_alphanumeric())
-				&& chars.get(end).is_none_or(|c| !c.is_alphanumeric())
-		});
-		if fits {
-			out.push_str(replacement);
-			i = end;
-		} else {
-			out.push(chars[i]);
-			i += 1;
+	let (folded, origin) = fold_with_origin(&chars);
+	let mut protected = vec![false; chars.len()];
+	for i in 0..chars.len() {
+		step();
+		if let Some(end) = is_marker(&chars, i) {
+			protected[i..end].fill(true);
 		}
 	}
+	// (start, end) in `chars`, and the index of the name.
+	let mut matches: Vec<(usize, usize, usize)> = Vec::new();
+	for (index, name) in names.iter().enumerate() {
+		for first in find_all(&folded, &name.folded) {
+			let start = origin[first];
+			let end = origin[first + name.folded.len() - 1] + 1;
+			let left_ok = !chars[start].is_alphanumeric()
+				|| start
+					.checked_sub(1)
+					.is_none_or(|p| !chars[p].is_alphanumeric());
+			let right_ok = !chars[end - 1].is_alphanumeric()
+				|| chars.get(end).is_none_or(|c| !c.is_alphanumeric());
+			if left_ok && right_ok && !protected[start..end].contains(&true) {
+				matches.push((start, end, index));
+			}
+		}
+	}
+	matches.sort_by_key(|&(start, end, index)| (start, std::cmp::Reverse(end - start), index));
+	let mut out = String::with_capacity(text.len());
+	let mut cursor = 0;
+	for (start, end, index) in matches {
+		if start >= cursor {
+			out.extend(&chars[cursor..start]);
+			out.push_str(names[index].marker);
+			cursor = end;
+		}
+	}
+	out.extend(&chars[cursor..]);
 	out
 }
 

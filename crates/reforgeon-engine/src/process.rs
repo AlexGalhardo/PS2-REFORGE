@@ -577,18 +577,24 @@ const PIPE_DRAIN: Duration = Duration::from_secs(2);
 
 /// Runs a termination utility by absolute path and reports why it did not succeed.
 fn run_utility(program: &Path, args: &[&str]) -> Result<(), String> {
-	let status = Command::new(program)
-		.args(args)
+	let mut cmd = Command::new(program);
+	cmd.args(args)
 		.stdin(Stdio::null())
 		.stdout(Stdio::null())
-		.stderr(Stdio::null())
-		.status()
-		.map_err(|e| {
-			format!(
-				"{}: {e}",
-				program.file_name().unwrap_or_default().to_string_lossy()
-			)
-		})?;
+		.stderr(Stdio::null());
+	// The launcher is a graphical program: without this flag `taskkill` would open a terminal.
+	#[cfg(windows)]
+	{
+		use std::os::windows::process::CommandExt;
+		const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+		cmd.creation_flags(CREATE_NO_WINDOW);
+	}
+	let status = cmd.status().map_err(|e| {
+		format!(
+			"{}: {e}",
+			program.file_name().unwrap_or_default().to_string_lossy()
+		)
+	})?;
 	if status.success() {
 		Ok(())
 	} else {

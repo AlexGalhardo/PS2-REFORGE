@@ -2,6 +2,7 @@
 #![expect(clippy::unwrap_used, reason = "test code")]
 
 use std::cell::Cell;
+use std::future::Future;
 use std::io;
 use std::pin::Pin;
 use std::rc::Rc;
@@ -202,6 +203,84 @@ fn a_line_of_100_mebibytes_is_read_in_constant_memory() {
 		served.get(),
 		TOTAL,
 		"the whole line went through the reader"
+	);
+}
+
+/// Hands out one piece per read and is not ready once after each piece.
+struct Pausing {
+	pieces: Vec<Vec<u8>>,
+	ready: bool,
+}
+
+impl AsyncRead for Pausing {
+	fn poll_read(
+		mut self: Pin<&mut Self>,
+		_cx: &mut Context<'_>,
+		buf: &mut ReadBuf<'_>,
+	) -> Poll<io::Result<()>> {
+		self.ready = !self.ready;
+		if !self.ready {
+			return Poll::Pending;
+		}
+		if !self.pieces.is_empty() {
+			let piece = self.pieces.remove(0);
+			buf.put_slice(&piece);
+		}
+		Poll::Ready(Ok(()))
+	}
+}
+
+/// The events when the caller drops the future of `next_line` each time that it is not ready, as
+/// `tokio::select!` does.
+fn lines_with_dropped_futures(pieces: Vec<Vec<u8>>) -> Vec<LineEvent> {
+	let input = Pausing {
+		pieces,
+		ready: false,
+	};
+	let mut reader = LineReader::new(BufReader::with_capacity(MAX_REQUEST_BYTES, input));
+	let mut cx = Context::from_waker(std::task::Waker::noop());
+	let mut out = Vec::new();
+	loop {
+		let polled = std::pin::pin!(reader.next_line()).poll(&mut cx);
+		match polled {
+			Poll::Pending => {}
+			Poll::Ready(event) => match event.unwrap() {
+				Some(event) => out.push(event),
+				None => return out,
+			},
+		}
+	}
+}
+
+#[test]
+fn a_dropped_read_never_turns_the_rest_of_a_line_into_a_new_line() {
+	assert_eq!(
+		lines_with_dropped_futures(vec![
+			b"first ".to_vec(),
+			b"half
+next
+"
+			.to_vec()
+		]),
+		vec![line(b"first half"), line(b"next")]
+	);
+	// The rest of a line that is too long is not a line either.
+	let big = vec![b'a'; MAX_REQUEST_BYTES];
+	assert_eq!(
+		lines_with_dropped_futures(vec![
+			big.clone(),
+			big,
+			b"{\"forged\":1}
+next
+"
+			.to_vec()
+		]),
+		vec![
+			LineEvent::TooLong {
+				discarded: u64::try_from(2 * MAX_REQUEST_BYTES + 12).unwrap()
+			},
+			line(b"next")
+		]
 	);
 }
 

@@ -85,6 +85,8 @@ const HELD_MAX: usize = MAX_REQUEST_BYTES + 1;
 pub struct LineReader<R> {
 	inner: R,
 	line: Vec<u8>,
+	/// The dropped bytes of the current line, once it is too long.
+	discarded: Option<u64>,
 	peak: usize,
 }
 
@@ -94,21 +96,23 @@ impl<R: AsyncBufRead + Unpin> LineReader<R> {
 		Self {
 			inner,
 			line: Vec::new(),
+			discarded: None,
 			peak: 0,
 		}
 	}
 
 	/// The next line, or `None` at the end of the input. A last line without a terminator is a line.
 	///
+	/// This is cancel safe: the part that was read stays in the reader, so a dropped future never
+	/// turns the rest of a line into a new message.
+	///
 	/// # Errors
 	/// The error of the underlying reader.
 	pub async fn next_line(&mut self) -> io::Result<Option<LineEvent>> {
-		self.line.clear();
-		let mut discarded: Option<u64> = None;
 		loop {
 			let chunk = self.inner.fill_buf().await?;
 			if chunk.is_empty() {
-				return Ok(match discarded {
+				return Ok(match self.discarded.take() {
 					Some(n) => Some(LineEvent::TooLong { discarded: n }),
 					None if self.line.is_empty() => None,
 					None => Some(self.finish()),
@@ -116,10 +120,10 @@ impl<R: AsyncBufRead + Unpin> LineReader<R> {
 			}
 			let newline = chunk.iter().position(|b| *b == b'\n');
 			let take = newline.unwrap_or(chunk.len());
-			if let Some(total) = discarded.as_mut() {
+			if let Some(total) = self.discarded.as_mut() {
 				*total += take as u64;
 			} else if self.line.len() + take > HELD_MAX {
-				discarded = Some((self.line.len() + take) as u64);
+				self.discarded = Some((self.line.len() + take) as u64);
 				self.line.clear();
 			} else {
 				let need = self.line.len() + take;
@@ -134,7 +138,7 @@ impl<R: AsyncBufRead + Unpin> LineReader<R> {
 			}
 			self.inner.consume(take + usize::from(newline.is_some()));
 			if newline.is_some() {
-				return Ok(Some(match discarded {
+				return Ok(Some(match self.discarded.take() {
 					Some(n) => LineEvent::TooLong { discarded: n },
 					None => self.finish(),
 				}));

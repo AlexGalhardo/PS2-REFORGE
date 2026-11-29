@@ -320,7 +320,7 @@ struct CoverageReport {
 ### 10.1 Output shape (`TASK-745` to `TASK-748`)
 
 - Each emitted guest function becomes one C function, `rf_f_<address>`, where `<address>` has eight lowercase hexadecimal digits. It receives the CPU state and the entry block address. The emitter chooses all names from addresses and indices. No text from the module appears in the C, and comments hold only an address and a mnemonic from the kit's fixed table.
-- Output is one header, code units with bounded size, one dispatch unit and one import unit. Functions are placed in units in address order. `emit_c` returns all units in memory, bounded by the total limit (section 12), or returns an error and no units.
+- Output is one header, code units, dispatch units, import units and one root unit, each within the unit text limit. Each dispatch unit holds one address-ordered part of the table. The root unit lists the address range of each part and contains `rf_run`, `rf_dispatch_one` (which finds the part, then the entry) and `rf_code_overlaps`. Functions are placed in units in address order. `emit_c` returns all units in memory, bounded by the total limit (section 12), or returns an error and no units.
 - Emission is for **one module at its load base**, because the C contains absolute addresses. The layout descriptor records the base. The runtime maps the bytes from `LoadedModule` at that base, or refuses to start. Loading at another base, or several modules in one program, is not designed (O-19).
 
 ### 10.2 Blocks, delay slots and the instruction budget

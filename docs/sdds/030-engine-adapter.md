@@ -89,11 +89,11 @@ pub enum EngineEvent {
     Progress { stage: Option<StageName>, fraction: Option<f32>, message: String },
     Log { stream: LogStream, line: String },
     RunStarted { pid: u32 },
-    AudioDevice { state: AudioDeviceState },   // agreed, not implemented (section 10.2)
+    AudioDevice { state: AudioDeviceState },   // planned (section 10.2)
     RunExited { exit_code: Option<i32>, duration_ms: u64 },
 }
 
-pub enum AudioDeviceState { Opened, Failed }   // agreed, not implemented: no value for "not known"
+pub enum AudioDeviceState { Opened, Failed }   // planned: no value for "not known"
 
 pub struct EngineCapabilities {
     pub native_build: bool,
@@ -132,7 +132,7 @@ pub struct BuildOutcome {
 }
 ```
 
-`EngineEvent` is the adapter's own event type; core maps it to the shared JSON Lines events (`build.stage`, `engine.download.progress`, `engine.verify.result`, `run.started`, `run.exited`, `job.log`, `job.progress`, and `run.audio_device`, agreed and not implemented) defined in SDD-000. This keeps `reforgeon-engine` free of the application's event schema.
+`EngineEvent` is the adapter's own event type; core maps it to the shared JSON Lines events (`build.stage`, `engine.download.progress`, `engine.verify.result`, `run.started`, `run.exited`, `job.log`, `job.progress`, and `run.audio_device`, planned) defined in SDD-000. This keeps `reforgeon-engine` free of the application's event schema.
 
 The registry used by core to pick an engine:
 
@@ -385,7 +385,7 @@ The runner may compile newly seen code at run time with the toolchain, so the to
 
 ### 10.1 Run output
 
-For `run`, standard output and standard error stream to `logs/run-<JobId>.log` and carry guest and engine text, which is untrusted. The only structured lines are the in-game menu events of [EPIC-021](../plans/021-in-game-menu.md): standard output only, reserved prefix `@@reforge-overlay` at column 0 followed by one space and one JSON object, and the per-run token of the settings snapshot. They are routed before the log budget; an accepted line is written nowhere, and a rejected line is written to the log only in a redacted form (at most 256 bytes, the token and any run of 32 or more hexadecimal characters replaced by `<redacted>`, the first 20 per run). Prefixed lines never reach the `job.log` events. Prefixed lines are capped at 1,000 per second and 1 MiB per run (a line over 4,096 bytes is counted and not parsed); beyond a cap they are drained and counted, never parsed, and the run is never ended by them. Standard error is never parsed, except for the sound device lines of section 10.2 (agreed, not implemented). The stage parser of section 9.3 is unchanged and applies to builds only.
+For `run`, standard output and standard error stream to `logs/run-<JobId>.log` and carry guest and engine text, which is untrusted. The only structured lines are the in-game menu events of [EPIC-021](../plans/021-in-game-menu.md): standard output only, reserved prefix `@@reforge-overlay` at column 0 followed by one space and one JSON object, and the per-run token of the settings snapshot. They are routed before the log budget; an accepted line is written nowhere, and a rejected line is written to the log only in a redacted form (at most 256 bytes, the token and any run of 32 or more hexadecimal characters replaced by `<redacted>`, the first 20 per run). Prefixed lines never reach the `job.log` events. Prefixed lines are capped at 1,000 per second and 1 MiB per run (a line over 4,096 bytes is counted and not parsed); beyond a cap they are drained and counted, never parsed, and the run is never ended by them. Standard error is never parsed, except for the sound device lines of section 10.2 (planned). The stage parser of section 9.3 is unchanged and applies to builds only.
 
 In every other line, on both streams, the token is replaced by `<redacted>` before the log and the `job.log` events, and so is a first part of it (8 characters or more) at the end of a line cut at the length limit. This stops an accidental echo. It cannot stop a process that splits or encodes the token on purpose: the token is valid for one run only, and the keys it can change are limited (SDD-000 section 9.1). The `paused_ms` of the run record is never more than the duration of the run.
 
@@ -393,14 +393,15 @@ The snapshot `games/<GameId>/runtime-settings.json` (schema 1: the game id, a 12
 
 ### 10.2 Sound device event
 
-Agreed, not implemented (maintainer decision D-090, EPIC-029 `TASK-579`). The reader of the lines, `AudioWatch` in `crates/reforgeon-engine/src/audio.rs`, exists and is tested; nothing sends the event yet. The exact line forms and limits are in `docs/engine/runner-options.md`, section "Sound".
+Planned (maintainer decision D-090), EPIC-029 `TASK-579`. The reader of the lines, `AudioWatch` in `crates/reforgeon-engine/src/audio.rs`, exists and is tested; nothing sends the event yet. The exact line forms and limits are in `docs/engine/runner-options.md`, section "Sound".
 
-- **The variant.** `EngineEvent::AudioDevice { state: AudioDeviceState }`, with `AudioDeviceState` = `Opened` or `Failed`. `Opened` means that the runner printed that SDL opened a sound device; `Failed` that it printed that it has no sound device. Neither means that sound plays or can be heard. The only field is `state`: no device name, driver, rate, channel count, SDL error, path or runner line. There is no value for "not known": **no event means not known**, and an engine that does not read the lines never sends it. `EngineCapabilities` gets no flag for it.
+- **The variant.** `EngineEvent::AudioDevice { state: AudioDeviceState }`, with `AudioDeviceState` = `Opened` or `Failed`. `Opened` means that the runner printed that SDL opened a sound device; `Failed` that it printed that it has no sound device. Neither means that sound plays or can be heard. The only field is `state`: no device name, driver, rate, channel count, SDL error, path or runner line. The runner's own line, which holds the device name, is not hidden by this: it goes to `logs/run-<JobId>.log` and to the `job.log` events (level `warn`, as every standard error line) like any other line, and the event adds nothing to what they show. There is no value for "not known": **no event means not known**, and an engine that does not read the lines never sends it. `EngineCapabilities` gets no flag for it.
 - **When.** At most once per run, by the call that reads the line that decides it, so the first decisive line of the first 256 standard error lines wins. Only standard error is read; standard output, which carries the overlay channel, never is. A line that the log budget dropped is not read. The event follows the `Log` event of that same line, which still carries the line as every other line does.
-- **Order.** `RunStarted`, then at most one `AudioDevice`, then `RunExited`. It cannot come before `RunStarted` (the output readers start after it is sent) and cannot come after `RunExited` (it is sent while the output is read). A game can print a line that looks the same, so the event is a hint, not a proof.
-- **Cases.** Cancelled: an event decided before the cancellation stays; after it there is none, and `RunExited` follows as before. Failed start: no process and no lines, so no event. Crash or non-zero exit: an event decided before it stays, and the outcome of the run is not changed by it. A run without a window prints no such line, so no event. `Failed` never fails a run, and `RunOutcome`, exit codes and error codes are not changed.
-- **Conformance.** `engine_contract_tests` (section 16) accepts a run with zero or one `AudioDevice`; with one it must be after `RunStarted` and before `RunExited`; two, or one outside that place, is a failure. The existing check that `RunStarted` comes first and `RunExited` last stays.
-- **Type for the later code.** `AudioWatch::observe` returns `Option<AudioState>`, and `AudioState` has `Unknown`, so the type could give an event that says not known. The smallest change: a new `AudioDeviceState` (`Opened`, `Failed`) in `audio.rs`; `observe` and the line classifier return `Option<AudioDeviceState>`; `AudioState` stays for `AudioWatch::state()` and converts from it.
+- **Order.** `RunStarted`, then at most one `AudioDevice`, then `RunExited` when the run sends it. The adapter guarantees it for `NativeRecompEngine`: the supervisor calls the line callback only from the loop that runs after the start callback and before `supervise` returns, and `RunExited` is sent after `supervise` returns, so a line is never read after `RunExited`; lines that were not yet taken when the loop ended (a cancellation, a descendant that holds the pipes past the two second drain) are never read. A run can also end with no `RunExited` (a failed start, or a failure to write the log); then the event, if any, is the last one of the run. A game can print a line that looks the same, so the event is a hint, not a proof.
+- **Cases.** Cancelled: an event decided before the supervisor saw the cancellation stays, later lines are not read, and `RunExited` follows as before. Failed start: no process and no lines, so no event. Crash or non-zero exit: an event decided before it stays, and the outcome of the run is not changed by it. A run without a window prints no such line, so no event. `Failed` never fails a run, and `RunOutcome`, exit codes and error codes are not changed.
+- **Conformance.** `engine_contract_tests` (section 16) accepts a run with zero or one `AudioDevice`; with one it must be after `RunStarted` and before `RunExited`; two, or one outside that place, is a failure. The existing check that `RunStarted` comes first and `RunExited` last stays. A generic check cannot require the event, because another engine may not read the lines; the tests of `NativeRecompEngine` with the fake runner require it (below).
+- **Tests of the code.** With the fake runner (`audio-lines` mode of the test support): `opened` and `failed` give one event of that state, after the `Log` event of the same line; no line, a line only on standard output, a look-alike line, a decisive line after the first 256 standard error lines and a line over 512 bytes give none; a second decisive line, of the same or of the other state, gives none; a run that is cancelled before the lines, a failed start and a non-zero exit keep their results and send no event that was not decided. A fake engine that sends two events is failed by the conformance check, and the core passes on only the first.
+- **Type for the later code.** `AudioWatch::observe` returns `Option<AudioState>` and `AudioState` has `Unknown`, so the type could give an event that says not known. The smallest change: rename the type `AudioState` to `AudioDeviceState` with only `Opened` and `Failed`, and let `observe` and `AudioWatch::state()` return `Option<AudioDeviceState>`, where `None` is not known. `AudioState` has no other user, so no second type and no conversion are needed.
 
 ## 11. What is never used
 
@@ -483,7 +484,7 @@ Tests:
 - Environment scrub: the fake engine dumps its environment; assert no inherited variables beyond the allow-list.
 - Prepare and verify: matching and mismatching hashes; interrupted download resumed; partial directory never renamed on failure; offline refusal (exit 50 path).
 - Manifest: golden file for the fake build; schema version present.
-- Conformance suite: a function `engine_contract_tests<E: Engine>(factory)` runs the same scenarios against `NativeRecompEngine` (with the fake root) and, later, any other engine. For a run, it also checks the rule of section 10.2 for `AudioDevice` (agreed, not implemented).
+- Conformance suite: a function `engine_contract_tests<E: Engine>(factory)` runs the same scenarios against `NativeRecompEngine` (with the fake root) and, later, any other engine. For a run, it also checks the rule of section 10.2 for `AudioDevice` (planned).
 - Real-engine smoke (local only, never in CI): the maintainers run prepare and a build on their own discs and record results as aggregates, as in the spike.
 
 ## 17. Open questions

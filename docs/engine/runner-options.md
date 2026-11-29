@@ -11,7 +11,7 @@ How the pinned runner (`ps2run`) accepts the graphics back end, full screen and 
 
 Notes:
 
-- The launcher's process starts the runner with a cleared environment and a short list of allowed variables; `PS2_SCALE` and `PS2_GPU_BACKEND` are on it. The launcher sets `PS2_GPU_BACKEND` only from its typed back end (`dx12` or `vulkan`); the automatic choice sets nothing, and a value in the user's own environment is removed.
+- The launcher's process starts the runner with a cleared environment and a short list of allowed variables; `PS2_SCALE` and `PS2_GPU_BACKEND` are on it. The launcher sets `PS2_GPU_BACKEND` only from its typed back end (`dx12` or `vulkan`); the automatic choice sets nothing, and a value in the user's own environment is removed. `dx12` and `vulkan` are the two values that the runner reads (`runtime/src/gs/gpu/gpu.cpp:4777-4780` at the pin: read from source). The launcher's process checks that value again before the start and refuses any other. That the variable reaches a child process, and only for a run, was tested with a fake runner. That a real runner starts with either back end was never observed. A `switches.txt` that you write in the saves folder can still name a back end when the choice is automatic (`host/main.cpp:632-635`: it applies only when the variable is not set).
 - A back end the runner does not know (`metal`) is not an error in the runner; the launcher must refuse it before the start.
 - The log line `[gpu] NVIDIA ... on Direct3D 12` names the API actually used, and `(asked for by PS2_GPU_BACKEND)` appears only when a value was accepted.
 

@@ -4,27 +4,32 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 
 use crate::error::DiscError;
+use crate::image::ImageFormat;
+use crate::limits::DiscLimits;
 
-/// Size of a logical sector.
-pub(crate) const SECTOR: usize = 2048;
+/// Size of a logical sector in bytes.
+pub const SECTOR_BYTES: usize = 2048;
+/// Crate-internal short name of [`SECTOR_BYTES`].
+pub(crate) const SECTOR: usize = SECTOR_BYTES;
 const SECTOR_U64: u64 = 2048;
 const CHD_MAGIC: &[u8; 8] = b"MComprHD";
 const RAW_SECTOR: u64 = 2352;
 const SYNC: [u8; 12] = [0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0];
 
-/// Container recognised by content.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Detected {
-	Iso,
-	Chd,
-}
-
-/// Random access to logical sectors of an image.
-pub(crate) trait SectorSource: Send {
+/// Random access to the logical 2048-byte sectors of an image.
+///
+/// Implementations treat every byte they read as hostile: a request outside the image is an
+/// error and never a panic, and a read never returns data of another sector.
+pub trait SectorSource: Send {
 	/// Number of logical sectors the source can address.
 	fn logical_sectors(&self) -> u64;
-	/// Reads one sector into `buf`.
-	fn read_sector(&mut self, lba: u64, buf: &mut [u8; SECTOR]) -> Result<(), DiscError>;
+
+	/// Reads sector `lba` into `buf`.
+	///
+	/// # Errors
+	///
+	/// A [`DiscError`] when the sector is outside the image or cannot be read.
+	fn read_sector(&mut self, lba: u64, buf: &mut [u8; SECTOR_BYTES]) -> Result<(), DiscError>;
 }
 
 fn read_at(file: &mut File, offset: u64, buf: &mut [u8]) -> std::io::Result<usize> {
@@ -52,12 +57,19 @@ fn probe(file: &mut File, offset: u64, len: usize) -> Result<Vec<u8>, DiscError>
 }
 
 /// Decides the container by content; the file name is never consulted.
-pub(crate) fn detect_format(file: &mut File) -> Result<Detected, DiscError> {
+///
+/// The tests run in a fixed order: the CHD magic first, then the ISO 9660 identifier.
+///
+/// # Errors
+///
+/// `RF-DISC-001` when the file cannot be read, `RF-DISC-002` for anything that is neither a
+/// plain ISO nor a CHD (a raw 2352-byte dump gets its own message).
+pub fn detect_format(file: &mut File) -> Result<ImageFormat, DiscError> {
 	if probe(file, 0, CHD_MAGIC.len())?.as_slice() == CHD_MAGIC {
-		return Ok(Detected::Chd);
+		return Ok(ImageFormat::Chd);
 	}
 	if probe(file, 16 * SECTOR_U64 + 1, 5)?.as_slice() == b"CD001" {
-		return Ok(Detected::Iso);
+		return Ok(ImageFormat::Iso);
 	}
 	if probe(file, 0, SYNC.len())?.as_slice() == SYNC {
 		for extra in [17, 25] {
@@ -74,7 +86,7 @@ pub(crate) fn detect_format(file: &mut File) -> Result<Detected, DiscError> {
 }
 
 /// Plain ISO file with 2048-byte sectors.
-pub(crate) struct IsoSource {
+pub struct IsoSource {
 	file: File,
 	sectors: u64,
 }
@@ -86,6 +98,25 @@ impl IsoSource {
 			sectors: size.div_ceil(SECTOR_U64),
 		}
 	}
+
+	/// Uses `file` as a plain ISO. Nothing is read yet.
+	///
+	/// Byte-size limits are first lowered to their hard ceilings (see [`DiscLimits::clamped`]).
+	///
+	/// # Errors
+	///
+	/// `RF-DISC-001` when the size of the file cannot be read, `RF-DISC-007` when it exceeds
+	/// `limits.max_logical_bytes`.
+	pub fn open(file: File, limits: &DiscLimits) -> Result<Self, DiscError> {
+		let size = file
+			.metadata()
+			.map_err(|e| DiscError::io(&e, "reading image metadata"))?
+			.len();
+		if size > limits.clamped().max_logical_bytes {
+			return Err(DiscError::LimitExceeded("image exceeds the size limit"));
+		}
+		Ok(Self::new(file, size))
+	}
 }
 
 impl SectorSource for IsoSource {
@@ -93,7 +124,7 @@ impl SectorSource for IsoSource {
 		self.sectors
 	}
 
-	fn read_sector(&mut self, lba: u64, buf: &mut [u8; SECTOR]) -> Result<(), DiscError> {
+	fn read_sector(&mut self, lba: u64, buf: &mut [u8; SECTOR_BYTES]) -> Result<(), DiscError> {
 		if lba >= self.sectors {
 			return Err(DiscError::MalformedIso(
 				"extent beyond the end of the image",
@@ -175,7 +206,7 @@ impl SectorSource for MemSource {
 		(self.0.len() as u64).div_ceil(SECTOR_U64)
 	}
 
-	fn read_sector(&mut self, lba: u64, buf: &mut [u8; SECTOR]) -> Result<(), DiscError> {
+	fn read_sector(&mut self, lba: u64, buf: &mut [u8; SECTOR_BYTES]) -> Result<(), DiscError> {
 		let start = usize::try_from(lba.saturating_mul(SECTOR_U64)).unwrap_or(usize::MAX);
 		let chunk = start
 			.checked_add(SECTOR)
@@ -202,10 +233,13 @@ mod tests {
 	#[test]
 	fn open_detects_by_content_not_name() {
 		let mut chd = file_with(b"MComprHD\0\0\0\0");
-		assert_eq!(detect_format(&mut chd).unwrap(), Detected::Chd);
+		assert_eq!(detect_format(&mut chd).unwrap(), ImageFormat::Chd);
 		let mut iso = vec![0u8; 17 * SECTOR];
 		iso[16 * SECTOR + 1..16 * SECTOR + 6].copy_from_slice(b"CD001");
-		assert_eq!(detect_format(&mut file_with(&iso)).unwrap(), Detected::Iso);
+		assert_eq!(
+			detect_format(&mut file_with(&iso)).unwrap(),
+			ImageFormat::Iso
+		);
 	}
 
 	#[test]

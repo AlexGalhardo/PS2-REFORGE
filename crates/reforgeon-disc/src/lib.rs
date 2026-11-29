@@ -26,12 +26,16 @@ mod system_cnf;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 mod title_id;
+mod volume;
 
+pub use chd::ChdSource;
 pub use error::{DiscError, NotPs2Reason};
 pub use game_id::{GameId, GameIdError};
 pub use hash::{Sha256Hex, Sha256ParseError};
 pub use identity::{BootExecutable, Identity, Media, Region};
 pub use image::{DirEntry, DiscImage, ExportReport, ImageFormat};
 pub use limits::{DiscLimits, ceiling};
+pub use source::{IsoSource, SECTOR_BYTES, SectorSource, detect_format};
 pub use system_cnf::{SystemCnf, SystemCnfError, parse_system_cnf};
 pub use title_id::{ConsoleId, ConsoleIdError, TitleId, TitleIdError};
+pub use volume::Iso9660;

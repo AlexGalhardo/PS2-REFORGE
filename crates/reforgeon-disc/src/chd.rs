@@ -14,7 +14,7 @@ use chd::metadata::KnownMetadata;
 
 use crate::error::DiscError;
 use crate::limits::DiscLimits;
-use crate::source::{SECTOR, SectorSource};
+use crate::source::{SECTOR, SECTOR_BYTES, SectorSource};
 
 const DVD_UNIT: u32 = 2048;
 const CD_FRAME: u32 = 2448;
@@ -85,7 +85,7 @@ impl HunkCache {
 }
 
 /// A CHD file seen as logical 2048-byte sectors.
-pub(crate) struct ChdSource {
+pub struct ChdSource {
 	chd: Chd<File>,
 	geometry: Geometry,
 	cache: HunkCache,
@@ -233,7 +233,16 @@ fn preflight(file: &mut File, file_size: u64, limits: &DiscLimits) -> Result<(),
 
 impl ChdSource {
 	/// Opens `file` as a CHD, checking the header against `limits` before decoding anything.
-	pub(crate) fn open(mut file: File, limits: &DiscLimits) -> Result<Self, DiscError> {
+	///
+	/// Byte-size limits are first lowered to their hard ceilings (see [`DiscLimits::clamped`]).
+	///
+	/// # Errors
+	///
+	/// `RF-DISC-001` when the file cannot be read, `RF-DISC-002` for a CHD version, parent or
+	/// codec that is not supported, `RF-DISC-005` for a header, map or hunk that cannot be decoded,
+	/// `RF-DISC-007` when a size or hunk limit is exceeded.
+	pub fn open(mut file: File, limits: &DiscLimits) -> Result<Self, DiscError> {
+		let limits = &limits.clamped();
 		let file_size = file
 			.metadata()
 			.map_err(|e| DiscError::io(&e, "reading image metadata"))?
@@ -406,7 +415,7 @@ impl SectorSource for ChdSource {
 		self.geometry.sectors
 	}
 
-	fn read_sector(&mut self, lba: u64, buf: &mut [u8; SECTOR]) -> Result<(), DiscError> {
+	fn read_sector(&mut self, lba: u64, buf: &mut [u8; SECTOR_BYTES]) -> Result<(), DiscError> {
 		if lba >= self.geometry.sectors {
 			return Err(DiscError::MalformedIso(
 				"extent beyond the end of the image",

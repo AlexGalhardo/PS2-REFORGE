@@ -1,6 +1,5 @@
 //! The opened disc image.
 
-use std::cell::RefCell;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -12,10 +11,11 @@ use crate::error::DiscError;
 use crate::error::NotPs2Reason;
 use crate::hash::{BUFFER_BYTES, Sha256Hex, hash_reader, pump};
 use crate::identity::{BootExecutable, CD_MAX_SECTORS, Identity, Media, Region};
-use crate::iso9660::{Pvd, RawEntry, check_extent, read_dir, read_pvd, resolve};
+use crate::iso9660::check_extent;
 use crate::limits::DiscLimits;
-use crate::source::{Detected, IsoSource, SECTOR, SectorReader, SectorSource, detect_format};
+use crate::source::{IsoSource, SECTOR, SectorReader, SectorSource, detect_format};
 use crate::system_cnf::parse_system_cnf_capped;
+use crate::volume::Iso9660;
 
 /// Container format of an image.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,13 +48,6 @@ fn changed() -> DiscError {
 	}
 }
 
-fn not_found() -> DiscError {
-	DiscError::Io {
-		kind: std::io::ErrorKind::NotFound,
-		context: "looking up a path on the disc",
-	}
-}
-
 /// Result of [`DiscImage::export_iso`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExportReport {
@@ -67,12 +60,10 @@ pub struct ExportReport {
 /// A disc image opened read-only.
 pub struct DiscImage {
 	path: PathBuf,
-	limits: DiscLimits,
 	format: ImageFormat,
 	file_size: u64,
 	modified: Option<SystemTime>,
-	pvd: Pvd,
-	source: RefCell<Box<dyn SectorSource>>,
+	volume: Iso9660,
 }
 
 /// Opens read-only; on Windows asks to deny concurrent writers and falls back silently.
@@ -110,25 +101,17 @@ impl DiscImage {
 			.metadata()
 			.map_err(|e| DiscError::io(&e, "reading image metadata"))?;
 		let file_size = meta.len();
-		let (format, mut source): (ImageFormat, Box<dyn SectorSource>) =
-			match detect_format(&mut file)? {
-				Detected::Iso => {
-					if file_size > limits.max_logical_bytes {
-						return Err(DiscError::LimitExceeded("image exceeds the size limit"));
-					}
-					(ImageFormat::Iso, Box::new(IsoSource::new(file, file_size)))
-				}
-				Detected::Chd => (ImageFormat::Chd, Box::new(ChdSource::open(file, limits)?)),
-			};
-		let pvd = read_pvd(source.as_mut(), limits)?;
+		let format = detect_format(&mut file)?;
+		let source: Box<dyn SectorSource> = match format {
+			ImageFormat::Iso => Box::new(IsoSource::open(file, limits)?),
+			ImageFormat::Chd => Box::new(ChdSource::open(file, limits)?),
+		};
 		Ok(Self {
 			path: path.to_owned(),
-			limits: limits.clone(),
 			format,
 			file_size,
 			modified: meta.modified().ok(),
-			pvd,
-			source: RefCell::new(source),
+			volume: Iso9660::open(source, limits)?,
 		})
 	}
 
@@ -147,7 +130,7 @@ impl DiscImage {
 	/// Number of 2048-byte sectors visible to ISO 9660.
 	#[must_use]
 	pub fn logical_sectors(&self) -> u64 {
-		self.source.borrow().logical_sectors()
+		self.volume.logical_sectors()
 	}
 
 	/// Lists the entries of a directory. Entries with unsafe names are not returned.
@@ -157,20 +140,7 @@ impl DiscImage {
 	/// `RF-DISC-001` when the path is absent or not a directory, `RF-DISC-004` for a
 	/// malformed structure, `RF-DISC-007` when a limit is exceeded.
 	pub fn list_dir(&self, path: &str) -> Result<Vec<DirEntry>, DiscError> {
-		let mut source = self.source.borrow_mut();
-		let entry = resolve(source.as_mut(), self.pvd.root, path, &self.limits)?
-			.filter(|e| e.is_dir)
-			.ok_or_else(not_found)?;
-		let mut budget = self.limits.max_entries_visited;
-		let entries = read_dir(source.as_mut(), entry.extent, &self.limits, &mut budget)?;
-		Ok(entries
-			.into_iter()
-			.map(|e| DirEntry {
-				name: e.name,
-				is_dir: e.is_dir,
-				size_bytes: u64::from(e.extent.len),
-			})
-			.collect())
+		self.volume.list_dir(path)
 	}
 
 	/// Reads a whole file, refusing before allocation if it exceeds `max_len`
@@ -180,34 +150,7 @@ impl DiscImage {
 	///
 	/// As [`DiscImage::list_dir`], plus `RF-DISC-007` for oversized files.
 	pub fn read_file(&self, path: &str, max_len: u64) -> Result<Vec<u8>, DiscError> {
-		let entry = self
-			.find(path)?
-			.filter(|e| !e.is_dir)
-			.ok_or_else(not_found)?;
-		self.read_entry(&entry, max_len)
-	}
-
-	fn find(&self, path: &str) -> Result<Option<RawEntry>, DiscError> {
-		let mut source = self.source.borrow_mut();
-		resolve(source.as_mut(), self.pvd.root, path, &self.limits)
-	}
-
-	fn read_entry(&self, entry: &RawEntry, max_len: u64) -> Result<Vec<u8>, DiscError> {
-		if u64::from(entry.extent.len) > max_len.min(self.limits.max_read_file_bytes) {
-			return Err(DiscError::LimitExceeded("file exceeds the read limit"));
-		}
-		let mut source = self.source.borrow_mut();
-		check_extent(entry.extent, source.logical_sectors())?;
-		let len = usize::try_from(entry.extent.len)
-			.map_err(|_| DiscError::LimitExceeded("file exceeds the read limit"))?;
-		let mut out = Vec::with_capacity(len);
-		let mut sector = [0u8; SECTOR];
-		for s in 0..u64::from(entry.extent.len).div_ceil(SECTOR as u64) {
-			source.read_sector(u64::from(entry.extent.lba) + s, &mut sector)?;
-			let take = (len - out.len()).min(SECTOR);
-			out.extend_from_slice(sector.get(..take).unwrap_or_default());
-		}
-		Ok(out)
+		self.volume.read_file(path, max_len)
 	}
 
 	/// Derives the disc identity from `SYSTEM.CNF` and the boot executable. No hashing.
@@ -219,13 +162,15 @@ impl DiscImage {
 	/// structural errors of [`DiscImage::list_dir`].
 	pub fn identify(&self) -> Result<Identity, DiscError> {
 		let cnf_entry = self
+			.volume
 			.find("SYSTEM.CNF")?
 			.filter(|e| !e.is_dir)
 			.ok_or(DiscError::NotPs2Disc(NotPs2Reason::SystemCnfMissing))?;
-		let cap = self.limits.max_system_cnf_bytes;
-		let bytes = self.read_entry(&cnf_entry, u64::from(cap))?;
+		let cap = self.volume.limits().max_system_cnf_bytes;
+		let bytes = self.volume.read_entry(&cnf_entry, u64::from(cap))?;
 		let cnf = parse_system_cnf_capped(&bytes, usize::try_from(cap).unwrap_or(usize::MAX))?;
 		let boot = self
+			.volume
 			.find(&cnf.boot_file)?
 			.filter(|e| !e.is_dir)
 			.ok_or(DiscError::NotPs2Disc(NotPs2Reason::BootExecutableMissing))?;
@@ -241,7 +186,7 @@ impl DiscImage {
 				name: cnf.boot_file,
 				size_bytes: u64::from(boot.extent.len),
 			},
-			volume_id: self.pvd.volume_id.clone(),
+			volume_id: self.volume.volume_id().to_owned(),
 			media: if self.logical_sectors() > CD_MAX_SECTORS {
 				Media::Dvd
 			} else {
@@ -310,10 +255,9 @@ impl DiscImage {
 				}
 				r
 			}
-			ImageFormat::Chd => {
-				let mut source = self.source.borrow_mut();
+			ImageFormat::Chd => self.volume.with_source(|source| {
 				let total = source.logical_sectors().saturating_mul(SECTOR as u64);
-				let mut reader = SectorReader::new(source.as_mut());
+				let mut reader = SectorReader::new(source);
 				let r = pump(
 					&mut reader,
 					Some(out),
@@ -324,10 +268,10 @@ impl DiscImage {
 					read_error,
 				);
 				match (r, reader.error.take()) {
-					(Err(_), Some(e)) => return Err(e),
-					(r, _) => r?,
+					(Err(_), Some(e)) => Err(e),
+					(r, _) => r,
 				}
-			}
+			})?,
 		};
 		self.ensure_unchanged(&file)?;
 		Ok(ExportReport {
@@ -433,7 +377,7 @@ mod tests {
 			&IsoBuilder::new().volume_id("VOL1").build(),
 		);
 		let d = DiscImage::open(&p, &DiscLimits::default()).unwrap();
-		assert_eq!(d.pvd.volume_id, "VOL1");
+		assert_eq!(d.volume.volume_id(), "VOL1");
 		let bad = IsoBuilder::new().corrupt(crate::test_support::Corruption::NoPrimaryVolume);
 		let p = write(dir.path(), "b.iso", &bad.build());
 		let e = DiscImage::open(&p, &DiscLimits::default()).err().unwrap();
@@ -604,8 +548,8 @@ mod tests {
 		let reads = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
 		let placeholder: Box<dyn SectorSource> =
 			Box::new(crate::source::MemSource::new(Vec::new()));
-		let inner = std::mem::replace(d.source.get_mut(), placeholder);
-		*d.source.get_mut() = Box::new(Sized {
+		let inner = std::mem::replace(d.volume.source_mut(), placeholder);
+		*d.volume.source_mut() = Box::new(Sized {
 			inner,
 			sectors,
 			reads: reads.clone(),

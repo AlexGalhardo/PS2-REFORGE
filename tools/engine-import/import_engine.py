@@ -135,6 +135,13 @@ NOT_CHECKED = (
 	"not checked by this tool: where the content of any file comes from; licence terms beyond the text patterns "
 	"of the inventory; the README contact and the other open decisions; the independent reviews"
 )
+NOT_LOOKED_AT = (
+	"not looked at: other branches and tags of the repositories that were read; objects that Git cannot read "
+	"(for example a pack without its index)"
+)
+NOT_LOOKED_AT_TARGET = (
+	"; changes after the import commit (only the list of authors and the record are read from the target)"
+)
 DECIDES_NOTHING = (
 	"This decides nothing by itself: the decisions of the owner and the independent reviews are still needed."
 )
@@ -685,6 +692,7 @@ def verify(findings, options):
 		raise InputError("the path of the list of authors is not a plain relative path")
 	with Probe(options.target_repo) as tobjects:
 		target = tobjects.resolve(target)
+		findings.fact(f"target: {target}")  # HEAD is a name that moves: the evidence names the commit that it was
 		commits = read_target_history(tobjects, target)
 		findings.fact(f"commits read in the target history: {len(commits)}")
 		import_commit = find_import_commit(findings, commits, target)
@@ -704,6 +712,9 @@ def verify(findings, options):
 		now = engine_entry(commits[target])
 		findings.fact("engine/ in the target now: " + (
 			"not there" if now is None else "as imported" if now == engine else "changed after the import"))
+		if now != engine:
+			# Later changes do not fail the check (026-native-engine.md, TASK-495), so the result says what it covers.
+			findings.fact("note: engine/ in the target is not as imported, so this result is about the import commit only")
 		message = tobjects.read(import_commit, "commit")[1].partition(b"\n\n")[2]
 		if not re.search(rb"(?<![0-9a-f])" + source.commit.encode("ascii") + rb"(?![0-9a-f])", message):
 			findings.add("message-link", "the message of the import commit does not link the full id of the source commit")
@@ -795,6 +806,7 @@ def main(argv=None):
 		else:
 			check_source(findings, options)
 		findings.fact(NOT_CHECKED)
+		findings.fact(NOT_LOOKED_AT + (NOT_LOOKED_AT_TARGET if options.command == "verify" else ""))
 		problems = findings.problem_lines()
 		findings.fact(f"result: {len(findings.problems)} problems found" if problems else "result: no problem found by the checks above")
 		findings.fact(DECIDES_NOTHING)

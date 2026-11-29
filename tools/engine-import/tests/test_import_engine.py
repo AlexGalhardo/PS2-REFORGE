@@ -680,6 +680,25 @@ class Target(TargetCase):
 		self.assertIn("decides nothing", out)
 		self.assertDecidesNothing(out)
 
+	def test_the_result_names_the_target_commit_that_was_read(self):
+		# `--target HEAD` is a name that changes: the evidence must say which commit it was.
+		target, commit = self.make_target()
+		target.write("docs/other.md", "later\n")
+		later = target.commit("later")
+		self.assertNotEqual(later, commit)
+		out = self.passes(target)
+		self.assertIn(f"target: {later}\n", out)
+		self.assertIn(f"target: {commit}\n", self.passes(target, rev=commit))
+
+	def test_the_result_says_what_the_run_did_not_look_at(self):
+		target, _ = self.make_target()
+		for out in (self.passes(target), self.check()[1]):
+			for phrase in ("other branches and tags of the repositories", "objects that Git cannot read"):
+				self.assertIn(phrase, out)
+		out = self.passes(target)
+		self.assertIn("changes after the import commit", out)
+		self.assertDecidesNothing(out)
+
 	def test_later_changes_in_engine_and_elsewhere_do_not_matter(self):
 		target, commit = self.make_target()
 		target.write("engine/src/a.cpp", "changed later\n")
@@ -1412,6 +1431,24 @@ class ReviewTarget(TargetCase):
 		target.git("rm", "-r", "-q", "--cached", "engine")
 		target.git("commit", "-q", "-m", "revert")
 		self.assertIn("engine/ in the target now: not there", self.passes(target))
+
+	def test_a_result_that_is_about_the_import_commit_only_says_so_when_engine_is_not_as_imported(self):
+		# A later change or a revert does not fail the check (the plan: later changes do not matter),
+		# but the result must not read as a statement about the engine/ that is in the target now.
+		target, _ = self.make_target()
+		self.assertNotIn("the import commit only", self.passes(target))
+		target.write("engine/new.txt", "new\n")
+		target.commit("later")
+		self.assertIn("this result is about the import commit only", self.passes(target))
+		target.git("rm", "-r", "-q", "--cached", "engine")
+		target.git("commit", "-q", "-m", "revert")
+		self.assertIn("this result is about the import commit only", self.passes(target))
+
+	def test_a_record_that_comes_later_is_checked_for_its_content_too(self):
+		target, _ = self.make_target()
+		target.write("docs/engine/import-record.md", b"\x00\x01")
+		target.commit("binary record")
+		self.fails(target, "record-content:binary-content")
 
 	def test_a_record_that_comes_later_is_checked_too(self):
 		target, _ = self.make_target()

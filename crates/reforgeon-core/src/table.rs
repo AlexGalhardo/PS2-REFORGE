@@ -195,6 +195,21 @@ pub const ERROR_TABLE: &[ErrorInfo] = &[
 		30,
 	),
 	info(
+		"RF-OUT-001",
+		"The output folder was refused or the output name could not be placed. The detail is one of a fixed list: missing, not a folder, not local, link, unsupported character, name taken, drive cannot hold the files",
+		30,
+	),
+	info(
+		"RF-OUT-002",
+		"The output path would be too long (more than 240 characters on Windows)",
+		30,
+	),
+	info(
+		"RF-OUT-003",
+		"The build output cannot be saved safely (a link, device or other entry in it, a missing listed file, a size or count over the cap, or a file that changed while it was copied)",
+		30,
+	),
+	info(
 		"RF-NET-001",
 		"The operation needs the network but it is disabled (--offline, REFORGEON_OFFLINE or configuration)",
 		50,
@@ -208,6 +223,11 @@ pub const ERROR_TABLE: &[ErrorInfo] = &[
 		"RF-NET-003",
 		"Server certificate or TLS validation failed",
 		1,
+	),
+	info(
+		"RF-NET-004",
+		"A download is needed and was not agreed (reforgeon make without --allow-download, or a job started without the user's consent); offline mode is RF-NET-001",
+		50,
 	),
 	info(
 		"RF-PATCH-001",

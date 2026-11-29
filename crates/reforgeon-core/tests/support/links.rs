@@ -84,6 +84,43 @@ pub fn try_dir_link(target: &Path, link: &Path) -> LinkResult {
 	}
 }
 
+/// [`try_dir_link`] for paths that hold `;`, `(`, `&` and the like: on Windows both paths are
+/// put in quotes in the `cmd.exe` command line, so only a `"` or a `%` (which `cmd` expands even
+/// in quotes) stops the attempt. The plain function is kept as it is for its older callers.
+pub fn try_dir_link_quoted(target: &Path, link: &Path) -> LinkResult {
+	#[cfg(windows)]
+	{
+		use std::os::windows::process::CommandExt;
+
+		for p in [target, link] {
+			if p.to_string_lossy().contains(['"', '%']) {
+				return Err("a path holds a quote or a percent sign".to_owned());
+			}
+		}
+		let root = std::env::var_os("SystemRoot").or_else(|| std::env::var_os("windir"));
+		let cmd = system_cmd_exe(root)?;
+		let status = std::process::Command::new(cmd)
+			.raw_arg(format!(
+				"/C mklink /J \"{}\" \"{}\"",
+				link.display(),
+				target.display()
+			))
+			.stdout(std::process::Stdio::null())
+			.stderr(std::process::Stdio::null())
+			.status()
+			.map_err(|e| format!("cmd.exe did not start: {e}"))?;
+		if status.success() {
+			Ok(())
+		} else {
+			Err(format!("mklink /J exited with {:?}", status.code()))
+		}
+	}
+	#[cfg(not(windows))]
+	{
+		try_dir_link(target, link)
+	}
+}
+
 /// Creates a file symlink; `Err` holds the reason when the platform or privileges forbid it.
 pub fn try_file_symlink(target: &Path, link: &Path) -> LinkResult {
 	#[cfg(windows)]

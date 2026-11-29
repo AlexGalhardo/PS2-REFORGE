@@ -21,6 +21,7 @@ mod ids;
 mod layout;
 mod library;
 mod locks;
+pub mod output;
 pub mod overlay_events;
 mod patches;
 mod process;

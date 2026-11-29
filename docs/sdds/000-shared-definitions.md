@@ -262,7 +262,7 @@ Additional flags are limited to those in the table (`--build`, `--game`, `--yes`
 | 20 | Engine not prepared | `RF-ENGINE-001`, `RF-ENGINE-008` |
 | 21 | Engine build failed | `RF-ENGINE-004`, `RF-ENGINE-005`, `RF-ENGINE-007` (during build) |
 | 22 | Engine run failed (also: run requested without a successful build) | `RF-ENGINE-006`, `RF-ENGINE-007` (during run), `RF-LIB-004` |
-| 30 | I/O error | `RF-IO-*`, `RF-ENGINE-009` |
+| 30 | I/O error | `RF-IO-*`, `RF-OUT-*`, `RF-ENGINE-009` |
 | 40 | Cancelled | none |
 | 50 | Network needed but disabled, or a download that was not agreed | `RF-NET-001`, `RF-NET-004` |
 
@@ -312,7 +312,7 @@ Rules:
 
 ## 8. Error codes
 
-Format `RF-<AREA>-NNN`. Areas: `DISC`, `ELF`, `ENGINE`, `LIB`, `SAVE`, `CFG`, `IO`, `NET`, `PATCH`. Codes are stable strings; the message text may change, the code and its meaning never. A retired code is never reused.
+Format `RF-<AREA>-NNN`. Areas: `DISC`, `ELF`, `ENGINE`, `LIB`, `SAVE`, `CFG`, `IO`, `NET`, `PATCH`, `OUT`. Codes are stable strings; the message text may change, the code and its meaning never. A retired code is never reused.
 
 ### 8.1 Initial registry
 
@@ -362,9 +362,13 @@ Format `RF-<AREA>-NNN`. Areas: `DISC`, `ELF`, `ENGINE`, `LIB`, `SAVE`, `CFG`, `I
 | `RF-IO-005` | Atomic write of a data file failed | 30 |
 | `RF-IO-006` | Data directory missing and cannot be created, or not writable | 30 |
 | `RF-IO-007` | A save or memory-card file failed validation (not a regular file, a link or special file, over the size cap, empty on import, or a size the card policy does not accept) | 30 |
+| `RF-OUT-001` | The output folder was refused or the output name could not be placed. The detail is one of a fixed list: missing, not a folder, not local, link, unsupported character, name taken, drive cannot hold the files | 30 |
+| `RF-OUT-002` | The output path would be too long (more than 240 characters on Windows) | 30 |
+| `RF-OUT-003` | The build output cannot be saved safely (a link, device or other entry in it, a missing listed file, a size or count over the cap, or a file that changed while it was copied) | 30 |
 | `RF-NET-001` | The operation needs the network but it is disabled (`--offline`, `REFORGEON_OFFLINE` or configuration) | 50 |
 | `RF-NET-002` | Network request failed (DNS, connection, timeout, HTTP error) | 1 |
 | `RF-NET-003` | Server certificate or TLS validation failed | 1 |
+| `RF-NET-004` | A download is needed and was not agreed (`reforgeon make` without `--allow-download`, or a job started without the user's consent); offline mode is `RF-NET-001` | 50 |
 | `RF-PATCH-001` | A patch file was rejected by validation (size, line count, line length, encoding, control character, empty file); the detail names the file and the first offending line | 1 |
 | `RF-PATCH-002` | Patch not found in the game's patch store | 1 |
 | `RF-PATCH-003` | A patch with that name already exists in the index or as a file in the patch directory (registered or not), or its name collides with either when case is ignored, or a per-game limit is reached | 1 |
@@ -401,6 +405,7 @@ File `config.toml` in the data directory (global) and `games/<GameId>/settings.t
 | Key | Type | Default | Scope | Meaning |
 | --- | --- | --- | --- | --- |
 | `paths.library_dirs` | array of strings | `[]` | global | Directories scanned for disc images when the user asks for a scan. Read-only use; the project never writes there |
+| `paths.output_dir` | string (absolute path) | `""` | global | The folder last used to save a game folder. Written only after a successful save; offered again when it still passes the path screening, otherwise dropped. Hidden from the settings screen; a path, redacted in reports and diagnostics |
 | `engine.kind` | string | `"native-recomp"` | global | Engine used for new builds. Only `native-recomp` exists at first |
 | `engine.commit` | string (40 hex) | `"955a125621343c5dfbb08d3e9724fea4d6bfb299"` | global | Engine commit to prepare and use. The default is the commit pinned by the release, and a test keeps it equal to the last `native-recomp` pin. Changing it makes games `update-available` |
 | `engine.jobs` | integer, 0 to 256 | `0` | global | Parallel jobs given to the engine build. `0` means automatic (number of cores). A larger value is `RF-CFG-002` |
@@ -484,6 +489,7 @@ Offline rule: `--offline` or `REFORGEON_OFFLINE` wins over `network.allow_toolch
 | `compat-report.json` | 1 |
 | `patches/index.json` | 1 |
 | `backup-manifest.json` | 1 |
+| `reforgeon-export.json` (in an exported game folder, not in the data directory) | 1 |
 | Event envelope | 1 |
 | `config.toml` / `settings.toml` | not versioned; unknown keys rejected, new keys have defaults |
 
@@ -669,6 +675,22 @@ Written last into `games/<GameId>/saves/backups/<BackupId>/`; a backup directory
 | `game_id` | string | The `GameId` |
 | `build_id` | string or null | The `BuildId` for reason `pre-run`, otherwise `null` |
 | `files` | array | `{ name, size, sha256 }` per file: a plain file name, its size in bytes and its lower-case hexadecimal SHA-256; at most 64 files of 64 MiB, 256 MiB in total |
+
+### 11.10 Exported game folder and `reforgeon-export.json`
+
+A successful `simple-build` creates one folder inside the folder the user chose, named by the game serial (`SLUS-00000`, then `SLUS-00000 (2)` and so on; an existing name is never reused). It is created as `reforgeon-part-<JobId>` and renamed when complete. It is outside the data directory and is the user's own; the program never modifies or deletes it after the job ends.
+
+```text
+<SERIAL>/
+  Start <SERIAL>.cmd      Windows start file (absent when the data directory name is not safe to write into it)
+  native/                 the runner and the files named by the exact list of EPIC-025 section 6.3
+  game/                   the per-game folder of the build (the runner writes into it)
+  saves/                  memory card of this folder only (card.ps2); empty when made
+  README.txt              plain-words description and limits
+  reforgeon-export.json   the record below
+```
+
+`reforgeon-export.json`: `schema_version` (1), `game_id`, `build_id`, `engine` (`kind`, `commit`, `toolchain_manifest_sha256`), `disc_sha256` (the image hash that names the private disc copy), `created_at` (UTC, RFC 3339), `bytes`, `files`, `start_file` (boolean), `needs_reforgeon_data_dir` (always true). No host path and no game content. The folder works only on the computer that made it and only while the data directory and its private disc copy exist. It is made from the user's disc and is for the user's own use; the project never distributes it. The full path of the chosen folder must not contain a semicolon (`;`): the Windows loader cannot start the runner from such a path, so the export refuses it with `RF-OUT-001`.
 
 ## 12. Process and trust rules referenced by the contracts
 

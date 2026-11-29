@@ -3,6 +3,7 @@ exit: 0
 --- stdout ---
 KEY                               VALUE                                     SOURCE   NOTE
 paths.library_dirs                []                                        default
+paths.output_dir                                                            default
 engine.kind                       native-recomp                             default
 engine.commit                     955a125621343c5dfbb08d3e9724fea4d6bfb299  default
 engine.jobs                       0                                         default

@@ -102,6 +102,8 @@ impl Platform {
 #[derive(Clone, Copy)]
 enum Kind {
 	PathList,
+	/// `""` or one absolute path that passes the path screening for a folder to create.
+	Path,
 	Text(&'static str),
 	Commit,
 	Language,
@@ -148,6 +150,8 @@ const OVERLAY_HOTKEYS: &[&str] = &[
 const RESOLUTION_WIDTH: (i64, i64) = (640, 7680);
 const RESOLUTION_HEIGHT: (i64, i64) = (480, 4320);
 const DEVICE_NAME_MAX: usize = 128;
+/// Most characters of a stored path (`paths.output_dir`).
+const PATH_VALUE_MAX: usize = 1024;
 const CHORD_MAX_BUTTONS: usize = 3;
 
 #[derive(Clone, Copy)]
@@ -188,6 +192,13 @@ const KEYS: &[KeyDef] = &[
 		name: "paths.library_dirs",
 		kind: Kind::PathList,
 		default: Default::EmptyList,
+		per_game: false,
+		not_applied: false,
+	},
+	KeyDef {
+		name: "paths.output_dir",
+		kind: Kind::Path,
+		default: Default::Text(""),
 		per_game: false,
 		not_applied: false,
 	},
@@ -492,7 +503,7 @@ pub(crate) fn is_menu_key(key: &str) -> bool {
 #[derive(Debug, Clone, PartialEq)]
 pub struct KeyInfo {
 	pub name: &'static str,
-	/// `bool`, `int`, `choice`, `text`, `commit`, `language` or `path-list`.
+	/// `bool`, `int`, `choice`, `text`, `commit`, `language`, `path` or `path-list`.
 	pub value_type: &'static str,
 	/// Lowest value; for a key that also accepts `0` (`video.fps_limit`) the lowest non-zero one.
 	pub minimum: Option<i64>,
@@ -522,6 +533,7 @@ impl KeyDef {
 		let (value_type, minimum, maximum, choices): (_, _, _, &'static [&'static str]) =
 			match self.kind {
 				Kind::PathList => ("path-list", None, None, &[]),
+				Kind::Path => ("path", None, None, &[]),
 				Kind::Text(_) | Kind::Chord | Kind::Resolution | Kind::DeviceName => {
 					("text", None, None, &[])
 				}
@@ -638,6 +650,21 @@ impl KeyDef {
 			Kind::Chord => match value.as_str() {
 				Some(s) if is_chord(s) => Ok(json!(s)),
 				_ => Err(self.invalid("expected up to three gamepad buttons joined by +")),
+			},
+			Kind::Path => match value.as_str() {
+				Some("") => Ok(json!("")),
+				Some(s)
+					if s.chars().count() <= PATH_VALUE_MAX && !s.chars().any(char::is_control) =>
+				{
+					if !Path::new(s).is_absolute() {
+						return Err(self.invalid("expected an absolute path"));
+					}
+					crate::output::target::screen_folder(Path::new(s)).map_err(|()| {
+						self.invalid("expected a path to a folder on a local drive")
+					})?;
+					Ok(json!(s))
+				}
+				_ => Err(self.invalid("expected an absolute path without control characters")),
 			},
 			Kind::PathList => {
 				let items = value
@@ -1335,6 +1362,7 @@ mod registry {
 			names,
 			[
 				"paths.library_dirs",
+				"paths.output_dir",
 				"engine.kind",
 				"engine.commit",
 				"engine.jobs",
@@ -1615,7 +1643,7 @@ mod tests {
 	fn defaults_follow_the_registry() {
 		let rig = rig();
 		let all = store(&rig).list(None).expect("list");
-		assert_eq!(all.len(), 42);
+		assert_eq!(all.len(), 43);
 		assert!(all.iter().all(|r| r.source == Source::Default));
 		let by_key = |k: &str| all.iter().find(|r| r.key == k).expect("key").value.clone();
 		assert_eq!(by_key("paths.library_dirs"), json!([]));

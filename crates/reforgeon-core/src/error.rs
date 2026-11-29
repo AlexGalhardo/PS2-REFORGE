@@ -35,9 +35,13 @@ impl ErrorCode {
 	pub const IO_ATOMIC_WRITE: Self = Self("RF-IO-005");
 	pub const IO_DATA_DIR: Self = Self("RF-IO-006");
 	pub const IO_VALIDATION: Self = Self("RF-IO-007");
+	pub const OUT_REFUSED: Self = Self("RF-OUT-001");
+	pub const OUT_PATH_TOO_LONG: Self = Self("RF-OUT-002");
+	pub const OUT_UNSAFE_OUTPUT: Self = Self("RF-OUT-003");
 	pub const NET_DISABLED: Self = Self("RF-NET-001");
 	pub const NET_FAILED: Self = Self("RF-NET-002");
 	pub const NET_TLS: Self = Self("RF-NET-003");
+	pub const NET_NOT_AGREED: Self = Self("RF-NET-004");
 	pub const PATCH_REJECTED: Self = Self("RF-PATCH-001");
 	pub const PATCH_NOT_FOUND: Self = Self("RF-PATCH-002");
 	pub const PATCH_CONFLICT: Self = Self("RF-PATCH-003");
@@ -239,7 +243,7 @@ mod tests {
 	#[test]
 	fn error_table_matches_sdd_registry() {
 		let sdd = registry_codes_from_sdd();
-		assert_eq!(sdd.len(), 53, "section 8.1 should list 53 codes");
+		assert_eq!(sdd.len(), 57, "section 8.1 should list 57 codes");
 		let table: Vec<&str> = ERROR_TABLE.iter().map(|e| e.code).collect();
 		assert_eq!(table, sdd.iter().map(String::as_str).collect::<Vec<_>>());
 	}
@@ -281,6 +285,10 @@ mod tests {
 			assert_eq!(exit_code_for(&format!("RF-PATCH-00{n}")), Some(1));
 		}
 		assert_eq!(exit_code_for("RF-IO-007"), Some(30));
+		for code in ["RF-OUT-001", "RF-OUT-002", "RF-OUT-003"] {
+			assert_eq!(exit_code_for(code), Some(30), "{code}");
+		}
+		assert_eq!(exit_code_for("RF-NET-004"), Some(50));
 		for code in ["RF-SAVE-001", "RF-SAVE-002", "RF-SAVE-003"] {
 			assert_eq!(exit_code_for(code), Some(1), "{code}");
 		}
@@ -312,9 +320,13 @@ mod tests {
 			ErrorCode::IO_ATOMIC_WRITE,
 			ErrorCode::IO_DATA_DIR,
 			ErrorCode::IO_VALIDATION,
+			ErrorCode::OUT_REFUSED,
+			ErrorCode::OUT_PATH_TOO_LONG,
+			ErrorCode::OUT_UNSAFE_OUTPUT,
 			ErrorCode::NET_DISABLED,
 			ErrorCode::NET_FAILED,
 			ErrorCode::NET_TLS,
+			ErrorCode::NET_NOT_AGREED,
 			ErrorCode::PATCH_REJECTED,
 			ErrorCode::PATCH_NOT_FOUND,
 			ErrorCode::PATCH_CONFLICT,

@@ -462,7 +462,7 @@ Codes are registered in SDD-000 section 8.1, which wins over the meanings below 
 | RF-CFG-004 | File corrupt and no usable backup | 1 |
 | RF-IO-001 | Write failed (permissions, disk full, path problems) | 30 |
 
-The registry in SDD-000 section 8.1 wins. For the simple build flow: `RF-NET-004` (exit 50) reports a download that was not agreed.
+The registry in SDD-000 section 8.1 wins. For the simple build flow: `RF-OUT-001` to `RF-OUT-003` (exit 30) report the output step; `RF-NET-004` (exit 50) reports a download that was not agreed; `RF-IO-002` and `RF-IO-003` are reused for a folder that cannot be written and a full drive.
 
 The brief's exit-code table has no entries for RF-LIB or RF-CFG; this draft maps as shown (open question O-7).
 

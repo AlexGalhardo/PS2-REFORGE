@@ -273,7 +273,7 @@ fn list_groups_the_menu_keys_in_registry_order_and_shows_each_source() {
 	let listed = rig.cli(&["--json", "config", "list", "--game", GAME]);
 	let rows = data(&listed);
 	let rows = rows.as_array().expect("rows");
-	assert_eq!(rows.len(), 42);
+	assert_eq!(rows.len(), 43);
 	let keys: Vec<&str> = rows
 		.iter()
 		.map(|r| r["key"].as_str().expect("key"))

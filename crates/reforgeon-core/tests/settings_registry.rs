@@ -45,6 +45,8 @@ fn parse_row(cells: &[&str]) -> Result<Row, String> {
 		value_type = "bool".into();
 	} else if ty == "string (40 hex)" {
 		value_type = "commit".into();
+	} else if ty == "string (absolute path)" {
+		value_type = "path".into();
 	} else if ty == "string (BCP 47 tag)" {
 		value_type = "language".into();
 	} else if ty == "string" {

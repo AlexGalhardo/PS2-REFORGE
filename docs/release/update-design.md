@@ -29,12 +29,12 @@ The launcher never restarts itself. Messages never include server text or host p
 
 ## 2. Request
 
-Two `GET`s per check: the manifest `update-manifest-windows-x64.json` and its `.minisig`, from `https://github.com/AlexGalhardo/reforgeon/releases/latest/download/`. A third `GET` fetches the artefact when an update is chosen, from the exact URL pattern `https://github.com/AlexGalhardo/reforgeon/releases/download/v<version>/ps2-reforge-<version>-windows-x64.zip`.
+Two `GET`s per check: the manifest `update-manifest-windows-x64.json` and its `.minisig`, from `https://github.com/AlexGalhardo/reforgeon/releases/latest/download/`. A third `GET` fetches the artefact when an update is chosen, from the exact URL pattern `https://github.com/AlexGalhardo/reforgeon/releases/download/v<version>/reforgeon-<version>-windows-x64.zip`.
 
 | Property | Value |
 | --- | --- |
 | Query string, cookie, `Authorization`, `Referer` | none |
-| `User-Agent` | the constant `ps2-reforge-update`, no version |
+| `User-Agent` | the constant `reforgeon-update`, no version |
 | Redirects | HTTPS only, at most five, final host in a constant allow-list |
 | Identifier stored on the machine | none beyond the local state files, which never leave it |
 
@@ -42,11 +42,11 @@ GitHub sees the user's IP address and the time, like any download; the text next
 
 ## 3. Manifest and signature
 
-A JSON document of at most 16 KiB with unknown fields refused. Fields: `schema_version` (1), `product`, `platform`, `version`, `minimum_version`, `released_at`, `artefact` (`name`, `url`, `size`, `sha256`), `files` (the eleven files of the archive layout, `THIRD_PARTY_LICENSES.txt` included, `MANIFEST.json` included, each with `name`, `size`, `sha256`; the archive is `ps2-reforge-<version>-windows-x64-portable.zip`) and an optional `revoked_key_ids`.
+A JSON document of at most 16 KiB with unknown fields refused. Fields: `schema_version` (1), `product`, `platform`, `version`, `minimum_version`, `released_at`, `artefact` (`name`, `url`, `size`, `sha256`), `files` (the eleven files of the archive layout, `THIRD_PARTY_LICENSES.txt` included, `MANIFEST.json` included, each with `name`, `size`, `sha256`; the archive is `reforgeon-<version>-windows-x64-portable.zip`) and an optional `revoked_key_ids`.
 
-The signature is a minisign detached `.minisig` in the default prehashed form. The trusted comment is `ps2-reforge update <platform> <version>` for the manifest and `ps2-reforge sha256sums <version>` for `SHA256SUMS`, so a signature over one file can never be accepted as the other.
+The signature is a minisign detached `.minisig` in the default prehashed form. The trusted comment is `reforgeon update <platform> <version>` for the manifest and `reforgeon sha256sums <version>` for `SHA256SUMS`, so a signature over one file can never be accepted as the other.
 
-The public keys are built into the binary from `crates/reforge-core/keys/update-public.pub`: a primary key and a recovery key. While that file is a placeholder the trusted set is empty and every verification fails with `RF-UPD-002`.
+The public keys are built into the binary from `crates/reforgeon-core/keys/update-public.pub`: a primary key and a recovery key. While that file is a placeholder the trusted set is empty and every verification fails with `RF-UPD-002`.
 
 ## 4. Verification order
 
@@ -57,7 +57,7 @@ The public keys are built into the binary from `crates/reforge-core/keys/update-
 5. Compare the trusted comment with the parsed `platform` and `version`.
 6. Apply the policy: newer than installed and than the highest version seen, not blocked, right platform and product, `released_at` not far in the future, `minimum_version` satisfied.
 7. Download the artefact within the signed size, then SHA-256.
-8. List and validate the archive members, extract into `<install>/.reforge-update/<X.Y.Z>.part/`.
+8. List and validate the archive members, extract into `<install>/.reforgeon-update/<X.Y.Z>.part/`.
 9. Check every extracted file against the signed `files` list and the fixed allow-list of the archive layout; plain files only, no links or reparse points; `MZ` header on the two executables.
 10. Rename `.part` to `<X.Y.Z>`; keep the manifest bytes and signature next to it.
 
@@ -67,10 +67,10 @@ Anything unverified is never executed.
 
 | Step | Rule |
 | --- | --- |
-| When | At the very start of `reforge-app`, before the window, with the update lock held |
+| When | At the very start of `reforgeon-app`, before the window, with the update lock held |
 | Gate | Engine lock acquirable with zero wait, no known job, no other process holding the update lock; otherwise stay staged |
 | Re-check | Verify the kept manifest again with the built-in keys and re-hash every staged file |
-| Journal | Write `<install>/.reforge-update/journal.json` (old and new hashes per file) and flush it before the first rename |
+| Journal | Write `<install>/.reforgeon-update/journal.json` (old and new hashes per file) and flush it before the first rename |
 | Swap | For each file: rename `name` to `name.rfold`, then rename the staged file to `name`. Any failure replays the journal backwards |
 | Crash | Recovery hashes what is on disk and puts the old content back under each name |
 | Relaunch | Spawn the new executable by absolute path with only `--offline`, `--data-dir` and `--reduced-motion`, each as its own argument |
@@ -82,9 +82,9 @@ Layout of one installation (the file list is the archive layout of ADR-0011):
 
 ```text
 <install>/
-  reforge.exe  reforge-app.exe  <the other files of the archive>
+  reforgeon.exe  reforgeon-app.exe  <the other files of the archive>
   *.rfold                          previous version, one generation
-  .reforge-update/
+  .reforgeon-update/
     <X.Y.Z>/                       verified staged tree, manifest bytes and signature
     install-state.json             phase, previous version, launch attempts
     journal.json                   only during a swap or a restore
@@ -137,6 +137,21 @@ In scope: a network attacker, a compromise of the GitHub account, repository, as
 | Installer installs | Report "unsupported" until a later decision |
 | Linux and macOS | Not designed beyond a platform field in the manifest |
 | Update channels, delta updates, services | Not planned |
+
+## 10. Compatibility with the rename (ADR-0019 rule 5)
+
+Decision: **not needed.** No published version contains the updater, so no installed version looks for a manifest under the old asset name, and the release that renames the assets publishes no compatibility asset.
+
+Evidence, gathered on 2026-11-28 in the repository with the tags `v0.1.0` to `v0.6.0` (`v0.6.0` is `3d7e2a5`):
+
+| Check | Command | Result |
+| --- | --- | --- |
+| The verifier dependency of the updater is absent | `git grep -c -i minisign <tag> -- Cargo.lock crates` for each tag | no match in any of the six tags |
+| The public key file is absent | `git ls-tree -r --name-only <tag>` filtered for `update-public.pub` | none in any of the six tags |
+| No code reads a manifest or the latest release | `git grep -c -i -E "releases/latest\|update-manifest\|UpdateManifest" <tag> -- crates` | no match in any of the six tags |
+| The design says so itself at `v0.6.0` | `git show v0.6.0:docs/release/update-design.md` | "Design only: no update code exists yet" |
+
+The updater (EPIC-023) is not implemented at the commit that renames the assets either, so the first release that contains it already uses the new asset names. Revisit this section only if a version with the updater is published under the old names before then.
 
 ## References
 

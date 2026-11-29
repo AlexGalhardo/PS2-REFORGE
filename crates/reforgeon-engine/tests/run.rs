@@ -241,3 +241,90 @@ fn run_options_full_screen_reaches_the_runner_process() {
 		}
 	}
 }
+
+/// The run log of the fake runner in `dump-env` mode: one `ENV name=value` line per variable the
+/// process really received.
+fn received_environment(backend: Backend) -> String {
+	let (root, _dir, engine) = built("dump-env");
+	let mut req = root.run_request();
+	req.options.backend = backend;
+	let (result, _) = run_once(&root, &engine, &req);
+	result.unwrap();
+	std::fs::read_to_string(
+		root.dirs
+			.logs_root
+			.join(format!("run-{}.log", root.build_id)),
+	)
+	.unwrap()
+}
+
+fn backend_lines(log: &str) -> Vec<&str> {
+	log.lines()
+		.filter(|l| l.contains("ENV PS2_GPU_BACKEND="))
+		.collect()
+}
+
+#[test]
+fn run_options_each_backend_reaches_the_runner_process_as_its_variable() {
+	for (backend, expected) in [(Backend::Dx12, "dx12"), (Backend::Vulkan, "vulkan")] {
+		let log = received_environment(backend);
+		let lines = backend_lines(&log);
+		assert_eq!(lines.len(), 1, "{backend:?}: {log}");
+		assert!(
+			lines[0].ends_with(&format!("ENV PS2_GPU_BACKEND={expected}")),
+			"{backend:?}: {}",
+			lines[0]
+		);
+	}
+}
+
+#[test]
+fn run_options_the_automatic_backend_sets_no_variable() {
+	let log = received_environment(Backend::Auto);
+	assert!(
+		log.contains("ENV PATH="),
+		"test premise: the dump ran: {log}"
+	);
+	assert!(backend_lines(&log).is_empty(), "{log}");
+}
+
+const PROBE_MARK: &str = "REFORGEON_RUN_OPTIONS_PROBE";
+
+/// Starts this test binary again with `PS2_GPU_BACKEND` in its environment (the test process
+/// itself must not change its own environment) and runs the probe below in it.
+#[test]
+fn run_options_a_backend_variable_of_the_parent_never_reaches_the_runner() {
+	let output = std::process::Command::new(std::env::current_exe().unwrap())
+		.args([
+			"--exact",
+			"run_options_inherited_backend_probe",
+			"--nocapture",
+		])
+		.env("PS2_GPU_BACKEND", "dx12")
+		.env(PROBE_MARK, "1")
+		.output()
+		.unwrap();
+	let text = String::from_utf8_lossy(&output.stdout).into_owned();
+	assert!(output.status.success(), "{text}");
+	assert!(text.contains("1 passed"), "the probe did not run: {text}");
+}
+
+/// Only does anything when started by the test above; on its own it passes.
+#[test]
+fn run_options_inherited_backend_probe() {
+	if std::env::var_os(PROBE_MARK).is_none() {
+		return;
+	}
+	assert_eq!(
+		std::env::var("PS2_GPU_BACKEND").as_deref(),
+		Ok("dx12"),
+		"premise: the parent has the variable"
+	);
+	let auto = received_environment(Backend::Auto);
+	assert!(auto.contains("ENV PATH="), "{auto}");
+	assert!(backend_lines(&auto).is_empty(), "{auto}");
+	let vulkan = received_environment(Backend::Vulkan);
+	let lines = backend_lines(&vulkan);
+	assert_eq!(lines.len(), 1, "{vulkan}");
+	assert!(lines[0].ends_with("PS2_GPU_BACKEND=vulkan"), "{}", lines[0]);
+}

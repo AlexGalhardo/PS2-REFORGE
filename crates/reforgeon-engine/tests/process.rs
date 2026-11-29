@@ -19,6 +19,7 @@ fn spec(dir: &Path, args: &[&str]) -> ProcessSpec {
 		scratch: dir.join("scratch dir \u{e9}"),
 		jobs: None,
 		scale: None,
+		gpu_backend: None,
 		settings_snapshot: None,
 	}
 }
@@ -69,6 +70,7 @@ fn environment_is_scrubbed_to_the_allow_list() {
 	let mut s = spec(dir.path(), &["dump-env"]);
 	s.jobs = Some(3);
 	s.scale = Some(2);
+	s.gpu_backend = Some("dx12");
 	let (_, lines) = run(&s, ProcessLimits::default(), None);
 	let vars: Vec<(String, String)> = lines
 		.iter()
@@ -95,6 +97,7 @@ fn environment_is_scrubbed_to_the_allow_list() {
 	assert_eq!(get("PS2APP_NO_UPDATE_CHECK"), Some("1"));
 	assert_eq!(get("PS2_JOBS"), Some("3"));
 	assert_eq!(get("PS2_SCALE"), Some("2"));
+	assert_eq!(get("PS2_GPU_BACKEND"), Some("dx12"));
 	let scratch = s.scratch.to_string_lossy().into_owned();
 	assert_eq!(get("HOME"), Some(scratch.as_str()));
 	assert_eq!(get("TEMP"), Some(scratch.as_str()));
@@ -132,11 +135,9 @@ fn unset_options_are_not_exported() {
 		ProcessLimits::default(),
 		None,
 	);
-	assert!(
-		!lines
-			.iter()
-			.any(|(_, l)| l.starts_with("ENV PS2_JOBS=") || l.starts_with("ENV PS2_SCALE="))
-	);
+	assert!(!lines.iter().any(|(_, l)| l.starts_with("ENV PS2_JOBS=")
+		|| l.starts_with("ENV PS2_SCALE=")
+		|| l.starts_with("ENV PS2_GPU_BACKEND=")));
 }
 
 #[test]

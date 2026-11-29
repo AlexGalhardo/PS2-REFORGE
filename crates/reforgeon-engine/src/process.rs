@@ -22,9 +22,9 @@ use crate::types::ProcessLimits;
 /// Everything else is removed; [`ProcessSpec::command`] walks this list and nothing else.
 /// `SYSTEMROOT`, `WINDIR`, `PATHEXT` and `COMSPEC` are forwarded from the host on Windows
 /// only (programs there need them to start); on other platforms they are never set. The user's `PS2_*` and proxy variables are never
-/// forwarded; `PS2_JOBS`, `PS2_SCALE` and `REFORGEON_SETTINGS_SNAPSHOT` are set from typed fields
-/// only.
-pub const ALLOWED_ENV: [&str; 14] = [
+/// forwarded; `PS2_JOBS`, `PS2_SCALE`, `PS2_GPU_BACKEND` and `REFORGEON_SETTINGS_SNAPSHOT` are set from
+/// typed fields only.
+pub const ALLOWED_ENV: [&str; 15] = [
 	"PATH",
 	"HOME",
 	"USERPROFILE",
@@ -37,6 +37,7 @@ pub const ALLOWED_ENV: [&str; 14] = [
 	"PS2APP_NO_UPDATE_CHECK",
 	"PS2_JOBS",
 	"PS2_SCALE",
+	"PS2_GPU_BACKEND",
 	"COMSPEC",
 	"REFORGEON_SETTINGS_SNAPSHOT",
 ];
@@ -67,6 +68,9 @@ pub struct ProcessSpec {
 	pub jobs: Option<u32>,
 	/// Value of `PS2_SCALE`, when set.
 	pub scale: Option<u32>,
+	/// Value of `PS2_GPU_BACKEND`, when a back end is chosen: only `"vulkan"` or `"dx12"`, set from
+	/// the typed `Backend` and never from text the user gave. `None` leaves the runner's own choice.
+	pub gpu_backend: Option<&'static str>,
 	/// Value of `REFORGEON_SETTINGS_SNAPSHOT`, when set: the settings snapshot of a run.
 	pub settings_snapshot: Option<PathBuf>,
 }
@@ -119,6 +123,11 @@ impl ProcessSpec {
 				"PS2_SCALE" => {
 					if let Some(s) = self.scale {
 						cmd.env(key, s.to_string());
+					}
+				}
+				"PS2_GPU_BACKEND" => {
+					if let Some(b) = self.gpu_backend {
+						cmd.env(key, b);
 					}
 				}
 				"REFORGEON_SETTINGS_SNAPSHOT" => {
@@ -1131,6 +1140,7 @@ mod tests {
 			scratch: "scratch".into(),
 			jobs: Some(2),
 			scale: Some(3),
+			gpu_backend: Some("vulkan"),
 			settings_snapshot: Some("snapshot.json".into()),
 		}
 	}
@@ -1152,6 +1162,7 @@ mod tests {
 			"TMPDIR",
 			"PS2_JOBS",
 			"PS2_SCALE",
+			"PS2_GPU_BACKEND",
 			"REFORGEON_SETTINGS_SNAPSHOT",
 			"PS2APP_NO_UPDATE_CHECK",
 		] {
@@ -1179,10 +1190,12 @@ mod tests {
 		let mut s = spec();
 		s.jobs = None;
 		s.scale = None;
+		s.gpu_backend = None;
 		s.settings_snapshot = None;
 		let cmd = s.command().unwrap();
 		assert!(cmd.get_envs().all(|(k, _)| k != "PS2_JOBS"
 			&& k != "PS2_SCALE"
+			&& k != "PS2_GPU_BACKEND"
 			&& k != "REFORGEON_SETTINGS_SNAPSHOT"));
 	}
 }

@@ -22,6 +22,7 @@ fn spec(dir: &Path, args: &[&str]) -> ProcessSpec {
 		scratch: dir.join("scratch"),
 		jobs: None,
 		scale: None,
+		gpu_backend: None,
 		settings_snapshot: None,
 	}
 }

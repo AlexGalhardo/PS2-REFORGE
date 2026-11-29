@@ -128,6 +128,7 @@ fn a_child_writing_through_disc_iso_fails_and_the_original_is_untouched() {
 		scratch: w.engine_root.join("scratch"),
 		jobs: None,
 		scale: None,
+		gpu_backend: None,
 		settings_snapshot: None,
 	};
 	ensure_args_exclude_original(&spec.args, &w.original).unwrap();

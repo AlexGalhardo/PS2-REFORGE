@@ -111,6 +111,7 @@ impl SetupScripts {
 			scratch: scratch.to_path_buf(),
 			jobs: None,
 			scale: None,
+			gpu_backend: None,
 			settings_snapshot: None,
 		}
 	}
@@ -127,6 +128,7 @@ impl SetupScripts {
 			scratch: scratch.to_path_buf(),
 			jobs: None,
 			scale: None,
+			gpu_backend: None,
 			settings_snapshot: None,
 		}
 	}
@@ -189,6 +191,16 @@ pub(crate) fn ensure_backend_supported(backend: Backend) -> Result<(), EngineErr
 		Backend::Metal => Err(EngineError::RunFailed(
 			"the graphics back end is not supported by the runner".into(),
 		)),
+	}
+}
+
+/// The value of `PS2_GPU_BACKEND` for a back end, from the typed choice only. `Auto` sets nothing, so
+/// the runner uses its own default. `Metal` has none: `ensure_backend_supported` refuses it first.
+fn gpu_backend_value(backend: Backend) -> Option<&'static str> {
+	match backend {
+		Backend::Dx12 => Some("dx12"),
+		Backend::Vulkan => Some("vulkan"),
+		Backend::Auto | Backend::Metal => None,
 	}
 }
 
@@ -282,6 +294,7 @@ impl Launcher for PortScriptLauncher {
 			scratch: scratch.to_path_buf(),
 			jobs: (req.options.jobs > 0).then_some(req.options.jobs),
 			scale: None,
+			gpu_backend: None,
 			settings_snapshot: None,
 		})
 	}
@@ -319,6 +332,7 @@ impl Launcher for PortScriptLauncher {
 			scratch: scratch.to_path_buf(),
 			jobs: None,
 			scale: Some(req.options.scale),
+			gpu_backend: gpu_backend_value(req.options.backend),
 			settings_snapshot: req.settings_snapshot.clone(),
 		})
 	}
@@ -362,6 +376,7 @@ impl Launcher for FakeLauncher {
 			scratch: scratch.to_path_buf(),
 			jobs: (req.options.jobs > 0).then_some(req.options.jobs),
 			scale: None,
+			gpu_backend: None,
 			settings_snapshot: None,
 		})
 	}
@@ -391,6 +406,7 @@ impl Launcher for FakeLauncher {
 			scratch: scratch.to_path_buf(),
 			jobs: None,
 			scale: Some(req.options.scale),
+			gpu_backend: gpu_backend_value(req.options.backend),
 			settings_snapshot: req.settings_snapshot.clone(),
 		})
 	}

@@ -279,6 +279,7 @@ fn run_fake(mode: &str, extra: Option<&str>, log_bytes: u64) -> Run {
 		scratch: dir.path().join("scratch"),
 		jobs: None,
 		scale: None,
+		gpu_backend: None,
 		settings_snapshot: Some(snapshot(dir.path())),
 	};
 	let log_path = dir.path().join("run.log");

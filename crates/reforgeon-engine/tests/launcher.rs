@@ -117,6 +117,7 @@ fn default_build_arguments() {
 	);
 	assert_eq!(spec.cwd, w.dirs.engine_root);
 	assert_eq!((spec.jobs, spec.scale), (None, None));
+	assert_eq!(spec.gpu_backend, None);
 	under(&w.data, &spec.args);
 	let outside = spec
 		.path_dirs
@@ -356,4 +357,51 @@ fn the_fake_launcher_passes_the_same_disc_and_never_the_original() {
 		.unwrap();
 	assert_eq!(strings(&spec.args)[0], "success");
 	reforgeon_engine::ensure_args_exclude_original(&spec.args, &w.original).unwrap();
+}
+
+#[test]
+fn run_options_each_backend_gives_exactly_its_value() {
+	let w = world();
+	for (backend, expected) in [
+		(Backend::Auto, None),
+		(Backend::Dx12, Some("dx12")),
+		(Backend::Vulkan, Some("vulkan")),
+	] {
+		let options = RunOptions {
+			backend,
+			scale: 1,
+			fullscreen: false,
+		};
+		let spec = run_spec_for(&w, options).unwrap();
+		assert_eq!(spec.gpu_backend, expected, "{backend:?}");
+		// The arguments never name the back end; it travels in the environment only.
+		assert_eq!(strings(&spec.args), expected_run_args(&w, "--window"));
+	}
+}
+
+#[test]
+fn run_options_starts_that_are_not_a_game_run_get_no_backend() {
+	let w = world();
+	let build = launcher()
+		.build_spec(
+			&build_request(&w, BuildOptions::default()),
+			&w.dirs,
+			&w.data.join("cache").join("scratch"),
+		)
+		.unwrap();
+	assert_eq!(build.gpu_backend, None);
+	let scripts = reforgeon_engine::SetupScripts::new("powershell.exe".into(), None);
+	let scratch = w.data.join("cache").join("scratch");
+	assert_eq!(
+		scripts
+			.portable_spec(&w.dirs.engine_root, &scratch)
+			.gpu_backend,
+		None
+	);
+	assert_eq!(
+		scripts
+			.setup_spec(&w.dirs.engine_root, &scratch)
+			.gpu_backend,
+		None
+	);
 }

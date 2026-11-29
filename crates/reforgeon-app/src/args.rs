@@ -108,6 +108,8 @@ where
 	}
 	let reduced_motion =
 		reduced || env("REFORGEON_REDUCED_MOTION").is_some_and(|v| !v.is_empty() && v != "0");
+	// The core reads and checks the value itself; this only records the warning of the old name.
+	let _ = env("REFORGEON_OFFLINE");
 	Ok(Args {
 		data_dir: location.path,
 		data_dir_explicit: location.explicit,
@@ -129,6 +131,20 @@ mod tests {
 		parse(args.iter().map(|s| (*s).to_owned()), |k| {
 			vars.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone())
 		})
+	}
+
+	#[test]
+	fn env_fallback_the_old_offline_variable_warns_too() {
+		let warnings = |vars: &[(&str, &str)]| {
+			let mut all = vec![("REFORGEON_DATA_DIR", "d")];
+			all.extend_from_slice(vars);
+			run(&[], &all).unwrap_or_default().warnings
+		};
+		let old = warnings(&[("REFORGE_OFFLINE", "1")]);
+		assert_eq!(old.len(), 1, "{old:?}");
+		assert!(old[0].contains("REFORGEON_OFFLINE"), "{old:?}");
+		let both = [("REFORGEON_OFFLINE", "1"), ("REFORGE_OFFLINE", "0")];
+		assert_eq!(warnings(&both), Vec::<String>::new());
 	}
 
 	#[test]

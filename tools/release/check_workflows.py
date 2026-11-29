@@ -17,7 +17,9 @@ import argparse
 import pathlib
 import re
 import sys
+import tomllib
 
+HERE = pathlib.Path(__file__).resolve().parent
 ALLOWED_ACTIONS = {
 	"actions/checkout",
 	"actions/upload-artifact",
@@ -363,6 +365,51 @@ def check_uses(uses, step, job, add):
 UNVERIFIED_INSTALLER_WORDS = ("setup.exe", "build_installer", "verify_installer", "reforgeon.iss", "innosetup", "ISCC")
 
 
+def load_targets():
+	"""The six release targets of EPIC-024 (tools/release/targets.toml)."""
+	return tomllib.loads((HERE / "targets.toml").read_text(encoding="utf-8"))["targets"]
+
+
+def build_job_name(target):
+	return "build" if target == "windows-x64" else f"build-{target}"
+
+
+def artefact_name(job):
+	return "release-build-windows-x64" if job == "build" else "release-build-" + job.removeprefix("build-")
+
+
+def normalise_version(text):
+	return text.replace("${TAG#v}", "$VERSION").replace("${VERSION}", "$VERSION")
+
+
+def job_runs(job):
+	"""All `run:` texts of a job, joined, with the version spelled `$VERSION`."""
+	if not isinstance(job, dict):
+		return ""
+	runs = [s["run"] for s in as_list(job.get("steps")) if isinstance(s, dict) and isinstance(s.get("run"), str)]
+	return normalise_version("\n".join(runs))
+
+
+def command_of(runs, marker):
+	"""The command that holds `marker`, with its backslash-continued lines joined."""
+	lines = runs.split("\n")
+	for i, line in enumerate(lines):
+		if marker in line:
+			parts = [line.rstrip()]
+			while parts[-1].endswith("\\") and i + 1 < len(lines):
+				i += 1
+				parts.append(lines[i].rstrip())
+			return " ".join(p.rstrip("\\").strip() for p in parts)
+	return ""
+
+
+def step_with(job, uses_prefix):
+	for step in as_list(job.get("steps")) if isinstance(job, dict) else []:
+		if isinstance(step, dict) and isinstance(step.get("uses"), str) and step["uses"].startswith(uses_prefix):
+			return step.get("with") if isinstance(step.get("with"), dict) else {}
+	return None
+
+
 def lint_release(wf, jobs, text, add):
 	# The per-user installer has never been run by a person (TASK-326): it must not
 	# become a release asset until that test passed and the owner removes this rule.
@@ -383,8 +430,6 @@ def lint_release(wf, jobs, text, add):
 		perms = publish.get("permissions") or {}
 		if perms.get("contents") != "write":
 			add("publish needs contents: write", "publish")
-		if "build" not in as_list(publish.get("needs")):
-			add("publish must need build", "publish")
 		if "gh release create" not in text:
 			add("publish must create the release with gh release create", "publish")
 	for name, job in jobs.items():
@@ -395,29 +440,178 @@ def lint_release(wf, jobs, text, add):
 			for scope in ("id-token", "attestations"):
 				if perms.get(scope) == "write":
 					add(f"{scope}: write appears outside attest", name)
+		if isinstance(job, dict) and "if" in job:
+			add(f"{name} must not have a condition: a failed required job must stop the release", name)
+	if re.search(r"continue-on-error", text):
+		add("continue-on-error is forbidden: a failed required job must stop the release")
 	attest = jobs.get("attest")
 	if isinstance(attest, dict):
-		if "attest" not in as_list((publish or {}).get("needs")):
-			add("publish must need attest", "publish")
 		if "gh attestation verify" not in text:
 			add("publish must verify the attestation with gh attestation verify", "publish")
 		perms = attest.get("permissions") or {}
 		if perms != {"contents": "read", "id-token": "write", "attestations": "write"}:
 			add("attest permissions must be exactly contents: read, id-token: write, attestations: write", "attest")
-		if "build" not in as_list(attest.get("needs")):
-			add("attest must need build", "attest")
 	for name, job in jobs.items():
 		for step in as_list(job.get("steps")) if isinstance(job, dict) else []:
 			uses = step.get("uses") if isinstance(step, dict) else None
 			if isinstance(uses, str) and uses.startswith("actions/attest-build-provenance@") and name != "attest":
 				add("actions/attest-build-provenance is allowed in the attest job only", name)
-			uses = step.get("uses") if isinstance(step, dict) else None
 			if isinstance(uses, str) and uses.split("@")[0] in ("Swatinem/rust-cache", "actions/cache"):
 				add("no cache may be restored in a release workflow", name)
-	for name in ("build",):
-		job = jobs.get(name)
-		if isinstance(job, dict) and (job.get("permissions") or {}) != {"contents": "read"}:
-			add("build permissions must be exactly contents: read", name)
+	lint_targets(jobs, text, add)
+	if re.search(r"update-manifest-(?!windows-x64\b)[A-Za-z0-9]", text) or re.search(r"gen_update_manifest\.py[^\n]*--platform\s+(?!windows-x64\b)\S", text):
+		add("update manifest of another platform: only Windows x64 may be offered to the updater (EPIC-023)")
+
+
+def lint_targets(jobs, text, add):
+	"""One build job per target of targets.toml, and a publish that re-checks every one (EPIC-024 TASK-465)."""
+	try:
+		targets = load_targets()
+	except (OSError, tomllib.TOMLDecodeError, KeyError) as err:
+		add(f"cannot read targets.toml: {err}")
+		return
+	by_job = {build_job_name(t): t for t in targets}
+	slices = job_slices(text)
+	for name in jobs:
+		if (name == "build" or name.startswith("build-")) and name not in by_job:
+			add(f"build job {name} is not a target of targets.toml", name)
+	artefacts = {}
+	for job_name, target in by_job.items():
+		job = jobs.get(job_name)
+		if not isinstance(job, dict):
+			add(f"build job {job_name} is missing")
+			continue
+		spec = targets[target]
+		asset = spec["asset"].replace("{version}", "$VERSION")
+		runs = job_runs(job)
+		if job.get("runs-on") != spec["runner"]:
+			add(f"{job_name} must run on {spec['runner']} (targets.toml), not {job.get('runs-on')!r}", job_name)
+		if (job.get("permissions") or {}) != {"contents": "read"}:
+			add(f"{job_name} permissions must be exactly contents: read", job_name)
+		if "secrets." in slices.get(job_name, ""):
+			add(f"{job_name} must not use secrets", job_name)
+		want = artefact_name(job_name)
+		uploads = [s for s in as_list(job.get("steps")) if isinstance(s, dict) and str(s.get("uses", "")).startswith("actions/upload-artifact@")]
+		names = [(s.get("with") or {}).get("name") for s in uploads if isinstance(s.get("with"), dict)]
+		if names != [want]:
+			add(f"{job_name} must upload the artefact {want}, once", job_name)
+		for n in names:
+			artefacts[n] = artefacts.get(n, 0) + 1
+		for tool in ('check_version.py --tag "$TAG" --git-checks', 'check_version.py --tag "$TAG" --bin'):
+			if tool not in runs:
+				add(f"{job_name} does not run check_version.py", job_name)
+		for tool in ("write_checksums.py", "verify_checksums.py"):
+			if tool not in runs:
+				add(f"{job_name} does not run {tool}", job_name)
+		packager = spec["packager"]
+		if packager == "package_windows.py":
+			need_pack, need_check = "package_windows.py", f'check_content.py "dist/{asset}"'
+		elif packager == "package_portable.py":
+			need_pack, need_check = f"package_portable.py --target {target}", f'check_content_portable.py "dist/{asset}" --target {target}'
+		else:
+			arch = " --arch x86_64" if spec["cpu"] == "x64" else ""
+			need_pack, need_check = "package_macos.py", f'check_content_macos.py "dist/{asset}"{arch}'
+		if need_pack not in runs:
+			add(f"{job_name} does not run {packager}", job_name)
+		if need_check.split(" --")[0] not in runs:
+			add(f"{job_name} does not run {need_check.split(' ')[0]}", job_name)
+		if packager == "package_macos.py":
+			pack_cmd = command_of(runs, "package_macos.py")
+			check_cmd = command_of(runs, "check_content_macos.py")
+			if "--adhoc-sign" not in pack_cmd:
+				add(f"{job_name} must package with --adhoc-sign", job_name)
+			if "--require-seal" not in check_cmd:
+				add(f"{job_name} must check with --require-seal", job_name)
+			if spec["cpu"] == "x64":
+				if "--arch x86_64" not in pack_cmd:
+					add(f"{job_name} must package with --arch x86_64", job_name)
+				if "--arch x86_64" not in check_cmd:
+					add(f"{job_name} must check with --arch x86_64", job_name)
+			if "check_macho.py" not in runs:
+				add(f"{job_name} does not run check_macho.py", job_name)
+		if spec["os"] == "linux":
+			if "check_exe.py --kind elf" not in runs:
+				add(f"{job_name} does not run check_exe.py --kind elf", job_name)
+			if "linux-glibc-minimum.txt" not in runs:
+				add(f"{job_name} does not check the glibc floor", job_name)
+		if target == "windows-arm64" and "check_exe.py --kind pe --cpu arm64" not in runs:
+			add(f"{job_name} does not run check_exe.py --kind pe --cpu arm64", job_name)
+		if job_name == "build":
+			if "gen_sbom.py --out dist/SBOM.cdx.json" not in runs:
+				add("build must write dist/SBOM.cdx.json", job_name)
+			if "dist/SBOM.cdx.json" not in command_of(runs, "write_checksums.py"):
+				add("build must record the hash of dist/SBOM.cdx.json", job_name)
+		else:
+			if re.search(r"gen_sbom\.py --out dist/", runs):
+				add(f"{job_name} must not put the SBOM in dist/ (it would collide in the merged download)", job_name)
+			if re.search(r"gen_licenses\.py --out dist/", runs):
+				add(f"{job_name} must not put the licence texts in dist/ (they would collide in the merged download)", job_name)
+	for name, count in artefacts.items():
+		if count > 1:
+			add(f"artefact name {name} is used by {count} jobs")
+	needs_all = set(by_job)
+	for consumer in ("attest", "publish"):
+		job = jobs.get(consumer)
+		if not isinstance(job, dict):
+			continue
+		for job_name in sorted(needs_all) + (["attest"] if consumer == "publish" else []):
+			if job_name not in as_list(job.get("needs")):
+				add(f"{consumer} must need {job_name}", consumer)
+		with_ = step_with(job, "actions/download-artifact@")
+		if with_ is None or with_.get("pattern") != "release-build-*":
+			add(f"{consumer} must download pattern release-build-*", consumer)
+		elif str(with_.get("merge-multiple")).lower() != "true":
+			add(f"{consumer} must download with merge-multiple", consumer)
+	attest = jobs.get("attest")
+	if isinstance(attest, dict):
+		with_ = step_with(attest, "actions/attest-build-provenance@") or {}
+		subjects = [ln.strip() for ln in str(with_.get("subject-path", "")).splitlines()]
+		for pattern in ("dist/reforgeon-*-portable.zip", "dist/reforgeon-*-portable.tar.gz"):
+			if pattern not in subjects:
+				add(f"attestation subject-path must list {pattern}", "attest")
+	publish = jobs.get("publish")
+	if not isinstance(publish, dict):
+		return
+	runs = job_runs(publish)
+	for target, spec in targets.items():
+		asset = spec["asset"].replace("{version}", "$VERSION")
+		sums = "dist/build.sha256" if target == "windows-x64" else f"dist/build-{target}.sha256"
+		if not re.search(re.escape(f"verify_checksums.py {sums}") + r"(\s|$)", runs):
+			add(f"publish does not verify {sums}", "publish")
+		if spec["packager"] == "package_windows.py":
+			check = f'check_content.py "dist/{asset}"'
+		elif spec["packager"] == "package_portable.py":
+			check = f'check_content_portable.py "dist/{asset}" --target {target}'
+		else:
+			check = f'check_content_macos.py "dist/{asset}"' + (" --arch x86_64" if spec["cpu"] == "x64" else "") + " --require-seal"
+		if not re.search(re.escape(check) + r"(\s|$)", runs):
+			add(f"publish does not run the content check of {asset}", "publish")
+		attestation = command_of(runs, "gh attestation verify")
+		loop = next((ln for ln in runs.split("\n") if ln.lstrip().startswith("for f in ")), "")
+		if f'"dist/{asset}"' not in loop or not attestation:
+			add(f"publish does not verify the attestation of {asset}", "publish")
+	sums_cmd = command_of(runs, "--out dist/SHA256SUMS")
+	create_cmd = command_of(runs, "gh release create")
+	draft_cmd = command_of(runs, "verify_draft.py")
+	for target, spec in targets.items():
+		asset = spec["asset"].replace("{version}", "$VERSION")
+		if f'"dist/{asset}"' not in sums_cmd:
+			add(f"SHA256SUMS does not cover {asset}", "publish")
+		if f'"dist/{asset}"' not in create_cmd:
+			add(f"gh release create does not upload {asset}", "publish")
+		if f'--asset "{asset}"' not in draft_cmd:
+			add(f"verify_draft does not expect {asset}", "publish")
+	for fixed in ("SBOM.cdx.json", "RELEASE_NOTES.md", "SHA256SUMS"):
+		if fixed != "SHA256SUMS" and not re.search(rf"dist/{re.escape(fixed)}(\s|$)", sums_cmd):
+			add(f"SHA256SUMS does not cover {fixed}", "publish")
+		if not re.search(rf"(?<!--notes-file )dist/{re.escape(fixed)}(\s|$)", create_cmd):
+			add(f"gh release create does not upload {fixed}", "publish")
+		if f"--asset {fixed}" not in draft_cmd:
+			add(f"verify_draft does not expect {fixed}", "publish")
+	if '--version "$VERSION"' not in draft_cmd:
+		add("verify_draft must be given --version", "publish")
+	if "--targets all" not in command_of(runs, "notes.py"):
+		add("notes.py must be given --targets all", "publish")
 
 
 def main(argv=None):

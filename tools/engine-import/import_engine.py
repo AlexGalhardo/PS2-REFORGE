@@ -3,6 +3,8 @@
 import_engine.py check-source --source-repo DIR --source COMMIT --method C
                   [--require-ancestor COMMIT]... [--notices PATH | --no-notices]
                   [--checked-notices BLOB] [--output FILE]
+import_engine.py verify --source-repo DIR --source COMMIT --target REV --method C
+                  [--target-repo DIR] [--authors PATH] (and the options of check-source)
 
 The tool imports nothing. It never changes, tags, commits to or pushes either repository, and it
 writes only the one new file of --output. It says what was checked and what was not, and it decides
@@ -13,7 +15,7 @@ every author and links to the source). Methods A and B are refused. Of the check
 that are written for them, none is needed for C: the commit map, the comparison of mapped commits
 (parents, names, dates, time zones, messages, counts of commits and merges), signatures lost by a
 rewrite, and the unrelated-history merge. For C they are replaced by checks of the source history
-(authors, parents, objects that must not enter) and, in the next change, of the one import commit.
+(authors, parents, objects that must not enter) and of the one import commit.
 
 Rule of the tool: an object is cleared only for the exact (object, path, mode, scope) that was
 checked, and anything unknown, skipped, unparsable or set by the scanned repository blocks.
@@ -43,6 +45,23 @@ check-source (before anything is imported; section 6.5 "Required checks", AC-2):
     import them.
   - Every commit has one readable author line; the names of the authors and of the Co-authored-by
     trailers are the names that the list of authors must credit.
+
+verify (after the import commit exists, TASK-495): check-source, and
+  - The import commit is found by structure, not by a mark in its message: the one commit of the
+    history of TARGET whose root tree has `engine` while no parent has it. None, or more than one,
+    is refused. A copied message line cannot make a commit the import commit, and it cannot make a
+    different tree pass: the tree is compared by id with the source tree.
+  - It has one parent, and every commit from TARGET down to it has one parent (a linear history).
+  - It only adds files: under engine/, or the import record docs/engine/import-record.md. A
+    changed, deleted or other added path is a problem.
+  - Its engine/ tree has the id of the source commit's tree, so names, modes and contents are equal.
+    When they differ the paths that differ are listed. Later changes in engine/ do not matter.
+  - Every blob that it adds is opened (its hash is checked) and goes through the path and content
+    rules; the record also through the private-data rules. Review flags are only counted.
+  - No commit of the source history and no blob that only old commits of the source held is in the
+    target objects: no imported history, tags or deleted content.
+  - The message links the full source id. The list of authors, read from the import commit
+    (--authors, default docs/engine/AUTHORS.md), credits every name and holds no e-mail address.
 
 Not checked: where the content of any file comes from, licence terms beyond the text patterns of
 the inventory, the README contact and the other open decisions, the independent reviews, and any
@@ -74,7 +93,13 @@ def _load_inventory():
 inv = _load_inventory()
 InputError = inv.InputError
 
+ENGINE = "engine"
+EXTRA_PATHS = ("docs/engine/import-record.md",)
+DEFAULT_AUTHORS = "docs/engine/AUTHORS.md"
 MAX_CONFIG = 64 << 10
+MAX_TEXT = 1 << 20  # the list of authors and the record
+MAX_REF_FILE = 1 << 10
+MAX_PACKED_REFS = 16 << 20
 SHOWN = 10  # problems of one kind that are written out
 FULL_ID = re.compile(r"^[0-9a-f]{40}$")
 DEAD_PUSH = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]*://[^/\s@]*\.invalid(?::[0-9]+)?(?:/\S*)?$")
@@ -84,6 +109,9 @@ SECTION = re.compile(r'^\[([A-Za-z][A-Za-z0-9\-]*)(?:[ \t]+"((?:[^"\\]|\\["\\])*
 KEY = re.compile(r"^([A-Za-z][A-Za-z0-9\-]*)[ \t]*=[ \t]*(.*)$")
 CORE_KEYS = {"repositoryformatversion", "filemode", "bare", "logallrefupdates", "symlinks", "ignorecase", "precomposeunicode"}
 ALLOWED = {"core": CORE_KEYS, "remote": {"url", "fetch", "pushurl"}, "branch": {"remote", "merge"}}
+PRIVATE_FLAGS = {"email-text", "local-path", "serial-in-content"}
+TREE_MODE = "40000"
+FILE_MODES = ("100644", "100755")
 NOT_CHECKED = (
 	"not checked by this tool: where the content of any file comes from; licence terms beyond the text patterns "
 	"of the inventory; the README contact and the other open decisions; the independent reviews"
@@ -114,6 +142,29 @@ class Findings:
 			if count > SHOWN:
 				out.append(f"problem {code}: and {count - SHOWN} more of the same kind")
 		return out
+
+
+class Probe(inv.Objects):
+	"""Raw objects, and whether an object exists at all."""
+
+	def exists(self, name):
+		try:
+			self.process.stdin.write(name.encode("ascii") + b"\n")
+			self.process.stdin.flush()
+			header = self.process.stdout.readline().split()
+			if len(header) == 2 and header[1] == b"missing":
+				return False
+			if len(header) != 3:
+				raise InputError("git stopped")
+			size = int(header[2])
+			self.total += size
+			if size > inv.MAX_OBJECT or self.total > inv.MAX_READ:
+				raise InputError("an object, or all of them together, is larger than the limit")
+			if len(self.process.stdout.read(size + 1)) != size + 1:
+				raise InputError("git stopped")
+			return True
+		except OSError:
+			raise InputError("git stopped")
 
 
 # ---- the source clone ----
@@ -325,12 +376,261 @@ def check_source(findings, options):
 	return source
 
 
+# ---- the target ----
+
+def read_small(path, limit):
+	if not os.path.lexists(path) or is_link(path) or not pathlib.Path(path).is_file():
+		raise InputError("a reference file is missing or a link")
+	with open(path, "rb") as file:
+		data = file.read(limit + 1)
+	if len(data) > limit:
+		raise InputError("a reference file is larger than the limit")
+	return data
+
+
+def resolve_target(repo, name):
+	"""A full commit id from a full id or from HEAD, read as plain text. No other name is looked up."""
+	if FULL_ID.match(name):
+		return name
+	if name != "HEAD":
+		raise InputError("the target must be HEAD or a full lowercase 40-digit commit id")
+	git_dir = pathlib.Path(repo) / ".git"
+	if not git_dir.is_dir() or is_link(git_dir):
+		raise InputError("HEAD can only be read in a repository with its own .git directory; give the commit id")
+	head = read_small(git_dir / "HEAD", MAX_REF_FILE).decode("utf-8", "replace").strip()
+	if FULL_ID.match(head):
+		return head
+	named = re.fullmatch(r"ref: (refs/heads/[A-Za-z0-9._\-]+(?:/[A-Za-z0-9._\-]+)*)", head)
+	if not named or any(part in (".", "..") or part.endswith(".lock") for part in named.group(1).split("/")):
+		raise InputError("HEAD does not name a branch")
+	ref = named.group(1)
+	if os.path.lexists(git_dir / ref):
+		value = read_small(git_dir / ref, MAX_REF_FILE).decode("utf-8", "replace").strip()
+		if FULL_ID.match(value):
+			return value
+		raise InputError("a branch file does not hold a commit id")
+	if os.path.lexists(git_dir / "packed-refs"):
+		for line in read_small(git_dir / "packed-refs", MAX_PACKED_REFS).decode("utf-8", "replace").split("\n"):
+			found = re.fullmatch(r"([0-9a-f]{40}) (\S+)", line.strip())
+			if found and found.group(2) == ref:
+				return found.group(1)
+	raise InputError("HEAD does not point to a commit")
+
+
+def read_target_history(objects, start):
+	"""{commit: (tree, parents, root entries)} of everything that TARGET reaches."""
+	commits, pending = {}, [start]
+	while pending:
+		sha = pending.pop()
+		if sha in commits:
+			continue
+		if len(commits) >= inv.MAX_COMMITS:
+			raise InputError("there are more commits than the limit")
+		tree, parents = inv.parse_commit(objects.read(sha, "commit")[1])
+		commits[sha] = (tree, parents, inv.parse_tree(objects.read(tree, "tree")[1]))
+		pending += parents
+	return commits
+
+
+def engine_entry(commit):
+	return next(((mode, sha) for mode, name, sha in commit[2] if name == ENGINE), None)
+
+
+def find_import_commit(findings, commits, target):
+	introduced = sorted(sha for sha, c in commits.items()
+		if engine_entry(c) is not None and all(engine_entry(commits[p]) is None for p in c[1]))
+	if not introduced:
+		findings.add("no-import-commit", "no commit of the target history adds the engine/ directory")
+		return None
+	if len(introduced) > 1:
+		findings.add("several-import-commits", f"{len(introduced)} commits add the engine/ directory; there must be exactly one")
+		return None
+	import_commit = introduced[0]
+	sha, steps = target, 0
+	while sha != import_commit:
+		parents = commits[sha][1]
+		steps += 1
+		if len(parents) != 1 or steps > inv.MAX_COMMITS:
+			findings.add("not-linear", f"commit {sha[:12]} between the target and the import commit does not have exactly one parent")
+			break
+		sha = parents[0]
+	if len(commits[import_commit][1]) != 1:
+		findings.add("import-parents", "the import commit must have exactly one parent")
+	return import_commit
+
+
+def path_map(objects, tree):
+	return {path: (sha, mode, collision) for sha, mode, path, collision in inv.Trees(objects).walk(tree)}
+
+
+def describe(paths):
+	return inv.clean_list(sorted(paths)[:SHOWN]) + (f", and {len(paths) - SHOWN} more" if len(paths) > SHOWN else "")
+
+
+def check_added_objects(findings, objects, parent_tree, import_tree, deny_rx):
+	"""The import commit adds only files, under engine/ or as the record, and every added blob is opened."""
+	before, after = path_map(objects, parent_tree), path_map(objects, import_tree)
+	changed = [p for p in after if p in before and after[p][:2] != before[p][:2]]
+	removed = [p for p in before if p not in after]
+	if changed:
+		findings.add("import-changes-existing", "the import commit changes files that already existed: " + describe(changed))
+	if removed:
+		findings.add("import-deletes", "the import commit deletes files: " + describe(removed))
+	outside = [p for p in after if p not in before and not p.startswith(ENGINE + "/") and p not in EXTRA_PATHS]
+	if outside:
+		findings.add("outside-engine", "the import commit adds files outside engine/: " + describe(outside))
+	flags, count = {}, 0
+	for path in sorted(p for p in after if p not in before):
+		if path.startswith(ENGINE + "/"):
+			relative, record = path[len(ENGINE) + 1:], False
+		elif path in EXTRA_PATHS:
+			relative, record = path, True
+		else:
+			continue
+		sha, mode, collision = after[path]
+		count += 1
+		for reason, detail in inv.path_reasons(relative, mode, collision, deny_rx):
+			findings.add(f"added-unsafe:{reason}", f"{inv.clean(path)}" + (f", {detail}" if detail else ""))
+		if mode == "160000":
+			continue
+		facts = inv.Facts(objects.read(sha, "blob")[1])
+		for reason, detail in facts.reasons:
+			findings.add(f"added-content:{reason}", inv.clean(path))
+		for flag in facts.flags & PRIVATE_FLAGS:
+			flags[flag] = flags.get(flag, 0) + 1
+			if record:
+				findings.add("extra-private-data", f"{inv.clean(path)} has text of the kind {flag}")
+	findings.fact(f"files added by the import commit under engine/ or as the record: {count}")
+	findings.fact("review flags among them, counted and not decided here: " + (
+		", ".join(f"{flag} {flags.get(flag, 0)}" for flag in sorted(PRIVATE_FLAGS))))
+
+
+def compare_trees(findings, options, source, tobjects, engine_tree):
+	if engine_tree == source.tree:
+		findings.fact("the engine/ tree of the import commit has the id of the source tree: names, modes and contents are equal")
+		return
+	with inv.Objects(options.source_repo) as sobjects:
+		want = {p: v[:2] for p, v in path_map(sobjects, source.tree).items()}
+	have = {p: v[:2] for p, v in path_map(tobjects, engine_tree).items()}
+	differences = (
+		[f"missing {p}" for p in want if p not in have] + [f"extra {p}" for p in have if p not in want]
+		+ [f"content {p}" for p in want if p in have and want[p][0] != have[p][0]]
+		+ [f"mode {p}" for p in want if p in have and want[p][0] == have[p][0] and want[p][1] != have[p][1]])
+	if not differences:
+		differences = ["the tree ids differ"]
+	for line in sorted(differences):
+		kind, _, path = line.partition(" ")
+		findings.add("tree-differs", f"{kind} {inv.clean(path)}" if path else kind)
+
+
+def source_only_ids(options, source):
+	"""The commits of the source history, and the blobs that only its old commits held."""
+	with inv.Objects(options.source_repo) as sobjects:
+		now = {sha for sha, mode, _, _ in inv.Trees(sobjects).walk(source.tree) if mode != "160000"}
+		trees = inv.Trees(sobjects)
+		for commit in source.commits.values():
+			trees.walk(commit.tree)
+		old = {sha for sha, mode, _, _ in trees.found if mode != "160000"} - now
+	return set(source.commits) | old
+
+
+def authors_file(findings, tobjects, root_tree, path):
+	"""The text of the list of authors in the import commit's tree, or None."""
+	tree = root_tree
+	parts = path.split("/")
+	for part in parts[:-1]:
+		entry = next((e for e in inv.parse_tree(tobjects.read(tree, "tree")[1]) if e[1] == part and e[0] == TREE_MODE), None)
+		if entry is None:
+			findings.add("authors-file", "the list of authors is not in the import commit")
+			return None
+		tree = entry[2]
+	entry = next((e for e in inv.parse_tree(tobjects.read(tree, "tree")[1]) if e[1] == parts[-1]), None)
+	if entry is None or entry[0] not in FILE_MODES:
+		findings.add("authors-file", "the list of authors is not a regular file of the import commit")
+		return None
+	content = tobjects.read(entry[2], "blob")[1]
+	if len(content) > MAX_TEXT or b"\0" in content:
+		findings.add("authors-file", "the list of authors is larger than the limit or not text")
+		return None
+	try:
+		return content.decode("utf-8")
+	except UnicodeDecodeError:
+		findings.add("authors-file", "the list of authors is not valid UTF-8")
+		return None
+
+
+def author_entries(text):
+	names = set()
+	for line in text.splitlines():
+		line = line.strip()
+		if not line or line.startswith("#"):
+			continue
+		line = re.sub(r"^(?:[-*+]|[0-9]{1,9}[.)])[ \t]+", "", line)
+		for cell in line.strip("|").split("|"):
+			cell = re.sub(r"[ \t]*\([^()]*\)$", "", cell.strip())
+			if cell and not re.fullmatch(r":?-+:?", cell):
+				names.add(unicodedata.normalize("NFC", cell))
+	return names
+
+
+def check_authors(findings, source, text):
+	if text is None:
+		return
+	lines = [n for n, line in enumerate(text.splitlines(), 1) if inv.ADDRESS.search(line.encode("utf-8"))]
+	if lines:
+		findings.add("authors-email", "the list of authors has text that looks like an e-mail address, on lines "
+			+ ", ".join(map(str, lines[:SHOWN])))
+	missing = sorted(source.names - author_entries(text))
+	if missing:
+		findings.add("authors-missing", f"{len(missing)} of {len(source.names)} names of the source history are not an entry of the list: "
+			+ ", ".join(inv.clean(n) for n in missing[:20]) + (", and more" if len(missing) > 20 else ""))
+
+
+def verify(findings, options):
+	source = check_source(findings, options)
+	if source is None:
+		findings.fact("target: not compared, the source was refused")
+		return
+	deny_rx = inv.compile_patterns(inv.DENY)
+	inv.objects_directory(options.target_repo)
+	target = resolve_target(options.target_repo, options.target)
+	authors = options.authors
+	if any(p in ("", ".", "..") for p in authors.split("/")) or authors.startswith("/") or "\\" in authors:
+		raise InputError("the path of the list of authors is not a plain relative path")
+	with Probe(options.target_repo) as tobjects:
+		target = tobjects.resolve(target)
+		commits = read_target_history(tobjects, target)
+		findings.fact(f"commits read in the target history: {len(commits)}")
+		import_commit = find_import_commit(findings, commits, target)
+		if import_commit is None:
+			return
+		findings.fact(f"import commit: {import_commit}")
+		tree, parents, root = commits[import_commit]
+		engine = engine_entry(commits[import_commit])
+		if engine[0] != TREE_MODE:
+			findings.add("engine-not-directory", "engine in the import commit is not a directory")
+		elif len([name for _, name, _ in root if name.casefold() == ENGINE]) > 1:
+			findings.add("engine-not-directory", "another name in the root of the import commit differs from engine only by case")
+		else:
+			compare_trees(findings, options, source, tobjects, engine[1])
+		if len(parents) == 1:
+			check_added_objects(findings, tobjects, commits[parents[0]][0], tree, deny_rx)
+		message = tobjects.read(import_commit, "commit")[1].partition(b"\n\n")[2]
+		if not re.search(rb"(?<![0-9a-f])" + source.commit.encode("ascii") + rb"(?![0-9a-f])", message):
+			findings.add("message-link", "the message of the import commit does not link the full id of the source commit")
+		present = sorted(sha for sha in source_only_ids(options, source) if tobjects.exists(sha))
+		if present:
+			findings.add("source-history-present", f"{len(present)} commits or blobs of the source history are in the target objects, "
+				"for example " + ", ".join(sha[:12] for sha in present[:5]))
+		check_authors(findings, source, authors_file(findings, tobjects, tree, authors))
+
+
 # ---- the command line ----
 
 def make_parser():
 	parser = inv.Parser(description="Checks for the import of the engine, method C.")
 	commands = parser.add_subparsers(dest="command", required=True)
-	for name in ("check-source",):
+	for name in ("check-source", "verify"):
 		sub = commands.add_parser(name)
 		sub.add_argument("--source-repo", required=True)
 		sub.add_argument("--source", required=True)
@@ -341,6 +641,10 @@ def make_parser():
 		group.add_argument("--no-notices", action="store_true")
 		sub.add_argument("--checked-notices", metavar="BLOB")
 		sub.add_argument("--output")
+		if name == "verify":
+			sub.add_argument("--target", required=True)
+			sub.add_argument("--target-repo", default=".")
+			sub.add_argument("--authors", default=DEFAULT_AUTHORS)
 	return parser
 
 
@@ -354,7 +658,7 @@ def output_path(options):
 	if not path.parent.is_dir():
 		raise InputError("the folder of the output file does not exist")
 	place = path.parent.resolve() / path.name
-	for repo in (options.source_repo,):
+	for repo in (options.source_repo, getattr(options, "target_repo", None)):
 		if repo and place.is_relative_to(pathlib.Path(repo).resolve()):
 			raise InputError("the output file must be outside the repositories that are read")
 	return path
@@ -381,7 +685,10 @@ def main(argv=None):
 			raise InputError("only method C is handled by this tool; methods A and B are not handled")
 		output = output_path(options)
 		findings.fact(f"{options.command}: method C")
-		check_source(findings, options)
+		if options.command == "verify":
+			verify(findings, options)
+		else:
+			check_source(findings, options)
 		findings.fact(NOT_CHECKED)
 		problems = findings.problem_lines()
 		findings.fact(f"result: {len(findings.problems)} problems found" if problems else "result: no problem found by the checks above")

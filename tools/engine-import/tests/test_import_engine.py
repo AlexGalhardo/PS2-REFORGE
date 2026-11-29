@@ -19,6 +19,7 @@ import helpers  # noqa: E402
 
 imp = helpers.load("import_engine")
 
+AUTHORS_TEXT = "# Authors\n\n- Alice Example\n- Bob Example\n- Carol Example\n- exoteric33\n- Samir Example (copyright holder)\n"
 NOTICES = "# Third-party notices\n\n| Component | Licence | Holder | What | Where |\n| --- | --- | --- | --- | --- |\n"
 BSD = "// Redistribution and use in source and binary forms, with or without\n"
 SOURCE_COMMITS = 6
@@ -611,6 +612,566 @@ class Output(Base):
 		self.assertEqual(code, 2)
 		self.assertIn("RuntimeError", err)
 		self.assertNotIn("private", out + err)
+
+
+class TargetCase(Base):
+	"""Helpers to build a target repository with an import commit."""
+
+	def import_into(self, target, source=None, mutate=None, message=None, extra=None, remove=()):
+		"""Writes the source tree under engine/ in the index of `target`, as the owner would, and commits it."""
+		source = source or FORK_HEAD
+		listing = helpers.git(FORK, "ls-tree", "-r", "-z", "--full-tree", source, text=False).decode().split("\0")
+		for record in listing:
+			if not record:
+				continue
+			meta, path = record.split("\t", 1)
+			mode, _, sha = meta.split()
+			data = helpers.git(FORK, "cat-file", "blob", sha, text=False)
+			if mutate:
+				mode, data = mutate(path, mode, data)
+				if data is None:
+					continue
+			new = target.git("hash-object", "-w", "--stdin", input=data, text=False).decode().strip()
+			target.git("update-index", "--add", "--cacheinfo", f"{mode},{new},engine/{path}")
+		for path, data in (extra or {}).items():
+			data = data if isinstance(data, bytes) else data.encode("utf-8")
+			new = target.git("hash-object", "-w", "--stdin", input=data, text=False).decode().strip()
+			target.git("update-index", "--add", "--cacheinfo", f"100644,{new},{path}")
+		for path in remove:
+			target.git("update-index", "--force-remove", path)
+		target.git("commit", "-q", "-m", message or f"feat(engine): import the engine source {source}")
+		return target.git("rev-parse", "HEAD")
+
+	def make_target(self, authors=AUTHORS_TEXT, base=None, **kw):
+		target = helpers.Repo(self.tmp)
+		target.write("README.md", "readme\n")
+		target.write("docs/other.md", "other\n")
+		for path, data in (base or {}).items():
+			target.write(path, data)
+		if authors is not None:
+			target.write("docs/engine/AUTHORS.md", authors)
+		target.commit("base")
+		return target, self.import_into(target, **kw)
+
+	def verify(self, target, source=None, *extra, rev="HEAD"):
+		return run_cli("verify", "--source-repo", str(FORK), "--source", source or FORK_HEAD, "--target-repo", str(target.path),
+			"--target", rev, "--method", "C", *extra)
+
+	def passes(self, target, *extra, **kw):
+		code, out, err = self.verify(target, None, *extra, **kw)
+		self.assertEqual((code, err), (0, ""), out)
+		return out
+
+	def fails(self, target, problem, *extra, **kw):
+		code, out, err = self.verify(target, None, *extra, **kw)
+		self.assertEqual(code, 1, out + err)
+		self.assertProblem(err, problem)
+		return err
+
+
+
+class Target(TargetCase):
+	"""Acceptance 4: the import commit and what it adds."""
+
+	def test_a_correct_import_passes_and_says_that_it_decides_nothing(self):
+		target, commit = self.make_target()
+		out = self.passes(target)
+		self.assertIn(f"import commit: {commit}", out)
+		self.assertIn("decides nothing", out)
+		self.assertDecidesNothing(out)
+
+	def test_later_changes_in_engine_and_elsewhere_do_not_matter(self):
+		target, commit = self.make_target()
+		target.write("engine/src/a.cpp", "changed later\n")
+		target.write("engine/new.txt", "new\n")
+		target.write("docs/other.md", "x\n")
+		target.commit("later")
+		self.assertIn(f"import commit: {commit}", self.passes(target))
+
+	def test_the_import_record_may_come_in_the_same_commit(self):
+		target, _ = self.make_target(extra={"docs/engine/import-record.md": "The record.\n"})
+		self.passes(target)
+
+	def test_the_target_can_be_a_full_id_or_head_after_the_refs_were_packed(self):
+		target, commit = self.make_target()
+		self.passes(target, rev=commit)
+		target.git("pack-refs", "--all")
+		self.passes(target)
+		target.git("checkout", "-q", "--detach")
+		self.passes(target)
+
+	def test_a_target_that_cannot_be_resolved_is_an_input_error(self):
+		target, commit = self.make_target()
+		for rev in (commit[:7], "main", "nosuch", "refs/heads/main", "", "0" * 40, "HEAD^"):
+			code, out, _ = self.verify(target, None, rev=rev)
+			self.assertEqual(code, 2, rev)
+			self.assertEqual(out, "")
+
+	def test_a_head_that_points_outside_the_branches_is_an_input_error(self):
+		target, _ = self.make_target()
+		for text in ("ref: refs/heads/../../x\n", "ref: refs/tags/x\n", "ref: HEAD\n", "garbage\n", "ref: refs/heads/nosuch\n"):
+			(target.path / ".git" / "HEAD").write_text(text, encoding="utf-8")
+			self.assertEqual(self.verify(target)[0], 2, text)
+
+	def test_a_branch_file_that_is_a_link_is_an_input_error(self):
+		target, commit = self.make_target()
+		branch = target.path / ".git" / "refs" / "heads" / "main"
+		real = self.fresh("ref")
+		real.write_text(commit + "\n", encoding="utf-8")
+		branch.unlink()
+		if not link_file(real, branch):
+			self.skipTest("a link to a file needs a right that this system does not give; it runs on Linux")
+		self.assertEqual(self.verify(target)[0], 2)
+		self.passes(target, rev=commit)
+
+	def test_a_linked_worktree_as_target_repo_is_an_input_error(self):
+		target, commit = self.make_target()
+		linked = self.fresh("linked")
+		target.git("worktree", "add", "-q", "--detach", str(linked), commit)
+		code, _, _ = run_cli("verify", "--source-repo", str(FORK), "--source", FORK_HEAD, "--target-repo", str(linked),
+			"--target", commit, "--method", "C")
+		self.assertEqual(code, 2)
+
+	def test_a_changed_file(self):
+		target, _ = self.make_target(mutate=lambda p, m, d: (m, d + b"x" if p == "src/a.cpp" else d))
+		err = self.fails(target, "tree-differs")
+		self.assertIn("src/a.cpp", err)
+
+	def test_a_changed_mode(self):
+		for path, new_mode in (("tool.sh", "100644"), ("src/a.cpp", "100755")):
+			target, _ = self.make_target(mutate=lambda p, m, d: (new_mode if p == path else m, d))
+			self.assertIn(path, self.fails(target, "tree-differs"))
+
+	def test_a_missing_and_an_extra_file(self):
+		target, _ = self.make_target(mutate=lambda p, m, d: (m, None if p == "src/b.cpp" else d))
+		self.assertIn("src/b.cpp", self.fails(target, "tree-differs"))
+		target, _ = self.make_target(extra={"engine/extra.txt": "x\n"})
+		self.assertIn("extra.txt", self.fails(target, "tree-differs"))
+
+	def test_a_link_and_a_submodule_in_the_engine_directory(self):
+		target, _ = self.make_target()
+		link = target.git("hash-object", "-w", "--stdin", input="t")
+		target.git("update-index", "--add", "--cacheinfo", f"120000,{link},engine/link")
+		target.git("commit", "-q", "--amend", "-m", f"import {FORK_HEAD}")
+		err = self.fails(target, "tree-differs")
+		self.assertProblem(err, "added-unsafe:symlink")
+		target, _ = self.make_target()
+		target.git("update-index", "--add", "--cacheinfo", "160000," + "6" * 40 + ",engine/sub")
+		target.git("commit", "-q", "--amend", "-m", f"import {FORK_HEAD}")
+		err = self.fails(target, "tree-differs")
+		self.assertProblem(err, "added-unsafe:gitlink")
+
+	def test_two_names_that_differ_only_by_case_in_the_engine_directory(self):
+		target, _ = self.make_target()
+		one = target.git("hash-object", "-w", "--stdin", input="one\n")
+		target.git("update-index", "--add", "--cacheinfo", f"100644,{one},engine/Case.txt")
+		target.git("update-index", "--add", "--cacheinfo", f"100644,{one},engine/case.txt")
+		target.git("commit", "-q", "--amend", "-m", f"import {FORK_HEAD}")
+		err = self.fails(target, "tree-differs")
+		self.assertProblem(err, "added-unsafe:case-collision")
+
+	def test_a_hostile_path_in_the_engine_directory(self):
+		target, _ = self.make_target()
+		one = target.git("hash-object", "-w", "--stdin", input="one\n")
+		target.git("-c", "core.protectNTFS=false", "-c", "core.protectHFS=false", "update-index", "--add", "--cacheinfo",
+			f"100644,{one},engine/sub/GIT~1/config")
+		target.git("commit", "-q", "--amend", "-m", f"import {FORK_HEAD}")
+		self.assertProblem(self.fails(target, "tree-differs"), "added-unsafe:unsafe-path")
+
+	def test_the_forbidden_patch_in_the_engine_directory(self):
+		target, _ = self.make_target(extra={"engine/docs/urban-reign/AE4BEBD3.pnach": "p\n"})
+		self.assertProblem(self.fails(target, "tree-differs"), "added-unsafe:disallowed-path")
+
+	def test_a_binary_file_in_the_engine_directory(self):
+		target, _ = self.make_target(extra={"engine/x.bin": b"MZ\x00\x01"})
+		self.assertProblem(self.fails(target, "tree-differs"), "added-content:binary-content")
+
+	def test_a_copied_link_to_the_source_does_not_make_a_different_tree_pass(self):
+		target, _ = self.make_target(mutate=lambda p, m, d: (m, d + b"x" if p == "src/a.cpp" else d),
+			message=f"feat(engine): import the engine source {FORK_HEAD}\n\nEngine-Source: {FORK_HEAD}")
+		self.fails(target, "tree-differs")
+
+	def test_the_message_must_link_the_source(self):
+		target, _ = self.make_target(message="feat(engine): import the engine")
+		self.fails(target, "message-link")
+		target, _ = self.make_target(message=f"feat(engine): import the engine source {FORK_HEAD[:12]}")
+		self.fails(target, "message-link")
+		target, _ = self.make_target(message=f"feat(engine): import {FORK_HEAD}0")
+		self.fails(target, "message-link")
+
+	def test_a_target_without_an_import_commit(self):
+		target = helpers.Repo(self.tmp)
+		target.write("README.md", "x\n")
+		target.commit("base")
+		self.fails(target, "no-import-commit")
+
+	def test_a_second_import_commit(self):
+		target, _ = self.make_target()
+		target.git("rm", "-r", "-q", "--cached", "engine")
+		target.git("commit", "-q", "-m", "remove the engine")
+		self.import_into(target)
+		self.fails(target, "several-import-commits")
+
+	def test_two_branches_that_both_import_the_engine(self):
+		target = helpers.Repo(self.tmp)
+		target.write("README.md", "x\n")
+		target.write("docs/engine/AUTHORS.md", AUTHORS_TEXT)
+		target.commit("base")
+		target.branch("one")
+		self.import_into(target)
+		target.checkout("main")
+		target.branch("two")
+		self.import_into(target, message=f"feat(engine): import the engine source {FORK_HEAD} again")
+		target.checkout("one")
+		target.git("merge", "-q", "--no-edit", "two")
+		self.fails(target, "several-import-commits", rev=target.git("rev-parse", "HEAD"))
+
+	def test_a_merge_as_the_import_commit(self):
+		target = helpers.Repo(self.tmp)
+		target.write("README.md", "x\n")
+		target.write("docs/engine/AUTHORS.md", AUTHORS_TEXT)
+		target.commit("base")
+		target.branch("side")
+		target.write("side.txt", "s\n")
+		target.commit("side")
+		target.checkout("main")
+		target.write("main.txt", "m\n")
+		target.commit("main")
+		target.git("merge", "-q", "--no-commit", "--no-ff", "side")
+		self.import_into(target)
+		self.fails(target, "import-parents")
+
+	def test_a_root_commit_as_the_import_commit(self):
+		target = helpers.Repo(self.tmp)
+		target.write("docs/engine/AUTHORS.md", AUTHORS_TEXT)
+		target.git("add", "-A")
+		self.import_into(target)
+		self.fails(target, "import-parents")
+
+	def test_a_merge_between_the_import_and_the_target(self):
+		target, commit = self.make_target()
+		target.branch("side")
+		target.write("side.txt", "s\n")
+		target.commit("side")
+		target.checkout("main")
+		target.write("main.txt", "m\n")
+		target.commit("main")
+		target.git("merge", "-q", "--no-ff", "-m", "merge", "side")
+		self.fails(target, "not-linear")
+
+	def test_the_import_commit_must_only_add_files(self):
+		target = helpers.Repo(self.tmp)
+		target.write("README.md", "x\n")
+		target.write("keep.txt", "keep\n")
+		target.write("docs/engine/AUTHORS.md", AUTHORS_TEXT)
+		target.commit("base")
+		self.import_into(target, extra={"README.md": "changed\n"}, remove=("keep.txt",))
+		self.assertProblem(self.fails(target, "import-changes-existing"), "import-deletes")
+
+	def test_other_paths_in_the_import_commit_are_refused_except_the_record(self):
+		target, _ = self.make_target(extra={"docs/engine/import-record.md": "record\n", "src/x.rs": "x\n", ".github/workflows/x.yml": "on: push\n"})
+		err = self.fails(target, "outside-engine")
+		self.assertIn("src/x.rs", err)
+		self.assertIn(".github/workflows/x.yml", err)
+		self.assertNotIn("import-record", err)
+
+	def test_a_record_with_an_address_or_a_binary_is_refused(self):
+		target, _ = self.make_target(extra={"docs/engine/import-record.md": "mail someone@mailbox.example\n"})
+		err = self.fails(target, "extra-private-data")
+		self.assertNotIn("mailbox", err)
+		target, _ = self.make_target(extra={"docs/engine/import-record.md": b"\x00\x01"})
+		self.fails(target, "added-content:binary-content")
+
+	def test_the_record_may_not_be_a_link(self):
+		target, _ = self.make_target()
+		link = target.git("hash-object", "-w", "--stdin", input="t")
+		target.git("update-index", "--add", "--cacheinfo", f"120000,{link},docs/engine/import-record.md")
+		target.git("commit", "-q", "--amend", "-m", f"import {FORK_HEAD}")
+		self.fails(target, "added-unsafe:symlink")
+
+	def test_source_history_inside_the_target_is_refused(self):
+		target, _ = self.make_target()
+		target.git("fetch", "-q", str(FORK), "HEAD")
+		self.fails(target, "source-history-present")
+
+	def test_a_deleted_file_of_the_source_history_inside_the_target_is_refused(self):
+		target, _ = self.make_target()
+		old = helpers.git(FORK, "rev-parse", f"{ROOT_COMMIT}:old/game.pnach")
+		target.git("hash-object", "-w", "--stdin", input=b"patch\n", text=False)
+		self.assertEqual(target.git("cat-file", "-t", old), "blob")
+		self.fails(target, "source-history-present")
+
+	def test_an_object_of_the_target_that_does_not_match_its_id_is_an_error(self):
+		target, _ = self.make_target()
+		blob = target.git("rev-parse", "HEAD:engine/src/a.cpp")
+		other = target.git("rev-parse", "HEAD:engine/src/b.cpp")
+		objects = target.path / ".git" / "objects"
+		path, good = objects / blob[:2] / blob[2:], objects / other[:2] / other[2:]
+		data = good.read_bytes()
+		path.chmod(0o644)
+		path.unlink()
+		path.write_bytes(data)
+		code, _, err = self.verify(target)
+		self.assertEqual(code, 2)
+		self.assertIn("does not match", err)
+
+	def test_an_object_of_the_target_that_is_missing_is_an_error(self):
+		target, _ = self.make_target()
+		blob = target.git("rev-parse", "HEAD:engine/src/a.cpp")
+		path = target.path / ".git" / "objects" / blob[:2] / blob[2:]
+		path.chmod(0o644)
+		path.unlink()
+		code, _, _ = self.verify(target)
+		self.assertEqual(code, 2)
+
+	def test_the_target_may_not_borrow_objects(self):
+		target, _ = self.make_target()
+		info = target.path / ".git" / "objects" / "info"
+		info.mkdir(exist_ok=True)
+		(info / "alternates").write_text("/elsewhere\n", encoding="utf-8")
+		self.assertEqual(self.verify(target)[0], 2)
+
+	def test_the_configuration_hooks_and_replacement_refs_of_the_target_change_nothing(self):
+		marker, program = self.marker_program()
+		target, _ = self.make_target(mutate=lambda p, m, d: (m, d + b"x" if p == "src/a.cpp" else d))
+		bad_tree = target.git("rev-parse", "HEAD:engine")
+		target.branch("good", "HEAD~1")
+		self.import_into(target)
+		good_tree = target.git("rev-parse", "HEAD:engine")
+		target.checkout("main")
+		self.assertNotEqual(target.git("ls-tree", "-r", "HEAD:engine"), target.git("ls-tree", "-r", good_tree))
+		target.git("replace", bad_tree, good_tree)
+		self.assertEqual(target.git("ls-tree", "-r", "HEAD:engine"), target.git("ls-tree", "-r", good_tree),
+			"the replacement works for Git itself")
+		for key, value in (("core.fsmonitor", program), ("core.hooksPath", self.tmp.as_posix()), ("core.sshCommand", program),
+			("diff.external", program), ("filter.x.process", program), ("log.showSignature", "true")):
+			target.git("config", key, value)
+		hook = target.path / ".git" / "hooks" / "post-checkout"
+		hook.parent.mkdir(exist_ok=True)
+		hook.write_text(f"#!/bin/sh\n{program}\n", encoding="utf-8", newline="\n")
+		self.fails(target, "tree-differs")
+		self.assertFalse(marker.exists(), "a program that the repository chose was started")
+
+	def test_the_environment_of_the_caller_does_not_choose_the_target(self):
+		target, commit = self.make_target()
+		other, _ = self.make_target(mutate=lambda p, m, d: (m, d + b"x" if p == "src/a.cpp" else d))
+		hostile = {"GIT_DIR": str(other.path / ".git"), "GIT_OBJECT_DIRECTORY": str(other.path / ".git" / "objects"),
+			"GIT_ALTERNATE_OBJECT_DIRECTORIES": str(other.path / ".git" / "objects"), "GIT_WORK_TREE": str(other.path)}
+		with unittest.mock.patch.dict(os.environ, hostile):
+			self.passes(target)
+
+	def test_a_shallow_file_of_the_target_does_not_hide_a_second_import(self):
+		target, _ = self.make_target()
+		target.git("rm", "-r", "-q", "--cached", "engine")
+		target.git("commit", "-q", "-m", "remove the engine")
+		head = self.import_into(target)
+		(target.path / ".git" / "shallow").write_text(head + "\n", encoding="utf-8")
+		self.fails(target, "several-import-commits")
+
+	def test_the_git_directory_of_the_main_checkout_works_for_a_linked_worktree(self):
+		target, commit = self.make_target()
+		code, out, err = run_cli("verify", "--source-repo", str(FORK), "--source", FORK_HEAD, "--target-repo",
+			str(target.path / ".git"), "--target", commit, "--method", "C")
+		self.assertEqual((code, err), (0, ""), out)
+		self.assertEqual(run_cli("verify", "--source-repo", str(FORK), "--source", FORK_HEAD, "--target-repo",
+			str(target.path / ".git"), "--target", "HEAD", "--method", "C")[0], 2)
+
+	def test_an_engine_that_is_a_file_or_a_submodule_is_refused(self):
+		for mode, sha in (("100644", None), ("160000", "7" * 40), ("120000", None)):
+			target = helpers.Repo(self.tmp)
+			target.write("README.md", "x\n")
+			target.write("docs/engine/AUTHORS.md", AUTHORS_TEXT)
+			target.commit("base")
+			target.git("update-index", "--add", "--cacheinfo", f"{mode},{sha or target.git('hash-object', '-w', '--stdin', input='x')},engine")
+			target.git("commit", "-q", "-m", f"import {FORK_HEAD}")
+			self.fails(target, "engine-not-directory")
+
+	def test_a_target_with_an_unusual_root_name_for_the_engine_is_refused(self):
+		target, _ = self.make_target()
+		one = target.git("hash-object", "-w", "--stdin", input="x\n")
+		target.git("update-index", "--add", "--cacheinfo", f"100644,{one},Engine/readme.txt")
+		target.git("commit", "-q", "--amend", "-m", f"import {FORK_HEAD}")
+		self.fails(target, "engine-not-directory")
+
+	def test_source_problems_are_reported_by_verify_too(self):
+		def build(work):
+			work.write("lib/t.cpp", BSD)
+			work.commit("licence")
+
+		fork, head = self.source_variant(build)
+		target = helpers.Repo(self.tmp)
+		target.write("docs/engine/AUTHORS.md", AUTHORS_TEXT)
+		target.write("README.md", "x\n")
+		target.commit("base")
+		listing = helpers.git(fork, "ls-tree", "-r", "-z", "--full-tree", head, text=False).decode().split("\0")
+		for record in listing:
+			if record:
+				meta, path = record.split("\t", 1)
+				mode, _, sha = meta.split()
+				new = target.git("hash-object", "-w", "--stdin", input=helpers.git(fork, "cat-file", "blob", sha, text=False), text=False).decode().strip()
+				target.git("update-index", "--add", "--cacheinfo", f"{mode},{new},engine/{path}")
+		target.git("commit", "-q", "-m", f"import {head}")
+		code, _, err = run_cli("verify", "--source-repo", str(fork), "--source", head, "--target-repo", str(target.path),
+			"--target", "HEAD", "--method", "C")
+		self.assertEqual(code, 1)
+		self.assertProblem(err, "content:notice-missing")
+		self.assertNotIn("tree-differs", err)
+
+
+class Authors(TargetCase):
+	"""Acceptance 5: the list of authors must match the source, and no address is printed."""
+
+	def test_every_name_of_the_source_must_be_in_the_list(self):
+		for name, text, missing in (
+			("an author", "- Alice Example\n- Carol Example\n- exoteric33\n", "Bob Example"),
+			("a name that is only in a trailer", "- Alice Example\n- Bob Example\n- exoteric33\n", "Carol Example"),
+			("a different case", "- alice example\n- Bob Example\n- Carol Example\n- exoteric33\n", "Alice Example"),
+			("only a longer name", "- Alice Example\n- Bob Example\n- Carol Example\n- exoteric3333\n", "exoteric33"),
+			("only inside a sentence", "Alice Example and Bob Example wrote it with Carol Example and exoteric33.\n", "Alice Example"),
+			("a heading is not an entry", "# Alice Example\n- Bob Example\n- Carol Example\n- exoteric33\n", "Alice Example"),
+		):
+			with self.subTest(name):
+				target, _ = self.make_target(authors=text)
+				err = self.fails(target, "authors-missing")
+				self.assertIn(missing, err)
+
+	def test_the_accepted_forms_of_an_entry(self):
+		for text in (
+			AUTHORS_TEXT,
+			"| Name |\n| --- |\n| Alice Example |\n| Bob Example |\n| Carol Example |\n| exoteric33 |\n",
+			"* Alice Example\n+ Bob Example\n1. Carol Example\n- exoteric33 (22 commits)\n",
+			"- Alice Example | 3\n- Bob Example | 1\n- Carol Example | 1\n- exoteric33 | 1\n",
+			"- Alice Example\r\n- Bob Example\r\n- Carol Example\r\n- exoteric33\r\n",
+		):
+			target, _ = self.make_target(authors=text)
+			self.passes(target)
+
+	def test_the_list_is_read_from_the_import_commit(self):
+		target, _ = self.make_target()
+		target.write("docs/engine/AUTHORS.md", "- nobody\n")
+		target.commit("later change of the list")
+		self.passes(target)
+
+	def test_another_path_for_the_list(self):
+		target, _ = self.make_target(authors=None, base={"docs/people.md": AUTHORS_TEXT})
+		self.passes(target, "--authors", "docs/people.md")
+		self.fails(target, "authors-file")
+
+	def test_the_path_of_the_list_must_be_a_plain_relative_path(self):
+		target, _ = self.make_target()
+		for bad in ("../AUTHORS.md", "/AUTHORS.md", "docs//AUTHORS.md", "docs/./AUTHORS.md", "docs\\AUTHORS.md", ""):
+			self.assertEqual(self.verify(target, None, "--authors", bad)[0], 2, bad)
+
+	def test_the_list_must_exist_and_be_a_text_file(self):
+		target, _ = self.make_target(authors=None)
+		self.fails(target, "authors-file")
+		target, _ = self.make_target(authors=b"\x00" + AUTHORS_TEXT.encode())
+		self.fails(target, "authors-file")
+		target, _ = self.make_target(authors=b"\xff\xfe" + AUTHORS_TEXT.encode())
+		self.fails(target, "authors-file")
+		target, _ = self.make_target(authors="x" * (1 << 21))
+		self.fails(target, "authors-file")
+
+	def test_the_list_may_not_be_a_link_or_a_directory(self):
+		target = helpers.Repo(self.tmp)
+		target.write("README.md", "x\n")
+		link = target.git("hash-object", "-w", "--stdin", input=AUTHORS_TEXT)
+		target.git("update-index", "--add", "--cacheinfo", f"120000,{link},docs/engine/AUTHORS.md")
+		target.git("commit", "-q", "-m", "base")
+		self.import_into(target)
+		self.fails(target, "authors-file")
+		target = helpers.Repo(self.tmp)
+		target.write("docs/engine/AUTHORS.md/inner.md", AUTHORS_TEXT)
+		target.commit("base")
+		self.import_into(target)
+		self.fails(target, "authors-file")
+
+	def test_an_address_in_the_list_is_refused_and_never_printed(self):
+		target, _ = self.make_target(authors=AUTHORS_TEXT + "- Someone <someone@mailbox.example>\n")
+		code, out, err = self.verify(target)
+		self.assertEqual(code, 1)
+		self.assertProblem(err, "authors-email")
+		self.assertNotIn("mailbox", out + err)
+		self.assertNotIn("someone", (out + err).lower())
+
+	def test_names_with_an_address_or_odd_characters_are_shown_cleaned(self):
+		def build(work):
+			work.commit("by a name with an address", author="Mallory@mailbox.example")
+			work.commit("by a name with markup", author="[x](y) <b>")
+
+		fork, head = self.source_variant(build)
+		code, out, err = run_cli("check-source", "--source-repo", str(fork), "--source", head, "--method", "C")
+		self.assertEqual(code, 0, err)
+		self.assertNotIn("mailbox", out + err)
+		self.assertNotIn("<b>", out + err)
+		target = helpers.Repo(self.tmp)
+		target.write("docs/engine/AUTHORS.md", AUTHORS_TEXT)
+		target.commit("base")
+		listing = helpers.git(fork, "ls-tree", "-r", "-z", "--full-tree", head, text=False).decode().split("\0")
+		for record in listing:
+			if record:
+				meta, path = record.split("\t", 1)
+				mode, _, sha = meta.split()
+				new = target.git("hash-object", "-w", "--stdin", input=helpers.git(fork, "cat-file", "blob", sha, text=False), text=False).decode().strip()
+				target.git("update-index", "--add", "--cacheinfo", f"{mode},{new},engine/{path}")
+		target.git("commit", "-q", "-m", f"import {head}")
+		code, out, err = run_cli("verify", "--source-repo", str(fork), "--source", head, "--target-repo", str(target.path),
+			"--target", "HEAD", "--method", "C")
+		self.assertEqual(code, 1)
+		self.assertProblem(err, "authors-missing")
+		self.assertNotIn("mailbox", out + err)
+		self.assertNotIn("<b>", out + err)
+		self.assertIn("REDACTED", err)
+		self.assertIn("\\u{5b}", err)
+
+	def test_committer_names_need_no_credit(self):
+		def build(work):
+			work.git("-c", "user.name=Service Bot", "commit", "-q", "--allow-empty", "-m", "by the service",
+				env=dict(os.environ, GIT_AUTHOR_NAME="Alice Example"))
+
+		fork, head = self.source_variant(build)
+		code, out, err = run_cli("check-source", "--source-repo", str(fork), "--source", head, "--method", "C")
+		self.assertEqual((code, err), (0, ""), out)
+		self.assertIn(f"authors that the list must credit: {SOURCE_AUTHORS}", out)
+
+
+class VerifyOutput(TargetCase):
+	def test_output_is_refused_when_it_exists_or_lies_inside_a_repository(self):
+		target, _ = self.make_target()
+		out = self.tmp / "record.txt"
+		out.write_text("keep", encoding="utf-8")
+		self.assertEqual(self.verify(target, None, "--output", str(out))[0], 2)
+		self.assertEqual(out.read_text(encoding="utf-8"), "keep")
+		for inside in (target.path / "record.txt", target.path / ".git" / "record.txt", FORK / "record.txt"):
+			self.assertEqual(self.verify(target, None, "--output", str(inside))[0], 2)
+			self.assertFalse(inside.exists())
+
+	def test_output_holds_ids_and_counts_and_no_names(self):
+		target, commit = self.make_target()
+		out = self.tmp / "record.txt"
+		code, screen, _ = self.verify(target, None, "--output", str(out))
+		self.assertEqual(code, 0)
+		text = out.read_text(encoding="utf-8")
+		self.assertEqual(text, screen)
+		self.assertIn(f"import commit: {commit}", text)
+		self.assertIn(f"source tree: {helpers.git(FORK, 'rev-parse', FORK_HEAD + '^{tree}')}", text)
+		self.assertNotIn("Alice", text)
+		self.assertNotIn(str(self.tmp), text)
+
+	def test_only_method_c_is_handled(self):
+		target, _ = self.make_target()
+		for method in ("A", "B"):
+			code, out, err = run_cli("verify", "--source-repo", str(FORK), "--source", FORK_HEAD, "--target-repo",
+				str(target.path), "--target", "HEAD", "--method", method)
+			self.assertEqual(code, 2)
+			self.assertIn("method C", err)
+
+	def test_a_wrong_source_for_this_target_fails(self):
+		target, _ = self.make_target()
+		code, _, err = run_cli("verify", "--source-repo", str(FORK), "--source", helpers.git(FORK, "rev-parse", FORK_HEAD + "^"),
+			"--target-repo", str(target.path), "--target", "HEAD", "--method", "C")
+		self.assertEqual(code, 1)
+		self.assertProblem(err, "tree-differs")
 
 
 if __name__ == "__main__":

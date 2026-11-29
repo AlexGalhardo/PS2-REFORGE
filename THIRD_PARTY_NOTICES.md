@@ -16,6 +16,7 @@ No third-party source code is copied into the crates. Third-party material that 
 | `serde_json` | 1.0.154 | MIT OR Apache-2.0 | `reforgeon-cli`, `reforgeon-core`, `reforgeon-engine`, `reforgeon-analysis` |
 | `toml` | 1.2.3 | MIT OR Apache-2.0 | `reforgeon-core` (configuration files), `reforgeon-engine` (pin files) |
 | `ulid` | 3.0.0 | MIT | `reforgeon-core` (job identifiers) |
+| `fs4` | 1.1.0 | MIT OR Apache-2.0 | `reforgeon-core` (free disk space of a volume) |
 | `winnow` | 1.0.5 | MIT | through `toml` |
 | `toml_parser`, `toml_datetime`, `toml_writer`, `serde_spanned` | 1.1.7, 1.1.3, 1.2.0, 1.1.3 | MIT OR Apache-2.0 | through `toml` |
 | `rand`, `rand_core`, `chacha20`, `getrandom` | 0.10.4, 0.10.1, 0.10.2, 0.4.3 | MIT OR Apache-2.0 | through `ulid` |

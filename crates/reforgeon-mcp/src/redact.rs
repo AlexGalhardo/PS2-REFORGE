@@ -23,11 +23,11 @@ use std::path::PathBuf;
 
 use serde_json::{Map, Value};
 
+use crate::limits::{MAX_ENGINE_TEXT_CHARS, MAX_STRING_CHARS};
+
 /// A value nested deeper than this is replaced by `null`.
 pub const MAX_DEPTH: usize = 64;
 
-const MAX_STRING_CHARS: usize = 4096;
-const MAX_ENGINE_TEXT_CHARS: usize = 256;
 const PATH_MARK: &str = "<path>";
 const CUT_MARK: &str = "...";
 

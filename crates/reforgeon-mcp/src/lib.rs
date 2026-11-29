@@ -23,6 +23,7 @@
 
 use std::path::PathBuf;
 
+pub mod limits;
 pub mod redact;
 
 pub use redact::{RedactContext, redact_value};

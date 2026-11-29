@@ -1,9 +1,12 @@
 import contextlib
+import hashlib
 import io
 import json
+import os
 import pathlib
 import tempfile
 import unittest
+from unittest import mock
 
 from helpers import load
 
@@ -144,6 +147,236 @@ class SixArchives(unittest.TestCase):
 				self.assertEqual(vd.main(args), 0)
 				self.assertEqual(vd.main(args[:-2]), 1)  # SHA256SUMS dropped from the expected list
 				self.assertEqual(vd.main(args + ["--version", "x"]), 2)
+
+
+TARGETS = ["windows-x64", "windows-arm64", "linux-x64", "linux-arm64", "macos-arm64", "macos-x64"]
+ARCHIVE = dict(zip(TARGETS, SIX))
+
+
+def sha(data):
+	return hashlib.sha256(data).hexdigest()
+
+
+class Stage(unittest.TestCase):
+	"""The artefact folders of the six build jobs are checked, then copied by exact name (EPIC-024 TASK-465)."""
+
+	def setUp(self):
+		self.tmp = tempfile.TemporaryDirectory()
+		self.dir = pathlib.Path(self.tmp.name)
+		self.incoming = self.dir / "incoming"
+		self.out = self.dir / "dist"
+		self.data = {}
+		for target in TARGETS:
+			folder = self.incoming / target
+			folder.mkdir(parents=True)
+			archive = ARCHIVE[target]
+			self.data[target] = ("archive of " + target).encode()
+			(folder / archive).write_bytes(self.data[target])
+			lines = [f"{sha(self.data[target])}  {archive}"]
+			if target == "windows-x64":
+				(folder / "SBOM.cdx.json").write_bytes(b"{}\n")
+				(folder / "THIRD_PARTY_LICENSES.txt").write_bytes(b"licences\n")
+				lines.append(f"{sha(b'{}' + bytes([10]))}  SBOM.cdx.json")
+				sums = "build.sha256"
+			else:
+				sums = f"build-{target}.sha256"
+			(folder / sums).write_text("\n".join(sorted(lines)) + "\n", encoding="utf-8", newline="\n")
+
+	def tearDown(self):
+		self.tmp.cleanup()
+
+	def run_stage(self, expect=True, out=None):
+		expected = {t: sha(self.data[t]) for t in TARGETS} if expect is True else expect
+		return vd.stage(self.incoming, out or self.out, "1.2.3", expected)
+
+	def sums_path(self, target):
+		return self.incoming / target / ("build.sha256" if target == "windows-x64" else f"build-{target}.sha256")
+
+	def assertRefused(self, needle, **kw):
+		findings, subjects = self.run_stage(**kw)
+		self.assertTrue(any(needle in f for f in findings), f"{needle!r} not in {findings}")
+		self.assertEqual(subjects, [])
+		self.assertFalse(self.out.exists() and any(self.out.iterdir()), "something was copied")
+
+	def test_good_folders_are_copied_by_exact_name(self):
+		findings, subjects = self.run_stage()
+		self.assertEqual(findings, [])
+		self.assertEqual(sorted(p.name for p in self.out.iterdir()), sorted(SIX + ["SBOM.cdx.json"]))
+		self.assertEqual(subjects, [str(self.out / n) for n in SIX])
+		self.assertEqual((self.out / SIX[2]).read_bytes(), self.data["linux-x64"])
+		for name in SIX:
+			self.assertNotIn("*", str(self.out / name))
+
+	def test_the_licence_file_and_the_checksum_files_are_not_copied(self):
+		self.run_stage()
+		names = {p.name for p in self.out.iterdir()}
+		self.assertNotIn("THIRD_PARTY_LICENSES.txt", names)
+		self.assertFalse(any(n.endswith(".sha256") for n in names))
+
+	def test_an_archive_of_another_target_is_refused(self):
+		(self.incoming / "linux-x64" / SIX[4]).write_bytes(b"x")
+		self.assertRefused("unexpected file " + SIX[4])
+		(self.incoming / "linux-x64" / SIX[4]).unlink()
+		(self.incoming / "linux-x64" / SIX[2]).unlink()
+		(self.incoming / "linux-x64" / SIX[4]).write_bytes(self.data["linux-x64"])
+		self.assertRefused("is missing")
+
+	def test_an_extra_file_is_refused(self):
+		(self.incoming / "macos-x64" / "notes.txt").write_bytes(b"x")
+		self.assertRefused("unexpected file notes.txt")
+
+	def test_the_windows_job_may_hold_only_what_it_uploads(self):
+		(self.incoming / "windows-x64" / "THIRD_PARTY_LICENSES.txt").unlink()
+		self.assertRefused("THIRD_PARTY_LICENSES.txt is missing")
+		(self.incoming / "windows-x64" / "THIRD_PARTY_LICENSES.txt").write_bytes(b"x")
+		(self.incoming / "windows-x64" / "update-manifest-windows-x64.json").write_bytes(b"x")
+		self.assertRefused("unexpected file update-manifest-windows-x64.json")
+
+	def test_a_missing_file_is_refused(self):
+		for target in TARGETS:
+			p = self.sums_path(target)
+			saved = p.read_bytes()
+			p.unlink()
+			self.assertRefused(f"{p.name} is missing")
+			p.write_bytes(saved)
+		self.run_stage()
+
+	def test_a_subfolder_is_refused(self):
+		(self.incoming / "linux-arm64" / "sub").mkdir()
+		self.assertRefused("is a folder")
+
+	def test_a_link_is_refused(self):
+		target = self.dir / "elsewhere"
+		target.write_bytes(b"x")
+		link = self.incoming / "macos-arm64" / "link.txt"
+		try:
+			os.symlink(target, link)
+		except (OSError, NotImplementedError) as err:
+			self.skipTest(f"this computer cannot make a symbolic link: {err}")
+		self.assertRefused("is a link")
+
+	def test_a_link_is_refused_even_where_this_computer_cannot_make_one(self):
+		real = vd.entry_kind
+		with mock.patch.object(vd, "entry_kind", side_effect=lambda e: "link" if e.name == SIX[2] else real(e)):
+			self.assertRefused("is a link")
+		with mock.patch.object(vd, "entry_kind", side_effect=lambda e: "link" if e.name == "linux-x64" else real(e)):
+			self.assertRefused("linux-x64 is a link, not a folder")
+
+	def test_kinds_of_real_entries(self):
+		(self.dir / "d").mkdir()
+		(self.dir / "f").write_bytes(b"x")
+		with os.scandir(self.dir) as it:
+			kinds = {e.name: vd.entry_kind(e) for e in it}
+		self.assertEqual((kinds["d"], kinds["f"]), ("folder", "file"))
+
+	def test_an_archive_that_is_a_link_is_refused(self):
+		archive = self.incoming / "macos-arm64" / SIX[4]
+		real = self.dir / "real"
+		real.write_bytes(self.data["macos-arm64"])
+		archive.unlink()
+		try:
+			os.symlink(real, archive)
+		except (OSError, NotImplementedError) as err:
+			self.skipTest(f"this computer cannot make a symbolic link: {err}")
+		self.assertRefused("is a link")
+
+	def test_the_checksum_file_must_list_exactly_the_expected_names(self):
+		for target in TARGETS:
+			p = self.sums_path(target)
+			saved = p.read_text(encoding="utf-8")
+			good = f"{sha(self.data[target])}  {ARCHIVE[target]}"
+			cases = {
+				"repeats": good + "\n" + good + "\n" + (saved.split("\n")[1] + "\n" if target == "windows-x64" else ""),
+				"another name": saved.replace(ARCHIVE[target], "reforgeon-1.2.3-freebsd-x64-portable.zip"),
+				"a path": saved.replace(f"  {ARCHIVE[target]}", f"  ../{ARCHIVE[target]}"),
+				"a sub path": saved.replace(f"  {ARCHIVE[target]}", f"  d/{ARCHIVE[target]}"),
+				"an extra name": saved + f"{'0' * 64}  other.bin\n",
+				"empty": "",
+				"no hash": f"  {ARCHIVE[target]}\n",
+				"upper case hash": saved.replace(sha(self.data[target]), sha(self.data[target]).upper()),
+			}
+			for label, text in cases.items():
+				p.write_text(text, encoding="utf-8", newline="\n")
+				findings, subjects = self.run_stage()
+				self.assertTrue(findings, f"{target}: {label}")
+				self.assertEqual(subjects, [])
+				self.assertFalse(self.out.exists())
+			p.write_text(saved, encoding="utf-8", newline="\n")
+		self.assertEqual(self.run_stage()[0], [])
+
+	def test_a_wrong_checksum_is_refused(self):
+		p = self.sums_path("linux-x64")
+		p.write_text(f"{'0' * 64}  {SIX[2]}\n", encoding="utf-8", newline="\n")
+		self.assertRefused("does not match its checksum file")
+
+	def test_an_archive_changed_after_its_job_is_refused_by_the_job_output(self):
+		expected = {t: sha(self.data[t]) for t in TARGETS}
+		expected["linux-arm64"] = sha(b"what the job said")
+		self.assertRefused("is not the SHA-256 that the job gave", expect=expected)
+
+	def test_every_job_output_is_required(self):
+		expected = {t: sha(self.data[t]) for t in TARGETS if t != "macos-x64"}
+		self.assertRefused("no SHA-256 from the job", expect=expected)
+		self.assertRefused("not a SHA-256", expect=dict({t: sha(self.data[t]) for t in TARGETS}, **{"macos-x64": "xyz"}))
+		self.assertRefused("unknown target", expect=dict({t: sha(self.data[t]) for t in TARGETS}, **{"beos-x64": "0" * 64}))
+
+	def test_a_missing_or_extra_folder_is_refused(self):
+		for target in TARGETS:
+			folder = self.incoming / target
+			moved = self.dir / "moved"
+			folder.rename(moved)
+			self.assertRefused(f"the folder {target} is missing")
+			moved.rename(folder)
+		(self.incoming / "freebsd-x64").mkdir()
+		self.assertRefused("unexpected entry freebsd-x64")
+
+	def test_a_file_in_the_incoming_root_is_refused(self):
+		(self.incoming / "stray.txt").write_bytes(b"x")
+		self.assertRefused("unexpected entry stray.txt")
+
+	def test_an_existing_destination_is_refused(self):
+		self.out.mkdir()
+		(self.out / "other").write_bytes(b"x")
+		findings, subjects = self.run_stage()
+		self.assertTrue(any("is not empty" in f for f in findings), findings)
+		self.assertEqual((self.out / "other").read_bytes(), b"x")
+		self.assertEqual([p.name for p in self.out.iterdir()], ["other"])
+
+	def test_a_destination_that_is_a_file_is_refused(self):
+		self.out.write_bytes(b"x")
+		findings, _ = self.run_stage()
+		self.assertTrue(any("is not a folder" in f for f in findings), findings)
+
+	def test_an_empty_destination_is_accepted(self):
+		self.out.mkdir()
+		self.assertEqual(self.run_stage()[0], [])
+
+	def test_the_copy_never_overwrites(self):
+		self.out.mkdir()
+		with mock.patch.object(vd, "check_destination", return_value=[]):
+			(self.out / SIX[0]).write_bytes(b"planted")
+			findings, _ = self.run_stage()
+		self.assertTrue(any("already exists" in f for f in findings), findings)
+		self.assertEqual((self.out / SIX[0]).read_bytes(), b"planted")
+
+	def test_nothing_is_copied_before_every_folder_passed(self):
+		(self.incoming / "macos-x64" / "extra").write_bytes(b"x")
+		self.assertRefused("unexpected file extra")
+
+	def test_a_bad_version_is_refused(self):
+		findings, _ = vd.stage(self.incoming, self.out, "1.2", {})
+		self.assertTrue(any("not X.Y.Z" in f for f in findings))
+
+	def test_cli(self):
+		subjects = self.dir / "subjects.txt"
+		args = ["stage", "--version", "1.2.3", "--incoming", str(self.incoming), "--out", str(self.out), "--subjects-out", str(subjects)]
+		args += [x for t in TARGETS for x in ("--expect", f"{t}={sha(self.data[t])}")]
+		with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+			self.assertEqual(vd.main(args), 0)
+			self.assertEqual(subjects.read_text(encoding="utf-8").splitlines(), [str(self.out / n) for n in SIX])
+			self.assertEqual(vd.main(args), 1)  # the destination now exists and is not empty
+			self.assertEqual(vd.main(["stage", "--version", "1.2.3"]), 2)
+			self.assertEqual(vd.main(args[:-1] + ["bad"]), 2)
 
 
 if __name__ == "__main__":

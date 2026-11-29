@@ -1,6 +1,7 @@
 """Check the result of `gh release view --json tagName,isDraft,assets` (EPIC-017 D-13).
 
 verify_draft.py <view.json> --tag vX.Y.Z --asset NAME [--asset NAME ...] [--version X.Y.Z]
+verify_draft.py stage --version X.Y.Z --incoming DIR --out DIR --expect TARGET=SHA256 ... [--subjects-out FILE]
 
 The release must exist as a draft for exactly this tag with exactly the
 expected assets, all uploaded. With --version the expected list itself is
@@ -8,12 +9,22 @@ checked too (EPIC-024 TASK-465): it must be the six archives of
 tools/release/targets.toml for that version plus SBOM.cdx.json,
 RELEASE_NOTES.md and SHA256SUMS, each once. Exit 0 on pass, 1 on findings,
 2 on a usage error.
+
+`stage` (EPIC-024 TASK-465): DIR/<target> holds the artefact of one build job. Each folder
+must hold exactly the files that job uploads, all regular files (no link, no subfolder),
+and its checksum file must list exactly the expected names, once each, and match. The
+archive must also match the SHA-256 that the job gave as its output. Only when every
+folder passed, the archives (and the SBOM of Windows x64) are copied by the names of
+targets.toml into a new or empty --out folder, never over an existing file.
 """
 
 import argparse
+import hashlib
 import json
+import os
 import pathlib
 import re
+import stat
 import sys
 import tomllib
 
@@ -72,7 +83,200 @@ def verify(view, tag, expected, version=None):
 	return findings
 
 
+CHECKSUM_LINE_RE = re.compile(r"^([0-9a-f]{64})  ([A-Za-z0-9._-]+)\Z")
+SHA_RE = re.compile(r"^[0-9a-f]{64}\Z")
+# What each build job really uploads besides its archive and its checksum file (release.yml): the
+# Windows x64 job uploads its whole dist/, with the SBOM and the licence texts.
+UPLOADED_EXTRA = {"windows-x64": ("SBOM.cdx.json", "THIRD_PARTY_LICENSES.txt")}
+# What is listed in its checksum file, and copied into the release folder, besides the archive.
+COPIED_EXTRA = {"windows-x64": ("SBOM.cdx.json",)}
+CHUNK = 1 << 20
+
+
+def entry_kind(entry):
+	"""`file`, `link`, `folder` or `special`, without following a link."""
+	if entry.is_symlink():
+		return "link"
+	try:
+		info = entry.stat(follow_symlinks=False)
+	except OSError:
+		return "special"
+	if getattr(info, "st_file_attributes", 0) & 0x400:  # a Windows reparse point (a junction, for one)
+		return "link"
+	if stat.S_ISDIR(info.st_mode):
+		return "folder"
+	return "file" if stat.S_ISREG(info.st_mode) else "special"
+
+
+def sha256_file(path):
+	digest = hashlib.sha256()
+	with open(path, "rb") as fh:
+		while chunk := fh.read(CHUNK):
+			digest.update(chunk)
+	return digest.hexdigest()
+
+
+def target_layout(target, spec, version):
+	archive = spec["asset"].format(version=version)
+	sums = "build.sha256" if target == "windows-x64" else f"build-{target}.sha256"
+	copied = [archive, *COPIED_EXTRA.get(target, ())]
+	uploaded = {archive, sums, *UPLOADED_EXTRA.get(target, ())}
+	return archive, sums, copied, uploaded
+
+
+def check_folder(folder, target, sums, copied, uploaded):
+	findings = []
+	present = {}
+	with os.scandir(folder) as it:
+		for entry in it:
+			present[entry.name] = entry_kind(entry)
+	for name, kind in sorted(present.items()):
+		if kind == "link":
+			findings.append(f"{target}: {name} is a link")
+		elif kind == "folder":
+			findings.append(f"{target}: {name} is a folder")
+		elif kind != "file":
+			findings.append(f"{target}: {name} is not a regular file")
+		if name not in uploaded:
+			findings.append(f"{target}: unexpected file {name}")
+	for name in sorted(uploaded - set(present)):
+		findings.append(f"{target}: {name} is missing")
+	if findings:
+		return findings
+	try:
+		text = (pathlib.Path(folder) / sums).read_bytes().decode("utf-8")
+	except (OSError, UnicodeDecodeError) as err:
+		return [f"{target}: cannot read {sums}: {err}"]
+	listed = {}
+	lines = text.split("\n")
+	if lines and lines[-1] == "":
+		lines.pop()
+	for no, line in enumerate(lines, 1):
+		m = CHECKSUM_LINE_RE.match(line)
+		if not m:
+			findings.append(f"{target}: {sums} line {no} is not '<sha256>  <name>' with a plain name")
+		elif m.group(2) in listed:
+			findings.append(f"{target}: {sums} names {m.group(2)} twice")
+		else:
+			listed[m.group(2)] = m.group(1)
+	if findings:
+		return findings
+	for name in sorted(set(copied) - set(listed)):
+		findings.append(f"{target}: {sums} does not list {name}")
+	for name in sorted(set(listed) - set(copied)):
+		findings.append(f"{target}: {sums} lists {name}, which is not an expected file")
+	if findings:
+		return findings
+	for name, digest in listed.items():
+		if sha256_file(pathlib.Path(folder) / name) != digest:
+			findings.append(f"{target}: {name} does not match its checksum file")
+	return findings
+
+
+def check_destination(out):
+	out = pathlib.Path(out)
+	if not out.exists() and not out.is_symlink():
+		return []
+	if out.is_symlink() or not out.is_dir():
+		return [f"the release folder {out} is not a folder"]
+	with os.scandir(out) as it:
+		if any(True for _ in it):
+			return [f"the release folder {out} is not empty"]
+	return []
+
+
+def stage(incoming, out, version, expected):
+	"""Check the six artefact folders, then copy the files by exact name into a new folder.
+
+	Returns (findings, subjects). Nothing is copied unless every check passed, and a name
+	that comes from an artefact is never used: the names come from targets.toml.
+	"""
+	if not VERSION_RE.match(version):
+		return ["the version is not X.Y.Z"], []
+	spec = tomllib.loads((HERE / "targets.toml").read_text(encoding="utf-8"))["targets"]
+	incoming, out = pathlib.Path(incoming), pathlib.Path(out)
+	findings = []
+	for target in sorted(set(expected) - set(spec)):
+		findings.append(f"unknown target {target} in the job outputs")
+	if not incoming.is_dir() or incoming.is_symlink():
+		return findings + [f"the incoming folder {incoming} is missing or is a link"], []
+	with os.scandir(incoming) as it:
+		entries = {e.name: entry_kind(e) for e in it}
+	for name in sorted(set(entries) - set(spec)):
+		findings.append(f"unexpected entry {name} in the incoming folder")
+	plan = []
+	for target, tspec in spec.items():
+		archive, sums, copied, uploaded = target_layout(target, tspec, version)
+		kind = entries.get(target)
+		if kind is None:
+			findings.append(f"the folder {target} is missing")
+			continue
+		if kind != "folder":
+			findings.append(f"{target} is a {kind}, not a folder")
+			continue
+		folder_findings = check_folder(incoming / target, target, sums, copied, uploaded)
+		findings += folder_findings
+		digest = expected.get(target)
+		if digest is None:
+			findings.append(f"{target}: no SHA-256 from the job")
+		elif not SHA_RE.match(digest):
+			findings.append(f"{target}: the job output is not a SHA-256")
+		elif not folder_findings and sha256_file(incoming / target / archive) != digest:
+			findings.append(f"{target}: {archive} is not the SHA-256 that the job gave")
+		plan.append((target, archive, copied))
+	findings += check_destination(out)
+	if findings:
+		return findings, []
+	out.mkdir(parents=True, exist_ok=True)
+	made = []
+	try:
+		for target, archive, copied in plan:
+			for name in copied:
+				with open(incoming / target / name, "rb") as src, open(out / name, "xb") as dst:
+					made.append(out / name)
+					while chunk := src.read(CHUNK):
+						dst.write(chunk)
+	except FileExistsError as err:
+		for path in made:
+			path.unlink(missing_ok=True)
+		return [f"{pathlib.Path(err.filename).name} already exists in the release folder"], []
+	return [], [str(out / archive) for _, archive, _ in plan]
+
+
+def stage_main(argv):
+	parser = argparse.ArgumentParser(prog="verify_draft.py stage", description="Check the artefact folders of the six build jobs and copy their files by exact name")
+	parser.add_argument("--version", required=True)
+	parser.add_argument("--incoming", required=True, type=pathlib.Path)
+	parser.add_argument("--out", required=True, type=pathlib.Path)
+	parser.add_argument("--subjects-out", type=pathlib.Path, help="write the exact paths of the six archives, one per line")
+	parser.add_argument("--expect", action="append", required=True, metavar="TARGET=SHA256", help="the SHA-256 that the build job of TARGET gave for its archive")
+	try:
+		args = parser.parse_args(argv)
+	except SystemExit as err:
+		return 2 if err.code else 0
+	expected = {}
+	for item in args.expect:
+		target, sep, digest = item.partition("=")
+		if not sep or not target or target in expected:
+			print(f"verify_draft: bad or repeated --expect {item[:40]!r}", file=sys.stderr)
+			return 2
+		expected[target] = digest
+	findings, subjects = stage(args.incoming, args.out, args.version, expected)
+	for f in findings:
+		print(f, file=sys.stderr)
+	if findings:
+		return 1
+	if args.subjects_out:
+		args.subjects_out.write_text("\n".join(subjects) + "\n", encoding="utf-8", newline="\n")
+	print(f"verify_draft: staged {len(subjects)} archives into {args.out}")
+	return 0
+
+
 def main(argv=None):
+	if argv is None:
+		argv = sys.argv[1:]
+	if argv and argv[0] == "stage":
+		return stage_main(argv[1:])
 	parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 	parser.add_argument("view", type=pathlib.Path)
 	parser.add_argument("--tag", required=True)

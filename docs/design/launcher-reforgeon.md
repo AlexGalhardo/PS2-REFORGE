@@ -239,3 +239,314 @@ Every screen was exported at 1280 by 720 in light mode and looked at (`small-128
 | L06 | The "Last build" card is hidden and the page scrolls; the compatibility card narrows and keeps one line per level |
 | Toolbar | The search field narrows from 280 to 220 px |
 | Text size | Unchanged. Type does not shrink. At 200 percent text the columns reflow instead (not tested, EPIC-018) |
+
+## 6. Copy deck (`TASK-598`)
+
+Every string of the flow, in plain English, one table per group of screens. The text comes from `docs/design/tools/copy_b2.py`, from which the screens are drawn and this deck is written (`python -I docs/design/tools/gen_copy_deck.py`; with `--check` it fails when this file differs from the source).
+
+- The key is the stable name the localisation epic (EPIC-018) will use. Portuguese is left to that epic: it adds a column here and a catalogue in the application. Nothing here is translated.
+- A word in braces is filled by the application.
+- Rules the check enforces on the main path (every group except "Behind Details"): no error code, no compatibility level, no word about evidence, engine or stage, and no sentence that says a game plays. "Build tools" is the plain name of what the plan calls the engine and the toolchain.
+- The failure catalogue of `docs/plans/025-simple-build-flow.md` section 6.7 (one plain sentence per error code) is unchanged and stays there. This deck covers what the screens draw and the states that reuse a drawn component.
+- The folder `Documents\Built games` and the game names are samples of the drawn screens, not strings of the application.
+
+<!-- copy-deck:start -->
+
+### 6.1 Shell
+
+Screens: every screen.
+
+| Key | English text |
+| --- | --- |
+| `nav.home` | Home |
+| `nav.library` | Library |
+| `nav.settings` | Settings |
+| `nav.details` | Details |
+| `status.tools_ready` | Build tools ready |
+| `status.tools_missing` | Build tools not downloaded yet |
+| `status.offline` | Offline |
+
+### 6.2 Home and the three steps
+
+Screens: F01 to F18.
+
+| Key | English text |
+| --- | --- |
+| `home.welcome` | Welcome to REFORGEON |
+| `home.welcome_text` | Build a game from a disc you own, on this computer. REFORGEON never downloads games and never changes your disc image. |
+| `home.title` | Build a game from your disc |
+| `home.lead` | Three steps: choose your disc, choose a folder, press Build. |
+| `step.disc` | Choose your game disc |
+| `step.folder` | Choose where to save the game |
+| `step.build` | Build |
+| `folder.chosen` | Documents\Built games |
+| `target.label` | Build for |
+| `target.value` | This computer |
+| `target.change` | Change |
+| `build.button` | Build |
+| `build.reason` | Choose a disc and a folder to continue. |
+| `build.reason_folder` | Choose a folder to continue. |
+| `build.ready` | Ready to build. |
+
+### 6.3 Drop zone
+
+Screens: F01, F02, F06, F17.
+
+| Key | English text |
+| --- | --- |
+| `zone.title` | Drop your disc image here |
+| `zone.sub` | or click to choose one |
+| `zone.hint` | A disc image is a file copy of a game disc, usually ending in .iso or .chd. Use only discs you own. |
+| `zone.over` | Drop the file to use it. |
+| `zone.wrong` | This is not a disc image. |
+| `zone.wrong_sub` | Drop a .iso or .chd file. |
+
+### 6.4 Checking and recognised
+
+Screens: F03, F04, F05.
+
+| Key | English text |
+| --- | --- |
+| `check.title` | Checking the disc... |
+| `check.file` | game-disc.iso |
+| `check.stop` | Stop |
+| `found.title` | Found a {console} game. |
+| `found.facts` | Size: 4.2 GB. |
+| `found.name` | Game Title 03 |
+| `found.change` | Choose another disc |
+| `check.game` | Checking the game... |
+| `read.title` | Reading your disc... |
+
+### 6.5 Notices of the flow
+
+Screens: F06, F07, F08, F17 and step 1 or 2.
+
+| Key | English text |
+| --- | --- |
+| `unavailable.title` | Building is not available on this computer |
+| `unavailable.text` | Building games has only been tested on Windows 11 with an Intel or AMD processor, and it is not available on this computer. |
+| `invalid.title` | This file cannot be used |
+| `invalid.text` | REFORGEON reads .iso and .chd disc images. Choose a different file. |
+| `unsupported.title` | This game cannot be built |
+| `unsupported.text` | REFORGEON could not read this game's main program. The disc image may be damaged, or this game is not supported yet. Nothing was changed. |
+| `unsupported.action` | Choose another disc |
+| `space.title` | Not enough free space |
+| `space.text` | This needs at least 9.5 GB on drive D:, and 3.1 GB is free. Free some space or choose another folder. |
+| `space.action_folder` | Choose another folder |
+| `space.action_again` | Check again |
+| `several.text` | Only one disc can be built at a time. The first file was used. |
+| `already.title` | This disc is already in your library |
+| `already.text` | Using it as it is. |
+| `already.built` | You already built this game. Building again saves a new copy. |
+| `relocated.text` | This disc was found in a new place. Your library now uses this file. |
+| `samegame.title` | A different image of this game is already in your library |
+| `samegame.text` | Choose that image, or remove the old one in the Library first. |
+| `picker.open` | Choose in the window that opened. |
+| `folder.notfound` | That folder does not exist. Choose another folder. |
+| `folder.notlocal` | Choose a folder on a drive of this computer. Network and device paths are not supported. |
+| `folder.synced_title` | This folder is synced online |
+| `folder.synced_text` | The saved game would be uploaded to your OneDrive. You can choose another folder. |
+| `folder.taken` | Another program created a folder with the same name at the same moment. Nothing was replaced. Try again. |
+| `folder.drive` | This drive cannot hold files this large. Choose a drive formatted as NTFS or exFAT. Nothing was added. |
+| `folder.notwritable` | REFORGEON cannot save in that folder. Choose a folder you can write to, such as Documents. |
+| `folder.toolong` | That folder path is too long. Choose a shorter one, such as a folder near the top of a drive. |
+| `tools.off` | Downloads are turned off in your settings. |
+| `tools.unknown` | This version of REFORGEON does not know the build tools it is set to use. Update REFORGEON and try again. |
+
+### 6.6 Building and saving
+
+Screens: F09, F10, F11, F18.
+
+| Key | English text |
+| --- | --- |
+| `saving.title` | Saving to your folder... |
+| `saving.line` | Saving: {done} of {total} |
+| `saving.note` | Do not remove the drive. |
+| `building.title` | Building the game |
+| `building.step` | Step {n} of 6: {name} |
+| `building.elapsed` | Time so far: {time} |
+| `building.note` | This can take a long time. Keep this window open. |
+| `building.stop` | Stop |
+| `step.1` | Reading the disc files |
+| `step.2` | Finding the game's main program |
+| `step.3` | Converting the game's program |
+| `step.4` | Searching for more program parts |
+| `step.5` | Converting more program parts |
+| `step.6` | Building the program |
+| `stop.title` | Stop the build? |
+| `stop.text` | The work done so far is discarded. Downloaded build tools are kept. |
+| `stop.keep` | Keep building |
+| `stop.stop` | Stop |
+
+### 6.7 How it ends
+
+Screens: F12, F13, F14.
+
+| Key | English text |
+| --- | --- |
+| `finished.nostart` | No start file was made, because the data folder of REFORGEON has a name this version cannot use safely. Start the game from REFORGEON. |
+| `finished.leftover` | A temporary folder named {name} from an earlier stopped build is in this folder. It is safe to delete it. |
+| `finished.run_failed` | The game stopped with an error. Open Details to see what was reported. |
+| `cancelled.leftover` | A temporary folder named {name} could not be removed. It is safe to delete it. |
+| `cancelled.title` | Stopped |
+| `cancelled.text` | Nothing was added to your folder. |
+| `cancelled.action` | Build again |
+| `failed.title` | The build did not finish |
+| `failed.text` | The build stopped with an error. This disc may not be supported yet. Open Details to see what the build tools reported. |
+| `failed.retry` | Try again |
+| `failed.details` | Details |
+| `failed.copy` | Copy details |
+| `finished.title` | The build finished |
+| `finished.text` | The build tools reported no errors. Whether the game starts and plays correctly has not been checked. If it does not start, open Details. |
+| `finished.saved` | Saved in |
+| `finished.size` | Size |
+| `finished.time` | Time |
+| `finished.limits` | This folder works only on this computer, and only while REFORGEON and its data are still installed here. It is made from your own disc and is for your use only: please do not share it. Saves made from this folder are kept apart from the saves REFORGEON keeps. |
+| `finished.open` | Open folder |
+| `finished.start` | Start the game |
+| `finished.start_note` | Start the game starts it from REFORGEON, with the saves REFORGEON keeps. |
+| `finished.another` | Build another |
+
+### 6.8 Behind Details
+
+Screens: F13, L06, S02, S03.
+
+| Key | English text |
+| --- | --- |
+| `details.label` | Details |
+| `details.code` | Error code |
+| `details.title` | Details |
+| `details.tab.builds` | Builds |
+| `details.tab.tools` | Build tools |
+| `details.tools_state` | Ready |
+| `details.tools_ref` | Reference 3f2a9c1 |
+
+### 6.9 Offline, download and preparing
+
+Screens: F15, E01, E02, E03.
+
+| Key | English text |
+| --- | --- |
+| `consent.once` | Download this time and build |
+| `offline.title` | Build tools cannot be downloaded |
+| `offline.text` | REFORGEON was started in offline mode, so it cannot download its build tools. Start it again without the offline option. |
+| `offline.ok` | OK |
+| `consent.title` | Download needed |
+| `consent.text` | REFORGEON needs to download its build tools before it can build a game. This happens once. |
+| `consent.size` | Download size: 361 MB. Disk space used afterwards: about 2.2 GB. |
+| `consent.hosts` | Files come from `github.com`, `www.python.org` and `frippery.org`; GitHub files come from GitHub's own download servers. Each file is checked before it is used. Those servers can see your internet address, like any download. Nothing about you or your games is sent. |
+| `consent.list` | What will be downloaded |
+| `consent.go` | Download and build |
+| `consent.no` | Not now |
+| `prepare.title` | Getting ready (first time only) |
+| `prepare.line` | Downloading build tools: {done} of {total} files, {size_done} of {size_total} |
+| `prepare.next` | Then: unpacking build tools, checking build tools |
+| `prepare.note` | You can stop at any time. Files already downloaded are kept. |
+| `prepare.stop` | Stop |
+
+### 6.10 Target picker
+
+Screens: F16.
+
+| Key | English text |
+| --- | --- |
+| `target.title` | Build for |
+| `target.computer` | This computer |
+| `target.computer_detail` | Build here and play on this computer |
+| `target.android` | Android |
+| `target.android_detail` | Not available yet |
+
+### 6.11 Key file
+
+Screens: E04, E05.
+
+| Key | English text |
+| --- | --- |
+| `key.ok_title` | Key file found |
+| `key.title` | A key file is needed for this disc |
+| `key.text` | PlayStation Portable discs are protected. To build this game, REFORGEON needs a key file that you provide. The project cannot provide this file and does not say where to get it. |
+| `key.place` | Put the file in the REFORGEON keys folder, then press Check again. |
+| `key.private` | Your key file stays on this computer. REFORGEON never uploads it and never writes it to a log. |
+| `key.open` | Open the keys folder |
+| `key.again` | Check again |
+| `key.cancel` | Cancel |
+| `key.missing_title` | The key file was not found yet |
+| `key.missing_text` | Put the file in the keys folder, then press Check again. |
+
+### 6.12 Library
+
+Screens: L01 to L04.
+
+| Key | English text |
+| --- | --- |
+| `library.title` | Library |
+| `library.count` | {n} games |
+| `library.search` | Search by name |
+| `library.sort` | Sort: Name |
+| `library.add` | Build a game |
+| `library.all` | All consoles |
+| `library.grid` | Grid |
+| `library.list` | List |
+| `library.empty_title` | Your library is empty |
+| `library.empty_text` | Games you build appear here. |
+| `library.loading` | Loading your library... |
+| `library.col_title` | Title |
+| `library.col_console` | Console |
+| `library.col_status` | Status |
+| `library.col_played` | Last played |
+| `tray.text` | Building Game Title 03. Step 3 of 6: Converting the game's program. Time so far: 4:12 |
+| `tray.show` | Show |
+| `status.built` | Built |
+| `status.imported` | Not built yet |
+| `status.building` | Building |
+| `status.failed` | Build failed |
+| `status.checking` | Checking |
+| `status.unsupported` | Not supported yet |
+| `status.update` | Update available |
+
+### 6.13 Game page
+
+Screens: L05, L06.
+
+| Key | English text |
+| --- | --- |
+| `game.back` | Library |
+| `game.start` | Start the game |
+| `game.again` | Build again |
+| `game.folder` | Open folder |
+| `game.remove` | Remove from library |
+| `game.note` | Start the game starts it from REFORGEON, with the saves REFORGEON keeps. Whether it plays correctly has not been checked. |
+| `game.last` | Last build |
+| `game.last_text` | Built on 2026-11-26. Size: 412 MB. Time: 6 min 12 s. |
+| `game.tab.overview` | Overview |
+| `game.tab.builds` | Builds |
+| `game.tab.saves` | Saves |
+| `game.tab.patches` | Patches |
+| `game.tab.mods` | Mods |
+| `game.tab.reports` | Reports |
+| `game.analyse` | Analyse |
+| `game.settings` | Game settings |
+
+### 6.14 Settings
+
+Screens: S01.
+
+| Key | English text |
+| --- | --- |
+| `settings.title` | Settings |
+| `settings.appearance` | Appearance |
+| `settings.theme` | Theme |
+| `settings.theme_text` | System follows the light or dark setting of this computer. |
+| `settings.theme_system` | System |
+| `settings.theme_light` | Light |
+| `settings.theme_dark` | Dark |
+| `settings.theme_contrast` | High contrast |
+| `settings.updates` | Updates |
+| `settings.auto` | Check for updates automatically |
+| `settings.auto_text` | Off by default. REFORGEON never installs anything without asking. |
+| `settings.about` | About |
+| `settings.version` | REFORGEON 0.7.0 |
+| `settings.licence` | REFORGEON is free software under the GNU General Public License version 3. |
+| `settings.licences` | Licences |
+
+<!-- copy-deck:end -->

@@ -886,14 +886,14 @@ mod tests {
 		#[cfg(unix)]
 		let _restore = {
 			use std::os::unix::fs::PermissionsExt;
-			let parent_dir = p.old.parent().expect("parent").to_path_buf();
-			fs::set_permissions(&parent_dir, fs::Permissions::from_mode(0o555)).expect("lock");
 			struct Restore(PathBuf);
 			impl Drop for Restore {
 				fn drop(&mut self) {
 					let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
 				}
 			}
+			let parent_dir = p.old.parent().expect("parent").to_path_buf();
+			fs::set_permissions(&parent_dir, fs::Permissions::from_mode(0o555)).expect("lock");
 			Restore(parent_dir)
 		};
 		let resolved = migrate(&default_location(&p.new));

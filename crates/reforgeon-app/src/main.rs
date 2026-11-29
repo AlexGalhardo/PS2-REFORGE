@@ -5,6 +5,7 @@ use reforgeon_app::args;
 use reforgeon_app::backend::CoreBackend;
 use reforgeon_app::controller::Controller;
 use reforgeon_app::ui::AppWindow;
+use reforgeon_core::data_dir::{self, Location};
 use reforgeon_core::{Core, CoreOptions, HasErrorCode};
 use slint::ComponentHandle;
 
@@ -24,8 +25,17 @@ fn main() -> ExitCode {
 	for warning in &args.warnings {
 		eprintln!("reforgeon-app: warning: {warning}");
 	}
+	// Only a launch that gets here migrates, and an explicit directory is never migrated (ADR-0019).
+	let moved = data_dir::migrate(&Location {
+		path: args.data_dir.clone(),
+		explicit: args.data_dir_explicit,
+		warnings: Vec::new(),
+	});
+	if let Some(notice) = moved.migration.notice() {
+		eprintln!("reforgeon-app: {notice}");
+	}
 	let core = match Core::open(CoreOptions {
-		data_dir: args.data_dir.clone(),
+		data_dir: moved.path,
 		offline: args.offline,
 	}) {
 		Ok(core) => core,

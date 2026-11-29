@@ -8,29 +8,10 @@ use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 use std::path::PathBuf;
 
+pub use reforgeon_core::data_dir::Platform;
+use reforgeon_core::data_dir::{self as core_dir, LocateError, Location};
+
 use crate::args::GlobalFlags;
-
-/// Operating system family, for platform defaults.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Platform {
-	Windows,
-	Linux,
-	MacOs,
-}
-
-impl Platform {
-	/// The platform this binary was built for. Other targets use the Linux layout.
-	#[must_use]
-	pub fn current() -> Self {
-		if cfg!(windows) {
-			Self::Windows
-		} else if cfg!(target_os = "macos") {
-			Self::MacOs
-		} else {
-			Self::Linux
-		}
-	}
-}
 
 /// A snapshot of environment variables, with the warnings of deprecated spellings read so far.
 #[derive(Debug, Default, Clone)]
@@ -66,14 +47,6 @@ impl Environment {
 			vars,
 			warnings: RefCell::new(BTreeSet::new()),
 		}
-	}
-
-	/// Value of a system variable such as `HOME`; `None` when unset or empty.
-	fn get(&self, key: &str) -> Option<&str> {
-		self.vars
-			.get(key)
-			.map(String::as_str)
-			.filter(|v| !v.is_empty())
 	}
 
 	/// Value of a project variable (`REFORGEON_X`), falling back to its deprecated spelling.
@@ -193,15 +166,16 @@ impl LogFilter {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Resolved {
 	pub data_dir: PathBuf,
+	/// True for `--data-dir` and `REFORGEON_DATA_DIR`: such a directory is never migrated.
+	pub data_dir_explicit: bool,
 	/// Only the `--offline` flag; the core reads `REFORGEON_OFFLINE` itself so it can report the
 	/// source (`flag` or `env`).
 	pub offline: bool,
 	pub log: LogFilter,
 }
 
-const APP_DIR: &str = "ps2-reforge";
-
-/// Data directory: `--data-dir`, then `REFORGEON_DATA_DIR`, then the platform default.
+/// Data directory: `--data-dir`, then `REFORGEON_DATA_DIR`, then the platform default. The choice
+/// is made by `reforgeon-core`, the same code the launcher uses.
 ///
 /// # Errors
 /// [`EnvError`] when no data directory can be determined.
@@ -210,38 +184,24 @@ pub fn data_dir(
 	env: &Environment,
 	platform: Platform,
 ) -> Result<PathBuf, EnvError> {
-	if let Some(dir) = flag {
-		// An empty path would silently mean the working directory (BUG-008).
-		if dir.as_os_str().is_empty() {
-			return Err(EnvError::usage(
-				"--data-dir requires a non-empty value".to_owned(),
-			));
-		}
-		return Ok(dir.clone());
-	}
-	if let Some(dir) = env.get_project("REFORGEON_DATA_DIR") {
-		return Ok(PathBuf::from(dir));
-	}
-	let need = |var: &str| {
-		env.get(var).map(PathBuf::from).ok_or_else(|| {
-			EnvError::invalid(format!(
-				"cannot choose a data directory: {var} is not set; pass --data-dir or set REFORGEON_DATA_DIR"
-			))
-		})
-	};
-	Ok(match platform {
-		Platform::Windows => need("LOCALAPPDATA")?.join(APP_DIR),
-		Platform::MacOs => need("HOME")?
-			.join("Library")
-			.join("Application Support")
-			.join(APP_DIR),
-		Platform::Linux => match env.get("XDG_DATA_HOME").map(PathBuf::from) {
-			// The XDG specification says a relative path is invalid and shall be ignored. The check
-			// is textual so that it gives the same answer on every host.
-			Some(base) if base.to_string_lossy().starts_with('/') => base.join(APP_DIR),
-			_ => need("HOME")?.join(".local").join("share").join(APP_DIR),
-		},
-	})
+	locate(flag, env, platform).map(|location| location.path)
+}
+
+fn locate(
+	flag: Option<&PathBuf>,
+	env: &Environment,
+	platform: Platform,
+) -> Result<Location, EnvError> {
+	let get = |key: &str| env.vars.get(key).cloned();
+	let location =
+		core_dir::locate(flag.map(PathBuf::as_path), &get, platform).map_err(|e| match e {
+			LocateError::EmptyFlag => EnvError::usage(e.to_string()),
+			LocateError::MissingBase(_) => EnvError::invalid(e.to_string()),
+		})?;
+	env.warnings
+		.borrow_mut()
+		.extend(location.warnings.iter().cloned());
+	Ok(location)
 }
 
 /// Checks `REFORGEON_OFFLINE` (`1`, `true`, `0`, `false`; empty counts as unset) and returns whether
@@ -287,8 +247,10 @@ pub fn resolve(
 	env: &Environment,
 	platform: Platform,
 ) -> Result<Resolved, EnvError> {
+	let location = locate(flags.data_dir.as_ref(), env, platform)?;
 	Ok(Resolved {
-		data_dir: data_dir(flags.data_dir.as_ref(), env, platform)?,
+		data_dir: location.path,
+		data_dir_explicit: location.explicit,
 		offline: {
 			offline_from_env(env)?;
 			flags.offline
@@ -313,15 +275,15 @@ mod tests {
 		]);
 		assert_eq!(
 			data_dir(None, &e, Platform::Windows),
-			Ok(PathBuf::from("C:\\Users\\u\\AppData\\Local").join("ps2-reforge"))
+			Ok(PathBuf::from("C:\\Users\\u\\AppData\\Local").join("reforgeon"))
 		);
 		assert_eq!(
 			data_dir(None, &e, Platform::Linux),
-			Ok(PathBuf::from("/home/u").join(".local/share/ps2-reforge"))
+			Ok(PathBuf::from("/home/u").join(".local/share/reforgeon"))
 		);
 		assert_eq!(
 			data_dir(None, &e, Platform::MacOs),
-			Ok(PathBuf::from("/home/u").join("Library/Application Support/ps2-reforge"))
+			Ok(PathBuf::from("/home/u").join("Library/Application Support/reforgeon"))
 		);
 	}
 
@@ -330,12 +292,12 @@ mod tests {
 		let e = env(&[("XDG_DATA_HOME", "/data"), ("HOME", "/home/u")]);
 		assert_eq!(
 			data_dir(None, &e, Platform::Linux),
-			Ok(PathBuf::from("/data").join("ps2-reforge"))
+			Ok(PathBuf::from("/data").join("reforgeon"))
 		);
 		let e = env(&[("XDG_DATA_HOME", "relative"), ("HOME", "/home/u")]);
 		assert_eq!(
 			data_dir(None, &e, Platform::Linux),
-			Ok(PathBuf::from("/home/u").join(".local/share/ps2-reforge"))
+			Ok(PathBuf::from("/home/u").join(".local/share/reforgeon"))
 		);
 	}
 
@@ -351,7 +313,7 @@ mod tests {
 		let e = env(&[("REFORGEON_DATA_DIR", ""), ("HOME", "/h")]);
 		assert_eq!(
 			data_dir(None, &e, Platform::Linux),
-			Ok(PathBuf::from("/h").join(".local/share/ps2-reforge"))
+			Ok(PathBuf::from("/h").join(".local/share/reforgeon"))
 		);
 	}
 
@@ -520,7 +482,7 @@ mod tests {
 				&env(&[("REFORGEON_DATA_DIR", ""), ("HOME", "/h")]),
 				Platform::Linux
 			),
-			Ok(PathBuf::from("/h/.local/share/ps2-reforge"))
+			Ok(PathBuf::from("/h/.local/share/reforgeon"))
 		);
 	}
 

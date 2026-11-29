@@ -10,6 +10,7 @@ mod core;
 mod core_patches;
 mod core_report;
 mod core_scan;
+pub mod data_dir;
 mod doctor;
 mod engine_service;
 pub mod env_fallback;

@@ -246,3 +246,68 @@ fn env_fallback_new_variable_name_wins_and_does_not_warn() {
 	assert!(new_dir.path().join("data").is_dir());
 	assert!(!old_dir.path().join("data").exists());
 }
+
+/// Runs the program with every location variable pointing into `home`, so that the default data
+/// directory is inside the temporary directory and never the real one.
+fn reforgeon_with_home(home: &std::path::Path, args: &[&str]) -> Output {
+	Command::new(env!("CARGO_BIN_EXE_reforgeon"))
+		.args(args)
+		.env_remove("REFORGEON_DATA_DIR")
+		.env_remove("REFORGE_DATA_DIR")
+		.env_remove("REFORGEON_OFFLINE")
+		.env_remove("REFORGE_OFFLINE")
+		.env_remove("XDG_DATA_HOME")
+		.env("LOCALAPPDATA", home)
+		.env("HOME", home)
+		.output()
+		.unwrap()
+}
+
+/// The directory that holds the data directory when only `home` is set.
+fn default_parent(home: &std::path::Path) -> std::path::PathBuf {
+	if cfg!(windows) {
+		home.to_path_buf()
+	} else if cfg!(target_os = "macos") {
+		home.join("Library").join("Application Support")
+	} else {
+		home.join(".local").join("share")
+	}
+}
+
+#[test]
+fn data_dir_default_location_migrates_the_old_directory_for_a_command() {
+	let home = tempfile::tempdir().unwrap();
+	let parent = default_parent(home.path());
+	let old = parent.join("ps2-reforge");
+	std::fs::create_dir_all(&old).unwrap();
+	std::fs::write(old.join("note.txt"), "kept").unwrap();
+	let out = reforgeon_with_home(home.path(), &["--json", "config", "list"]);
+	assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+	assert!(!old.exists(), "renamed, not copied");
+	assert_eq!(
+		std::fs::read_to_string(parent.join("reforgeon").join("note.txt")).unwrap(),
+		"kept"
+	);
+	let stderr = text(&out.stderr);
+	assert_eq!(stderr.lines().count(), 1, "{stderr}");
+	assert!(stderr.contains("renamed"), "{stderr}");
+	assert!(
+		!text(&out.stdout).contains("renamed"),
+		"stdout stays data only"
+	);
+}
+
+#[test]
+fn data_dir_version_and_help_never_touch_the_default_location() {
+	let home = tempfile::tempdir().unwrap();
+	let parent = default_parent(home.path());
+	let old = parent.join("ps2-reforge");
+	std::fs::create_dir_all(&old).unwrap();
+	for args in [&["--version"][..], &["--help"]] {
+		let out = reforgeon_with_home(home.path(), args);
+		assert_eq!(out.status.code(), Some(0), "{args:?}");
+		assert!(text(&out.stderr).is_empty(), "{args:?}");
+	}
+	assert!(old.is_dir(), "the old directory is where it was");
+	assert!(!parent.join("reforgeon").exists());
+}

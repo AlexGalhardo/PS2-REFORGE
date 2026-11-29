@@ -9,6 +9,7 @@ use reforgeon_cli::backend::BackendError;
 use reforgeon_cli::core_backend::CoreBackend;
 use reforgeon_cli::env::{self, Environment, Platform};
 use reforgeon_cli::render::human::{SystemClock, use_color};
+use reforgeon_core::data_dir::{self, Location};
 
 fn main() -> ExitCode {
 	let raw: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
@@ -53,10 +54,23 @@ fn main() -> ExitCode {
 				let _ = writeln!(streams.err, "reforgeon: warning: {warning}");
 			}
 			match resolution {
-				Ok(resolved) => match open_backend(&invocation.command, resolved) {
-					Ok(backend) => app::run(&invocation, &backend, &mut streams),
-					Err(e) => app::backend_failure(&e, invocation.flags.json, &mut streams),
-				},
+				Ok(mut resolved) => {
+					// Only a command gets here, and an explicit directory is never migrated
+					// (ADR-0019). Stdout stays machine-readable: the notice goes to stderr.
+					let moved = data_dir::migrate(&Location {
+						path: resolved.data_dir.clone(),
+						explicit: resolved.data_dir_explicit,
+						warnings: Vec::new(),
+					});
+					resolved.data_dir = moved.path;
+					if let Some(notice) = moved.migration.notice() {
+						let _ = writeln!(streams.err, "reforgeon: {notice}");
+					}
+					match open_backend(&invocation.command, resolved) {
+						Ok(backend) => app::run(&invocation, &backend, &mut streams),
+						Err(e) => app::backend_failure(&e, invocation.flags.json, &mut streams),
+					}
+				}
 				Err(e) => app::env_failure(&e, invocation.flags.json, &mut streams),
 			}
 		}

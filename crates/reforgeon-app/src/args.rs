@@ -8,6 +8,8 @@ use std::path::PathBuf;
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Args {
 	pub data_dir: PathBuf,
+	/// True for `--data-dir` and `REFORGEON_DATA_DIR`: such a directory is never migrated.
+	pub data_dir_explicit: bool,
 	pub offline: bool,
 	pub reduced_motion: bool,
 	/// Warnings about deprecated environment variable names that were read; the caller shows them.
@@ -56,9 +58,10 @@ where
 	// `REFORGEON_DATA_DIR`, `LOCALAPPDATA` or `HOME` must not put the data directory in the
 	// current working directory.
 	// The deprecated `REFORGE_` spelling is read when the new one is unset (ADR-0019).
+	let raw_env = env;
 	let warnings = RefCell::new(Vec::<String>::new());
 	let env = |k: &str| -> Option<String> {
-		let found = reforgeon_core::env_fallback::lookup(&env, k)?;
+		let found = reforgeon_core::env_fallback::lookup(&raw_env, k)?;
 		if let Some(warning) = found.warning {
 			let mut seen = warnings.borrow_mut();
 			if !seen.contains(&warning) {
@@ -91,45 +94,27 @@ where
 			_ => return Err(UsageError(format!("unknown argument: {arg}"))),
 		}
 	}
-	let data_dir = match data_dir {
-		Some(dir) => dir,
-		None => default_data_dir(&env)?,
-	};
+	let location = reforgeon_core::data_dir::locate(
+		data_dir.as_deref(),
+		&raw_env,
+		reforgeon_core::data_dir::Platform::current(),
+	)
+	.map_err(|e| UsageError(e.to_string()))?;
+	for warning in &location.warnings {
+		let mut seen = warnings.borrow_mut();
+		if !seen.contains(warning) {
+			seen.push(warning.clone());
+		}
+	}
 	let reduced_motion =
 		reduced || env("REFORGEON_REDUCED_MOTION").is_some_and(|v| !v.is_empty() && v != "0");
 	Ok(Args {
-		data_dir,
+		data_dir: location.path,
+		data_dir_explicit: location.explicit,
 		offline,
 		reduced_motion,
 		warnings: warnings.into_inner(),
 	})
-}
-
-fn default_data_dir<F: Fn(&str) -> Option<String>>(env: &F) -> Result<PathBuf, UsageError> {
-	const APP_DIR: &str = "ps2-reforge";
-	if let Some(dir) = env("REFORGEON_DATA_DIR") {
-		return Ok(PathBuf::from(dir));
-	}
-	let need = |var: &str| {
-		env(var).map(PathBuf::from).ok_or_else(|| {
-			UsageError(format!(
-				"cannot choose a data directory: {var} is not set; pass --data-dir or set REFORGEON_DATA_DIR"
-			))
-		})
-	};
-	if cfg!(windows) {
-		Ok(need("LOCALAPPDATA")?.join(APP_DIR))
-	} else if cfg!(target_os = "macos") {
-		Ok(need("HOME")?
-			.join("Library")
-			.join("Application Support")
-			.join(APP_DIR))
-	} else {
-		match env("XDG_DATA_HOME") {
-			Some(base) if base.starts_with('/') => Ok(PathBuf::from(base).join(APP_DIR)),
-			_ => Ok(need("HOME")?.join(".local").join("share").join(APP_DIR)),
-		}
-	}
 }
 
 #[cfg(test)]
@@ -210,7 +195,7 @@ mod tests {
 		};
 		let a = run(&[], &[("REFORGEON_DATA_DIR", ""), (home, "h")]).unwrap_or_default();
 		assert!(a.data_dir.starts_with("h"), "{:?}", a.data_dir);
-		assert!(a.data_dir.ends_with("ps2-reforge"), "{:?}", a.data_dir);
+		assert!(a.data_dir.ends_with("reforgeon"), "{:?}", a.data_dir);
 		assert!(run(&[], &[("REFORGEON_DATA_DIR", ""), (home, "")]).is_err());
 		let b = run(
 			&[],

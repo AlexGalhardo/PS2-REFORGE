@@ -330,7 +330,7 @@ impl LibraryStore {
 		Ok(index)
 	}
 
-	fn save_index(&self, index: &LibraryFile) -> Result<(), CoreError> {
+	pub(crate) fn save_index(&self, index: &LibraryFile) -> Result<(), CoreError> {
 		let mut sorted = index.clone();
 		sorted.games.sort_by(|a, b| a.game_id.cmp(&b.game_id));
 		write_versioned(&self.layout.library_path(), &sorted, &RECORD_POLICY)

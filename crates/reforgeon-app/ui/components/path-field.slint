@@ -1,17 +1,25 @@
 import { Palette, Metrics, Type } from "../theme.slint";
 import { Button } from "button.slint";
 import { SearchField } from "search-field.slint";
+import { Icon, IconKind } from "../icons.slint";
 
-// A folder or file path with a Choose button. A refused value shows a line with a glyph and the
-// reason, announced politely; the input says the same in its description.
+export enum FieldState { empty, filled, error, disabled }
+
+// A folder or file path with a Choose button. A refused value shows a line with a cross and the
+// reason, announced politely; the input says the same in its description. `state` is what the page
+// knows about the value; the field only shows it.
 export component PathField inherits VerticalLayout {
+	// The name of the input (the title of the step).
 	in property <string> label;
-	in property <string> choose-text;
-	in property <string> error;
-	in property <bool> enabled: true;
-	in-out property <string> text <=> field.text;
+	in property <string> placeholder;
+	in-out property <string> path <=> field.text;
+	in property <FieldState> state: FieldState.empty;
+	in property <string> message;
 	callback edited(string);
-	callback choose();
+	callback accepted(string);
+	callback choose-clicked();
+	property <bool> enabled: root.state != FieldState.disabled;
+	property <bool> error: root.state == FieldState.error;
 	spacing: Metrics.space-1;
 	public function grab-focus() {
 		field.grab-focus();
@@ -20,29 +28,43 @@ export component PathField inherits VerticalLayout {
 		spacing: Metrics.space-2;
 		field := SearchField {
 			horizontal-stretch: 1;
-			placeholder: root.label;
-			description: root.error;
+			label: root.label;
+			placeholder: root.placeholder;
+			description: root.error ? root.message : "";
+			invalid: root.error;
+			lead: true;
 			enabled: root.enabled;
 			edited(t) => {
 				root.edited(t);
 			}
+			accepted(t) => {
+				root.accepted(t);
+			}
 		}
 		Button {
-			text: root.choose-text;
+			text: @tr("Choose folder");
 			enabled: root.enabled;
 			clicked => {
-				root.choose();
+				root.choose-clicked();
 			}
 		}
 	}
-	if root.error != "": Text {
-		accessible-role: AccessibleRole.text;
-		accessible-label: root.error;
-		accessible-live-region: polite;
-		text: root.error;
-		color: Palette.status-danger;
-		wrap: word-wrap;
-		font-family: Type.caption-family;
-		font-size: Type.caption-size;
+	if root.error && root.message != "": HorizontalLayout {
+		spacing: Metrics.space-2;
+		Icon {
+			kind: IconKind.cross;
+			tint: Palette.status-danger;
+		}
+		Text {
+			accessible-role: AccessibleRole.text;
+			accessible-label: root.message;
+			accessible-live-region: polite;
+			horizontal-stretch: 1;
+			text: root.message;
+			color: Palette.status-danger;
+			wrap: word-wrap;
+			font-family: Type.caption-family;
+			font-size: Type.caption-size;
+		}
 	}
 }

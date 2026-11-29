@@ -15,7 +15,7 @@ use reforgeon_app::ui::{Gallery, Motion, Palette, StageRow, ThemeMode};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 /// One name per component and state; each must exist exactly as written in the gallery.
-pub const NAMES: [&str; 32] = [
+pub const NAMES: [&str; 33] = [
 	"Gallery primary",
 	"Gallery large",
 	"Gallery disabled",
@@ -25,8 +25,8 @@ pub const NAMES: [&str; 32] = [
 	"Gallery tab selected",
 	"Gallery toast info. Message",
 	"Gallery toast danger. Message",
-	"Gallery console",
-	"Gallery console full name",
+	"PlayStation 2",
+	"PlayStation Portable",
 	"Gallery notice info. Message",
 	"Gallery notice success. Message",
 	"Gallery notice warning. Message",
@@ -39,11 +39,12 @@ pub const NAMES: [&str; 32] = [
 	"Gallery drop wrong",
 	"Gallery drop disabled",
 	"Gallery path",
+	"Gallery path filled",
 	"Gallery path error",
 	"Gallery open dialog",
 	"Sample Game SLUS-00000, Built",
-	"Sample Game, PS2, Ready",
-	"Missing Game, Gallery long console name that cannot fit in one badge, Gallery long status that cannot fit beside the badge",
+	"Sample Game, PlayStation 2, Ready",
+	"Missing Game, PlayStation Portable, Gallery long status that cannot fit beside the badge",
 	"Build stages",
 	"Build steps",
 	"step 1 of 2, read, done, 2 s",

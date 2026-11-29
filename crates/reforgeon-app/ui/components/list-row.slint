@@ -3,7 +3,7 @@ import { Palette, Metrics, Type, Motion } from "../theme.slint";
 import { GameRow } from "../types.slint";
 import { CBadge, BadgeSize } from "cbadge.slint";
 import { Tag, TagTone, Tones } from "tag.slint";
-import { ConsoleBadge } from "console-badge.slint";
+import { ConsoleBadge, ConsoleKind } from "console-badge.slint";
 import { FocusRing } from "focus-ring.slint";
 import { RowColumns } from "row-columns.slint";
 
@@ -13,14 +13,14 @@ export component ListRow inherits Rectangle {
 	in property <bool> enabled: true;
 	// The version 2 look: a cover, the console and a status word, with no serial, region or level.
 	in property <bool> v2;
-	in property <string> console;
+	in property <ConsoleKind> console: ConsoleKind.ps2;
 	in property <string> status;
 	callback clicked();
 	height: Metrics.size-control-height + Metrics.space-3;
 	background: root.focused ? Palette.surface-selected : ta.pressed ? Palette.surface-pressed : ta.has-hover && root.enabled ? Palette.surface-hover : Palette.surface-default;
 	border-radius: Metrics.radius-sm;
 	accessible-role: AccessibleRole.list-item;
-	accessible-label: root.v2 ? root.game.title + ", " + root.console + ", " + root.status : root.game.title + " " + root.game.serial + ", " + Labels.state(root.game.state);
+	accessible-label: root.v2 ? root.game.title + ", " + (root.console == ConsoleKind.psp ? @tr("PlayStation Portable") : @tr("PlayStation 2")) + ", " + root.status : root.game.title + " " + root.game.serial + ", " + Labels.state(root.game.state);
 	accessible-description: root.v2 ? Labels.state(root.game.state) : "";
 	accessible-item-selectable: true;
 	accessible-item-selected: root.focused;
@@ -119,7 +119,7 @@ export component ListRow inherits Rectangle {
 				x: 0;
 				y: (parent.height - self.height) / 2;
 				width: min(self.preferred-width, parent.width);
-				text: root.console;
+				console: root.console;
 			}
 		}
 		Rectangle {

@@ -14,7 +14,6 @@ use reforgeon_app::ui::{Focus, Gallery, Metrics, Motion, Palette, StageRow, Them
 use slint::platform::{Key as SlintKey, PointerEventButton, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, ModelRc, SharedString, VecModel};
 
-const LONG_CONSOLE: &str = "Gallery long console name that cannot fit in one badge";
 const LONG_STATUS: &str = "Gallery long status that cannot fit beside the badge";
 
 fn gallery() -> Gallery {
@@ -38,6 +37,30 @@ fn stages() -> ModelRc<StageRow> {
 		row(2, "build", "running", 1, "5 s"),
 		row(3, "save", "waiting", 0, ""),
 	]))
+}
+
+/// The tile (the narrow item) of this name.
+fn items_named(g: &Gallery, name: &str) -> ElementHandle {
+	let tile_width = g.global::<Metrics>().get_size_tile_width();
+	find(g, name)
+		.into_iter()
+		.find(|e| e.size().width <= tile_width + 0.5)
+		.expect("the tile")
+}
+
+/// The one of these elements that lies inside `tile`.
+fn inside(tile: &ElementHandle, found: Vec<ElementHandle>) -> ElementHandle {
+	let (x, y) = (tile.absolute_position().x, tile.absolute_position().y);
+	found
+		.into_iter()
+		.find(|e| {
+			let p = e.absolute_position();
+			p.x >= x - 0.5
+				&& p.x <= x + tile.size().width
+				&& p.y >= y - 0.5
+				&& p.y <= y + tile.size().height
+		})
+		.expect("an element inside the tile")
 }
 
 fn texts(g: &Gallery, label: &str) -> Vec<ElementHandle> {
@@ -83,7 +106,7 @@ fn components_default_looks_keep_the_level_the_serial_and_the_sizes() {
 #[test]
 fn components_tile_in_the_new_look_is_named_by_console_and_status_with_no_level() {
 	let g = gallery();
-	let items = find(&g, "Sample Game, PS2, Ready");
+	let items = find(&g, "Sample Game, PlayStation 2, Ready");
 	let tile = items
 		.iter()
 		.find(|e| e.size().width <= g.global::<Metrics>().get_size_tile_width() + 0.5)
@@ -99,9 +122,9 @@ fn components_tile_in_the_new_look_is_named_by_console_and_status_with_no_level(
 	tile.invoke_accessible_default_action();
 	assert_eq!(g.get_clicks(), before + 1);
 	assert_eq!(
-		texts(&g, "PS2").len(),
-		2,
-		"a console badge on the tile and on the row"
+		texts(&g, "PlayStation 2").len(),
+		4,
+		"the two gallery badges, and a console badge on the tile and on the row"
 	);
 	assert_eq!(
 		texts(&g, "Ready").len(),
@@ -120,7 +143,7 @@ fn components_tile_in_the_new_look_is_named_by_console_and_status_with_no_level(
 fn components_row_in_the_new_look_is_named_by_console_and_status_with_no_level() {
 	let g = gallery();
 	let metrics = g.global::<Metrics>();
-	let items = find(&g, "Sample Game, PS2, Ready");
+	let items = find(&g, "Sample Game, PlayStation 2, Ready");
 	let row = items
 		.iter()
 		.find(|e| e.size().width > metrics.get_size_tile_width() + 1.0)
@@ -145,13 +168,13 @@ fn components_long_console_and_status_stay_inside_and_the_tag_drops_under_the_ba
 	let width = metrics.get_size_sidebar_width() + metrics.get_size_tile_width() * 2.0;
 	let height = metrics.get_size_tile_height() + metrics.get_size_toolbar_height() * 2.0;
 	g.window().set_size(slint::LogicalSize::new(width, height));
-	let name = format!("Missing Game, {LONG_CONSOLE}, {LONG_STATUS}");
+	let name = format!("Missing Game, PlayStation Portable, {LONG_STATUS}");
 	let items = find(&g, &name);
 	let tile = items
 		.iter()
 		.find(|e| e.size().width <= metrics.get_size_tile_width() + 0.5)
 		.expect("the long tile");
-	let badge = &texts(&g, LONG_CONSOLE)[0];
+	let badge = &inside(tile, texts(&g, "PlayStation Portable"));
 	let tag = &texts(&g, LONG_STATUS)[0];
 	let right = tile.absolute_position().x + tile.size().width;
 	for e in [badge, tag] {
@@ -162,8 +185,9 @@ fn components_long_console_and_status_stay_inside_and_the_tag_drops_under_the_ba
 		tag.absolute_position().y >= badge.absolute_position().y + badge.size().height - 0.5,
 		"the tag goes under the badge when they do not fit"
 	);
-	let short_badge = &texts(&g, "PS2")[0];
-	let short_tag = &texts(&g, "Ready")[0];
+	let short_tile = items_named(&g, "Sample Game, PlayStation 2, Ready");
+	let short_badge = &inside(&short_tile, texts(&g, "PlayStation 2"));
+	let short_tag = &inside(&short_tile, texts(&g, "Ready"));
 	assert!(
 		(short_badge.absolute_position().y - short_tag.absolute_position().y).abs() < 0.5,
 		"a short pair shares a line"
@@ -196,6 +220,47 @@ fn components_stage_list_plain_rows_say_step_name_state_and_time() {
 		"the old list of the gallery is untouched"
 	);
 	assert_eq!(find(&g, "Build stages").len(), 1);
+}
+
+#[test]
+fn components_stage_list_icons_follow_the_tone_in_the_new_look_only() {
+	let g = gallery();
+	g.set_stages(stages());
+	let kinds = |label: &str| -> Vec<String> {
+		find(&g, label)[0]
+			.query_descendants()
+			.match_type_name("Icon")
+			.find_all()
+			.iter()
+			.map(|i| i.accessible_id().map(|s| s.to_string()).unwrap_or_default())
+			.collect()
+	};
+	assert_eq!(kinds("step 1 of 3, read, done, 2 s"), vec!["check"]);
+	assert_eq!(kinds("step 2 of 3, build, running, 5 s"), vec!["running"]);
+	assert_eq!(kinds("step 3 of 3, save, waiting, "), vec!["waiting"]);
+	assert!(
+		kinds("1 read: done").is_empty(),
+		"the old list draws no icon"
+	);
+}
+
+fn panel_width(g: &Gallery) -> f32 {
+	ElementHandle::find_by_element_id(g, "Dialog::panel")
+		.next()
+		.expect("panel")
+		.size()
+		.width
+}
+
+#[test]
+fn components_dialog_panel_is_480_wide_in_the_new_look_and_unchanged_in_the_old() {
+	let g = gallery();
+	g.set_dialog_v2(true);
+	open_dialog(&g);
+	assert!((panel_width(&g) - g.global::<Metrics>().get_size_dialog_width()).abs() < 0.01);
+	let g = gallery();
+	open_dialog(&g);
+	assert!((panel_width(&g) - g.global::<Metrics>().get_size_tile_width() * 3.0).abs() < 0.01);
 }
 
 fn open_dialog(g: &Gallery) {
@@ -257,7 +322,7 @@ fn components_new_looks_hold_in_every_theme_with_reduced_motion() {
 	for mode in [ThemeMode::Light, ThemeMode::Dark, ThemeMode::HighContrast] {
 		g.global::<Palette>().set_mode(mode);
 		for label in [
-			"Sample Game, PS2, Ready",
+			"Sample Game, PlayStation 2, Ready",
 			"step 2 of 3, build, running, 5 s",
 		] {
 			assert!(!find(&g, label).is_empty(), "{label} under {mode:?}");
@@ -274,7 +339,7 @@ fn components_new_looks_hold_in_every_theme_with_reduced_motion() {
 fn components_row_columns_are_176_152_and_96_pixels_so_rows_line_up() {
 	// design: console 176 px, status 152 px, last played 96 px (launcher-reforgeon.md 7.4)
 	let g = gallery();
-	let items = find(&g, "Sample Game, PS2, Ready");
+	let items = find(&g, "Sample Game, PlayStation 2, Ready");
 	let row = items
 		.iter()
 		.find(|e| e.size().width > g.global::<Metrics>().get_size_tile_width() + 1.0)

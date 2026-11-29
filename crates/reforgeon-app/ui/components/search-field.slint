@@ -3,6 +3,12 @@ import { FocusRing } from "focus-ring.slint";
 
 export component SearchField inherits Rectangle {
 	in property <string> placeholder;
+	// The name of the field, when the placeholder is not it (a placeholder is a hint, not a name).
+	in property <string> label;
+	// A refused value: the border says it, and the page puts the reason in `description` and in words.
+	in property <bool> invalid;
+	// Draws the value in the lead size of the version 2 type scale.
+	in property <bool> lead;
 	in property <string> shortcut;
 	// What a screen reader adds to the name, for example why the value is refused.
 	in property <string> description;
@@ -20,6 +26,7 @@ export component SearchField inherits Rectangle {
 		input.focus();
 	}
 	out property <bool> has-focus: input.has-focus;
+	property <string> name: root.label != "" ? root.label : root.placeholder;
 	// A text input cannot report why it lost the focus. When it loses it and no other item has
 	// taken it one tick later (the one that took it names itself in `Focus.current`), the window
 	// went to the background: the pad must not act (EPIC-013 D-6).
@@ -28,7 +35,7 @@ export component SearchField inherits Rectangle {
 		interval: Motion.duration-instant;
 		triggered => {
 			self.running = false;
-			if (Focus.current == root.placeholder && !input.has-focus) {
+			if (Focus.current == root.name && !input.has-focus) {
 				Focus.window-active = false;
 			}
 		}
@@ -37,9 +44,9 @@ export component SearchField inherits Rectangle {
 	background: root.enabled ? Palette.surface-default : Palette.surface-sunken;
 	border-radius: Metrics.radius-md;
 	border-width: Metrics.border-width;
-	border-color: root.enabled ? Palette.border-strong : Palette.border-subtle;
+	border-color: !root.enabled ? Palette.border-subtle : root.invalid ? Palette.status-danger : Palette.border-strong;
 	accessible-role: AccessibleRole.text-input;
-	accessible-label: root.placeholder;
+	accessible-label: root.name;
 	accessible-placeholder-text: root.placeholder;
 	accessible-description: root.description;
 	accessible-value: input.text;
@@ -56,8 +63,8 @@ export component SearchField inherits Rectangle {
 				height: parent.height;
 				vertical-alignment: center;
 				color: Palette.text-primary;
-				font-family: Type.body-family;
-				font-size: Type.body-size;
+				font-family: root.lead ? Type.lead-family : Type.body-family;
+				font-size: root.lead ? Type.lead-size : Type.body-size;
 				single-line: true;
 				accessible-role: AccessibleRole.none;
 				selection-background-color: Palette.surface-selected;
@@ -70,7 +77,7 @@ export component SearchField inherits Rectangle {
 				}
 				changed has-focus => {
 					if (self.has-focus) {
-						Focus.current = root.placeholder;
+						Focus.current = root.name;
 						// A focused item means the window is the active one.
 						Focus.window-active = true;
 						Focus.focus-x = root.absolute-position.x;

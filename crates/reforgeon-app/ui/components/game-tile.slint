@@ -1,7 +1,7 @@
 import { Palette, Metrics, Type, Motion } from "../theme.slint";
 import { GameRow } from "../types.slint";
 import { CBadge, BadgeSize } from "cbadge.slint";
-import { ConsoleBadge } from "console-badge.slint";
+import { ConsoleBadge, ConsoleKind } from "console-badge.slint";
 import { Tag, Tones } from "tag.slint";
 import { Labels } from "../labels.slint";
 import { FocusRing } from "focus-ring.slint";
@@ -14,7 +14,7 @@ export component GameTile inherits Rectangle {
 	in property <bool> enabled: true;
 	// The version 2 look: the console and a status word instead of the serial and the level.
 	in property <bool> v2;
-	in property <string> console;
+	in property <ConsoleKind> console: ConsoleKind.ps2;
 	in property <string> status;
 	callback clicked();
 	width: Metrics.size-tile-width;
@@ -24,7 +24,7 @@ export component GameTile inherits Rectangle {
 	border-width: Metrics.border-width;
 	border-color: Palette.border-subtle;
 	accessible-role: AccessibleRole.list-item;
-	accessible-label: root.v2 ? root.game.title + ", " + root.console + ", " + root.status : root.game.title + " " + root.game.serial + ", " + Labels.state(root.game.state);
+	accessible-label: root.v2 ? root.game.title + ", " + (root.console == ConsoleKind.psp ? @tr("PlayStation Portable") : @tr("PlayStation 2")) + ", " + root.status : root.game.title + " " + root.game.serial + ", " + Labels.state(root.game.state);
 	accessible-description: root.v2 ? Labels.state(root.game.state) : "";
 	accessible-item-selectable: true;
 	accessible-item-selected: root.focused;
@@ -89,7 +89,8 @@ export component GameTile inherits Rectangle {
 					x: 0;
 					y: 0;
 					width: min(self.preferred-width, parent.width);
-					text: root.console;
+					console: root.console;
+					size: BadgeSize.sm;
 				}
 				tag := Tag {
 					x: chips.fits ? badge.width + Metrics.space-2 : 0;

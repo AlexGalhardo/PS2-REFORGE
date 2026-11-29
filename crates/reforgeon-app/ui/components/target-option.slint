@@ -1,33 +1,39 @@
 import { Palette, Metrics, Type, Motion, Focus } from "../theme.slint";
 import { FocusRing } from "focus-ring.slint";
+import { Icon, IconKind } from "../icons.slint";
 
-// One choice among a few (a radio button). The page keeps which one is chosen.
+export enum TargetKind { this-computer, android }
+
+// One choice among a few (a radio button). The page keeps which one is chosen. `kind` says what the
+// option stands for to the page (it is what `picked` means); the design gives it no drawing.
 export component TargetOption inherits Rectangle {
-	in property <string> text;
-	in property <string> hint;
+	in property <TargetKind> kind: TargetKind.this-computer;
+	in property <string> label;
+	// Why the option is as it is ("Not available yet"); it is also the description when not available.
+	in property <string> detail;
 	in property <bool> selected;
-	in property <bool> enabled: true;
-	callback chosen();
+	in property <bool> available: true;
+	callback picked();
 	public function grab-focus() {
 		fs.focus();
 	}
 	function choose() {
-		if (root.enabled) {
-			root.chosen();
+		if (root.available) {
+			root.picked();
 		}
 	}
 	min-height: Metrics.size-touch-min;
 	preferred-height: Metrics.size-control-height-lg;
-	background: !root.enabled ? Palette.surface-sunken : root.selected ? Palette.surface-selected : ta.has-hover ? Palette.surface-hover : Palette.surface-default;
+	background: !root.available ? Palette.surface-sunken : root.selected ? Palette.surface-selected : ta.has-hover ? Palette.surface-hover : Palette.surface-default;
 	border-radius: Metrics.radius-md;
-	border-width: Metrics.border-width;
-	border-color: !root.enabled ? Palette.border-subtle : root.selected ? Palette.accent-default : Palette.border-strong;
+	border-width: root.selected && root.available ? Metrics.border-width * 2 : Metrics.border-width;
+	border-color: !root.available ? Palette.border-subtle : root.selected ? Palette.accent-default : Palette.border-subtle;
 	accessible-role: AccessibleRole.radio-button;
-	accessible-label: root.text;
-	accessible-description: root.hint;
+	accessible-label: root.label;
+	accessible-description: root.available ? "" : root.detail;
 	accessible-checkable: true;
 	accessible-checked: root.selected;
-	accessible-enabled: root.enabled;
+	accessible-enabled: root.available;
 	accessible-action-default => {
 		root.choose();
 	}
@@ -36,18 +42,11 @@ export component TargetOption inherits Rectangle {
 		padding: Metrics.space-3;
 		spacing: Metrics.space-3;
 		Rectangle {
-			width: Metrics.space-5;
-			height: Metrics.space-5;
-			y: (parent.height - self.height) / 2;
-			border-radius: Metrics.radius-pill;
-			border-width: Metrics.border-width;
-			border-color: root.enabled ? Palette.border-strong : Palette.border-subtle;
-			background: transparent;
-			if root.selected: Rectangle {
-				width: parent.width - Metrics.space-2 * 2;
-				height: parent.height - Metrics.space-2 * 2;
-				background: root.enabled ? Palette.accent-default : Palette.text-disabled;
-				border-radius: Metrics.radius-pill;
+			width: Metrics.space-4;
+			Icon {
+				y: (parent.height - self.height) / 2;
+				kind: root.selected ? IconKind.radio-on : IconKind.radio-off;
+				tint: !root.available ? Palette.text-disabled : root.selected ? Palette.accent-default : Palette.border-strong;
 			}
 		}
 		VerticalLayout {
@@ -55,17 +54,17 @@ export component TargetOption inherits Rectangle {
 			alignment: center;
 			Text {
 				accessible-role: AccessibleRole.none;
-				text: root.text;
-				color: root.enabled ? Palette.text-primary : Palette.text-disabled;
+				text: root.label;
+				color: root.available ? Palette.text-primary : Palette.text-disabled;
 				overflow: elide;
 				font-family: Type.label-family;
 				font-weight: Type.label-weight;
 				font-size: Type.label-size;
 			}
-			if root.hint != "": Text {
+			if root.detail != "": Text {
 				accessible-role: AccessibleRole.none;
-				text: root.hint;
-				color: root.enabled ? Palette.text-secondary : Palette.text-disabled;
+				text: root.detail;
+				color: Palette.text-secondary;
 				overflow: elide;
 				font-family: Type.caption-family;
 				font-size: Type.caption-size;
@@ -73,17 +72,17 @@ export component TargetOption inherits Rectangle {
 		}
 	}
 	ta := TouchArea {
-		enabled: root.enabled;
+		enabled: root.available;
 		clicked => {
 			fs.focus();
 			root.choose();
 		}
 	}
 	fs := FocusScope {
-		enabled: root.enabled;
+		enabled: root.available;
 		changed has-focus => {
 			if (self.has-focus) {
-				Focus.current = root.text;
+				Focus.current = root.label;
 				Focus.window-active = true;
 				Focus.focus-x = root.absolute-position.x;
 				Focus.focus-y = root.absolute-position.y;
@@ -92,7 +91,7 @@ export component TargetOption inherits Rectangle {
 			}
 		}
 		key-pressed(event) => {
-			if (root.enabled && !event.modifiers.control && (event.text == Key.Return || event.text == " ")) {
+			if (root.available && !event.modifiers.control && (event.text == Key.Return || event.text == " ")) {
 				root.choose();
 				return accept;
 			}
@@ -100,6 +99,6 @@ export component TargetOption inherits Rectangle {
 		}
 	}
 	FocusRing {
-		active: fs.has-focus && root.enabled;
+		active: fs.has-focus && root.available;
 	}
 }

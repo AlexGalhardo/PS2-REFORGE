@@ -6,7 +6,8 @@ import { Palette, Metrics, Type, Motion, Elevation } from "../theme.slint";
 // restores the focus to the opener when it closes the dialog.
 export component Dialog inherits Rectangle {
 	in property <string> title;
-	in property <length> panel-width: Metrics.size-tile-width * 3;
+	// The version 2 width is the design's `size-dialog-width`; the page may ask for `size-dialog-width-lg`.
+	in property <length> panel-width: root.v2 ? Metrics.size-dialog-width : Metrics.size-tile-width * 3;
 	// The version 2 look: the design's `scrim` and its third shadow. The scrim still swallows clicks.
 	in property <bool> v2;
 	callback dismissed();

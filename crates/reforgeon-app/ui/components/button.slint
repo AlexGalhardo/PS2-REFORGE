@@ -45,8 +45,8 @@ export component Button inherits Rectangle {
 	label-row := HorizontalLayout {
 		alignment: center;
 		spacing: Metrics.space-2;
-		padding-left: Metrics.space-3;
-		padding-right: Metrics.space-3;
+		padding-left: root.size == ButtonSize.lg ? Metrics.space-6 : Metrics.space-3;
+		padding-right: root.size == ButtonSize.lg ? Metrics.space-6 : Metrics.space-3;
 		if root.glyph != "": Text {
 			accessible-role: AccessibleRole.none;
 			text: root.glyph;

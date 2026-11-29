@@ -1,25 +1,28 @@
 import { Palette, Metrics, Type, Focus } from "../theme.slint";
 import { FocusRing } from "focus-ring.slint";
+import { Icon, IconKind } from "../icons.slint";
 
-// A title that opens and closes content. The page shows the content after it, with
+// A line that opens and closes content. The page shows the content after it, with
 // `if disclosure.expanded: ...`, so closed content is not in the accessibility tree.
 export component Disclosure inherits Rectangle {
-	in property <string> title;
+	in property <string> text;
 	in property <bool> enabled: true;
 	in-out property <bool> expanded;
+	callback toggled(bool);
 	public function grab-focus() {
 		fs.focus();
 	}
 	function flip() {
 		if (root.enabled) {
 			root.expanded = !root.expanded;
+			root.toggled(root.expanded);
 		}
 	}
 	height: Metrics.size-touch-min;
 	background: ta.has-hover && root.enabled ? Palette.surface-hover : transparent;
 	border-radius: Metrics.radius-md;
 	accessible-role: AccessibleRole.button;
-	accessible-label: root.title;
+	accessible-label: root.text;
 	accessible-enabled: root.enabled;
 	accessible-expandable: true;
 	accessible-expanded: root.expanded;
@@ -30,18 +33,18 @@ export component Disclosure inherits Rectangle {
 		padding-left: Metrics.space-3;
 		padding-right: Metrics.space-3;
 		spacing: Metrics.space-2;
-		Text {
-			accessible-role: AccessibleRole.none;
-			text: root.expanded ? @tr("-") : @tr("+");
-			color: root.enabled ? Palette.text-secondary : Palette.text-disabled;
-			vertical-alignment: center;
-			font-family: Type.mono-family;
-			font-size: Type.label-size;
+		Rectangle {
+			width: Metrics.space-4;
+			Icon {
+				y: (parent.height - self.height) / 2;
+				kind: root.expanded ? IconKind.chevron-down : IconKind.chevron-right;
+				tint: root.enabled ? Palette.text-secondary : Palette.text-disabled;
+			}
 		}
 		Text {
 			accessible-role: AccessibleRole.none;
 			horizontal-stretch: 1;
-			text: root.title;
+			text: root.text;
 			color: root.enabled ? Palette.text-primary : Palette.text-disabled;
 			vertical-alignment: center;
 			overflow: elide;
@@ -61,7 +64,7 @@ export component Disclosure inherits Rectangle {
 		enabled: root.enabled;
 		changed has-focus => {
 			if (self.has-focus) {
-				Focus.current = root.title;
+				Focus.current = root.text;
 				Focus.window-active = true;
 				Focus.focus-x = root.absolute-position.x;
 				Focus.focus-y = root.absolute-position.y;

@@ -182,6 +182,7 @@ T = {
     "status.checking": "Checking",
     "status.unsupported": "Not supported yet",
     "status.update": "Update available",
+    "status.running": "Running",
     # Game page
     "game.back": "Library",
     "game.start": "Start the game",

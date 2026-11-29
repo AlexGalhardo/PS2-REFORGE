@@ -8,7 +8,7 @@ Status: proposal for the maintainer's review (EPIC-030 `TASK-600`). Nothing here
 - The flow a non-technical person completes without reading: choose or drop the disc image, choose the folder, Build, then open the folder or start the game. No setting sits in the flow.
 - The console is detected and shown as a plain text badge. The build target is a quiet choice with "This computer" preselected and Android listed as not available yet.
 - Everything technical (compatibility levels, evidence, engine reference, stage list, log, identifiers) sits behind one "Details" control.
-- This file holds the audit of the current launcher (below). The screens, focus order, copy and the specification for Slint are added by the later tasks of the epic.
+- This file holds the audit of the current launcher (section 1), the 32 screens and where each state of the plan is drawn (2), navigation and input (3), the focus order for keyboard and gamepad (4), the 1280 by 720 check (5), the copy deck (6), the specification for Slint (7) and the checklist for the maintainer's review (8).
 - Process and tools: `README.md` in this folder. Tokens: `design-system-b.md` and `tokens/b/`.
 
 ## 1. Audit of the current launcher (`TASK-590`)
@@ -503,6 +503,7 @@ Screens: L01 to L04.
 | `status.checking` | Checking |
 | `status.unsupported` | Not supported yet |
 | `status.update` | Update available |
+| `status.running` | Running |
 
 ### 6.13 Game page
 
@@ -550,3 +551,219 @@ Screens: S01.
 | `settings.licences` | Licences |
 
 <!-- copy-deck:end -->
+
+## 7. Specification for Slint (`TASK-599`)
+
+For the app tasks of EPIC-025 (`TASK-481` to `TASK-488`) and for delivery 2 of EPIC-030 (`TASK-602` to `TASK-604`). It is written so that those tasks can be done without opening the FigCraft files: the screens are in section 2, the focus order in section 4, the text in section 6, and everything else is below. Names follow the existing code of `crates/reforge-app/ui/` (kebab-case, the `Ui` global as the one seam, no logic in a screen). EPIC-025 owns the final names of the model (`flow.rs`, `types.slint`, `plain.slint`); the data and behaviour listed here are what a screen needs, and a different name is fine if the data and behaviour stay.
+
+### 7.1 Ground rules
+
+- Slint 1.19.1 under its GPLv3 option, no new dependency, no new font. Text is Inter and Liberation Mono, already embedded.
+- No colour, size, radius, duration or text is a literal in a screen or a component: colours come from `Palette`, sizes from `Metrics`, type from `Type`, durations from `Motion`, text from `@tr` through `plain.slint`.
+- The main path shows no compatibility level, evidence, engine name, error code, stage name or identifier. They are drawn only behind the `Details` control and in the Details entry of the sidebar.
+- The console is detected. No control asks for it. No console logo exists: the badge is text with a neutral drawn shape.
+- Colour is never the only cue: every state has a glyph or a word (the Notice has a glyph and a title; the drop zone changes its sentence; the target option that is not available says why).
+- Reduced motion: the indeterminate progress is a static segment plus the elapsed time (`Motion.reduced`); nothing else moves.
+- The launcher is a desktop application from 1280 by 720. No touch layout exists, and Android is only a build target.
+
+### 7.2 Tokens, fonts and the logo
+
+| Item | What to do | Task |
+| --- | --- | --- |
+| Colour values | None change. `Palette` is regenerated unchanged | `TASK-602` |
+| Version 2 tokens | `crates/reforge-app/tools/gen_tokens.py` also reads `tokens/b/typography.v2.json` and `tokens/b/dimension.v2.json` (or the two files are merged into `typography.json` and `dimension.json` in the same change). New names: `Type.lead-*`, `Type.lead-strong-*`, `Metrics.size-control-height-lg` (48), `size-flow-width` (760), `size-drop-zone-height` (208), `size-dialog-width` (480), `size-dialog-width-lg` (600), `size-logo-width` (192), `size-logo-width-lg` (320). The token test compares them | `TASK-602` |
+| Scrim | The design uses `scrim`. The `Dialog` component uses `overlay-scrim`, which differs by a few levels in dark mode. Use `scrim` for the dialogs of the flow | `TASK-603` |
+| Logo | Embed `docs/assets/brand/logo-light.png` and `logo-dark.png` with `@image-url`, show `logo-light` when `Palette.mode == ThemeMode.light` and `logo-dark` otherwise, `image-fit: contain`, width `size-logo-width` in the sidebar, accessible label "REFORGEON". It replaces the drawn `BrandMark` and the text name. Never recoloured | `TASK-603` |
+| Icons | The mock-up draws its glyphs with font characters, because FigCraft has no icon set. In Slint every glyph is a drawn shape of `icons.slint` on the 16 by 16 grid, so it follows the theme and does not depend on a fallback font. Add to `IconKind`: `home`, `details`, `console`, `download`, `check`, `cross`, `info`, `warning`, `running`, `waiting`, `radio-on`, `radio-off`, `chevron-right`, `chevron-down`, `chevron-left`. `library` and `settings` stay. `jobs` and `engine` leave the sidebar | `TASK-603` |
+
+### 7.3 Shared types
+
+All in `types.slint` unless said. The flow model of `TASK-481` sets them; the screens only read them.
+
+```slint
+export enum ConsoleKind { ps2, psp }
+export enum ZoneState { idle, drag-over, wrong-type, disabled }
+export enum FieldState { empty, filled, error, disabled }
+export enum NoticeKind { info, success, warning, danger }
+export enum TargetKind { this-computer, android }
+export enum ButtonSize { md, lg }
+// What the Home screen shows. `ready` is checking done, disc and folder valid, Build enabled.
+export enum FlowPhase { empty, checking, found, ready, preparing, building, saving, cancelled, failed, finished, unavailable }
+
+export struct NoticeData {
+    kind: NoticeKind,
+    title: string,
+    text: string,
+    // The text of the one action button, "" when there is none. The click calls `Ui.notice-action(id)`.
+    action: string,
+    id: string,
+}
+export struct DownloadItem { name: string, size: string, host: string }
+```
+
+`GameRow` (existing) gains `console: ConsoleKind` and `status: string` (the plain word of section 7.9). The tile and the row stop reading `level`, `serial` and `region`; the fields stay for Details. `StageRow` (existing) is reused for the six steps: `number`, `name` (plain), `tone` (0 waiting, 1 running, 2 done, 3 failed), `duration` (elapsed text or empty).
+
+### 7.4 Components
+
+A component keeps the properties it has today unless a row says otherwise. "Focus" means a stop in the order of section 4. States not listed are the ones every component has: default, hover, focus (the `FocusRing`), pressed, disabled.
+
+| Component (file) | Kind | Properties (`in` unless said) | Callbacks | States and behaviour | Accessibility |
+| --- | --- | --- | --- | --- | --- |
+| `ConsoleBadge` (`console-badge.slint`) | New | `console: ConsoleKind`, `size: BadgeSize` | none | Neutral fill `surface/sunken`, text `text/secondary`, drawn `console` icon. Size md shows "PlayStation 2" or "PlayStation Portable", sm shows "PS2" or "PSP". Not focusable | role `text`, label is the full name in both sizes |
+| `Button` (`button.slint`) | Changed | adds `size: ButtonSize` (md default) | `clicked()` as today | Size lg: height `size-control-height-lg`, horizontal padding `space-6`, text `Type.lead-strong`. Used only by Primary and Secondary variants of the one main action of a screen | as today |
+| `DropZone` (`drop-zone.slint`) | New | `state: ZoneState`, `title`, `sub`, `hint` (plain text) | `clicked()` (click, Enter, Space) | idle: 2 px dashed `border/strong`, fill `surface/default`. hover: fill `surface/hover`, border `accent/default`. drag-over: fill `surface/selected`, border `accent/default`, the sentence "Drop the file to use it.", no sub line and no hint. wrong-type: border `status/danger`, cross icon, the two sentences of the deck. disabled: `text/disabled`, `border/subtle`, not focusable. The dashes are a `Path` with `stroke-dash-array`, a compile-time list (checked in the 1.19.1 sources, both renderers draw it); the path is a fixed rounded rectangle, so if it distorts at another width the solid 2 px border is the accepted fallback | role `button`, label "Choose a disc image", description is the hint; the drag-over and wrong-type sentences are announced as a live region (polite) |
+| `PathField` (`path-field.slint`) | New | `in-out path: string`, `state: FieldState`, `message: string`, `placeholder: string` | `edited(string)`, `accepted(string)` (Enter), `choose-clicked()` | empty shows the placeholder in `text/secondary`; filled shows the path in `Type.lead`; error: border `status/danger` and the sentence under the field with the cross icon; disabled. A text input (the pattern of `SearchField`) followed by a `Button` "Choose folder" | The input has role `text-input`, label is the step title, description is `message`. Two focus stops: the input, then the button |
+| `TargetOption` (`target-option.slint`) | New | `kind: TargetKind`, `label`, `detail`, `selected: bool`, `available: bool` | `picked()` | selected: fill `surface/selected`, 2 px `accent/default` border, radio-on icon. default: `surface/default`, 1 px `border/subtle`. not available: `text/disabled` label, `detail` ("Not available yet") in `text/secondary`, no focus and no click | role `radio-button`, `accessible-checked`, label is `label`; when not available the description is `detail`. The list is a `radio-group` |
+| `Notice` (`notice.slint`) | New | `kind: NoticeKind`, `title`, `text` | none (actions are `Button`s placed under it by the screen) | Fill `surface/default`, 1 px `border/subtle`, a 4 px bar and the icon in the status colour, the title in `body-strong`, the text in `text/secondary`. Grows with its text, which wraps. Never `kind` alone: the icon and the title are always there | role `text`, label is title and text, `accessible-live-region: polite` (assertive only for `danger`, as `Toast` does) |
+| `Disclosure` (`disclosure.slint`) | New | `in-out expanded: bool`, `text: string` ("Details" or "What will be downloaded") | `toggled(bool)` | chevron-right when collapsed, chevron-down when expanded; hover fill `surface/hover` | role `button`, `accessible-expandable: true`, `accessible-expanded: expanded` |
+| `StageList` (`stage-list.slint`) | Changed | `stages: [StageRow]` | none | Renders the six steps in plain words with the elapsed time of each. done: check icon in `status/success`; running: `running` icon, `Type.lead-strong`, fill `surface/selected`; waiting: `waiting` icon, `text/secondary`, the word "waiting"; failed: cross icon in `status/danger`, the word "stopped". The row is the old `StageRow` entry: no new data | role `list`, each row `list-item`, label "step n of 6, name, state, time". Announced by the live region of the screen, not on every tick |
+| `GameTile` (`game-tile.slint`) | Changed | `game: GameRow` | `clicked()` | Cover, title, then a `ConsoleBadge` (sm) and a `Tag` with `game.status`. When the two do not fit on one line of the tile, the tag goes under the badge. No level badge and no serial | label "title, console, status", description is the canonical state name (section 7.9) |
+| `ListRow` (`list-row.slint`) | Changed | `game: GameRow` | `clicked()` | Cover thumbnail, title (fills), console (176 px), status (152 px), last played (96 px): fixed columns so rows line up. The header row uses the same widths | as the tile |
+| `Dialog` (`dialog.slint`) | Kept | `title`, `panel-width` | `dismissed()`, `tab(bool)`, `ready()` | The layer for the download consent, the stop confirmation, the offline notice and the key-file prompt. Panel width `size-dialog-width` (480) or `size-dialog-width-lg` (600). Scrim `scrim` | as today; the initial focus is given in `ready()` |
+| `ProgressBar` (`progress-bar.slint`) | Kept | `value`, `indeterminate` | none | Determinate only when the value is measured in bytes (download, save). Otherwise indeterminate, never a percentage that is not measured | as today |
+
+`CBadge`, `FactList`, `LogView`, `Tab`, `Card` and `Toggle` are kept and now appear only behind `Details` and in Settings. `Toast` is no longer used by the flow. The unused `Slider` and `Select` of the design system are not built.
+
+### 7.5 The `Ui` global: what the screens need
+
+Properties and callbacks of the `Ui` global (`ui.slint`) that the new screens read and call. Existing ones that stay are not repeated.
+
+| Area | Properties | Callbacks |
+| --- | --- | --- |
+| Shell | `route` gains `home` and `details` (`jobs` and `engine` move under `details`); `tools-ready: bool` (the sidebar status line); `offline: bool` (shows the Offline tag) | `navigate(Route)` |
+| Home, disc | `flow-phase: FlowPhase`; `zone-state: ZoneState`; `picker-open: bool` (a native dialog is showing: the zone and the buttons are disabled and the sub line is "Choose in the window that opened."); `disc-file: string`; `disc-console: ConsoleKind`; `disc-title: string`; `disc-facts: string` | `choose-disc()` (the drop zone), `disc-dropped(string)` (only from the winit drop, `TASK-487`), `change-disc()` |
+| Home, folder and target | `output-folder: string` (in-out); `folder-state: FieldState`; `folder-message: string`; `target: TargetKind`; `target-open: bool` (in-out); `target-android-available: bool` (false in this version) | `choose-folder()`, `folder-edited(string)`, `folder-accepted(string)`, `target-picked(TargetKind)` |
+| Home, Build | `can-build: bool`; `build-reason: string` (why it is disabled, also its accessible description); `build-label: string` ("Build" or "Build again") | `build()` (button, F5, Ctrl+Enter, pad X) |
+| Notices | `notice-top`, `notice-disc`, `notice-folder`, `notice-build`: each a `NoticeData` whose `text` is empty when there is none | `notice-action(string)` |
+| Progress | `step-line: string` ("Step 3 of 6: ..."); `elapsed: string`; `steps: [StageRow]`; `progress-known: bool`; `progress-value: float` (0 to 1); `progress-line: string` (bytes) | `stop()` (asks for confirmation during build and save), `stop-confirmed()`, `stop-kept()` |
+| Result | `result-folder`, `result-size`, `result-time: string`; `result-has-start: bool` (a start file was made); `result-note: string` (the leftover-folder sentence or "") | `open-folder()`, `start-game()`, `build-another()`, `retry()`, `copy-details()` |
+| Details control | `details-open: bool` (in-out); `details-code: string`; `details-log: [LogLine]` (at most 500) | `details-toggled(bool)` |
+| Consent | `consent-open`, `consent-list-open: bool` (in-out); `consent-mode: int` (0 ready, 1 downloads off, 2 offline); `consent-items: [DownloadItem]`; `consent-size`, `consent-disk: string` | `consent-accepted()` ("Download and build", and "Download this time and build" in mode 1), `consent-declined()` |
+| Key file | `key-open: bool`; `key-missing: bool` | `key-open-folder()`, `key-check-again()`, `key-cancelled()` |
+| Library | `GameRow.console`, `GameRow.status`; `console-filter: int` (0 all, 1 PlayStation 2, 2 PlayStation Portable); `library-loading` (exists) | `console-filter-picked(int)`, plus the existing ones |
+| Settings | `theme-name` (exists); `auto-update: bool` | `theme-toggled(string)` (exists), `auto-update-changed(bool)` |
+
+### 7.6 Screens
+
+Each row lists the components, the data, the states and the focus order (section 4). "Tasks" are the app tasks of EPIC-025 that build it.
+
+| Screen (file) | Components | Data and callbacks | States | Tasks |
+| --- | --- | --- | --- | --- |
+| Shell (`screens/shell.slint`, `Sidebar`) | logo, `NavItem` x4 (Home, Library with a count, Settings, Details), `Tag` (Offline), status text | `route`, `navigate`, `tools-ready`, `offline`, `library-count` | selected item; offline tag shown only when offline | `TASK-482` |
+| Home (`screens/home.slint`) | heading, three step groups (numbered heading, then `DropZone` or the found or checking card, `PathField` with the `target` row and `TargetOption`s, `Button` lg), `Notice`, `StageList`, `ProgressBar`, `Disclosure` | section 7.5 rows Home, Notices, Progress, Result, Details control | One column of `size-flow-width`, centred. `flow-phase` decides the body: `empty` and `unavailable` (zone idle or disabled, folder, Build disabled with `build-reason`), `checking` (card with the file name, indeterminate bar and Stop; folder and Build stay usable), `found` and `ready` (found panel with `ConsoleBadge`; Build enabled when `can-build`), `preparing` (bytes bar and Stop), `building` (step line, elapsed, `StageList`, note, Stop), `saving` (bytes bar, "Do not remove the drive.", Stop), `cancelled` (info `Notice` under the folder, Build again), `failed` (danger `Notice`, Try again, Details, Copy details, Details open), `finished` (success `Notice`, result card, limits sentence, Open folder, Start the game, Build another) | `TASK-482`, `TASK-483`, `TASK-484` |
+| Target list | `TargetOption` x2 in a `Card` under the "Build for" row, opened by Change | `target-open`, `target`, `target-picked`; Android is `available: false` | closed, open; Back closes it | `TASK-482` |
+| Download consent | `Dialog` (lg), `Disclosure`, a scrolling list of `DownloadItem`, two `Button`s | consent rows of 7.5 | ready, downloads off (first line "Downloads are turned off in your settings." and the primary text "Download this time and build"), offline (replaced by the offline notice dialog with one OK); list collapsed or expanded | `TASK-483` |
+| Stop confirmation | `Dialog` (md), two `Button`s | `stop-confirmed`, `stop-kept` | Initial focus "Keep building" | `TASK-483` |
+| Key-file prompt | `Dialog` (lg), text, optional warning `Notice`, three `Button`s | key rows of 7.5 | first ask, not found yet (`key-missing`) | the console epic that needs it (EPIC-035); designed here |
+| Library (`screens/library.slint`) | toolbar (title, `SearchField`, sort `Button`, view `Tab`s, "Build a game" `Button`), console filter `Tab`s with the count, `GameTile` grid or `ListRow` table, `Tray` | existing rows plus `console-filter` | grid, list, empty (card with "Your library is empty" and the main button), loading (grey placeholder shapes in `surface/hover` and the sentence, no spinner), tray visible while a build runs | `TASK-482` (empty state link), delivery 2 |
+| Game page (`screens/detail.slint`) | cover, title, `ConsoleBadge`, `Tag`, `Button` lg "Start the game" and "Build again", `Button` "Open folder", note, last-build `Card`, `Disclosure`, "Remove from library" ghost `Button` | existing `game`, `build-game`, `play-game`, `open-folder`, `remove-requested` | Details collapsed or expanded. "Start the game" is shown on a built game, never labelled "Play" (decision D-9); the note under it says it starts from REFORGEON with its own saves and that playing was not checked | `TASK-484` |
+| Game page, Details | section `Tab`s, compatibility card with `CBadge` per level, identity `FactList` (game state in its canonical name, disc ID, main program, disc image, build tools reference), Analyse and Game settings `Button`s | existing `ladder`, `identity-facts` | the page scrolls at 1280 by 720 | unchanged content, new place |
+| Settings (`screens/settings.slint`) | `Card` x3 (Appearance with the theme `Tab`s, Updates with a `Toggle`, About with the licence `Button`) | `theme-name`, `theme-toggled`, `auto-update`, `auto-update-changed` | The `Toggle` is off by default. The generic form of the registry is not drawn at global scope | `TASK-486` |
+| Details (`screens/jobs.slint`, `engine.slint`) | section `Tab`s (Builds, Build tools), the job list, `StageList`, `LogView`, `FactList` | existing job and engine rows; the download toggle is removed (decision D-6) | Builds shows the job list and the selected job; Build tools shows state, reference, used space | `TASK-483` (move), no new data |
+
+### 7.7 Layers
+
+Rows to add to `router::LAYERS` (EPIC-013), so the no-trap test covers them.
+
+| Id (`Ui` property) | Opens from | Initial focus (accessible name) | Returns focus to | Back |
+| --- | --- | --- | --- | --- |
+| `consent-open` | Home, Build | Download and build | Build | Not now |
+| `stop-open` | Home, Stop | Keep building | Stop | Keep building |
+| `key-open` | Home, after the disc is found | Check again | Choose another disc | Cancel |
+| `offline-open` | Home, Build in offline mode | OK | Build | OK |
+| `browser-open` | the drop zone or Choose folder without a native dialog | the first list entry | the drop zone or Choose folder | closes |
+
+`import-open` (the typed path dialog) is removed with the Import dialog. The target list and the Details control are not layers: they open in place and Back closes them before it does anything else.
+
+The built-in file browser (`TASK-485`) is not drawn. It is a layer with a `PathField` for a typed path on top, a `ListRow`-style list of folders and `.iso` or `.chd` files below, and Choose and Cancel buttons, all from the components above.
+
+### 7.8 States and text per control
+
+The exact text of every state is in section 6. The rules that tests need:
+
+- Build is disabled until a disc and a folder are valid. It stays focusable, and its accessible description is `build-reason` ("Choose a disc and a folder to continue.", or "Choose a folder to continue.").
+- The drop zone and Choose folder are disabled while a native picker is open and when `unavailable`.
+- During `checking`, the zone is replaced by the checking card; the folder row and "Build for" stay usable.
+- During `building` and `saving`, the step list and bar are read-only; only Stop is a control. Closing the window asks the existing "A job is still running" question.
+- Elapsed time is shown from the start of the build. No remaining-time estimate and no percentage appear unless the progress is measured in bytes.
+- `finished` states only what is known: where the folder is, its size, the time, that the build tools reported no errors, that playing has not been checked, and the limits sentence. It never says the game is playable.
+- A text of the main path never holds an error code; the code is in `details-code` behind the Details control.
+
+### 7.9 Plain status words
+
+The tile and the row show a plain word. The canonical state of `docs/sdds/000-shared-definitions.md` section 3.1 stays in the accessible description of the tile and in Details (screen L06, "Game state").
+
+| Canonical state | Word on the tile and the row | Tag tone |
+| --- | --- | --- |
+| `imported` | Not built yet | neutral |
+| `analysis-pending`, `analyzing` | Checking | info |
+| `building` | Building | info |
+| `build-failed` | Build failed | danger |
+| `built`, `playable`, `experimental` | Built | success |
+| `unsupported` | Not supported yet | warning |
+| `running` | Running | info |
+| `update-available` (overlay) | Update available | info |
+
+### 7.10 What to test
+
+- Token test (`TASK-602`): the new names equal `typography.v2.json` and `dimension.v2.json`; the existing colour test passes unchanged.
+- Component tests (`TASK-603`), headless: each state of the rows of 7.4 sets the expected accessible role, label and description; `DropZone` disabled and `TargetOption` not available take no focus; `Disclosure` toggles `accessible-expanded`.
+- Screen tests (`TASK-482` to `TASK-484`): every `flow-phase` shows its text of section 6 and no text contains a banned word (`gen_copy_deck.py` holds the list); the focus order of section 4 is the order of `Tab` presses and of D-pad Down; Escape and pad B close the top layer first.
+- Gallery (`TASK-604`): one entry per new component with all its states in the three themes.
+
+### 7.11 Limits of Slint 1.19.1 found while writing this
+
+| Item | Finding | Evidence | Consequence |
+| --- | --- | --- | --- |
+| Dashed border | `Rectangle` has no dashed border. `Path` has `stroke-dash-array`, a compile-time constant, drawn by the femtovg and Skia renderers | `i-slint-compiler-1.19.1/builtin_elements.rs` (`stroke-dash-array`), `i-slint-renderer-skia-1.19.1/itemrenderer.rs` (line 882), `i-slint-renderer-femtovg-1.19.1/itemrenderer.rs` (line 503) | The drop zone can have dashes. Not rendered or measured: the solid border is the fallback. Verify in `TASK-603` |
+| Expanded state for a screen reader | `accessible-expandable` and `accessible-expanded` exist | `i-slint-compiler-1.19.1/typeregister.rs` (lines 371 and 372) | `Disclosure` can announce its state |
+| Radio semantics | `AccessibleRole` has `radio-button` and `radio-group` | `i-slint-common-1.19.1/enums.rs` | `TargetOption` can be a radio group |
+| Wrapping row of tiles | A layout does not wrap items. The library already computes rows in `TileRow`. The tile meta line must decide by width whether the tag sits beside or under the badge | existing `types.slint` | Computed in the component from the preferred widths |
+| Font glyphs | A glyph outside Inter or Liberation Mono falls back to a system font | Slint text rendering | Use drawn icons (7.2) |
+
+No limit blocks a screen of this design. Nothing in this section was run in Slint: it is a reading of the 1.19.1 sources.
+
+## 8. For the maintainer's review (`TASK-600`)
+
+Approval is the maintainer's and is recorded in `README.md` with the date. Nothing in this proposal is approved, and delivery 2 does not start before it.
+
+### 8.1 Review checklist
+
+Open the exports in `development/launcher-ui/launcher-b2/` (light and dark at 1920 by 1080, `small-1280x720`, `high-contrast`) and check:
+
+1. **Flow.** From F01 to F14: can a person who has never seen the program finish it without reading anything but the screen? Is there exactly one primary button on each screen?
+2. **Plain words.** Is there any word on the main path you would not say to a friend? The check script forbids error codes, levels, evidence, engine and stage words; it cannot judge tone.
+3. **The console.** F04 and L01: the console is a text badge with a neutral shape and no logo. Is that enough, and is "PlayStation 2" and "PlayStation Portable" the right way to name them in the badge?
+4. **The target.** F16: "This computer" is selected and "Android" says "Not available yet". Is the row quiet enough, and is the place (under the folder) right?
+5. **The result.** F14: the folder is described as a folder with its limits, "Start the game" is never labelled "Play", and nothing says the game plays or runs elsewhere.
+6. **Consent and key file.** E01 and E04: one question, with size and origin; the key-file prompt says the project cannot provide the file and does not point to a place to get it.
+7. **Details.** L06, F13, S02: every technical item is behind one control. Is anything a player needs hidden there?
+8. **Brand.** The logo is the approved file, black on light and white on dark, in the sidebar. There is no brand colour, because the logo has none; the blue accent of version 1 stays.
+9. **Contrast and focus.** `design-system-b.md` lists 147 checked pairs, all passing; the lowest text ratio is 4.98 in light, 5.85 in dark and 7.00 in high contrast. The focus ring is visible on F05, F11 and the high-contrast exports.
+10. **1280 by 720.** Every state fits, and only L01, L02 and L06 scroll.
+
+### 8.2 Differences from the plan and the shared definitions
+
+| Where | Difference | Proposed resolution |
+| --- | --- | --- |
+| The maintainer's wording "Build, Play" and plan decision D-9 | The screens follow D-9: the action is "Start the game", never "Play", and nothing says the game is playable | Kept. A decision to relabel is the maintainer's |
+| `docs/sdds/000-shared-definitions.md` section 3.1 and `FR-LIB-002` ("the GUI shall use exactly these state names") | The tile and the row show plain words (section 7.9). The canonical name stays in the accessible description and in Details | Needs the maintainer's approval of the exception, and a note in SDD-000 when approved |
+| Plan 025, `TASK-481` (a test forbids the word "works" in the catalogue) and its own finished text ("This folder works only on this computer") | The two disagree | The deck keeps the plan's sentence. `TASK-481` should drop "works" from its list, or the sentence changes |
+| Plan 025 section 6.7, "A picker is open" | There it means the native dialog; here "target list" is the in-place list of build targets | Names differ, no conflict |
+| Plan 025 section 6.7, the Details drawer | Drawn as an in-place disclosure on Home and on the game page, plus the Details entry of the sidebar for builds and build tools (decision D-8) | Consistent with D-8 |
+| ADR-0016 | The key-file prompt names the keys folder in words only. Its place and format are fixed by EPIC-035 | The text may change when EPIC-035 fixes the location |
+
+### 8.3 Not drawn
+
+- The built-in file browser (`TASK-485`): described in 7.7 with existing components.
+- The Portuguese text (EPIC-018), 200 percent text scaling, and a screen reader pass.
+- The future copy for Android once EPIC-034 delivers it. The row says only "Not available yet".
+- The TV mode (model A), the in-game F1 menu and the website.
+
+### 8.4 Not verified
+
+- Nothing was rendered in Slint. The FigCraft exports use the built-in Inter and Liberation Mono; glyphs such as the console square, the navigation icons and the chevrons are font characters in the mock-up and must be drawn icons in Slint (7.2).
+- The dashed drop-zone border, the wrapping tile meta line and the focus ring as spread shadows are untested in Slint.
+- Gamepad order, screen reader output and reduced motion are designed, not tested.
+- The sizes and the list of files in the consent screens are examples. The real list comes from the pin.
+- No user test. The flow is a design judgement from `research.md` and the maintainer's instructions of 2026-11-28.

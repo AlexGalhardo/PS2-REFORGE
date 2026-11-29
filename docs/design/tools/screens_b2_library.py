@@ -184,7 +184,7 @@ def game_page(ctx, name, x, details=False):
         right = ctx.frame(cols, "Right", layout="vertical", gap=SPACE["4"], w=400 if ctx.small else 520, sh="fixed")
         ident = card(ctx, right, "Identity", gap=SPACE["2"], pad=SPACE["4"])
         ctx.text(ident, "Identity", "h3", name="Title")
-        for k, v in (("Disc ID", "PS2-00003"), ("Main program", "BOOT-03"), ("Disc image", "Documents\\Discs\\image-03.iso"),
+        for k, v in (("Game state", "built"), ("Disc ID", "PS2-00003"), ("Main program", "BOOT-03"), ("Disc image", "Documents\\Discs\\image-03.iso"),
                      ("Build tools", "reference 3f2a9c1")):
             r = ctx.frame(ident, f"KV/{k}", layout="horizontal", gap=SPACE["4"], sh="fill", cross="center")
             ctx.text(r, k, "caption", "text/secondary", w=120)

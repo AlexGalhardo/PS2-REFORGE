@@ -241,8 +241,9 @@ pub enum Backend {
 	Auto,
 }
 
-/// Options of one run. Backend and fullscreen have no confirmed command-line
-/// equivalent (SDD-030 O-10), so they are carried but not passed.
+/// Options of one run (`docs/engine/runner-options.md`). `scale` is passed as `PS2_SCALE`
+/// (the runner limits it to 1 to 4) and `fullscreen` as `--fullscreen`. `backend` is carried
+/// but not passed yet: the runner takes it from `PS2_GPU_BACKEND`, and `Metal` is refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RunOptions {
 	/// Backend preference.

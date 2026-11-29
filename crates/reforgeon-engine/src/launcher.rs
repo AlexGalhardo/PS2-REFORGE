@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use crate::error::EngineError;
 use crate::process::ProcessSpec;
-use crate::types::{BuildRequest, EngineDirs, RunRequest};
+use crate::types::{Backend, BuildRequest, EngineDirs, RunRequest};
 
 /// Runner location inside a build directory, relative, without the platform suffix.
 pub const RUNNER_STEM: &str = "native/ps2run";
@@ -180,6 +180,18 @@ pub trait Launcher: Send + Sync {
 	) -> Result<ProcessSpec, EngineError>;
 }
 
+/// Refuses a back end the pinned runner cannot use, before any process starts. The runner knows
+/// Direct3D 12 and Vulkan only (`docs/engine/runner-options.md`); it ignores any other value
+/// silently, so the check is made here. The message holds no path and no value from the user.
+fn ensure_backend_supported(backend: Backend) -> Result<(), EngineError> {
+	match backend {
+		Backend::Auto | Backend::Dx12 | Backend::Vulkan => Ok(()),
+		Backend::Metal => Err(EngineError::RunFailed(
+			"the graphics back end is not supported by the runner".into(),
+		)),
+	}
+}
+
 /// Game name rule of the engine script: letters, digits, `.`, `_`, `-`, no leading dot.
 pub(crate) fn validate_game_name(name: &str) -> Result<(), EngineError> {
 	let ok = !name.is_empty()
@@ -283,10 +295,17 @@ impl Launcher for PortScriptLauncher {
 	) -> Result<ProcessSpec, EngineError> {
 		validate_game_name(req.game_id.as_str())?;
 		ensure_under_data_dir(dirs, req.disc.path())?;
+		ensure_backend_supported(req.options.backend)?;
 		let args: Vec<OsString> = vec![
 			"--disc".into(),
 			req.disc.path().as_os_str().to_owned(),
-			"--window".into(),
+			// `--fullscreen` also opens the window, so it replaces `--window`.
+			if req.options.fullscreen {
+				"--fullscreen"
+			} else {
+				"--window"
+			}
+			.into(),
 			"--game-dir".into(),
 			layout.game_dir.as_os_str().to_owned(),
 			"--memcard".into(),

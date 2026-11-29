@@ -201,36 +201,92 @@ fn run_request(w: &World) -> RunRequest {
 	}
 }
 
+fn run_spec_for(
+	w: &World,
+	options: RunOptions,
+) -> Result<reforgeon_engine::ProcessSpec, reforgeon_engine::EngineError> {
+	let bd = build_dir(w);
+	let mut req = run_request(w);
+	req.options = options;
+	launcher().run_spec(
+		&req,
+		&w.dirs,
+		&RunLayout::in_build_dir(&bd),
+		&w.data.join("cache").join("scratch"),
+	)
+}
+
+fn expected_run_args(w: &World, window_flag: &str) -> Vec<String> {
+	let bd = build_dir(w);
+	vec![
+		"--disc".to_owned(),
+		w.disc.path().to_string_lossy().into_owned(),
+		window_flag.to_owned(),
+		"--game-dir".to_owned(),
+		bd.join("game").to_string_lossy().into_owned(),
+		"--memcard".to_owned(),
+		run_request(w).memory_card.to_string_lossy().into_owned(),
+	]
+}
+
 #[test]
 fn run_arguments_follow_the_documented_command() {
 	let w = world();
 	let bd = build_dir(&w);
-	let req = run_request(&w);
-	let spec = launcher()
-		.run_spec(
-			&req,
-			&w.dirs,
-			&RunLayout::in_build_dir(&bd),
-			&w.data.join("cache").join("scratch"),
-		)
-		.unwrap();
+	let options = RunOptions {
+		backend: Backend::Vulkan,
+		scale: 3,
+		fullscreen: false,
+	};
+	let spec = run_spec_for(&w, options).unwrap();
 	assert_eq!(spec.program, bd.join(runner_relative_path()));
 	assert_eq!(spec.cwd, bd.join("game"));
-	assert_eq!(
-		strings(&spec.args),
-		[
-			"--disc".to_owned(),
-			w.disc.path().to_string_lossy().into_owned(),
-			"--window".to_owned(),
-			"--game-dir".to_owned(),
-			bd.join("game").to_string_lossy().into_owned(),
-			"--memcard".to_owned(),
-			req.memory_card.to_string_lossy().into_owned(),
-		]
-	);
-	// Backend and fullscreen have no confirmed command-line equivalent yet.
+	assert_eq!(strings(&spec.args), expected_run_args(&w, "--window"));
+	// The back end is not passed yet (it needs an environment variable of the runner).
 	assert!(!strings(&spec.args).iter().any(|a| a.contains("vulkan")));
 	assert_eq!(spec.scale, Some(3));
+}
+
+#[test]
+fn run_options_fullscreen_replaces_the_window_flag() {
+	let w = world();
+	let options = RunOptions {
+		backend: Backend::Auto,
+		scale: 1,
+		fullscreen: true,
+	};
+	let spec = run_spec_for(&w, options).unwrap();
+	assert_eq!(strings(&spec.args), expected_run_args(&w, "--fullscreen"));
+	assert!(!strings(&spec.args).contains(&"--window".to_owned()));
+}
+
+#[test]
+fn run_options_windowed_keeps_todays_arguments_for_every_supported_backend() {
+	let w = world();
+	for backend in [Backend::Auto, Backend::Dx12, Backend::Vulkan] {
+		let options = RunOptions {
+			backend,
+			scale: 2,
+			fullscreen: false,
+		};
+		let spec = run_spec_for(&w, options).unwrap();
+		assert_eq!(strings(&spec.args), expected_run_args(&w, "--window"));
+	}
+}
+
+#[test]
+fn run_options_a_backend_the_runner_does_not_support_is_refused() {
+	let w = world();
+	let options = RunOptions {
+		backend: Backend::Metal,
+		scale: 1,
+		fullscreen: false,
+	};
+	let e = run_spec_for(&w, options).unwrap_err();
+	assert_eq!(e.code(), Some("RF-ENGINE-006"));
+	let text = e.to_string();
+	assert!(text.contains("back end"), "{text}");
+	assert!(!text.contains(w.data.to_string_lossy().as_ref()), "{text}");
 }
 
 #[test]

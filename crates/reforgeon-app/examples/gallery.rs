@@ -53,6 +53,7 @@ pub const NAMES: [&str; 32] = [
 /// A name is missing when nothing carries it, or when any element that carries it has no size: a
 /// component that is named but draws nothing is as wrong as one that is absent, and a name that
 /// several items share (a tile, a row) must be drawn by each of them.
+#[must_use]
 pub fn missing(gallery: &Gallery, names: &[&'static str]) -> Vec<&'static str> {
 	names
 		.iter()
@@ -83,6 +84,10 @@ fn stages() -> ModelRc<StageRow> {
 	]))
 }
 
+/// Builds the gallery under every theme, with and without reduced motion, and looks for every name.
+///
+/// # Errors
+/// The theme and motion setting, and the names that are missing or draw nothing.
 pub fn run() -> Result<(), String> {
 	i_slint_backend_testing::init_no_event_loop();
 	for (mode, name) in [

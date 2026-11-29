@@ -39,5 +39,8 @@ fn gallery_check_names_a_component_that_is_named_but_draws_nothing() {
 		vec!["Gallery collapsed"],
 		"one of the two carriers of the name has no size: the name is not enough"
 	);
-	assert!(gallery_example::missing(&g, &["Gallery large"]).is_empty());
+	assert_eq!(
+		gallery_example::missing(&g, &["Gallery large"]),
+		Vec::<&str>::new()
+	);
 }

@@ -1,6 +1,6 @@
 # REFORGEON launcher, version 2 of model B (Shelf)
 
-Status: proposal for the maintainer's review (EPIC-030 `TASK-600`). Nothing here is implemented in Slint, and no screen is final until the maintainer approves it. All game names, identifiers and covers are generic placeholders. No game art, console logo or trademark appears in any file.
+Status: approved by the maintainer on 2026-11-28, reviewed set at commit `e26be56` (the decisions are in section 8.1 and in `README.md`); `TASK-601` then made "Start the game" the primary action of F14. Nothing here is implemented in Slint. All game names, identifiers and covers are generic placeholders. No game art, console logo or trademark appears in any file.
 
 ## Summary
 
@@ -8,7 +8,7 @@ Status: proposal for the maintainer's review (EPIC-030 `TASK-600`). Nothing here
 - The flow a non-technical person completes without reading: choose or drop the disc image, choose the folder, Build, then open the folder or start the game. No setting sits in the flow.
 - The console is detected and shown as a plain text badge. The build target is a quiet choice with "This computer" preselected and Android listed as not available yet.
 - Everything technical (compatibility levels, evidence, engine reference, stage list, log, identifiers) sits behind one "Details" control.
-- This file holds the audit of the current launcher (section 1), the 32 screens and where each state of the plan is drawn (2), navigation and input (3), the focus order for keyboard and gamepad (4), the 1280 by 720 check (5), the copy deck (6), the specification for Slint (7) and the checklist for the maintainer's review (8).
+- This file holds the audit of the current launcher (section 1), the 32 screens and where each state of the plan is drawn (2), navigation and input (3), the focus order for keyboard and gamepad (4), the 1280 by 720 check (5), the copy deck (6), the specification for Slint (7) and the decisions of the review and the points still open (8).
 - Process and tools: `README.md` in this folder. Tokens: `design-system-b.md` and `tokens/b/`.
 
 ## 1. Audit of the current launcher (`TASK-590`)
@@ -100,7 +100,7 @@ The screens are built by `docs/design/tools/build_launcher_v2.py` from design sy
 | F11 | Stop the build | Confirmation dialog, focus on the safe action | Dialog panel |
 | F12 | Stopped | The build was cancelled, nothing was added | Notice (information), ButtonLarge |
 | F13 | Build failed | A plain sentence, two actions, Details open | Notice (error), Disclosure, StepRow |
-| F14 | Build finished | Where it is, size, time, the limits, three actions | Notice (success), ButtonLarge |
+| F14 | Build finished | Where it is, size, time, the limits; "Start the game" is the primary action, then Open folder and Build another | Notice (success), ButtonLarge |
 | F15 | Offline | The build tools cannot be downloaded | Dialog panel, Tag |
 | F16 | Target picker | "Build for" opened in place: This computer selected, Android not available yet | TargetOption |
 | F17 | Not available on this computer | The system cannot build; the choose controls are disabled | Notice (information), DropZone (Disabled) |
@@ -147,7 +147,7 @@ The states of `docs/plans/025-simple-build-flow.md` section 6.7 that reuse a com
 ## 3. Navigation and input
 
 ```text
-Home ──(Build)──▶ building ──▶ finished ──(Open folder / Start the game / Build another)
+Home ──(Build)──▶ building ──▶ finished ──(Start the game / Open folder / Build another)
   │                  │  └─(Stop)─▶ stop dialog ─▶ stopped ──(Build again)
   │                  └────────────▶ failed ──(Try again / Details)
   ├─ drop zone ──▶ file chooser (native dialog, or the built-in browser)
@@ -201,7 +201,7 @@ Tab and the D-pad visit the controls in the order below. The order is the same a
 | F11 | Keep building | Stop, Keep building (the dialog traps nothing: Back closes it) | Closes the dialog; focus returns to Stop | Initial focus is the safe action |
 | F12 | Build again | Sidebar items, Choose another disc, Choose folder, Change, Build again, Details | Nothing | |
 | F13 | Try again | Sidebar items, Try again, Copy details, the Details control (open) | Collapses Details if open | The log is read-only text inside Details and scrolls with the arrow keys once focused |
-| F14 | Open folder | Sidebar items, Open folder, Start the game, Build another, the Details control | Nothing | |
+| F14 | Start the game | Sidebar items, Start the game, Open folder, Build another, the Details control | Nothing | Start the game is the primary button. Ctrl+Enter (Run) does the same; it never starts a build |
 | F15 | OK | OK only | Closes (same as OK) | Layer; focus returns to Build |
 
 ### 4.2 Dialogs of the setup
@@ -406,9 +406,9 @@ Screens: F12, F13, F14.
 | `finished.size` | Size |
 | `finished.time` | Time |
 | `finished.limits` | This folder works only on this computer, and only while REFORGEON and its data are still installed here. It is made from your own disc and is for your use only: please do not share it. Saves made from this folder are kept apart from the saves REFORGEON keeps. |
-| `finished.open` | Open folder |
 | `finished.start` | Start the game |
 | `finished.start_note` | Start the game starts it from REFORGEON, with the saves REFORGEON keeps. |
+| `finished.open` | Open folder |
 | `finished.another` | Build another |
 
 ### 6.8 Behind Details
@@ -640,7 +640,7 @@ Properties and callbacks of the `Ui` global (`ui.slint`) that the new screens re
 | Home, Build | `can-build: bool`; `build-reason: string` (why it is disabled, also its accessible description); `build-label: string` ("Build" or "Build again") | `build()` (button, F5, pad X) |
 | Notices | `notice-top`, `notice-disc`, `notice-folder`, `notice-build`: each a `NoticeData` whose `text` is empty when there is none | `notice-action(string)` |
 | Progress | `step-line: string` ("Step 3 of 6: ..."); `elapsed: string`; `steps: [StageRow]`; `progress-known: bool`; `progress-value: float` (0 to 1); `progress-line: string` (bytes) | `stop()` (asks for confirmation during build and save), `stop-confirmed()`, `stop-kept()` |
-| Result | `result-folder`, `result-size`, `result-time: string`; `result-has-start: bool` (a start file was made); `result-note: string` (the leftover-folder sentence or "") | `open-folder()`, `start-game()` (button, Ctrl+Enter), `build-another()`, `retry()`, `copy-details()` |
+| Result | `result-folder`, `result-size`, `result-time: string`; `result-has-start: bool` (a start file was made); `result-note: string` (the leftover-folder sentence or "") | `open-folder()`, `start-game()` (the primary button, the initial focus of the finished screen; also Ctrl+Enter), `build-another()`, `retry()`, `copy-details()` |
 | Details control | `details-open: bool` (in-out); `details-code: string`; `details-log: [LogLine]` (at most 500) | `details-toggled(bool)` |
 | Consent | `consent-open`, `consent-list-open: bool` (in-out); `consent-mode: int` (0 ready, 1 downloads off, 2 offline); `consent-items: [DownloadItem]`; `consent-size`, `consent-disk: string` | `consent-accepted()` ("Download and build", and "Download this time and build" in mode 1), `consent-declined()` |
 | Key file | `key-open: bool`; `key-missing: bool` | `key-open-folder()`, `key-check-again()`, `key-cancelled()` |
@@ -654,7 +654,7 @@ Each row lists the components, the data, the states and the focus order (section
 | Screen (file) | Components | Data and callbacks | States | Tasks |
 | --- | --- | --- | --- | --- |
 | Shell (`screens/shell.slint`, `Sidebar`) | logo, `NavItem` x4 (Home, Library with a count, Settings, Details), `Tag` (Offline), status text | `route`, `navigate`, `tools-ready`, `offline`, `library-count` | selected item; offline tag shown only when offline | `TASK-482` |
-| Home (`screens/home.slint`) | heading, three step groups (numbered heading, then `DropZone` or the found or checking card, `PathField` with the `target` row and `TargetOption`s, `Button` lg), `Notice`, `StageList`, `ProgressBar`, `Disclosure` | section 7.5 rows Home, Notices, Progress, Result, Details control | One column of `size-flow-width`, centred. `flow-phase` decides the body: `empty` and `unavailable` (zone idle or disabled, folder, Build disabled with `build-reason`), `checking` (card with the file name, indeterminate bar and Stop; folder and Build stay usable), `found` and `ready` (found panel with `ConsoleBadge`; Build enabled when `can-build`), `preparing` (bytes bar and Stop), `building` (step line, elapsed, `StageList`, note, Stop), `saving` (bytes bar, "Do not remove the drive.", Stop), `cancelled` (info `Notice` under the folder, Build again), `failed` (danger `Notice`, Try again, Copy details, Details open), `finished` (success `Notice`, result card, limits sentence, Open folder, Start the game, Build another) | `TASK-482`, `TASK-483`, `TASK-484` |
+| Home (`screens/home.slint`) | heading, three step groups (numbered heading, then `DropZone` or the found or checking card, `PathField` with the `target` row and `TargetOption`s, `Button` lg), `Notice`, `StageList`, `ProgressBar`, `Disclosure` | section 7.5 rows Home, Notices, Progress, Result, Details control | One column of `size-flow-width`, centred. `flow-phase` decides the body: `empty` and `unavailable` (zone idle or disabled, folder, Build disabled with `build-reason`), `checking` (card with the file name, indeterminate bar and Stop; folder and Build stay usable), `found` and `ready` (found panel with `ConsoleBadge`; Build enabled when `can-build`), `preparing` (bytes bar and Stop), `building` (step line, elapsed, `StageList`, note, Stop), `saving` (bytes bar, "Do not remove the drive.", Stop), `cancelled` (info `Notice` under the folder, Build again), `failed` (danger `Notice`, Try again, Copy details, Details open), `finished` (success `Notice`, result card, limits sentence, then Start the game as the primary `Button` lg with the initial focus, Open folder as the secondary one, Build another as a ghost `Button`) | `TASK-482`, `TASK-483`, `TASK-484` |
 | Target list | `TargetOption` x2 in a `Card` under the "Build for" row, opened by Change | `target-open`, `target`, `target-picked`; Android is `available: false` | closed, open; Back closes it | `TASK-482` |
 | Download consent | `Dialog` (lg), `Disclosure`, a scrolling list of `DownloadItem`, two `Button`s | consent rows of 7.5 | ready, downloads off (first line "Downloads are turned off in your settings." and the primary text "Download this time and build"), offline (replaced by the offline notice dialog with one OK); list collapsed or expanded | `TASK-483` |
 | Stop confirmation | `Dialog` (md), two `Button`s | `stop-confirmed`, `stop-kept` | Initial focus "Keep building" | `TASK-483` |
@@ -727,35 +727,32 @@ The tile and the row show a plain word. The canonical state of `docs/sdds/000-sh
 
 No limit blocks a screen of this design. Nothing in this section was run in Slint: it is a reading of the 1.19.1 sources.
 
-## 8. For the maintainer's review (`TASK-600`)
+## 8. Review of 2026-11-28 (`TASK-600`)
 
-Approval is the maintainer's and is recorded in `README.md` with the date. Nothing in this proposal is approved, and delivery 2 does not start before it.
+The maintainer approved the screens on 2026-11-28 and changed none of the six recommendations put to them. The approval, the reviewed set (commit `e26be56`) and the decisions are recorded in `README.md`. Delivery 2 starts after EPIC-028 is integrated.
 
-### 8.1 Review checklist
+### 8.1 Decisions
 
-Open the exports in `development/launcher-ui/launcher-b2/` (light and dark at 1920 by 1080, `small-1280x720`, `high-contrast`) and check:
+| Id | Decision | Where it shows | What follows |
+| --- | --- | --- | --- |
+| R-1 | The button says "Start the game" and never "Play" (plan decision D-9). Nothing says the game is playable | F14, L05, copy keys `finished.start` and `game.start` | None |
+| R-2 | The library shows a game's state in plain words (section 7.9). The canonical name stays in Details and in the accessible description. This is an exception to `docs/sdds/000-shared-definitions.md` section 3.1 and `FR-LIB-002` | L01, L02, L06 | The orchestrator changes SDD-000 and `FR-LIB-002` after EPIC-028 |
+| R-3 | "This folder works only on this computer" stays in the finished text | F14, copy key `finished.limits` | `TASK-481` is changed to allow the word "works" |
+| R-4 | On F14, "Start the game" is the primary action; "Open folder" is the secondary one | F14 | The initial focus, the focus order and the Slint specification say so (sections 4.1 and 7.6). Plan 025 sections 6.7 and 6.9 still name "Open folder" as the default and the initial focus; the orchestrator changes them with `TASK-484` |
+| R-5 | The PlayStation Portable key-file screens (E04, E05) stay as design only. Nothing is implemented now | E04, E05 | EPIC-035 fixes the place and format of the key file |
+| R-6 | The console badge is text with a neutral glyph, and no console logo | F04, L01 | None |
 
-1. **Flow.** From F01 to F14: can a person who has never seen the program finish it without reading anything but the screen? Is there exactly one primary button on each screen?
-2. **Plain words.** Is there any word on the main path you would not say to a friend? The check script forbids error codes, levels, evidence, engine and stage words; it cannot judge tone.
-3. **The console.** F04 and L01: the console is a text badge with a neutral shape and no logo. Is that enough, and is "PlayStation 2" and "PlayStation Portable" the right way to name them in the badge?
-4. **The target.** F16: "This computer" is selected and "Android" says "Not available yet". Is the row quiet enough, and is the place (under the folder) right?
-5. **The result.** F14: the folder is described as a folder with its limits, "Start the game" is never labelled "Play", and nothing says the game plays or runs elsewhere.
-6. **Consent and key file.** E01 and E04: one question, with size and origin; the key-file prompt says the project cannot provide the file and does not point to a place to get it.
-7. **Details.** L06, F13, S02: every technical item is behind one control. Is anything a player needs hidden there?
-8. **Brand.** The logo is the approved file, black on light and white on dark, in the sidebar. There is no brand colour, because the logo has none; the blue accent of version 1 stays.
-9. **Contrast and focus.** `design-system-b.md` lists 147 checked pairs, all passing; the lowest text ratio is 4.98 in light, 5.85 in dark and 7.00 in high contrast. The focus ring is visible on F05, F11 and the high-contrast exports.
-10. **1280 by 720.** Every state fits, and only L01 and L02 scroll (L01 also scrolls at 1920 by 1080: 18 games do not fit in two rows, and the third row is cut by the viewport above the tray).
+### 8.2 Points still open
 
-### 8.2 Differences from the plan and the shared definitions
+The review recorded no decision on these. They stay as points to settle during delivery 2 or by the owners named.
 
-| Where | Difference | Proposed resolution |
-| --- | --- | --- |
-| The maintainer's wording "Build, Play" and plan decision D-9 | The screens follow D-9: the action is "Start the game", never "Play", and nothing says the game is playable | Kept. A decision to relabel is the maintainer's |
-| `docs/sdds/000-shared-definitions.md` section 3.1 and `FR-LIB-002` ("the GUI shall use exactly these state names") | The tile and the row show plain words (section 7.9). The canonical name stays in the accessible description and in Details | Needs the maintainer's approval of the exception, and a note in SDD-000 when approved |
-| Plan 025, `TASK-481` (a test forbids the word "works" in the catalogue) and its own finished text ("This folder works only on this computer") | The two disagree | The deck keeps the plan's sentence. `TASK-481` should drop "works" from its list, or the sentence changes |
-| Plan 025 section 6.7, "A picker is open" | There it means the native dialog; here "target list" is the in-place list of build targets | Names differ, no conflict |
-| Plan 025 section 6.7, the Details drawer | Drawn as an in-place disclosure on Home and on the game page, plus the Details entry of the sidebar for builds and build tools (decision D-8) | Consistent with D-8 |
-| ADR-0016 | The key-file prompt names the keys folder in words only. Its place and format are fixed by EPIC-035 | The text may change when EPIC-035 fixes the location |
+1. **Plain words.** The check script forbids error codes, levels, evidence, engine and stage words; it cannot judge tone.
+2. **The target.** F16: whether the "Build for" row is quiet enough and its place under the folder is right.
+3. **Consent and key file.** The key-file text names the keys folder in words only. The location is fixed by EPIC-035 (ADR-0016), and the text may change then.
+4. **Details.** Whether a player needs anything that sits behind the one Details control (L06, F13, S02).
+5. **Brand.** The logo is monochrome, so there is no brand colour and the blue accent of version 1 stays.
+6. **Contrast and 1280 by 720.** `design-system-b.md` lists 147 checked pairs, all passing (lowest text ratio 4.98 in light, 5.85 in dark, 7.00 in high contrast). Every state fits at 1280 by 720, and only L01 and L02 scroll. L01 also scrolls at 1920 by 1080: 18 games do not fit in two rows, and the third row is cut by the viewport above the tray.
+7. **Names in the plan.** Plan 025 section 6.7 calls the native dialog "a picker is open", and this document calls the in-place list of build targets the "target list". The names differ and nothing conflicts. The Details drawer of the plan is drawn as an in-place disclosure on Home and on the game page, plus the Details entry of the sidebar (decision D-8).
 
 ### 8.3 Not drawn
 

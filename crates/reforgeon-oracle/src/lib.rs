@@ -32,6 +32,7 @@
 
 #![warn(missing_docs)]
 
+pub mod audio_sync;
 pub mod checkpoint;
 pub mod client;
 pub mod diff;
@@ -45,6 +46,7 @@ pub mod source;
 pub mod transport;
 pub mod wire;
 
+pub use audio_sync::{AudioSync, measure};
 pub use checkpoint::{Checkpoint, CheckpointFile, MemoryRange};
 pub use client::PineClient;
 pub use diff::{DiffResult, diff_ranges};

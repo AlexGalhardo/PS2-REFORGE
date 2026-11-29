@@ -139,6 +139,17 @@ class OldNames(unittest.TestCase):
 		entries = con.load_allowlist(RELEASE_DIR / "old_names_allowlist.toml")
 		self.assertTrue(all(entry["reason"] for entry in entries))
 
+	def test_the_base_branch_of_the_fork_is_allowed_only_where_it_is_needed(self):
+		self.allow = RELEASE_DIR / "old_names_allowlist.toml"
+		for name in ("docs/engine/upstream-sync.md", "docs/plans/026-native-engine.md"):
+			self.add(name, f"`{OLD}/base` is never rebased\n")
+		_, out, _ = self.run_main()
+		self.assertIn("0 occurrences in 0 files not allowed; 2 allowed", out)
+		self.add("docs/engine/upstream-sync.md", f"`{OLD}/base` and {OLD}/other\n")
+		self.add("docs/plans/027-other.md", f"`{OLD}/base`\n")
+		_, out, _ = self.run_main()
+		self.assertIn("2 occurrences in 2 files not allowed; 1 allowed", out)
+
 
 if __name__ == "__main__":
 	unittest.main()

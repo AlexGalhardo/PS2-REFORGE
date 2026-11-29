@@ -24,6 +24,16 @@ line = "ps2-reforge-engine|reforge-base|reforge/attribution"
 reason = "The engine fork keeps its repository name, branch, tags and release assets, and the pins that point at them (ADR-0019 rule 4, ADR-0014 section 7)."
 
 [[allow]]
+path = "docs/engine/upstream-sync.md"
+line = "reforge/base"
+reason = "The real name of the published base branch of the engine fork (ADR-0019 rule 4)."
+
+[[allow]]
+path = "docs/plans/026-native-engine.md"
+line = "reforge/base"
+reason = "The real name of the published base branch of the engine fork (ADR-0019 rule 4)."
+
+[[allow]]
 path = "*"
 line = "(?i)@@reforge-overla"
 reason = "Prefix of the overlay lines the runtime prints: a protocol shared with the engine, not a name (ADR-0019 rule 1)."

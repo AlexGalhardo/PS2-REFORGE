@@ -6,7 +6,7 @@ How the project keeps its engine fork in step with the upstream project it was f
 
 - The fork is `github.com/AlexGalhardo/ps2-reforge-engine`. The built-in pin names a full commit of the fork and the SHA-256 of a release asset of the fork (`docs/engine/pin-record.md`). Nothing in `reforgeon engine prepare` contacts the upstream.
 - No contact with the upstream project is made or planned (ADR-0007). Contributions, if any, are decided case by case by the maintainers.
-- `reforgeon/base` is never rebased and never force-pushed. Upstream changes enter by merge or cherry-pick commits, so every pinned commit stays reachable.
+- `reforge/base` is never rebased and never force-pushed. Upstream changes enter by merge or cherry-pick commits, so every pinned commit stays reachable.
 - A tag `reforge-base-<commit7>` is never moved or re-created. A correction is a new tag.
 - A pin is never edited in place. A change is a new pin entry made through the procedure of section 5, and the previous entry stays so that prepared directories stay valid.
 - Only the orchestrator or a maintainer pushes branches, tags and release assets.
@@ -78,27 +78,55 @@ Outcome: seen, not merged. Reason: the pin is the audited commit used by the fir
 
 ### 4.3 Source prepared for the engine import (EPIC-026 `TASK-492`)
 
-**Status: prepared locally, NOT approved.** Nothing here is a pin, a tag or an approval. The import waits until the open items below are cleared and the independent reviews are done.
+**Status: prepared locally, NOT approved and NOT published. The import is blocked.** Nothing here is a pin, a tag, an approval or a legal conclusion. The import waits until every open item below is resolved and recorded and the independent reviews are done.
 
 ```text
 Source candidate: 301f007d2079cf17e0b70b16a041c28453208c8b   (a local branch of a fresh clone, not pushed, no tag)
 Built from: the pinned commit 955a125 and the heads of the two unmerged fork branches, e3d07ac and 28dd251, joined by two merge commits
-Added on top: the libchdr licence text and its holder (Romain Tisserand) in tools/ps2_disc_toolkit/containers.py and in sections 5.3 and 5.6 of
-              THIRD_PARTY_NOTICES.md; the checked revisions of the mymc and ps2sdk memory-card sources in the notices table
+Added on top: the libchdr licence text and its holder (Romain Tisserand) in tools/ps2_disc_toolkit/containers.py and in the new
+              section 5.6 of THIRD_PARTY_NOTICES.md (section 5.3 is now only for MAME); the revisions of the mymc and ps2sdk memory-card sources
+              that the author of the candidate reports, in the notices table
 Ancestors: e3d07ac yes, 28dd251 yes (both as merge parents)
 Inventory: docs/engine/licence-inventory.md, command of TASK-491 with --candidate set to the source candidate
-Open items that block the import (all in the inventory report):
-  1. runtime/src/iop/sio2.cpp and scripts/mcformat.py: the ECC and card-layout rules cite mymc and the ps2sdk memory card module (mcman, AFL 2.0)
-     as sources. mymc: the three files that the code cites say "Public Domain" in their headers (ps2dev/mymc, commit db5d9e1c141c...), but that
-     repository has no licence file. mcman: Copyright (c) 2009 jimmikaelkael, Academic Free License 2.0; whether code was copied is not recorded,
-     and ADR-0001 rules out AFL code as a source of code. BLOCKED: neither origin can be proven from the repository.
-  2. tools/ps2_disc_toolkit/containers.py: the notices row for the CISO/maxcso container driver says "no code is known to be taken; licence to
-     be confirmed if any is". The inventory treats that row as unconfirmed.
-History (methods A and B only): the old game patch under docs/urban-reign/ and four old versions of the memory-card files.
 Tag: not created. Name proposed by the plan: reforgeon-import-<commit7>, after approval.
-Fork tests: scripts/test_memcard.py --checker-only passed (disc-free, no build). The C++ tests were not run: the runtime build needs the
-wgpu-native headers, which come from a download outside this task.
 ```
+
+The candidate and the merges it contains exist only in a local clone. They are **not published**: no remote branch of that clone contains the candidate, and no tag points at it. Its copy of the fork's branches has `reforge/base` at `955a125` and the two unmerged heads at `e3d07ac` and `28dd251`. Nothing was fetched for this review, so a later change in the fork would not show.
+
+#### What the inventory found
+
+The scan read 326 commits and 1171 blobs (317 in the candidate tree, 854 only in history). It found no submodule. It **blocks** the import:
+
+| Blocking item | Candidate tree | Blobs with a history reason |
+| --- | --- | --- |
+| Notices line 17 (ps2sdk, AFL 2.0). The licence is one that `.agents/rules/licensing.md` never allows as a source of code, and the row says that whether `mcman` code was copied is not recorded. The row names the directory `runtime/src/iop/`, so every file there is covered, also files that the row does not name one by one | 23 files | 160 |
+| Notices line 18 (mymc, licence to be confirmed) | `runtime/src/iop/sio2.cpp` and `scripts/mcformat.py` | 4 |
+| Notices line 20 (maxcso and CISO, licence to be confirmed if any code was taken) | `tools/ps2_disc_toolkit/containers.py` | 1 |
+| Names in refused or unconfirmed rows that are not paths of the candidate tree: lines 17 (9 names), 18 (5), 20 (1) and 38 (1). Many are file names without their directory, commit ids or names of upstream files. On line 38 it is the word "tools", which is also the name of a directory. A person has to look each one up | 4 rows, 5 reasons | not counted for history |
+| Refused or unconfirmed terms outside the tables of the notices file. They are headings, licence text and statements about the review, which no recorded check covers | 10 places | not counted for history |
+| The notices file holds the text of the AFL, and no person is recorded as having checked that file | 1 file | 2 older versions |
+| The old game patch under `docs/urban-reign/` | not in the tree | 2 |
+
+A file can be in more than one row. A covered file is **not shown to contain copied code**: the inventory reads what the notices say and does not compare code. It also does not show that the other files are free of third-party code. History reasons block methods A and B. The maintainer chose method C ([decision 2](../plans/026-decisions.md)), which imports no history.
+
+`runtime/include/ps2/pace.hpp` is the same file in the pinned commit and in the candidate. It has a table with one entry for a game serial, which `runtime/src/system.cpp` looks up at run time. This conflicts with the rules against game-specific code in the universal translator and runtime (`AGENTS.md`, `.agents/rules/architecture.md` and `.agents/rules/compiler.md`). The other files that the inventory lists as game-specific still need a person to classify them.
+
+#### Open items that block the import
+
+1. **`D-054`, open: the memory-card code.** `runtime/src/iop/sio2.cpp` and `scripts/mcformat.py` cite mymc and the ps2sdk memory card module (`mcman`) as sources. The origin of neither is settled, and the repository alone cannot settle it. The maintainer decides how to go on.
+2. **`D-055`, open: the disc container reader.** For `tools/ps2_disc_toolkit/containers.py`, notices line 20 says that no code is known to be taken from maxcso or CISO, and that the licence is to be confirmed if any is. The maintainer decides how to go on.
+3. Every other blocking item of the inventory: the other files of line 17, the names that are not in the tree, the text outside the tables and the AFL text in the notices file. Each needs a recorded result.
+4. The game table in `runtime/include/ps2/pace.hpp`. It needs a decision and a change in the source, or a recorded exception.
+5. The personal contact in the fork's README (section 6.5 of the [EPIC-026 plan](../plans/026-native-engine.md)).
+6. The independent reviews of the origins and of the module facts.
+
+None of these items is resolved. In particular, nothing in this section resolves `D-054` or `D-055`.
+
+#### What was checked, and what is only reported
+
+- **Checked with git in a local clone, read-only:** the commits, their parents and messages; the branches and tags; both libchdr notices with the name of their holder; the text of the notices rows; the `pace.hpp` blob and its use. A list made with `git rev-list --objects` held the same 326 commits and the same 1171 blobs as the inventory. Two runs on Windows and one on Linux gave the same report, byte for byte.
+- **Reported by the author of the candidate, and not checked again:** the three mymc files that say "Public Domain" at `ps2dev/mymc` commit `db5d9e1c141c`, and that this repository has no licence file; the holder (jimmikaelkael, 2009) and the licence in the `mcman` headers; that `scripts/test_memcard.py --checker-only` passed. The security review did not download anything or run any code of the fork.
+- **Not done:** the C++ tests. The build of the runtime needs the wgpu-native headers, which are a separate download. No code was compared with mymc, `mcman`, maxcso or CISO.
 
 ## 5. Pin update procedure
 

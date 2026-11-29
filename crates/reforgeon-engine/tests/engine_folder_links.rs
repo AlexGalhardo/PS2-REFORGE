@@ -12,10 +12,12 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use reforgeon_engine::test_support::{CollectingSink, FakeEngineRoot};
-use reforgeon_engine::{BuildOutcome, EngineError, RunCtx};
+use reforgeon_engine::{
+	BuildOutcome, EngineError, EngineEvent, EngineEventSink, RunCtx, StageStatus,
+};
 
 const FAKE: &str = env!("CARGO_BIN_EXE_reforgeon-fake-engine");
 
@@ -134,6 +136,10 @@ impl World {
 	}
 
 	fn build(&self) -> Result<BuildOutcome, EngineError> {
+		self.build_with(&CollectingSink::new())
+	}
+
+	fn build_with(&self, sink: &dyn EngineEventSink) -> Result<BuildOutcome, EngineError> {
 		self.assert_inside(self.engine_root());
 		for rel in self.per_game() {
 			let path = self.engine_root().join(rel);
@@ -142,10 +148,9 @@ impl World {
 			}
 		}
 		let engine = self.root.engine("success", "run-ok").unwrap();
-		let sink = CollectingSink::new();
 		let cancel = AtomicBool::new(false);
 		let mut ctx = RunCtx {
-			sink: &sink,
+			sink,
 			cancel: &cancel,
 			offline: true,
 		};
@@ -337,4 +342,86 @@ fn a_file_link_for_the_disc_name_is_removed_and_never_its_target() {
 	}
 	w.build().unwrap();
 	assert_eq!(fs::read(&outside).unwrap(), b"synthetic");
+}
+
+/// Moves a folder out of the engine folder and leaves a link in its place when the last stage
+/// ends. That event is sent after the script has exited and before its outputs are moved.
+struct SwapAfterScript {
+	link: PathBuf,
+	outside: PathBuf,
+	markers: Vec<PathBuf>,
+	made: AtomicBool,
+}
+
+impl EngineEventSink for SwapAfterScript {
+	fn emit(&self, event: EngineEvent) {
+		if !matches!(
+			event,
+			EngineEvent::BuildStage {
+				n: 6,
+				status: StageStatus::Finished,
+				..
+			}
+		) {
+			return;
+		}
+		fs::rename(&self.link, &self.outside).unwrap();
+		for marker in &self.markers {
+			fs::write(marker, b"synthetic").unwrap();
+		}
+		let made = made_or_skip(try_dir_link(&self.outside, &self.link));
+		self.made.store(made, Ordering::SeqCst);
+	}
+}
+
+#[test]
+fn a_link_made_while_the_script_ran_stops_every_move_after_it() {
+	let names = ["games", "generated", "build"];
+	for case in 0..7 {
+		let w = world();
+		let per_game = w.per_game();
+		let link_rel = match case {
+			0..3 => PathBuf::from(names[case]),
+			3..6 => per_game[case - 3].clone(),
+			_ => PathBuf::new(),
+		};
+		let outside = w.dir.path().join("outside");
+		let link = if case == 6 {
+			w.engine_root().to_path_buf()
+		} else {
+			w.engine_root().join(&link_rel)
+		};
+		let mut markers: Vec<PathBuf> = Vec::new();
+		for rel in &per_game {
+			if let Ok(inner) = rel.strip_prefix(&link_rel) {
+				let inside: PathBuf = outside.components().chain(inner.components()).collect();
+				markers.push(inside.join("marker.txt"));
+				if rel.starts_with("games") {
+					markers.push(inside.join("disc.iso"));
+				}
+			}
+		}
+		let why = format!("case {case} {}", link_rel.display());
+		assert!(!markers.is_empty(), "{why}");
+		// The disc name is the private copy's hard link, so it is not written as a marker.
+		let sink = SwapAfterScript {
+			link,
+			outside,
+			markers: markers
+				.iter()
+				.filter(|m| m.ends_with("marker.txt"))
+				.cloned()
+				.collect(),
+			made: AtomicBool::new(false),
+		};
+		let result = w.build_with(&sink);
+		if !sink.made.load(Ordering::SeqCst) {
+			assert!(sink.outside.exists(), "{why}: the last stage never ended");
+			return;
+		}
+		for marker in &markers {
+			assert!(marker.is_file(), "{why}: {} is gone", marker.display());
+		}
+		assert_refused(&w, result);
+	}
 }

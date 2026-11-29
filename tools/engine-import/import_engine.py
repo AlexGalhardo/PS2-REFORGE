@@ -24,48 +24,64 @@ Scanned repositories are untrusted data. Neither of them is ever given to a Git 
 the objects directory is read through the private empty repository of inventory.py, with a fixed
 environment, so no configuration, hook, filter, attribute, replacement, graft, reference or
 environment variable of the scanned repository or of the caller is read, and nothing it names can
-run. Every object is checked against its id. The configuration file of the source is read as text
-by the small parser below, and only a short list of plain settings is understood. Every size and
-count has a limit that stops the run. Output holds fixed words, ids, counts and cleaned names.
+run. The git program is the first one in an absolute directory of PATH. The run stops when that one
+is inside either repository. Every object is checked against its id. A commit or a tree that this
+tool and Git could read in two ways (a parent line in another place, a name twice, another order,
+an empty directory) stops the run. The configuration file of the source is read as text by the
+small parser below, and only a short list of plain settings is understood. Every size and count has
+a limit that stops the run. Output holds fixed words, ids, counts and cleaned names. The output file
+is new, and it is never written into a repository.
 
 check-source (before anything is imported; section 6.5 "Required checks", AC-2):
   - SOURCE is a full lowercase 40-digit commit id that exists and is a commit.
   - The clone is a fresh bare clone, taken to mean the strictest reading of "fresh clone ... never a
     working clone": no working tree (a path with a .git entry, a git directory of a clone that has
     one, an index file), no linked worktree, no borrowed objects (alternates), not shallow, not
-    partial (a promisor file or setting), and no link in its git directory or as its path.
+    partial (a promisor file or setting), and no link at the top of its git directory, in its
+    objects directory or as its path.
   - "No push address" is taken to mean that every remote has a push address that cannot work: a
-    pushurl whose host ends in .invalid. A remote with no pushurl is refused. A fresh clone that
+    pushurl that is a URL, not file:, whose whole host is a plain name that ends in .invalid. A
+    remote with no pushurl is refused, and so are the other places where Git looks for an address
+    (branch settings, and files in remotes/ and branches/). A clone without a remote is accepted.
+    Settings of the person who runs Git are not read: they can change an address. A fresh clone that
     passes: git clone --bare URL DIR && git -C DIR remote set-url --push origin no-push://x.invalid/none
     (a clone that has a working tree, such as an ordinary clone, is refused).
-  - The configuration holds only core, remote and branch settings from a short list.
+  - The configuration holds only core and remote settings from a short list.
   - Required ancestors (--require-ancestor, full ids) are in the history.
   - Every blob of the source tree goes through the inventory (path rules, file types, licence
     text, notices rows): any blocking item is a problem. Old commits only count: method C does not
     import them.
-  - Every commit has one readable author line; the names of the authors and of the Co-authored-by
-    trailers are the names that the list of authors must credit.
+  - Every commit has one readable author line, in UTF-8; the names of the authors and of the
+    Co-authored-by trailers are the names that the list of authors must credit. Committers are not.
 
 verify (after the import commit exists, TASK-495): check-source, and
   - The import commit is found by structure, not by a mark in its message: the one commit of the
     history of TARGET whose root tree has `engine` while no parent has it. None, or more than one,
     is refused. A copied message line cannot make a commit the import commit, and it cannot make a
-    different tree pass: the tree is compared by id with the source tree.
+    different tree pass: the tree is compared by id with the source tree. No commit of that
+    history may have a root name that differs from `engine` only by case or Unicode form.
   - It has one parent, and every commit from TARGET down to it has one parent (a linear history).
   - It only adds files: under engine/, or the import record docs/engine/import-record.md. A
     changed, deleted or other added path is a problem.
   - Its engine/ tree has the id of the source commit's tree, so names, modes and contents are equal.
-    When they differ the paths that differ are listed. Later changes in engine/ do not matter.
+    When they differ the paths that differ are listed. Later changes in engine/ do not matter: the
+    result only says whether engine/ is now as imported, changed or not there.
   - Every blob that it adds is opened (its hash is checked) and goes through the path and content
-    rules; the record also through the private-data rules. Review flags are only counted.
-  - No commit of the source history and no blob that only old commits of the source held is in the
-    target objects: no imported history, tags or deleted content.
-  - The message links the full source id. The list of authors, read from the import commit
-    (--authors, default docs/engine/AUTHORS.md), credits every name and holds no e-mail address.
+    rules; the record also through the private-data rules. Review flags are only counted. A record
+    that comes after the import commit is read from TARGET and checked in the same way.
+  - No commit that SOURCE reaches, and no blob that only its old commits held, is among the target
+    objects that Git can read, also when nothing refers to it. An object that was only fetched must
+    be removed first, or the check run in another clone. This also finds a tag of such a commit.
+    Other branches of the source repository, trees, and objects that Git cannot read (for example a
+    pack without its index) are not checked.
+  - The message has the full source id. The list of authors (--authors, default
+    docs/engine/AUTHORS.md) credits every name and holds no e-mail address and no HTML, which can
+    hide a name. This holds for the list of the import commit and for the list of TARGET.
 
 Not checked: where the content of any file comes from, licence terms beyond the text patterns of
-the inventory, the README contact and the other open decisions, the independent reviews, and any
-Git object format but SHA-1.
+the inventory, the README contact and the other open decisions, the independent reviews, who the
+import commit names as its author, what comes after the import commit (but for the list and the
+record), whether the source was published, and any Git object format but SHA-1.
 
 Exit 0: no problem found. Exit 1: problems found. Exit 2: usage or input error, or content that
 cannot be read (a missing object, an object that does not match its id, a limit).
@@ -94,7 +110,8 @@ inv = _load_inventory()
 InputError = inv.InputError
 
 ENGINE = "engine"
-EXTRA_PATHS = ("docs/engine/import-record.md",)
+RECORD = "docs/engine/import-record.md"
+EXTRA_PATHS = (RECORD,)
 DEFAULT_AUTHORS = "docs/engine/AUTHORS.md"
 MAX_CONFIG = 64 << 10
 MAX_TEXT = 1 << 20  # the list of authors and the record
@@ -102,13 +119,15 @@ MAX_REF_FILE = 1 << 10
 MAX_PACKED_REFS = 16 << 20
 SHOWN = 10  # problems of one kind that are written out
 FULL_ID = re.compile(r"^[0-9a-f]{40}$")
-DEAD_PUSH = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]*://[^/\s@]*\.invalid(?::[0-9]+)?(?:/\S*)?$")
+# The whole host is plain, because a "?", "#" or "\\" ends the real host. Git opens file://host/x as a path.
+DEAD_PUSH = re.compile(
+	r"(?!(?i:file):)[A-Za-z][A-Za-z0-9+.\-]*://(?:[A-Za-z0-9](?:[A-Za-z0-9\-]*[A-Za-z0-9])?\.)+invalid(?::[0-9]+)?(?:/[!-~]*)?")
 AUTHOR_LINE = re.compile(rb"^author (.*) <([^<>]*)> ([0-9]{1,12}) ([+-][0-9]{4})$")
-TRAILER = re.compile(rb"^co-authored-by:(.*)$", re.I)
+TRAILER = re.compile(rb"^co-authored-by[ \t]*:(.*)$", re.I)
 SECTION = re.compile(r'^\[([A-Za-z][A-Za-z0-9\-]*)(?:[ \t]+"((?:[^"\\]|\\["\\])*)")?\][ \t]*$')
 KEY = re.compile(r"^([A-Za-z][A-Za-z0-9\-]*)[ \t]*=[ \t]*(.*)$")
 CORE_KEYS = {"repositoryformatversion", "filemode", "bare", "logallrefupdates", "symlinks", "ignorecase", "precomposeunicode"}
-ALLOWED = {"core": CORE_KEYS, "remote": {"url", "fetch", "pushurl"}, "branch": {"remote", "merge"}}
+ALLOWED = {"core": CORE_KEYS, "remote": {"url", "fetch", "pushurl"}}
 PRIVATE_FLAGS = {"email-text", "local-path", "serial-in-content"}
 TREE_MODE = "40000"
 FILE_MODES = ("100644", "100755")
@@ -165,6 +184,44 @@ class Probe(inv.Objects):
 			return True
 		except OSError:
 			raise InputError("git stopped")
+
+
+def check_git(*repos):
+	"""Stops when the git that would run is inside any repository that is read. inventory.py looks
+	only at the one repository that it reads at that moment."""
+	roots = []
+	for repo in repos:
+		root = pathlib.Path(repo).resolve()
+		roots.append(root.parent if root.name.casefold() == ".git" else root)
+	for repo in repos:
+		program = inv.find_git(repo)
+		if any(p.is_relative_to(root) for p in (program, program.resolve()) for root in roots):
+			raise InputError("the first git of PATH is inside a repository that is read")
+
+
+def read_commit(objects, sha):
+	"""(content, tree, parents). Git reads the tree from the first line and the parents from the lines
+	right after it; inventory.py takes such a line from anywhere in the header."""
+	content = objects.read(sha, "commit")[1]
+	tree, parents = inv.parse_commit(content)
+	first = content.split(b"\n", len(parents) + 1)[:len(parents) + 1]
+	if first != [b"tree " + tree.encode("ascii")] + [b"parent " + p.encode("ascii") for p in parents]:
+		raise InputError("a commit is not in the form that Git writes")
+	return content, tree, parents
+
+
+def check_form(trees, root):
+	"""Stops when a tree that was walked has a name twice, another order, another way to write a
+	mode, or is empty (only the root may be). Paths alone do not show any of these."""
+	for sha, items in trees.parsed.items():
+		keys = [name.encode("utf-8", "surrogateescape") + (b"/" if mode == TREE_MODE else b"") for mode, name, _, _ in items]
+		if (keys != sorted(keys) or len({name for _, name, _, _ in items}) != len(items)
+				or any(mode.startswith("0") for mode, _, _, _ in items) or (not items and sha != root)):
+			raise InputError("a tree is not in the form that Git writes")
+
+
+def fold(name):
+	return unicodedata.normalize("NFC", unicodedata.normalize("NFC", name).casefold())
 
 
 # ---- the source clone ----
@@ -239,8 +296,8 @@ def inspect_clone(findings, repo):
 	for name in ("objects", "HEAD"):
 		if not os.path.lexists(repo / name):
 			raise InputError("the source is not a bare git directory")
-	if is_link(repo / "objects"):
-		raise InputError("the objects directory is a link")
+	if any(is_link(item) for item in repo.iterdir() if item.name != "config"):
+		raise InputError("the git directory holds a link")
 	if os.path.lexists(repo / "index"):
 		findings.add("working-clone", "the git directory belongs to a clone with a working tree (it has an index)")
 	if os.path.lexists(repo / "worktrees") or os.path.lexists(repo / "commondir") or os.path.lexists(repo / "gitdir"):
@@ -255,6 +312,9 @@ def inspect_clone(findings, repo):
 			raise InputError("the pack directory is a link")
 		if any(item.name.endswith(".promisor") for item in pack.iterdir()):
 			findings.add("partial-clone", "the clone is partial: it can lack objects that it names")
+	for name in ("remotes", "branches"):  # older places for the address of a remote, which Git still reads
+		if os.path.lexists(repo / name) and (not (repo / name).is_dir() or any((repo / name).iterdir())):
+			findings.add("push-address", "the clone has an address in remotes/ or branches/")
 	inspect_config(findings, repo / "config")
 	return not findings.problems
 
@@ -279,7 +339,7 @@ def inspect_config(findings, path):
 		if not name.startswith("remote "):
 			continue
 		pushes = section.get("pushurl", [])
-		if not pushes or not all(DEAD_PUSH.match(p) for p in pushes):
+		if not pushes or not all(DEAD_PUSH.fullmatch(p) for p in pushes):
 			findings.add("push-address", "a remote has no push address that cannot work (a pushurl on a .invalid host)")
 
 
@@ -296,6 +356,8 @@ def commit_names(content):
 	lines = [line for line in head.split(b"\n") if line.startswith(b"author ")]
 	if len(lines) != 1:
 		raise ValueError("author lines")
+	if any(line.startswith(b"encoding ") and line[9:].strip().lower() not in (b"utf-8", b"utf8") for line in head.split(b"\n")):
+		raise ValueError("encoding")
 	found = AUTHOR_LINE.match(lines[0])
 	if not found:
 		raise ValueError("author line")
@@ -323,8 +385,7 @@ def read_source_history(findings, objects, start):
 			continue
 		if len(commits) >= inv.MAX_COMMITS:
 			raise InputError("there are more commits than the limit")
-		content = objects.read(sha, "commit")[1]
-		tree, parents = inv.parse_commit(content)
+		content, tree, parents = read_commit(objects, sha)
 		try:
 			names = commit_names(content)
 		except (ValueError, UnicodeDecodeError):
@@ -359,10 +420,12 @@ def check_source(findings, options):
 	with inv.Objects(options.source_repo) as objects:
 		start = objects.resolve(options.source)
 		commits = read_source_history(findings, objects, start)
+		path_map(objects, commits[start].tree)  # only for the form of its trees
 	source = Source(start, commits, commits[start].tree)
 	for ancestor in options.require_ancestor or []:
 		if ancestor not in commits:
 			findings.add("required-ancestor-missing", f"commit {ancestor[:12]} is not in the history of the source")
+	findings.fact("required ancestors: " + (", ".join(options.require_ancestor or []) or "none was given"))
 	findings.fact(f"source: {start}")
 	findings.fact(f"source tree: {source.tree}")
 	findings.fact(f"commits in the source history: {len(commits)}")
@@ -404,6 +467,10 @@ def resolve_target(repo, name):
 	if not named or any(part in (".", "..") or part.endswith(".lock") for part in named.group(1).split("/")):
 		raise InputError("HEAD does not name a branch")
 	ref = named.group(1)
+	if os.path.lexists(git_dir / "commondir"):
+		raise InputError("the .git directory takes its branches from another place; give the commit id")
+	if any(is_link(git_dir / above) for above in pathlib.PurePosixPath(ref).parents):
+		raise InputError("a folder of the branches is a link")
 	if os.path.lexists(git_dir / ref):
 		value = read_small(git_dir / ref, MAX_REF_FILE).decode("utf-8", "replace").strip()
 		if FULL_ID.match(value):
@@ -426,7 +493,7 @@ def read_target_history(objects, start):
 			continue
 		if len(commits) >= inv.MAX_COMMITS:
 			raise InputError("there are more commits than the limit")
-		tree, parents = inv.parse_commit(objects.read(sha, "commit")[1])
+		_, tree, parents = read_commit(objects, sha)
 		commits[sha] = (tree, parents, inv.parse_tree(objects.read(tree, "tree")[1]))
 		pending += parents
 	return commits
@@ -437,6 +504,10 @@ def engine_entry(commit):
 
 
 def find_import_commit(findings, commits, target):
+	odd = sorted(sha for sha, c in commits.items()
+		if [name for _, name, _ in c[2] if fold(name) == ENGINE] not in ([], [ENGINE]))
+	if odd:
+		findings.add("engine-name", f"{len(odd)} commits have engine twice or in another spelling, for example {odd[0][:12]}")
 	introduced = sorted(sha for sha, c in commits.items()
 		if engine_entry(c) is not None and all(engine_entry(commits[p]) is None for p in c[1]))
 	if not introduced:
@@ -460,7 +531,10 @@ def find_import_commit(findings, commits, target):
 
 
 def path_map(objects, tree):
-	return {path: (sha, mode, collision) for sha, mode, path, collision in inv.Trees(objects).walk(tree)}
+	trees = inv.Trees(objects)
+	found = {path: (sha, mode, collision) for sha, mode, path, collision in trees.walk(tree)}
+	check_form(trees, tree)
+	return found
 
 
 def describe(paths):
@@ -534,21 +608,30 @@ def source_only_ids(options, source):
 	return set(source.commits) | old
 
 
-def authors_file(findings, tobjects, root_tree, path):
-	"""The text of the list of authors in the import commit's tree, or None."""
-	tree = root_tree
-	parts = path.split("/")
-	for part in parts[:-1]:
-		entry = next((e for e in inv.parse_tree(tobjects.read(tree, "tree")[1]) if e[1] == part and e[0] == TREE_MODE), None)
-		if entry is None:
-			findings.add("authors-file", "the list of authors is not in the import commit")
-			return None
-		tree = entry[2]
-	entry = next((e for e in inv.parse_tree(tobjects.read(tree, "tree")[1]) if e[1] == parts[-1]), None)
-	if entry is None or entry[0] not in FILE_MODES:
-		findings.add("authors-file", "the list of authors is not a regular file of the import commit")
+def check_record(findings, objects, entry):
+	"""The record of TARGET, which can come after the import commit."""
+	if entry is None:
+		findings.fact("import record in the target: none")
+		return
+	sha, mode, _ = entry
+	findings.fact(f"import record in the target: blob {sha}")
+	if mode not in FILE_MODES:
+		findings.add("record-file", "the import record of the target is not a regular file")
+		return
+	facts = inv.Facts(objects.read(sha, "blob")[1])
+	for reason, _ in facts.reasons:
+		findings.add(f"record-content:{reason}", "the import record of the target")
+	for flag in sorted(facts.flags & PRIVATE_FLAGS):
+		findings.add("extra-private-data", f"the import record of the target has text of the kind {flag}")
+
+
+def authors_file(findings, tobjects, entry, path, where):
+	"""The text of one list of authors, or None."""
+	if entry is None or entry[1] not in FILE_MODES:
+		findings.add("authors-file", f"the list of authors is not a regular file of the {where}")
 		return None
-	content = tobjects.read(entry[2], "blob")[1]
+	findings.fact(f"list of authors: {inv.clean(path)}, blob {entry[0]}, in the {where}")
+	content = tobjects.read(entry[0], "blob")[1]
 	if len(content) > MAX_TEXT or b"\0" in content:
 		findings.add("authors-file", "the list of authors is larger than the limit or not text")
 		return None
@@ -567,9 +650,10 @@ def author_entries(text):
 			continue
 		line = re.sub(r"^(?:[-*+]|[0-9]{1,9}[.)])[ \t]+", "", line)
 		for cell in line.strip("|").split("|"):
-			cell = re.sub(r"[ \t]*\([^()]*\)$", "", cell.strip())
-			if cell and not re.fullmatch(r":?-+:?", cell):
-				names.add(unicodedata.normalize("NFC", cell))
+			cell = cell.strip()
+			for name in (cell, re.sub(r"[ \t]*\([^()]*\)$", "", cell)):
+				if name and not re.fullmatch(r":?-+:?", name):
+					names.add(unicodedata.normalize("NFC", name))
 	return names
 
 
@@ -580,6 +664,8 @@ def check_authors(findings, source, text):
 	if lines:
 		findings.add("authors-email", "the list of authors has text that looks like an e-mail address, on lines "
 			+ ", ".join(map(str, lines[:SHOWN])))
+	if re.search(r"<[!/?A-Za-z]", text):
+		findings.add("authors-file", "the list of authors has HTML, which can hide a name")
 	missing = sorted(source.names - author_entries(text))
 	if missing:
 		findings.add("authors-missing", f"{len(missing)} of {len(source.names)} names of the source history are not an entry of the list: "
@@ -615,6 +701,9 @@ def verify(findings, options):
 			compare_trees(findings, options, source, tobjects, engine[1])
 		if len(parents) == 1:
 			check_added_objects(findings, tobjects, commits[parents[0]][0], tree, deny_rx)
+		now = engine_entry(commits[target])
+		findings.fact("engine/ in the target now: " + (
+			"not there" if now is None else "as imported" if now == engine else "changed after the import"))
 		message = tobjects.read(import_commit, "commit")[1].partition(b"\n\n")[2]
 		if not re.search(rb"(?<![0-9a-f])" + source.commit.encode("ascii") + rb"(?![0-9a-f])", message):
 			findings.add("message-link", "the message of the import commit does not link the full id of the source commit")
@@ -622,7 +711,12 @@ def verify(findings, options):
 		if present:
 			findings.add("source-history-present", f"{len(present)} commits or blobs of the source history are in the target objects, "
 				"for example " + ", ".join(sha[:12] for sha in present[:5]))
-		check_authors(findings, source, authors_file(findings, tobjects, tree, authors))
+		paths = path_map(tobjects, tree)
+		check_authors(findings, source, authors_file(findings, tobjects, paths.get(authors), authors, "import commit"))
+		if target != import_commit:
+			paths = path_map(tobjects, commits[target][0])
+			check_authors(findings, source, authors_file(findings, tobjects, paths.get(authors), authors, "target"))
+		check_record(findings, tobjects, paths.get(RECORD))
 
 
 # ---- the command line ----
@@ -653,6 +747,8 @@ def output_path(options):
 	if not options.output:
 		return None
 	path = pathlib.Path(options.output)
+	if inv.unsafe_path(path.name):
+		raise InputError("the name of the output file is not a plain name")
 	if os.path.lexists(path):
 		raise InputError("the output file exists; it is never replaced")
 	if not path.parent.is_dir():
@@ -661,14 +757,22 @@ def output_path(options):
 	for repo in (options.source_repo, getattr(options, "target_repo", None)):
 		if repo and place.is_relative_to(pathlib.Path(repo).resolve()):
 			raise InputError("the output file must be outside the repositories that are read")
-	return path
+	for folder in place.parents:
+		if os.path.lexists(folder / ".git") or all(os.path.lexists(folder / name) for name in ("objects", "HEAD")):
+			raise InputError("the output file must be outside every repository")
+	return place
 
 
 def write_new(path, text):
 	"""Writes the whole file in one step, and never over a file that appeared meanwhile."""
 	staged = path.with_name(path.name + f".{os.getpid()}.tmp")
 	try:
-		with open(staged, "x", encoding="utf-8", newline="\n") as file:
+		file = open(staged, "x", encoding="utf-8", newline="\n")
+	except OSError:
+		raise InputError("the output file could not be written")
+	# From here on the staged file is ours, and it may be removed.
+	try:
+		with file:
 			file.write(text)
 		os.link(staged, path)
 	except OSError:
@@ -684,6 +788,7 @@ def main(argv=None):
 		if options.method != "C":
 			raise InputError("only method C is handled by this tool; methods A and B are not handled")
 		output = output_path(options)
+		check_git(options.source_repo, *([options.target_repo] if options.command == "verify" else []))
 		findings.fact(f"{options.command}: method C")
 		if options.command == "verify":
 			verify(findings, options)

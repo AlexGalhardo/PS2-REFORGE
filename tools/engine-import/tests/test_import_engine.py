@@ -1046,11 +1046,18 @@ class Authors(TargetCase):
 			target, _ = self.make_target(authors=text)
 			self.passes(target)
 
-	def test_the_list_is_read_from_the_import_commit(self):
+	def test_the_list_of_the_import_commit_and_the_list_of_the_target_must_both_credit_every_name(self):
 		target, _ = self.make_target()
-		target.write("docs/engine/AUTHORS.md", "- nobody\n")
-		target.commit("later change of the list")
+		target.write("docs/engine/AUTHORS.md", AUTHORS_TEXT + "- Dora Example\n")
+		target.commit("one more name")
 		self.passes(target)
+		target.write("docs/engine/AUTHORS.md", "- nobody\n")
+		target.commit("the names are removed later")
+		self.fails(target, "authors-missing")
+		target, _ = self.make_target(authors="- nobody\n")
+		target.write("docs/engine/AUTHORS.md", AUTHORS_TEXT)
+		target.commit("the names are added too late")
+		self.fails(target, "authors-missing")
 
 	def test_another_path_for_the_list(self):
 		target, _ = self.make_target(authors=None, base={"docs/people.md": AUTHORS_TEXT})
@@ -1172,6 +1179,270 @@ class VerifyOutput(TargetCase):
 			"--target-repo", str(target.path), "--target", "HEAD", "--method", "C")
 		self.assertEqual(code, 1)
 		self.assertProblem(err, "tree-differs")
+
+
+
+def raw_tree(repo, entries):
+	"""Writes a tree object exactly as given: (mode, name, id) in this order."""
+	content = b"".join(f"{mode} {name}".encode() + b"\0" + bytes.fromhex(sha) for mode, name, sha in entries)
+	return helpers.git(repo, "hash-object", "-w", "--literally", "-t", "tree", "--stdin", input=content, text=False).decode().strip()
+
+
+def raw_commit(repo, content):
+	return helpers.git(repo, "hash-object", "-w", "--literally", "-t", "commit", "--stdin", input=content.encode("utf-8"),
+		text=False).decode().strip()
+
+
+def entries_of(repo, tree):
+	"""(mode, name, id) of a tree, as `raw_tree` takes them."""
+	found = []
+	for line in helpers.git(repo, "ls-tree", tree).splitlines():
+		meta, name = line.split("\t")
+		mode, _, sha = meta.split()
+		found.append((mode.lstrip("0"), name, sha))
+	return found
+
+
+class ReviewSource(Base):
+	"""Review of TASK-494: the source clone."""
+
+	def test_a_push_address_that_only_looks_dead_is_refused(self):
+		accepted = []
+		for address in (
+			"https://example.com?x.invalid/none", "https://example.com#x.invalid/none", "https://example.com\\x.invalid/none",
+			"https://example.com:x.invalid/none", "file://x.invalid/none", "FILE://x.invalid/none", "ssh://-x.invalid/none",
+			"https://.invalid/none",
+		):
+			fork = self.copy_fork()
+			helpers.git(fork, "config", "remote.origin.pushurl", address)
+			if "problem push-address" not in self.check(fork)[2]:
+				accepted.append(address)
+		self.assertEqual(accepted, [])
+
+	def test_a_push_address_outside_the_remote_sections_is_refused(self):
+		accepted = []
+		fork = self.copy_fork()
+		helpers.git(fork, "config", "branch.main.remote", "https://example.com/x.git")
+		if self.check(fork)[0] != 1:
+			accepted.append("branch.main.remote")
+		for folder, text in (("remotes", "URL: https://example.com/x.git\n"), ("branches", "https://example.com/x.git\n")):
+			fork = self.copy_fork()
+			(fork / folder).mkdir(exist_ok=True)
+			self.assertEqual(self.check(fork)[0], 0, "an empty folder, which Git itself makes, is fine")
+			(fork / folder / "other").write_text(text, encoding="utf-8", newline="\n")
+			if "problem push-address" not in self.check(fork)[2]:
+				accepted.append(folder)
+		self.assertEqual(accepted, [])
+
+	def test_a_link_anywhere_at_the_top_of_the_clone_is_an_input_error(self):
+		fork = self.copy_fork()
+		moved = self.fresh("moved")
+		(fork / "refs").rename(moved)
+		helpers.link_directory(moved, fork / "refs")
+		try:
+			code = self.check(fork)[0]
+		finally:
+			helpers.unlink_directory(fork / "refs")
+		self.assertEqual(code, 2)
+
+	def test_a_parent_line_that_git_does_not_read_is_an_error(self):
+		fork = self.copy_fork()
+		head, _, message = (helpers.git(fork, "cat-file", "commit", FORK_HEAD) + "\n").partition("\n\n")
+		parents = re.findall(r"(?m)^parent .*\n", head)
+		moved = "".join(line for line in head.splitlines(True) if line not in parents) + "\n" + "".join(parents).rstrip("\n")
+		sha = raw_commit(fork, moved + "\n\n" + message)
+		self.assertEqual(helpers.git(fork, "rev-list", "--count", sha), "1", "Git itself sees a root commit")
+		self.assertEqual(self.check(fork, sha)[0], 2)
+
+	def test_an_empty_directory_in_the_source_is_an_error(self):
+		fork = self.copy_fork()
+		empty = raw_tree(fork, [])
+		tree = raw_tree(fork, [("40000", ".git", empty)] + entries_of(fork, FORK_HEAD + "^{tree}"))
+		raw = helpers.git(fork, "cat-file", "commit", FORK_HEAD) + "\n"
+		sha = raw_commit(fork, re.sub(r"^tree .*", "tree " + tree, raw, count=1))
+		self.assertEqual(self.check(fork, sha)[0], 2)
+
+	def test_every_form_of_the_trailer_is_a_credit(self):
+		def build(work):
+			work.commit("x\n\nCo-Authored-By : Dora Example <d@example.invalid>", author="Alice Example")
+
+		fork, head = self.source_variant(build)
+		self.assertIn(f"authors that the list must credit: {SOURCE_AUTHORS + 1}", self.check(fork, head)[1])
+
+	def test_a_commit_that_is_not_in_utf_8_has_no_readable_author(self):
+		fork = self.copy_fork()
+		raw = helpers.git(fork, "cat-file", "commit", FORK_HEAD) + "\n"
+		sha = raw_commit(fork, raw.replace("\n\n", "\nencoding ISO-8859-1\n\n", 1))
+		self.assertProblem(self.check(fork, sha)[2], "author-unreadable")
+
+	def test_the_result_says_which_ancestors_were_required(self):
+		self.assertIn("required ancestors: none was given", self.check()[1])
+		self.assertIn(f"required ancestors: {ROOT_COMMIT}", self.check(None, None, "--require-ancestor", ROOT_COMMIT)[1])
+
+
+class ReviewOutput(TargetCase):
+	"""Review of TASK-494: the output file."""
+
+	def test_a_file_with_the_name_of_the_staged_file_is_kept(self):
+		out = self.tmp / "facts.txt"
+		other = self.tmp / f"facts.txt.{os.getpid()}.tmp"
+		other.write_text("mine", encoding="utf-8")
+		self.check(None, None, "--output", str(out))
+		self.assertTrue(other.exists(), "a file that the tool did not make was removed")
+		self.assertEqual(other.read_text(encoding="utf-8"), "mine")
+
+	def test_a_name_that_is_a_stream_or_a_device_is_refused(self):
+		for name in ("facts.txt:more", "NUL", "com1.txt", "facts.txt."):
+			code = self.check(None, None, "--output", str(self.tmp / name))[0]
+			self.assertEqual((code, [p.name for p in self.tmp.iterdir()]), (2, []), name)
+
+	def test_output_inside_any_repository_is_refused(self):
+		target, commit = self.make_target()
+		other = helpers.Repo(self.tmp)
+		(other.path / "deep").mkdir()
+		written = []
+		for out in (other.path / "r.txt", other.path / "deep" / "r.txt", other.path / ".git" / "r.txt"):
+			if self.check(None, None, "--output", str(out))[0] != 2 or out.exists():
+				written.append(str(out.relative_to(self.tmp)))
+		bare = self.copy_fork()
+		if self.check(None, None, "--output", str(bare / "r.txt"))[0] != 2:
+			written.append("another bare repository")
+		run_cli("verify", "--source-repo", str(FORK), "--source", FORK_HEAD, "--target-repo", str(target.path / ".git"),
+			"--target", commit, "--method", "C", "--output", str(target.path / "r.txt"))
+		if (target.path / "r.txt").exists():
+			written.append("the working tree of the target")
+		self.assertEqual(written, [])
+
+
+class ReviewTarget(TargetCase):
+	"""Review of TASK-494: the import commit and its repository."""
+
+	def amended(self, target, tree):
+		"""The import commit of `target` with another root tree."""
+		raw = target.git("cat-file", "commit", "HEAD") + "\n"
+		return raw_commit(target.path, re.sub(r"^tree .*", "tree " + tree, raw, count=1))
+
+	def test_git_is_not_taken_from_the_other_repository(self):
+		for inside_git_dir in (False, True):
+			target, commit = self.make_target()
+			fake = target.path / ("git.exe" if os.name == "nt" else "git")
+			marker = self.tmp / "ran"
+			if os.name == "nt":
+				fake.write_bytes(b"not a program")
+			else:
+				fake.write_text(f"#!/bin/sh\necho ran > '{marker.as_posix()}'\n", encoding="utf-8", newline="\n")
+				fake.chmod(0o755)
+			repo = target.path / ".git" if inside_git_dir else target.path
+			with unittest.mock.patch.dict(os.environ, {"PATH": str(target.path) + os.pathsep + os.environ["PATH"]}):
+				code, _, err = run_cli("verify", "--source-repo", str(FORK), "--source", FORK_HEAD, "--target-repo", str(repo),
+					"--target", commit, "--method", "C")
+			self.assertEqual(code, 2)
+			self.assertIn("the first git of PATH is inside a repository that is read", err)
+			self.assertFalse(marker.exists(), "a program of the target was started")
+
+	def test_a_parent_line_that_git_does_not_read_cannot_hide_a_root_commit(self):
+		target, _ = self.make_target()
+		head, _, message = (target.git("cat-file", "commit", "HEAD") + "\n").partition("\n\n")
+		parent = re.search(r"(?m)^parent .*\n", head)[0]
+		sha = raw_commit(target.path, head.replace(parent, "", 1) + "\n" + parent + "\n" + message)
+		self.assertEqual(target.git("rev-list", "--count", sha), "1", "Git itself sees a root commit")
+		self.assertEqual(self.verify(target, None, rev=sha)[0], 2)
+
+	def test_a_path_twice_in_a_tree_cannot_hide_content(self):
+		target, _ = self.make_target()
+		entries = entries_of(target.path, "HEAD^{tree}")
+		accepted = 0
+		for n in range(12):
+			extra = target.git("hash-object", "-w", "--stdin", input=f"hidden {n}\n")
+			doubled = [e for entry in entries for e in ([entry, ("100644", "README.md", extra)] if entry[1] == "README.md" else [entry])]
+			accepted += self.verify(target, None, rev=self.amended(target, raw_tree(target.path, doubled)))[0] != 2
+		self.assertEqual(accepted, 0)
+
+	def test_a_tree_in_another_form_than_git_writes_is_an_error(self):
+		target, _ = self.make_target()
+		entries = entries_of(target.path, "HEAD^{tree}")
+		empty = raw_tree(target.path, [])
+		accepted = []
+		for name, changed in (
+			("an empty directory", entries + [("40000", "zzz", empty)]),
+			("another order", list(reversed(entries))),
+			("a mode with a zero in front", [("0" + m if n == "docs" else m, n, s) for m, n, s in entries]),
+		):
+			if self.verify(target, None, rev=self.amended(target, raw_tree(target.path, changed)))[0] != 2:
+				accepted.append(name)
+		self.assertEqual(accepted, [])
+
+	def test_another_spelling_of_engine_in_any_commit_is_a_problem(self):
+		for when in ("before", "after"):
+			with self.subTest(when):
+				target = helpers.Repo(self.tmp)
+				target.write("docs/engine/AUTHORS.md", AUTHORS_TEXT)
+				target.commit("base")
+				blob = target.git("hash-object", "-w", "--stdin", input="x\n")
+				if when == "after":
+					self.import_into(target)
+				target.git("update-index", "--add", "--cacheinfo", f"100644,{blob},Engine/x.txt")
+				target.git("commit", "-q", "-m", "another spelling")
+				target.git("update-index", "--force-remove", "Engine/x.txt")
+				target.git("commit", "-q", "-m", "removed again")
+				if when == "before":
+					self.import_into(target)
+				self.fails(target, "engine-name")
+
+	def test_the_result_says_what_engine_is_now(self):
+		target, _ = self.make_target()
+		self.assertIn("engine/ in the target now: as imported", self.passes(target))
+		target.write("engine/new.txt", "new\n")
+		target.commit("later")
+		self.assertIn("engine/ in the target now: changed after the import", self.passes(target))
+		target.git("rm", "-r", "-q", "--cached", "engine")
+		target.git("commit", "-q", "-m", "revert")
+		self.assertIn("engine/ in the target now: not there", self.passes(target))
+
+	def test_a_record_that_comes_later_is_checked_too(self):
+		target, _ = self.make_target()
+		self.assertIn("import record in the target: none", self.passes(target))
+		target.write("docs/engine/import-record.md", "The record.\n")
+		target.commit("record")
+		self.assertIn("import record in the target: blob ", self.passes(target))
+		target.write("docs/engine/import-record.md", "mail someone@mailbox.example\n")
+		target.commit("address")
+		self.assertNotIn("mailbox", self.fails(target, "extra-private-data"))
+
+	def test_a_branch_folder_that_is_a_link_is_an_input_error(self):
+		target, commit = self.make_target()
+		heads, moved = target.path / ".git" / "refs" / "heads", self.fresh("heads")
+		heads.rename(moved)
+		helpers.link_directory(moved, heads)
+		try:
+			code = self.verify(target)[0]
+		finally:
+			helpers.unlink_directory(heads)
+		self.assertEqual(code, 2)
+
+	def test_a_git_directory_that_sends_git_elsewhere_is_an_input_error(self):
+		target, _ = self.make_target()
+		other, _ = self.make_target()
+		(target.path / ".git" / "commondir").write_text(str(other.path / ".git") + "\n", encoding="utf-8")
+		self.assertEqual(self.verify(target)[0], 2)
+
+
+class ReviewAuthors(TargetCase):
+	"""Review of TASK-494: the list of authors."""
+
+	def test_credits_that_a_reader_does_not_see_do_not_count(self):
+		for text in (f"<!--\n{AUTHORS_TEXT}-->\n", f"<div hidden>\n\n{AUTHORS_TEXT}\n</div>\n"):
+			target, _ = self.make_target(authors=text)
+			self.fails(target, "authors-file")
+
+	def test_a_name_with_parentheses_can_be_credited(self):
+		names = imp.author_entries("- Dora (d) Example (DE)\n- Alice Example (3 commits)\n")
+		self.assertLessEqual({"Dora (d) Example (DE)", "Alice Example"}, names)
+
+	def test_the_result_says_which_list_was_read(self):
+		target, _ = self.make_target()
+		blob = target.git("rev-parse", "HEAD:docs/engine/AUTHORS.md")
+		self.assertIn(f"list of authors: docs/engine/AUTHORS.md, blob {blob}", self.passes(target))
 
 
 if __name__ == "__main__":

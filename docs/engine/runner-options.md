@@ -15,6 +15,46 @@ Notes:
 - A back end the runner does not know (`metal`) is not an error in the runner; the launcher must refuse it before the start.
 - The log line `[gpu] NVIDIA ... on Direct3D 12` names the API actually used, and `(asked for by PS2_GPU_BACKEND)` appears only when a value was accepted.
 
+## Controllers (`TASK-578`)
+
+Read from `host/window.cpp` and `host/keymap.hpp` at the pinned commit. Line numbers are those of that commit.
+
+| Question | What the source says | Source |
+| --- | --- | --- |
+| How does the runner find a controller? | Through SDL's game controller layer, started with the window. Controllers present at the start are opened, and so are controllers plugged in later. The first two take ports 1 and 2; a third is not used and a log line says so | `host/window.cpp:1837`, `1352`, `1939`, `287-298` |
+| What is a "standard" controller? | One for which SDL knows a button layout (its built-in list). The fixed map from those buttons to the console's pad is a table in the runner (face buttons, shoulders, stick presses, back and start, the cross); the sticks are read as axes | `host/window.cpp:73-86`, `244-246`, `804` |
+| A controller SDL has no layout for | Not used; the log says `[pad] <name> is not used: SDL knows no button layout for it`. A layout file `gamecontrollerdb.txt` beside the runner is added when present, and SDL's own variables `SDL_GAMECONTROLLERCONFIG` and `SDL_GAMECONTROLLERCONFIG_FILE` work too (the launcher clears the environment, so they never reach the runner) | `host/window.cpp:1354-1355`, `1841-1845` |
+| Can a mapping of the gamepad be given? | **No option takes one.** No command-line flag, variable or file maps controller buttons to the console's pad: the table is compiled in | `host/window.cpp:73-86` |
+| What can be bound? | The keyboard and the mouse, in `keys.ini` (inputs are key codes and mouse buttons only). Its place is the variable `PS2_KEYS`, else beside the memory card. The runner also writes this file itself | `host/keymap.hpp` (`Config`), `host/window.cpp:1849-1850`, `498-513` |
+| Is the launcher's run snapshot read? | **No.** The text `REFORGEON_SETTINGS_SNAPSHOT` (and the overlay prefix) does not occur in the pinned sources, so the profile channel of `EPIC-013` D-12 has no reader yet | a search of the whole pinned tree for those names: no match |
+| Test inputs | `PS2_PAD_SCRIPT` plugs in virtual controllers from a file, `PS2_PAD_LOG` logs the pad, `PS2_TEST_KEYS` presses keys on given frames, and the flags `--press` and `--axis` press buttons on given frames. None is passed by the launcher, and none of the variables is forwarded from the user's environment | `host/window.cpp:93`, `311-313`, `1833`; `runtime/src/quick_keys.inc:945`; `host/main.cpp:835`, `840` |
+
+What the launcher does for a run today: the profile is not carried, because nothing in the runner could take it. The tests pin that the command line has no input option and that none of the variables above reaches the runner (`input_profile_*`).
+
+Missing for a mapping to take effect, without designing it: the runner would have to read a mapping (from the snapshot of `EPIC-021`, from a file or from an option) and apply it in the table above. That is a change of the engine, not of the launcher.
+
+Not observed: input with a real controller in a built game. One earlier smoke run (`export-smoke.md`) printed a `[pad] ... in port 1` line for a connected device, which shows the line exists and nothing more. `TASK-585` is the manual check.
+
+## Sound (`TASK-579`)
+
+Read from `host/window.cpp` and `host/main.cpp`. The runner writes all of these lines to its error stream (the console, a pipe or a file that the parent passed); its own log file only copies them (`host/main.cpp`, comment of the log copy).
+
+| Line (start of the text) | When | Source |
+| --- | --- | --- |
+| `[audio] sound device <name> (<driver>): <rate> Hz, <channels> channels; the game's sound is 48000 Hz stereo` | The device opened and SDL could name the default device | `host/window.cpp:1918` |
+| `[audio] when the game runs slower than real time its sound is played slower, with the same pitch (...)` or `[audio] stretching is off: the sound is played as it comes, with silence where the game was too slow` | The device opened (printed whether or not it could be named) | `host/window.cpp:1931-1932` |
+| `[audio] no sound device: <SDL error>` | The device could not be opened | `host/window.cpp:1936` |
+
+The device is opened once, when the window opens (`host/window.cpp:1912`, called from `host/main.cpp:946`), before the game's code runs. A run without a window (no `--window`) prints none of these lines. Later lines that start with `[audio]` (the sound ran dry, no sound taken for a second) say nothing about opening and are not read.
+
+The launcher's reader (`AudioWatch`, `crates/reforgeon-engine/src/audio.rs`) reads only these forms, only from the error stream, only lines up to 512 bytes without control characters, only the first 256 lines of that stream, and the first decisive line wins. No line gives `Unknown`.
+
+What cannot be prevented: the runner's text and any text that reaches the same stream look the same. If a game's output can reach the error stream (not checked; the runtime's console path was not read), it could print a line of these forms. The limits above leave only the lines printed before the game starts, which come from the runner itself, and the reader would be wrong only if the real line were missing and a forged one came inside the first 256 lines. The result is therefore a hint for the user, not a proof, and never a reason to say that sound works.
+
+Not observed: sound from a built game on a real device.
+
 ## Method
 
 Read only: the source files named in the table were read at the pinned commit. Nothing was run for this record. The scale limit is 1 to 4 in the runner, while the launcher's `run.scale` setting allows up to 8; a value above 4 therefore runs as 4 without any message. Deciding what to do about that belongs to the settings code of `reforgeon-core`.
+
+The `Controllers` and `Sound` sections were also read only, from the files named there. The launcher side of both is tested with a fake runner. Nothing was run with a real controller or sound device for them.

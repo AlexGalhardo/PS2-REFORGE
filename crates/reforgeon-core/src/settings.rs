@@ -25,7 +25,7 @@ use crate::layout::DataDirLayout;
 use crate::locks::{LockManager, LockName};
 
 /// Largest settings file read; a bigger one is not a settings file.
-const MAX_FILE_BYTES: u64 = 1024 * 1024;
+pub(crate) const MAX_FILE_BYTES: u64 = 1024 * 1024;
 const ENGINE_JOBS_MAX: i64 = 256;
 const RUN_SCALE_MAX: i64 = 8;
 const PATCH_LOOKUP: &str = "network.allow_patch_lookup";

@@ -34,6 +34,8 @@ fn main() -> ExitCode {
 	if let Some(notice) = moved.migration.notice() {
 		eprintln!("reforgeon-app: {notice}");
 	}
+	// Held until the program ends: no other start renames a directory this one keeps using.
+	let _in_use = moved.in_use;
 	let core = match Core::open(CoreOptions {
 		data_dir: moved.path,
 		offline: args.offline,

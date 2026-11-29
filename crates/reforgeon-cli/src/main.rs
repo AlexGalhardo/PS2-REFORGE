@@ -63,6 +63,8 @@ fn main() -> ExitCode {
 						warnings: Vec::new(),
 					});
 					resolved.data_dir = moved.path;
+					// Held until the command ends: no other start renames a directory it keeps using.
+					let _in_use = moved.in_use;
 					if let Some(notice) = moved.migration.notice() {
 						let _ = writeln!(streams.err, "reforgeon: {notice}");
 					}

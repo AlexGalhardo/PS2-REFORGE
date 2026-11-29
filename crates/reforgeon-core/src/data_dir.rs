@@ -19,18 +19,29 @@
 //!    finished by the next start.
 //!
 //! If both directories exist the new one is used and the old one is only reported (`doctor`).
+//!
+//! Programs that start together take turns through a lock file next to both directories (inside
+//! the directory it would stop the rename on Windows). It is exclusive while one of them
+//! migrates, so the others wait until the stored paths are rewritten. A program that keeps the
+//! old directory holds it shared until it exits ([`Resolved::in_use`]), so no other one renames
+//! the directory under it. A version from before the rename does not know this lock, so a job
+//! lock it holds inside the old directory stops the migration too.
 //! The caller shows [`Migration`] to the user; the fixed sentences never repeat a path.
 
 use std::ffi::OsStr;
-use std::fs;
+use std::fs::{self, File, TryLockError};
 use std::io;
 use std::path::{Component, Path, PathBuf};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use crate::atomic::write_atomic;
 use crate::env_fallback;
+use crate::error::CoreError;
 use crate::layout::DataDirLayout;
 use crate::library::LibraryStore;
 use crate::locks::{LockManager, LockName};
+use crate::settings::MAX_FILE_BYTES;
 
 /// Name of the data directory.
 pub const DIR_NAME: &str = "reforgeon";
@@ -38,6 +49,11 @@ pub const DIR_NAME: &str = "reforgeon";
 pub const LEGACY_DIR_NAME: &str = "ps2-reforge";
 /// Name of the marker file that makes a half-finished migration resumable.
 const MARKER_NAME: &str = ".reforgeon-migration";
+/// Name of the lock file next to both directories. It is removed when the migration is done.
+const TURN_NAME: &str = ".reforgeon-migration.lock";
+/// How long a start waits for the one that is migrating: longer than its two lock timeouts.
+const TURN_TIMEOUT: Duration = Duration::from_secs(30);
+const TURN_POLL: Duration = Duration::from_millis(10);
 /// Name of the environment variable that chooses the directory.
 pub const DATA_DIR_VAR: &str = "REFORGEON_DATA_DIR";
 
@@ -144,6 +160,8 @@ pub enum KeptReason {
 	TargetIsLink,
 	/// The old directory cannot be inspected or the marker cannot be written into it.
 	NotWritable,
+	/// Another program is using the old directory.
+	InUse,
 	/// The rename failed; the kind is the operating system's reason.
 	RenameFailed(io::ErrorKind),
 }
@@ -156,17 +174,21 @@ impl KeptReason {
 			Self::SourceIsLink => "the old data directory is a link, so it was not renamed",
 			Self::TargetIsLink => "the new data directory name is a link, so nothing was renamed",
 			Self::NotWritable => "the old data directory cannot be written, so it was not renamed",
+			Self::InUse => "another program is using the old data directory, so it was not renamed",
 			Self::RenameFailed(_) => "the old data directory could not be renamed",
 		}
 	}
 }
 
 /// The directory to use and what the migration did.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct Resolved {
 	pub path: PathBuf,
 	pub migration: Migration,
 	pub warnings: Vec<String>,
+	/// Set when the old directory keeps being used. The caller keeps it until it no longer uses
+	/// the directory: while it lives, no other program renames the directory.
+	pub in_use: Option<File>,
 }
 
 /// Chooses the directory without touching the file system.
@@ -279,42 +301,154 @@ fn probe(path: &Path) -> Entry {
 	}
 }
 
+/// What to do about the two names.
+enum Plan {
+	/// Use the new directory; there is nothing to migrate.
+	Settled(Migration),
+	/// Keep using the old directory.
+	Keep(KeptReason),
+	Rename,
+	/// The rename is done; the stored paths may not be.
+	Resume,
+}
+
+fn plan(old: &Path, new: &Path) -> Plan {
+	// The old name is looked at first: a rename in between shows both names, never neither.
+	let (old_entry, new_entry) = (probe(old), probe(new));
+	match (new_entry, old_entry) {
+		(Entry::Dir, _) if new.join(MARKER_NAME).is_file() => Plan::Resume,
+		// A link that leads to a directory (or a directory that is a reparse point, such as a
+		// cloud placeholder) is a new directory in use: both exist.
+		(Entry::Link, Entry::Dir) if !new.is_dir() => Plan::Keep(KeptReason::TargetIsLink),
+		(Entry::Dir | Entry::Other | Entry::Link, Entry::Dir | Entry::Link | Entry::Other) => {
+			Plan::Settled(Migration::LegacyLeftover)
+		}
+		(Entry::Missing, Entry::Dir) => Plan::Rename,
+		(Entry::Missing, Entry::Link) => Plan::Keep(KeptReason::SourceIsLink),
+		(Entry::Missing, Entry::Unreadable) => Plan::Keep(KeptReason::NotWritable),
+		_ => Plan::Settled(Migration::NotNeeded),
+	}
+}
+
+/// Opens the lock file next to `new`. A link in its place is not followed.
+fn open_turn(new: &Path) -> Option<(PathBuf, File)> {
+	let path = new.with_file_name(TURN_NAME);
+	if !matches!(probe(&path), Entry::Missing | Entry::Other) {
+		return None;
+	}
+	let mut options = fs::OpenOptions::new();
+	options.read(true).write(true).create(true).truncate(false);
+	#[cfg(unix)]
+	{
+		use std::os::unix::fs::OpenOptionsExt;
+		options.mode(0o600);
+	}
+	let file = options.open(&path).ok()?;
+	Some((path, file))
+}
+
+/// True when a program holds a job lock inside `old`.
+fn has_running_job(old: &Path) -> bool {
+	let layout = DataDirLayout::new(old);
+	let Ok(entries) = layout
+		.confine(&layout.locks_dir())
+		.and_then(|dir| fs::read_dir(dir).map_err(|e| CoreError::from_io(&e, "read locks")))
+	else {
+		return false;
+	};
+	entries.flatten().any(|entry| {
+		let name = entry.file_name();
+		let name = name.to_string_lossy();
+		(name.ends_with(".lock") || name.ends_with(".alive"))
+			&& entry.file_type().is_ok_and(|kind| kind.is_file())
+			&& fs::OpenOptions::new()
+				.read(true)
+				.write(true)
+				.open(entry.path())
+				.is_ok_and(|file| matches!(file.try_lock(), Err(TryLockError::WouldBlock)))
+	})
+}
+
 /// Migrates the old directory when the location is the default one. See the module comment.
 #[must_use]
 pub fn migrate(location: &Location) -> Resolved {
-	let done = |path: PathBuf, migration| Resolved {
-		path,
+	let new = &location.path;
+	let resolved = |path: &Path, migration, in_use| Resolved {
+		path: path.to_path_buf(),
 		migration,
 		warnings: location.warnings.clone(),
+		in_use,
 	};
-	let new = &location.path;
-	let keep_new = |migration| done(new.clone(), migration);
-	if location.explicit {
-		return keep_new(Migration::NotNeeded);
-	}
-	let Some(old) = legacy_sibling(new) else {
-		return keep_new(Migration::NotNeeded);
+	let old = match legacy_sibling(new) {
+		Some(old) if !location.explicit => old,
+		_ => return resolved(new, Migration::NotNeeded, None),
 	};
-	let (old_entry, new_entry) = (probe(&old), probe(new));
-	match (new_entry, old_entry) {
-		(Entry::Link, Entry::Dir) => done(old, Migration::Kept(KeptReason::TargetIsLink)),
-		(Entry::Dir, _) if new.join(MARKER_NAME).is_file() => {
-			let outcome = rewrite_stored_paths(new, &old);
-			if outcome.complete {
-				let _ = fs::remove_file(new.join(MARKER_NAME));
+	let deadline = Instant::now() + TURN_TIMEOUT;
+	loop {
+		if let Plan::Settled(migration) = plan(&old, new) {
+			return resolved(new, migration, None);
+		}
+		let Some((turn_path, turn)) = open_turn(new) else {
+			break;
+		};
+		let reason = match turn.try_lock() {
+			Ok(()) => {
+				let outcome = match plan(&old, new) {
+					Plan::Settled(migration) => resolved(new, migration, None),
+					Plan::Resume => resolved(new, finish(&old, new), None),
+					Plan::Rename => rename_old_to_new(&old, new, location),
+					Plan::Keep(reason) => resolved(&old, Migration::Kept(reason), None),
+				};
+				let Migration::Kept(reason) = outcome.migration else {
+					// Whoever waits on the removed file finds the new directory in place.
+					let _ = fs::remove_file(turn_path);
+					return outcome;
+				};
+				// An exclusive lock cannot become a shared one in one step, so another start may
+				// migrate in between: the names are looked at again below.
+				let _ = turn.unlock();
+				while turn.try_lock_shared().is_err() && Instant::now() < deadline {
+					thread::sleep(TURN_POLL);
+				}
+				reason
 			}
-			keep_new(Migration::Migrated {
-				paths_rewritten: outcome.rewritten,
-				paths_pending: !outcome.complete,
-			})
-		}
-		(Entry::Dir | Entry::Other | Entry::Link, Entry::Dir | Entry::Link | Entry::Other) => {
-			keep_new(Migration::LegacyLeftover)
-		}
-		(Entry::Missing, Entry::Dir) => rename_old_to_new(&old, new, location),
-		(Entry::Missing, Entry::Link) => done(old, Migration::Kept(KeptReason::SourceIsLink)),
-		(Entry::Missing, Entry::Unreadable) => done(old, Migration::Kept(KeptReason::NotWritable)),
-		_ => keep_new(Migration::NotNeeded),
+			Err(TryLockError::WouldBlock) if turn.try_lock_shared().is_ok() => {
+				// Nobody is migrating: the other holders keep using the old directory.
+				KeptReason::InUse
+			}
+			Err(TryLockError::WouldBlock) if Instant::now() < deadline => {
+				thread::sleep(TURN_POLL);
+				continue;
+			}
+			Err(_) => break,
+		};
+		return match plan(&old, new) {
+			Plan::Settled(migration) => resolved(new, migration, None),
+			Plan::Resume => resolved(new, finish(&old, new), None),
+			Plan::Keep(reason) => resolved(&old, Migration::Kept(reason), Some(turn)),
+			Plan::Rename => resolved(&old, Migration::Kept(reason), Some(turn)),
+		};
+	}
+	// There is no turn to take (a parent that cannot be written, a file system without locks, or
+	// a start that hangs while it migrates), so nothing is renamed.
+	match plan(&old, new) {
+		Plan::Settled(migration) => resolved(new, migration, None),
+		Plan::Resume => resolved(new, finish(&old, new), None),
+		Plan::Keep(reason) => resolved(&old, Migration::Kept(reason), None),
+		Plan::Rename => resolved(&old, Migration::Kept(KeptReason::NotWritable), None),
+	}
+}
+
+/// The part of the migration after the rename. Each stored file has its own lock, and doing it
+/// twice changes nothing.
+fn finish(old: &Path, new: &Path) -> Migration {
+	let outcome = rewrite_stored_paths(new, old);
+	if outcome.complete {
+		let _ = fs::remove_file(new.join(MARKER_NAME));
+	}
+	Migration::Migrated {
+		paths_rewritten: outcome.rewritten,
+		paths_pending: !outcome.complete,
 	}
 }
 
@@ -323,7 +457,11 @@ fn rename_old_to_new(old: &Path, new: &Path, location: &Location) -> Resolved {
 		path: old.to_path_buf(),
 		migration: Migration::Kept(reason),
 		warnings: location.warnings.clone(),
+		in_use: None,
 	};
+	if has_running_job(old) {
+		return kept(KeptReason::InUse);
+	}
 	let marker = old.join(MARKER_NAME);
 	if fs::OpenOptions::new()
 		.write(true)
@@ -341,28 +479,27 @@ fn rename_old_to_new(old: &Path, new: &Path, location: &Location) -> Resolved {
 		return lost_race(old, new, location)
 			.unwrap_or_else(|| kept(KeptReason::RenameFailed(e.kind())));
 	}
-	let outcome = rewrite_stored_paths(new, old);
-	if outcome.complete {
-		let _ = fs::remove_file(new.join(MARKER_NAME));
-	}
 	Resolved {
 		path: new.to_path_buf(),
-		migration: Migration::Migrated {
-			paths_rewritten: outcome.rewritten,
-			paths_pending: !outcome.complete,
-		},
+		migration: finish(old, new),
 		warnings: location.warnings.clone(),
+		in_use: None,
 	}
 }
 
-/// Another process (the launcher and the command line may start together) renamed the old
-/// directory between the probe and this call: the old name is gone and the new one is there.
-/// Using the old name now would make the core create an empty directory under it.
+/// Another program renamed the old directory or created the new one between the probe and this
+/// call. The new one wins; using an old name that is gone would make the core create an empty
+/// directory under it.
 fn lost_race(old: &Path, new: &Path, location: &Location) -> Option<Resolved> {
-	(probe(old) == Entry::Missing && probe(new) == Entry::Dir).then(|| Resolved {
+	(probe(new) == Entry::Dir).then(|| Resolved {
 		path: new.to_path_buf(),
-		migration: Migration::NotNeeded,
+		migration: if probe(old) == Entry::Missing {
+			Migration::NotNeeded
+		} else {
+			Migration::LegacyLeftover
+		},
 		warnings: location.warnings.clone(),
+		in_use: None,
 	})
 }
 
@@ -393,14 +530,18 @@ fn rewrite_stored_paths(new: &Path, old: &Path) -> Rewrite {
 
 fn rewrite_settings(layout: &DataDirLayout, new: &Path, old: &Path) -> Result<usize, ()> {
 	let path = layout.config_path();
-	let text = match fs::read_to_string(&path) {
-		Ok(text) => text,
-		Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(0),
-		Err(_) => return Err(()),
-	};
+	if !path.exists() {
+		return Ok(0);
+	}
+	// Taken before the read: a setting changed while this waits for the lock must be kept.
 	let _lock = LockManager::new(layout)
 		.acquire(&LockName::Settings)
 		.map_err(|_| ())?;
+	let meta = fs::metadata(&path).map_err(|_| ())?;
+	if !meta.is_file() || meta.len() > MAX_FILE_BYTES {
+		return Err(());
+	}
+	let text = fs::read_to_string(&path).map_err(|_| ())?;
 	let mut table: toml::Table = text.parse().map_err(|_| ())?;
 	let mut count = 0;
 	if let Some(toml::Value::Table(paths)) = table.get_mut("paths")
@@ -947,6 +1088,190 @@ mod tests {
 		);
 		assert_eq!(resolved.migration, Migration::NotNeeded);
 		assert!(!p.old.exists(), "no empty old directory is created");
+	}
+
+	/// A start that keeps the old directory for a reason that goes away later: a directory is in
+	/// the place of the marker. Works the same on every system and for every user.
+	fn keep_old_once(p: &Parent) -> Resolved {
+		let obstacle = p.old.join(MARKER_NAME);
+		fs::create_dir(&obstacle).expect("obstacle");
+		let resolved = migrate(&default_location(&p.new));
+		assert_eq!(resolved.path, p.old);
+		fs::remove_dir(&obstacle).expect("remove the obstacle");
+		resolved
+	}
+
+	#[test]
+	fn data_dir_is_not_renamed_under_a_running_program_that_kept_the_old_one() {
+		let p = parent();
+		write(&p.old.join("library.json"), "old");
+		let running = keep_old_once(&p);
+		let second = migrate(&default_location(&p.new));
+		assert!(running.path.is_dir(), "renamed under a running program");
+		assert_eq!(second.path, p.old);
+		assert!(matches!(second.migration, Migration::Kept(_)));
+		drop((running, second));
+		let third = migrate(&default_location(&p.new));
+		assert_eq!(third.path, p.new);
+		assert!(!p.old.exists() && p.new.join("library.json").is_file());
+	}
+
+	#[test]
+	fn data_dir_concurrent_starts_agree_on_one_directory_and_lose_nothing() {
+		const STARTS: usize = 8;
+		for round in 0..40 {
+			let p = parent();
+			let inside = p.old.join("inside").to_string_lossy().into_owned();
+			store_library(&p.old, std::slice::from_ref(&inside));
+			write(&p.old.join("games/SCUS-97480/saves/card.ps2"), "save");
+			let barrier = std::sync::Barrier::new(STARTS);
+			let opened: Vec<(Resolved, Vec<String>)> = std::thread::scope(|scope| {
+				let starts: Vec<_> = (0..STARTS)
+					.map(|_| {
+						scope.spawn(|| {
+							barrier.wait();
+							let resolved = migrate(&default_location(&p.new));
+							// What opening the core does first: it creates the directory.
+							DataDirLayout::new(&resolved.path)
+								.ensure_dirs()
+								.expect("open");
+							let seen = stored_paths(&resolved.path);
+							(resolved, seen)
+						})
+					})
+					.collect();
+				starts
+					.into_iter()
+					.map(|start| start.join().expect("a start panicked"))
+					.collect()
+			});
+			assert!(
+				p.old.exists() != p.new.exists(),
+				"round {round}: two directories"
+			);
+			let live = if p.new.exists() { &p.new } else { &p.old };
+			let expected = live.join("inside").to_string_lossy().into_owned();
+			for (resolved, seen) in &opened {
+				assert_eq!(&resolved.path, live, "round {round}");
+				assert_eq!(seen, std::slice::from_ref(&expected), "round {round}");
+			}
+			assert!(live.join("games/SCUS-97480/saves/card.ps2").is_file());
+			assert!(!live.join(MARKER_NAME).exists(), "round {round}: marker");
+			drop(opened);
+			if p.new.exists() {
+				let names: Vec<_> = fs::read_dir(p.new.parent().expect("parent"))
+					.expect("list")
+					.map(|e| e.expect("entry").file_name())
+					.collect();
+				assert_eq!(names, [DIR_NAME], "round {round}: nothing is left behind");
+			}
+		}
+	}
+
+	#[test]
+	fn data_dir_with_a_job_running_in_the_old_directory_is_not_renamed() {
+		let p = parent();
+		write(&p.old.join("library.json"), "old");
+		// A version from before the rename holds this lock while a game runs; the running game
+		// saves to an absolute path inside the old directory.
+		let id = "SCUS-97481".parse().expect("id");
+		let running = LockManager::new(&DataDirLayout::new(&p.old))
+			.acquire(&LockName::Game(id))
+			.expect("game lock");
+		let resolved = migrate(&default_location(&p.new));
+		assert_eq!(resolved.path, p.old);
+		assert_eq!(resolved.migration, Migration::Kept(KeptReason::InUse));
+		assert!(!p.new.exists() && !p.old.join(MARKER_NAME).exists());
+		drop((resolved, running));
+		assert_eq!(migrate(&default_location(&p.new)).path, p.new);
+	}
+
+	#[test]
+	fn data_dir_a_refused_rename_uses_the_new_directory_when_it_appeared_meanwhile() {
+		let p = parent();
+		write(&p.old.join("library.json"), "old");
+		write(&p.new.join("library.json"), "new");
+		let resolved = rename_old_to_new(&p.old, &p.new, &default_location(&p.new));
+		assert_eq!(resolved.path, p.new, "both exist, so the new one wins");
+		assert_eq!(resolved.migration, Migration::LegacyLeftover);
+		for (dir, text) in [(&p.old, "old"), (&p.new, "new")] {
+			let found = fs::read_to_string(dir.join("library.json")).expect("untouched");
+			assert_eq!(found, text);
+		}
+		assert!(!p.old.join(MARKER_NAME).exists());
+	}
+
+	#[test]
+	fn data_dir_the_path_rewrite_keeps_a_setting_changed_while_it_waits_for_the_lock() {
+		let p = parent();
+		let inside = p.old.join("inside").to_string_lossy().into_owned();
+		let config = |jobs: u8| {
+			format!(
+				"[engine]\njobs = {jobs}\n\n[paths]\nlibrary_dirs = [{}]\n",
+				toml::Value::String(inside.clone())
+			)
+		};
+		write(&p.new.join("config.toml"), &config(4));
+		write(&p.new.join(MARKER_NAME), "");
+		let guard = LockManager::new(&DataDirLayout::new(&p.new))
+			.acquire(&LockName::Settings)
+			.expect("settings lock");
+		std::thread::scope(|scope| {
+			let start = scope.spawn(|| migrate(&default_location(&p.new)));
+			std::thread::sleep(std::time::Duration::from_millis(300));
+			write(&p.new.join("config.toml"), &config(7));
+			drop(guard);
+			start.join().expect("start");
+		});
+		let text = fs::read_to_string(p.new.join("config.toml")).expect("config");
+		let table: toml::Table = text.parse().expect("toml");
+		assert_eq!(table["engine"]["jobs"].as_integer(), Some(7), "{text}");
+		assert!(!text.contains(LEGACY_DIR_NAME), "{text}");
+	}
+
+	#[test]
+	fn data_dir_an_oversized_settings_file_is_not_read_and_stays_pending() {
+		let p = parent();
+		let inside = p.old.join("inside").to_string_lossy().into_owned();
+		let mut config = format!(
+			"[paths]\nlibrary_dirs = [{}]\n#",
+			toml::Value::String(inside)
+		);
+		let limit = usize::try_from(crate::settings::MAX_FILE_BYTES).expect("limit");
+		config.push_str(&"x".repeat(limit));
+		write(&p.old.join("config.toml"), &config);
+		assert_eq!(
+			migrate(&default_location(&p.new)).migration,
+			Migration::Migrated {
+				paths_rewritten: 0,
+				paths_pending: true
+			}
+		);
+		let after = fs::read_to_string(p.new.join("config.toml")).expect("config");
+		assert_eq!(after, config, "untouched");
+	}
+
+	#[test]
+	fn data_dir_a_new_directory_behind_a_working_link_wins_over_the_old_one() {
+		let target = tempfile::tempdir().expect("target");
+		let p = parent();
+		write(&p.old.join("library.json"), "old");
+		write(&target.path().join("library.json"), "new");
+		let made = crate::test_links::try_dir_link(target.path(), &p.new);
+		if !crate::test_links::link_made_or_skip(made) {
+			return;
+		}
+		let resolved = migrate(&default_location(&p.new));
+		assert_eq!(resolved.path, p.new, "both exist, so the new one wins");
+		assert_eq!(resolved.migration, Migration::LegacyLeftover);
+		assert!(p.old.join("library.json").is_file());
+		assert!(!p.old.join(MARKER_NAME).exists());
+		// Only the link itself goes away.
+		#[cfg(windows)]
+		fs::remove_dir(&p.new).expect("remove the link");
+		#[cfg(unix)]
+		fs::remove_file(&p.new).expect("remove the link");
+		assert!(target.path().join("library.json").is_file());
 	}
 
 	#[test]

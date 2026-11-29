@@ -2,6 +2,8 @@
 //! and an extraction are made in several places (some of them inside private code, out of reach of
 //! a test), so this test reads the sources and pins where a back end may be set.
 
+#![expect(clippy::unwrap_used, reason = "test helpers outside #[test] functions")]
+
 use std::fs;
 use std::path::Path;
 

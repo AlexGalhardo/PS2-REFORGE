@@ -91,7 +91,7 @@ Commit trailer: `Refs: EPIC-029 TASK-NNN`.
 
 | Task | Objective | Files | Verify (exact command) | Expected result |
 | --- | --- | --- | --- | --- |
-| `TASK-570` | Default engine commit from the built-in pin | `crates/reforgeon-core/src/engine_service.rs`, settings resolver | `cargo test -p reforgeon-core engine_default` | With no setting, the service selects the pin; with a wrong setting, the existing error |
+| `TASK-570` | **Same work as `TASK-471` of EPIC-025, done there once.** Here: run the verify command and record the result. Default engine commit from the built-in pin | `crates/reforgeon-core/src/engine_service.rs`, settings resolver | `cargo test -p reforgeon-core engine_default` | With no setting, the service selects the pin; with a wrong setting, the existing error |
 | `TASK-571` | Confirm how the pinned runner accepts back-end, full screen and scale; record it | `docs/engine/runner-options.md` | markdownlint | A table of option, mechanism and source file of the pinned commit |
 | `TASK-572` | Pass back-end and full screen to the runner; remove the `not_applied` flags | `crates/reforgeon-engine/src/launcher.rs`, `types.rs`, `crates/reforgeon-core/src/settings.rs` | `cargo test -p reforgeon-engine run_options` and `cargo test -p reforgeon-core settings` | The fake engine receives the options; an unsupported value is refused with its code |
 | `TASK-573` | Smoke script for the test set, metadata only | `tools/smoke/`, `docs/testing/smoke-run.md` | `python -I -m unittest discover -s tools/smoke/tests` | Tests pass with the fake engine; the output contains no path or hash |

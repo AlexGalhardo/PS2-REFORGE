@@ -11,6 +11,7 @@ use reforgeon_disc::GameId;
 
 use crate::contract::is_lower_hex;
 use crate::error::EngineError;
+use crate::folder_safety::{ensure_plain_chain, remove_disc_name};
 use crate::hash::sha256_file;
 use crate::types::PrivateDisc;
 
@@ -112,12 +113,15 @@ pub(crate) fn link_with_mode(
 	game_id: &GameId,
 	force_copy: bool,
 ) -> Result<PathBuf, EngineError> {
-	let dir = engine_root.join("games").join(game_id.as_str());
+	let rel = Path::new("games").join(game_id.as_str());
+	// A link on the way would send the folder, the removal and the link into another folder.
+	ensure_plain_chain(engine_root, &[&rel])?;
+	let dir = engine_root.join(&rel);
 	fs::create_dir_all(&dir).map_err(|e| EngineError::io("creating game directory", &e))?;
 	let target = dir.join("disc.iso");
 	if fs::symlink_metadata(&target).is_ok() {
 		// Removes the name only; a hard link or copy target is never written through.
-		fs::remove_file(&target).map_err(|e| EngineError::io("removing old disc link", &e))?;
+		remove_disc_name(engine_root, &rel)?;
 	}
 	let linked = !force_copy && fs::hard_link(&disc.path, &target).is_ok();
 	if !linked {

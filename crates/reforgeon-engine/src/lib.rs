@@ -29,6 +29,7 @@ mod contract;
 mod disc;
 mod error;
 mod events;
+mod folder_safety;
 mod hash;
 mod launcher;
 mod manifest;

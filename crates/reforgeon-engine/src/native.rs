@@ -8,6 +8,7 @@ use crate::contract::{Engine, EngineRef, RunCtx};
 use crate::disc::link_into_engine_root;
 use crate::error::EngineError;
 use crate::events::{EngineEvent, StageName};
+use crate::folder_safety::{ensure_plain_chain, remove_disc_name, remove_game_dir};
 use crate::launcher::{
 	Launcher, PortScriptLauncher, RunLayout, SetupScripts, runner_relative_path,
 };
@@ -44,14 +45,6 @@ pub(crate) fn per_game_dirs(game: &str) -> [PathBuf; 3] {
 		Path::new("generated").join(game),
 		Path::new("build").join(format!("native-{game}")),
 	]
-}
-
-fn remove_dir_if_present(path: &Path) -> Result<(), EngineError> {
-	match fs::remove_dir_all(path) {
-		Ok(()) => Ok(()),
-		Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-		Err(e) => Err(EngineError::io("cleaning a per-game folder", &e)),
-	}
 }
 
 /// Locations a helper program is taken from; never the working directory, the extraction
@@ -240,16 +233,15 @@ impl NativeRecompEngine {
 		req.disc.validate()?;
 		let started = Instant::now();
 		let game = req.game_id.as_str();
-		for rel in per_game_dirs(game) {
+		let per_game = per_game_dirs(game);
+		// A link anywhere on the way stops the build before the first removal (BUG-018).
+		ensure_plain_chain(&dirs.engine_root, &per_game)?;
+		for rel in &per_game {
 			if rel.starts_with("games") {
 				// Remove the disc name first: never let a recursive delete touch the link target.
-				match fs::remove_file(dirs.engine_root.join(&rel).join("disc.iso")) {
-					Ok(()) => {}
-					Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-					Err(e) => return Err(EngineError::io("removing the old disc link", &e)),
-				}
+				remove_disc_name(&dirs.engine_root, rel)?;
 			}
-			remove_dir_if_present(&dirs.engine_root.join(rel))?;
+			remove_game_dir(&dirs.engine_root, rel)?;
 		}
 		link_into_engine_root(&req.disc, &dirs.engine_root, &req.game_id)?;
 

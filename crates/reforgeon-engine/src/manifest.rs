@@ -9,6 +9,7 @@ use serde::Serialize;
 use crate::contract::{ENGINE_CONTRACT_VERSION, EngineRef};
 use crate::error::EngineError;
 use crate::events::StageName;
+use crate::folder_safety::{ensure_plain_chain, remove_disc_name};
 use crate::hash::sha256_file;
 use crate::stages::{BuildTracker, StageResult};
 use crate::types::BuildRequest;
@@ -140,11 +141,11 @@ pub(crate) fn finalize_outputs(
 	}
 	let mut warnings = Vec::new();
 	// Remove the disc name before moving anything; it only names the private copy.
-	match fs::remove_file(engine_root.join("games").join(game).join("disc.iso")) {
-		Ok(()) => {}
-		Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-		Err(e) => return Err(EngineError::io("removing the disc link", &e)),
-	}
+	remove_disc_name(engine_root, &Path::new("games").join(game))?;
+	ensure_plain_chain(
+		engine_root,
+		&[Path::new("build").join(format!("native-{game}"))],
+	)?;
 	let native_dst = build_dir.join("native");
 	if relocate_dir(&native_src, &native_dst, force_copy).is_err() {
 		// Fallback of SDD-030 section 9.4: run in place and record where the runner is.

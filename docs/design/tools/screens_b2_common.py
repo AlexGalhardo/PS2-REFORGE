@@ -204,9 +204,9 @@ def target_row(ctx, parent, open_=False):
     return row
 
 
-def build_row(ctx, parent, state="Disabled", reason=None):
+def build_row(ctx, parent, state="Disabled", reason=None, label=None):
     row = ctx.frame(parent, "BuildRow", layout="horizontal", gap=SPACE["4"], cross="center", sh="fill")
-    ctx.inst("ButtonLarge", row, {"Variant": "Primary", "State": state}, texts={"Label": T["build.button"]})
+    ctx.inst("ButtonLarge", row, {"Variant": "Primary", "State": state}, texts={"Label": label or T["build.button"]})
     if reason:
         ctx.text(row, reason, "body", "text/secondary", name="Reason", fill_w=True)
     return row

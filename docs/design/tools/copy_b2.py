@@ -46,6 +46,11 @@ T = {
     "found.facts": "Size: 4.2 GB.",
     "found.name": "Game Title 03",
     "found.change": "Choose another disc",
+    "unavailable.title": "Building is not available on this computer",
+    "unavailable.text": "Building games has only been tested on Windows 11 with an Intel or AMD processor, and it is not available on this computer.",
+    "saving.title": "Saving to your folder...",
+    "saving.line": "Saving: {done} of {total}",
+    "saving.note": "Do not remove the drive.",
     # Notices of the flow
     "invalid.title": "This file cannot be used",
     "invalid.text": "REFORGEON reads .iso and .chd disc images. Choose a different file.",

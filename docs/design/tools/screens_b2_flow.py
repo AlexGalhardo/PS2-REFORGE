@@ -21,8 +21,9 @@ LOG = [
 
 
 def disc_widget(ctx, col, disc):
-    if disc in ("empty", "focus", "over", "wrong", "hover"):
-        state = {"empty": "Default", "focus": "Focus", "over": "DragOver", "wrong": "WrongType", "hover": "Hover"}[disc]
+    if disc in ("empty", "focus", "over", "wrong", "hover", "disabled"):
+        state = {"empty": "Default", "focus": "Focus", "over": "DragOver", "wrong": "WrongType", "hover": "Hover",
+                 "disabled": "Disabled"}[disc]
         ctx.inst("DropZone", col, {"State": state})
     elif disc == "checking":
         checking_panel(ctx, col)
@@ -31,12 +32,12 @@ def disc_widget(ctx, col, disc):
 
 
 def folder_widget(ctx, col, folder):
-    state = {"empty": "Empty", "filled": "Filled", "error": "Error", "focus": "Focus"}[folder]
+    state = {"empty": "Empty", "filled": "Filled", "error": "Error", "focus": "Focus", "disabled": "Disabled"}[folder]
     ctx.inst("PathField", col, {"State": state})
 
 
 def home_screen(ctx, name, x, disc="empty", folder="empty", build="Disabled", reason=None, first=False,
-                after_disc=None, after_folder=None, after_build=None, target_open=False, offline=False):
+                after_disc=None, after_folder=None, after_build=None, target_open=False, offline=False, top_notice=None, build_label=None):
     root, win = new_screen(ctx, name, x)
     sidebar(ctx, win, "Home", offline=offline)
     col = flow_content(ctx, main_area(ctx, win))
@@ -44,6 +45,8 @@ def home_screen(ctx, name, x, disc="empty", folder="empty", build="Disabled", re
         heading(ctx, col, T["home.welcome"], T["home.welcome_text"])
     else:
         heading(ctx, col, T["home.title"], T["home.lead"])
+    if top_notice:
+        top_notice(col)
     s1 = step_head(ctx, col, 1, T["step.disc"], done=disc == "found")
     disc_widget(ctx, s1, disc)
     if after_disc:
@@ -56,7 +59,7 @@ def home_screen(ctx, name, x, disc="empty", folder="empty", build="Disabled", re
     if target_open:
         picker(ctx, s2)
     s3 = step_head(ctx, col, 3, T["step.build"])
-    build_row(ctx, s3, build, reason)
+    build_row(ctx, s3, build, reason, build_label)
     if after_build:
         after_build(s3)
     disclosure(ctx, col, False)
@@ -167,7 +170,7 @@ def f11_stop_confirmation(ctx, name, x):
 # -- how it ends -------------------------------------------------------------------------------------------------------
 
 def f12_cancelled(ctx, name, x):
-    return home_screen(ctx, name, x, disc="found", folder="filled", build="Focus", reason=None,
+    return home_screen(ctx, name, x, disc="found", folder="filled", build="Focus", reason=None, build_label=T["cancelled.action"],
                        after_folder=lambda c: notice(ctx, c, "Info", T["cancelled.title"], T["cancelled.text"]))
 
 
@@ -236,6 +239,30 @@ def f15_offline(ctx, name, x):
     return root
 
 
+def f17_unavailable(ctx, name, x):
+    return home_screen(ctx, name, x, disc="disabled", folder="disabled", reason=T["build.reason"],
+                       top_notice=lambda c: notice(ctx, c, "Info", T["unavailable.title"], T["unavailable.text"]))
+
+
+def f18_saving(ctx, name, x):
+    root, win = new_screen(ctx, name, x)
+    sidebar(ctx, win, "Home")
+    col = flow_content(ctx, main_area(ctx, win))
+    heading(ctx, col, T["saving.title"])
+    status = ctx.frame(col, "Status", layout="vertical", gap=SPACE["3"], sh="fill")
+    top = ctx.frame(status, "Row", layout="horizontal", gap=SPACE["4"], cross="center", sh="fill")
+    st = ctx.text(top, T["saving.line"].format(done="180 MB", total="412 MB"), "lead-strong", name="Line")
+    ctx.b.set(st, sizingH="fill")
+    ctx.text(top, T["building.elapsed"].format(time="0:41"), "lead", "text/secondary", name="Elapsed")
+    pb = ctx.inst("ProgressBar", status, {"Kind": "Determinate"}, width=ctx.sz("flow-width"))
+    ctx.b.override(pb, {"Fill": {"width": round(ctx.sz("flow-width") * 180 / 412)}})
+    foot = ctx.frame(col, "Foot", layout="horizontal", gap=SPACE["4"], cross="center", sh="fill")
+    n = ctx.text(foot, T["saving.note"], "body", "text/secondary", name="Note")
+    ctx.b.set(n, sizingH="fill")
+    ctx.inst("Button", foot, {"Variant": "Secondary", "State": "Default"}, texts={"Label": T["building.stop"]})
+    return root
+
+
 SCREENS = [
     ("F01", "First run", f01_first_run),
     ("F02", "Drag over", f02_drag_over),
@@ -253,4 +280,6 @@ SCREENS = [
     ("F14", "Build finished", f14_finished),
     ("F15", "Offline", f15_offline),
     ("F16", "Target picker", f16_target_picker),
+    ("F17", "Not available on this computer", f17_unavailable),
+    ("F18", "Saving to your folder", f18_saving),
 ]

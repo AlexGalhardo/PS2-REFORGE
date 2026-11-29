@@ -256,6 +256,14 @@ mod tests {
 	}
 
 	#[test]
+	fn a_cancel_stops_the_hashing_of_a_file_of_the_right_size() {
+		let (_d, root) = world();
+		let cancel = AtomicBool::new(true);
+		let err = check_seed(&root, &spec(&sha256_hex(BODY)), &cancel).unwrap_err();
+		assert!(matches!(err, EngineError::Cancelled), "{err}");
+	}
+
+	#[test]
 	fn a_folder_or_a_special_name_is_not_a_plain_file() {
 		let (_d, root) = world();
 		let file = root.join(SEED_DIR).join("a.zip");

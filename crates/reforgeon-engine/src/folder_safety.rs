@@ -8,8 +8,9 @@
 //!
 //! What this does not cover: a swap of one of those folders for a link between the check and
 //! the removal. Closing it would need removal relative to an open folder handle, which the
-//! standard library does not offer without `unsafe`. The window is a few instructions long and
-//! needs a program that can already write in the engine folder.
+//! standard library does not offer without `unsafe`. The window is short and the swap needs a
+//! program that can already write in the engine folder, but it is real, it is not closed, and no
+//! decision accepts it (BUG-018).
 
 use std::fs;
 use std::path::{Component, Path};
@@ -114,11 +115,12 @@ pub(crate) fn remove_game_dir(root: &Path, rel: &Path) -> Result<(), EngineError
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
 	use super::*;
 	use std::path::PathBuf;
 
-	fn dir_link(target: &Path, link: &Path) -> bool {
+	/// A junction on Windows, a symlink elsewhere; false when it cannot be made.
+	pub(crate) fn dir_link(target: &Path, link: &Path) -> bool {
 		#[cfg(windows)]
 		{
 			let cmd = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_default())

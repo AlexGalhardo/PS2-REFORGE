@@ -233,6 +233,26 @@ mod tests {
 	}
 
 	#[test]
+	fn a_link_for_the_games_folder_stops_the_placing_before_anything_is_made() {
+		let s = setup();
+		let d = PrivateDisc::adopt(&s.cache, &s.copy, &s.sha).unwrap();
+		let outside = s.root.parent().unwrap().join("outside");
+		fs::create_dir_all(&outside).unwrap();
+		if !crate::folder_safety::tests::dir_link(&outside, &s.root.join("games")) {
+			eprintln!("skipped: cannot create a link here");
+			assert!(std::env::var_os("CI").is_none());
+			return;
+		}
+		let err = link_with_mode(&d, &s.root, &game(), true).unwrap_err();
+		assert_eq!(err.code(), Some("RF-IO-001"), "{err}");
+		assert_eq!(
+			fs::read_dir(&outside).unwrap().count(),
+			0,
+			"a folder was made behind the link"
+		);
+	}
+
+	#[test]
 	fn forced_copy_fallback_places_a_sealed_file() {
 		let s = setup();
 		let d = PrivateDisc::adopt(&s.cache, &s.copy, &s.sha).unwrap();

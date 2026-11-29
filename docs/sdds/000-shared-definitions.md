@@ -569,7 +569,7 @@ Metadata only. Written by `analyze`; also the object printed by `analyze --json`
 | `analyzed_at` | string | RFC 3339 UTC |
 | `tool_version` | string | Application version |
 | `elf` | object | `{ machine: string, endianness: "little", entry_point: integer, program_headers: [ { kind: string, vaddr: integer, file_size: integer, mem_size: integer, flags: string } ], sections: [ { name: string, vaddr: integer, size_bytes: integer, kind: string } ] }` |
-| `instruction_stats` | object | `{ total_words: integer, classes: { integer: integer, branch: integer, load_store: integer, fpu: integer, mmi: integer, cop2: integer, syscall: integer, other: integer }, indirect_jump_sites: integer, indirect_call_sites: integer, flush_cache_call_sites: integer }`; counts only |
+| `instruction_stats` | object | `{ words_swept: integer, by_class: { class name: integer }, unknown_share: number, jump_link_words: integer, distinct_call_targets: integer, return_jumps: integer, other_register_jumps: integer, register_link_jumps: integer, syscall_words: integer }`, as in SDD-020 section 5.6 (plan 003, D-5); counts only. The report field `total_words` is read from `words_swept` |
 | `iop_modules` | array | `[ { name: string, size_bytes: integer, source: "disc" or "builtin" } ]`; module names only |
 | `warnings` | array of strings | Non-fatal findings, short strings |
 

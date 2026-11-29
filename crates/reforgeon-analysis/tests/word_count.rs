@@ -1,5 +1,5 @@
-//! The count of words that the sweep reports, and the criterion that depends on it (BUG-019,
-//! second problem): in `analysis.json` the count is `instruction_stats.words_swept`, and
+//! The count of words that the sweep reports, and the criterion that depends on it (BUG-021):
+//! in `analysis.json` the count is `instruction_stats.words_swept`, and
 //! `evidence.satisfied` is never true with a count of zero. Synthetic files only.
 #![expect(clippy::unwrap_used, reason = "test helpers")]
 
@@ -56,7 +56,7 @@ fn code_in_an_executable_segment_without_sections_is_counted() {
 fn the_count_is_under_words_swept_and_not_under_total_words() {
 	// SDD-020 section 5.6 names `words_swept`; SDD-000 section 11.4 names `total_words`. The
 	// analysis writes the first (plan 003, D-5). A reader that asks for the other name sees a
-	// missing value (BUG-019: `core_report.rs` reads `total_words` and shows 0).
+	// missing value (BUG-021: `core_report.rs` read `total_words` and showed 0).
 	let file = ElfBuilder::new().exec_segment(BASE, &code(16)).build();
 	let v = analyze(&file).unwrap().to_json_value();
 	assert!(v["instruction_stats"].get("words_swept").is_some());

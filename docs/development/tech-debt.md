@@ -411,6 +411,19 @@ Each entry has these fields.
 - Payment condition: the crash item before the first release announced publicly. The skipped backup when that code changes next, or earlier if a real case is reported. The index migration item with the first index migration. The others when that code changes next.
 - Owner: Senior A. Status: open.
 
+### TD-041: Output folder and space check, residual items after TASK-472 and TASK-473
+
+- Area: core. Severity: LOW. Created: 2026-11-29.
+- Description: found by the reviews of `TASK-472` and `TASK-473`. No real share, second drive or disk quota was used in these reviews.
+  - **Names on macOS.** The file system of macOS can treat two different spellings as the same name, and the choice of the output name may not see that. `TASK-474` must also look at the exact path before it uses it, with a test on macOS.
+  - **OneDrive variable.** The folder that the OneDrive environment variable names is resolved before it is screened. If the variable names a network share, the check could contact that share.
+  - **Offline share behind a junction.** This case can give a different error. A person checks it in `TASK-489`.
+  - **Older launcher.** An older launcher may not be able to read a settings file that has the new setting for the output folder.
+  - **Two drives.** One space check measures one volume. Nothing yet compares the space of the data folder and the output folder when they are on different drives. That check is needed before `TASK-477` and the low-space screens.
+- Impact: in unusual setups, a confusing error, a name conflict found late, or contact with a network share. Going back to an older launcher may need a change to the settings file.
+- Payment condition: the macOS item with `TASK-474`, the two drives with `TASK-477`, the junction with `TASK-489`. The OneDrive item before the first release announced publicly. The older launcher item when the settings format changes next.
+- Owner: Senior A. Status: open.
+
 ## How to use this register
 
 1. Add an entry when you leave a known gap; a task that creates debt is not done until the entry exists.

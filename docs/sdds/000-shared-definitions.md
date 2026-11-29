@@ -355,7 +355,7 @@ Format `RF-<AREA>-NNN`. Areas: `DISC`, `ELF`, `ENGINE`, `LIB`, `SAVE`, `CFG`, `I
 | `RF-SAVE-002` | Export destination exists and overwriting was not confirmed | 1 |
 | `RF-SAVE-003` | A backup does not match its manifest (a listed file is missing, or its size or SHA-256 differs) | 1 |
 | `RF-CFG-001` | Unknown configuration key | 2 |
-| `RF-CFG-002` | Invalid value for a configuration key | 2 |
+| `RF-CFG-002` | Invalid value for a configuration key; also a removed environment variable that is set (`REFORGE_DATA_DIR` or `REFORGE_OFFLINE`, section 9.2) | 2 |
 | `RF-CFG-003` | `config.toml` or `settings.toml` cannot be parsed | 1 |
 | `RF-CFG-004` | Invalid command-line usage (conflicting or missing flags or arguments) | 2 |
 | `RF-IO-001` | Generic I/O error | 30 |
@@ -468,7 +468,7 @@ Planned extensions (not keys yet): audio, input mapping, mods, cheats. Each is a
 
 The engine adapter sets, for child processes only, `PS2APP_NO_UPDATE_CHECK=1`. That variable belongs to the engine, is not a project setting, and is never read from the user's environment.
 
-The old names `REFORGEON_DATA_DIR`, `REFORGEON_OFFLINE`, `REFORGEON_REDUCED_MOTION` and `REFORGEON_LOG` are still read when the new name is unset, with a warning, and are removed in the second minor version after EPIC-028 (ADR-0019).
+The old names with the prefix `REFORGE_` are not read since version 0.8.0 (ADR-0019; until 0.7.0 they were read when the new name was unset). Two of them stop `reforgeon` and `reforgeon-app` with `RF-CFG-002` (exit 2) when they are set: `REFORGE_DATA_DIR` and `REFORGE_OFFLINE`. The program stops before it chooses, opens, creates, moves or migrates any directory and before it can use the network, so a forgotten old variable can neither start a migration of the default directory nor turn the network on without a warning. Any non-empty value stops it, including `0`, `false` and spaces, and a value that is not valid Unicode; it also stops with `--offline`, with `--data-dir` and when the new name is set too. An empty value counts as not set. `--help` and `--version` still work, because they open no data. The message names each variable that is set, says that this version does not read it, names its replacement and asks to remove it; it never shows a value. `REFORGE_LOG` and `REFORGE_REDUCED_MOTION` are ignored without a warning.
 
 Offline rule: `--offline` or `REFORGEON_OFFLINE` wins over `network.allow_toolchain_download`. With offline set and no engine prepared, `engine prepare` fails with exit code 50.
 

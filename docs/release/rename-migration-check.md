@@ -583,14 +583,15 @@ Run-Block {
 }
 ```
 
-**Step 14: the old offline variable.** It sets `REFORGE_OFFLINE` for this one command and removes it afterwards, also when the command fails. One warning on stderr names the old variable and the new one; the command still works.
+**Step 14: the old offline variable.** It sets `REFORGE_OFFLINE` for this one command and removes it afterwards, also when the command fails. Version 0.7.0 still read the old name with a warning. **Version 0.8.0 and later do not read it: the program must stop with exit code 2 and the code `RF-CFG-002`**, and its message must say that `REFORGE_OFFLINE` is no longer read, that `REFORGEON_OFFLINE` replaces it and that you must remove the old one. It must not print the value, and it must stop before it opens the data folder, so the block checks the state of the folders again afterwards. If you test a 0.7.0 build, expect exit code 0 and one warning instead.
 
 ```powershell
 Run-Block {
     Assert-Ready 'after' -AllowVars 'REFORGE_OFFLINE'
     $env:REFORGE_OFFLINE = '1'
-    try { Rf 0 $New library list } finally { Remove-Item -LiteralPath Env:REFORGE_OFFLINE -ErrorAction SilentlyContinue }
+    try { Rf 2 $New library list } finally { Remove-Item -LiteralPath Env:REFORGE_OFFLINE -ErrorAction SilentlyContinue }
     if (Test-Path -LiteralPath Env:REFORGE_OFFLINE) { throw 'The variable is still set.' }
+    Assert-Ready 'after'
 }
 ```
 
@@ -741,7 +742,7 @@ A skipped item is signed as "not applicable, because ..." with the reason that s
 | Steps 5 to 8: migration, library, settings, saves (the TASK-567 acceptance); saves "not applicable" if the game has none | | | |
 | Steps 9 to 12: engine refused, prepared again, old build starts, new build (not applicable if no engine was prepared; "incomplete" if you did not prepare) | | | |
 | Step 13: launcher | | | |
-| Steps 14 and 15: offline variable, explicit folder | | | |
+| Steps 14 and 15: the old offline variable stops the program with exit code 2, explicit folder | | | |
 | A real prepared engine was tested: yes or no | | | |
 | Nothing missing after the migration | | | |
 

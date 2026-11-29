@@ -82,7 +82,7 @@ The report records the compatibility level reached and the evidence for it. Read
 
 - A folder that you chose yourself (with `--data-dir` or an environment variable) is not renamed.
 - **If the folder cannot be renamed safely, the program keeps using the old one and tells you why.** This happens, for example, when something in the engine folder is a link or cannot be read. If both folders exist, the program uses the new one and leaves the old one alone.
-- **Environment variables now start with `REFORGEON_`.** The old `REFORGE_` names still work in this version, with a warning.
+- **Environment variables now start with `REFORGEON_`.** Version 0.7.0 still reads the old `REFORGE_` names, with a warning. From version 0.8.0 on, the old names are not read: if `REFORGE_DATA_DIR` or `REFORGE_OFFLINE` is set, the program stops with an error before it opens any folder, and asks you to remove it and use the new name. `REFORGE_LOG` and `REFORGE_REDUCED_MOTION` are then ignored.
 
 ### Prepare the engine again
 

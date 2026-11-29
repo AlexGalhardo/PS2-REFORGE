@@ -49,13 +49,13 @@ line = '"reforge"'
 reason = "Wire value of the `source` field of `job.log` events for the core's own lines: a public event contract that this epic must not change (ADR-0019 rule 1)."
 
 [[allow]]
-path = "crates/reforgeon-core/src/env_fallback.rs"
-reason = "Reads the deprecated REFORGE_ spelling of the variables until 0.8.0 (ADR-0019). Remove with the fallback."
+path = "crates/reforgeon-core/src/removed_env.rs"
+reason = "Names the two removed REFORGE_ variables that stop the program with an error since 0.8.0 (ADR-0019, D-134, D-052)."
 
 [[allow]]
 path = "crates/*"
 line = 'REFORGE_'
-reason = "Code and tests that read, set or clear the deprecated REFORGE_ spelling until 0.8.0 (ADR-0019). Remove with the fallback."
+reason = "Code and tests that name the removed REFORGE_ variables: the check that stops the program, and the tests that set or clear them in a child process (ADR-0019)."
 
 [[allow]]
 path = "crates/reforgeon-core/*"
@@ -82,12 +82,12 @@ reason = "The epic of the rename names every old identifier it renames."
 
 [[allow]]
 path = "docs/sdds/040-core.md"
-line = 'ps2-reforge'
+line = 'ps2-reforge|REFORGE_(?:DATA_DIR|OFFLINE)'
 reason = "Describes the migration of the old data directory name."
 
 [[allow]]
 path = "docs/sdds/050-cli.md"
-line = 'ps2-reforge'
+line = 'ps2-reforge|REFORGE_(?:DATA_DIR|OFFLINE)'
 reason = "Describes the doctor check for the old data directory name."
 
 [[allow]]
@@ -129,6 +129,16 @@ line = '`reforge`|`reforge-app`'
 reason = "The update guide names the old programs, so that a user can update shortcuts and scripts (ADR-0019)."
 
 [[allow]]
+path = "docs/sdds/000-shared-definitions.md"
+line = 'REFORGE_(?:DATA_DIR|OFFLINE|LOG|REDUCED_MOTION)|`REFORGE_`'
+reason = "Names the removed REFORGE_ variables and the error that two of them cause since 0.8.0 (ADR-0019, D-134, D-052)."
+
+[[allow]]
+path = "docs/development/tech-debt.md"
+line = 'REFORGE_(?:DATA_DIR|OFFLINE|LOG|REDUCED_MOTION)'
+reason = "TD-033 names the removed variables that now stop the program (ADR-0019)."
+
+[[allow]]
 path = "site/content/docs/getting-started.md"
-line = '`REFORGE_`'
-reason = "The update guide names the prefix of the old environment variables, which still work for one minor version (ADR-0019)."
+line = '`REFORGE_`|REFORGE_(?:DATA_DIR|OFFLINE|LOG|REDUCED_MOTION)'
+reason = "The update guide names the prefix of the old environment variables, which version 0.7.0 still reads and version 0.8.0 does not (ADR-0019)."

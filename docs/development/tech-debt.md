@@ -300,7 +300,7 @@ Each entry has these fields.
 - Area: tooling. Severity: LOW. Created: 2026-11-28.
 - Description: found by the release review of EPIC-028.
   - The installer keeps its `AppId` and has no `[InstallDelete]` entry for the two programs under their old names, so an upgrade in place would leave both files. No installer has been published.
-  - Two old-names entries are broader than needed: the old variable prefix in `crates/*`, and the old directory name in `crates/reforgeon-core/*`. They go away when version 0.8.0 removes the old environment variables. What to do then with a leftover old offline variable is not decided. The security review recommends an error, so that network access never comes back silently.
+  - Two old-names entries are broader than needed: the old variable prefix in `crates/*`, and the old directory name in `crates/reforgeon-core/*`. They go away when version 0.8.0 removes the old environment variables. Done in `EPIC-028`: since 0.8.0 a leftover `REFORGE_OFFLINE` or `REFORGE_DATA_DIR` stops both programs with `RF-CFG-002` (D-052, D-134), and the prefix entry covers only the check and its tests.
   - `REFORGEON_SETTINGS_SNAPSHOT` has no fallback, and the engine fork has not confirmed the name (EPIC-021, O-2).
   - The site documents the program name `reforgeon` before a published version contains it. Publish the site only together with that release.
   - Clippy for Linux cannot check `reforgeon-app` from Windows, because its fontconfig dependency does not cross-compile. Only CI checks it.

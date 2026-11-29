@@ -25,6 +25,13 @@
 //! - Rooted paths (`/seg/seg`, `\seg\seg`) may have spaces and quotes inside a segment; the second
 //!   separator is looked for before a hard delimiter (`<`, `>`, `|`, a line break). More text than
 //!   necessary may be hidden.
+//! - Terminal sequences (goes beyond rule 7): complete ANSI CSI and OSC sequences, in both the `ESC`
+//!   form and the one-character C1 form, are removed, with their visible letters, before the other
+//!   control characters become spaces, and one space is left. Without this the last letter of a colour
+//!   code touched the path that followed and hid it. Hidden characters are removed before that, so
+//!   they cannot split a sequence either.
+//! - Drive, UNC and device forms are found after any character, a letter included (`-IC:\x`). Home
+//!   and rooted forms need a boundary or a flag before them (`-L/home/x/y`).
 //! - The data directory text is accepted only before a separator, the end of the string or a clear
 //!   delimiter (a character that a Windows file name cannot have, or a colon and a space). The
 //!   neighbours `RF backup`, `RF (old)` and `RF+1` are not it, and the path scan hides all of them.
@@ -184,19 +191,107 @@ fn is_hidden(c: char) -> bool {
 	)
 }
 
-/// Rule 7: a control character (category `Cc`) becomes one space, a hidden character is removed.
+/// Rule 7, in three steps so that no step can split what the next one looks for: hidden
+/// characters are removed; complete terminal sequences are replaced by one space (see
+/// [`strip_terminal_sequences`]); every control character that is left (category `Cc`) becomes one
+/// space.
 fn clean_chars(text: &str) -> String {
-	text.chars()
-		.filter_map(|c| {
-			if c.is_control() {
-				Some(' ')
-			} else if is_hidden(c) {
-				None
-			} else {
-				Some(c)
-			}
-		})
+	let visible: Vec<char> = text.chars().filter(|c| !is_hidden(*c)).collect();
+	strip_terminal_sequences(&visible)
+		.into_iter()
+		.map(|c| if c.is_control() { ' ' } else { c })
 		.collect()
+}
+
+const ESC: char = '\u{1b}';
+const BEL: char = '\u{7}';
+const C1_CSI: char = '\u{9b}';
+const C1_OSC: char = '\u{9d}';
+const C1_ST: char = '\u{9c}';
+
+/// Replaces every complete ANSI CSI sequence and every complete OSC sequence by one space, in the
+/// two-character form (`ESC [`, `ESC ]`) and in the one-character C1 form (U+009B, U+009D). An OSC
+/// sequence ends at BEL, at `ESC \` or at U+009C. This removes visible letters (`[31m`) and goes
+/// beyond rule 7 as the plan writes it: after `ESC` became a space the last letter of a colour code
+/// could touch the path that follows and hide it.
+///
+/// An unfinished sequence is not removed: only its introducer is a control character that becomes a
+/// space later, and the text after it is scanned like any other. When the final byte of a CSI is a
+/// letter that is followed by `:` and a separator, it could as well be a drive letter, so it is kept.
+///
+/// The work is linear: the parameter bytes of one CSI cannot hold another introducer, and once no
+/// OSC terminator was found after one position there is none after a later one.
+fn strip_terminal_sequences(chars: &[char]) -> Vec<char> {
+	let mut out = Vec::with_capacity(chars.len());
+	let mut no_osc_end = false;
+	let mut i = 0;
+	while i < chars.len() {
+		let at = |k: usize| chars.get(i + k).copied();
+		let (csi_body, osc_body) = match chars[i] {
+			ESC if at(1) == Some('[') => (Some(i + 2), None),
+			ESC if at(1) == Some(']') => (None, Some(i + 2)),
+			C1_CSI => (Some(i + 1), None),
+			C1_OSC => (None, Some(i + 1)),
+			_ => (None, None),
+		};
+		if let Some(body) = csi_body {
+			if let Some(end) = csi_end(chars, body) {
+				out.push(' ');
+				let final_byte = chars[end];
+				let drive_like = final_byte.is_ascii_alphabetic()
+					&& chars.get(end + 1) == Some(&':')
+					&& chars.get(end + 2).copied().is_some_and(is_separator);
+				if drive_like {
+					out.push(final_byte);
+				}
+				i = end + 1;
+				continue;
+			}
+		} else if let Some(body) = osc_body
+			&& !no_osc_end
+		{
+			if let Some(end) = osc_end(chars, body) {
+				out.push(' ');
+				i = end + 1;
+				continue;
+			}
+			no_osc_end = true;
+		}
+		out.push(chars[i]);
+		i += 1;
+	}
+	out
+}
+
+/// The index of the final byte of the CSI whose body starts at `body`: parameter bytes
+/// (0x30 to 0x3F), intermediate bytes (0x20 to 0x2F), then a final byte (0x40 to 0x7E).
+fn csi_end(chars: &[char], body: usize) -> Option<usize> {
+	let mut j = body;
+	while chars
+		.get(j)
+		.is_some_and(|c| ('\u{30}'..='\u{3f}').contains(c))
+	{
+		j += 1;
+	}
+	while chars
+		.get(j)
+		.is_some_and(|c| ('\u{20}'..='\u{2f}').contains(c))
+	{
+		j += 1;
+	}
+	chars
+		.get(j)
+		.is_some_and(|c| ('\u{40}'..='\u{7e}').contains(c))
+		.then_some(j)
+}
+
+/// The index of the last character of the terminator of the OSC whose body starts at `body`.
+fn osc_end(chars: &[char], body: usize) -> Option<usize> {
+	(body..chars.len()).find_map(|j| match chars[j] {
+		BEL | C1_ST => Some(j),
+		ESC if chars.get(j + 1) == Some(&'\\') => Some(j + 1),
+		_ => None,
+	})
 }
 
 // ---- rule 3 ----
@@ -299,27 +394,43 @@ fn rooted_path_starts(chars: &[char], i: usize) -> bool {
 			.is_some_and(|c| !c.is_whitespace() && !is_hard(*c))
 }
 
+/// Whether the word right before `i` is a compiler or command flag (`-L`, `-isystem`): a hyphen,
+/// then letters, digits, `-` or `_`, and the hyphen is itself at the start of a word.
+fn follows_flag(chars: &[char], i: usize) -> bool {
+	let mut k = i;
+	while k > 0 && (chars[k - 1].is_ascii_alphanumeric() || matches!(chars[k - 1], '-' | '_')) {
+		k -= 1;
+	}
+	k + 1 < i && chars[k] == '-' && is_boundary(k.checked_sub(1).map(|p| chars[p]))
+}
+
 /// Whether a path-like token starts at `i`.
+///
+/// A drive form (`C:\`), a UNC or device form (`\\`, `//`, `\??\`) is recognised after any
+/// character, a letter included: `-IC:\x` is a path. A home form (`~/`) and a rooted form
+/// (`/seg/seg`) need a boundary before them (anything but a letter, a digit or `_`) or a flag
+/// before them (`-L/home/x/y`), so that `and/or/maybe` is kept.
 fn starts_path(chars: &[char], i: usize) -> bool {
 	let at = |k: usize| chars.get(i + k).copied();
 	let first = chars[i];
 	if first.is_ascii_alphabetic() {
 		return at(1) == Some(':') && at(2).is_some_and(is_separator);
 	}
-	if first == '~' {
-		return at(1).is_some_and(is_separator);
-	}
-	if !is_separator(first) {
-		return false;
-	}
 	let second = at(1);
-	if second.is_some_and(is_separator) {
+	if is_separator(first) && second.is_some_and(is_separator) {
 		return true;
 	}
 	if first == '\\' && second == Some('?') && at(2) == Some('?') && at(3) == Some('\\') {
 		return true;
 	}
-	rooted_path_starts(chars, i)
+	let previous = i.checked_sub(1).map(|p| chars[p]);
+	if !(is_boundary(previous) || follows_flag(chars, i)) {
+		return false;
+	}
+	if first == '~' {
+		return second.is_some_and(is_separator);
+	}
+	is_separator(first) && rooted_path_starts(chars, i)
 }
 
 /// The end of the token that starts at `start`. When text is unclear the token is longer.
@@ -370,8 +481,7 @@ fn replace_paths(text: &str) -> String {
 	let mut out = String::with_capacity(text.len());
 	let mut i = 0;
 	while i < chars.len() {
-		let previous = i.checked_sub(1).map(|p| chars[p]);
-		if is_boundary(previous) && starts_path(&chars, i) {
+		if starts_path(&chars, i) {
 			let end = token_end(&chars, i).max(i + 1);
 			out.push_str(PATH_MARK);
 			i = end;

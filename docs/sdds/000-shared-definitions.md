@@ -309,6 +309,7 @@ Rules:
 - `--json` output never mixes human text with events on stdout.
 - Events are delivered in order; a consumer shall tolerate unknown fields and unknown events.
 - Messages never contain disc contents, game assets or the user's absolute paths other than the `image_path` the user typed.
+- A `simple-build` job that fails or is cancelled after its temporary folder was made may carry the name of that folder, and nothing else about it, in the optional key `leftover`: in the object `detail` of `job.failed`, and in the `result` of a `job.finished` with state `cancelled`. It is never in `message`. Absent means that the job knows of no folder of its own that is left; for a job that was interrupted it means unknown. Adding the key does not change `schema_version` (section 10.2, rule 1). Agreed, not implemented (EPIC-025 section 6.3.2); how the code carries it is open.
 
 ## 8. Error codes
 
@@ -688,7 +689,10 @@ A successful `simple-build` creates one folder inside the folder the user chose,
   saves/                  memory card of this folder only (card.ps2); empty when made
   README.txt              plain-words description and limits
   reforgeon-export.json   the record below
+  .reforgeon-part         Windows only: the marker, the job id and nothing else; not a leftover, and not counted in `bytes` and `files` below
 ```
+
+Agreed, not implemented (EPIC-025 section 6.3.2). On Windows the marker stays in the finished folder; on Linux and macOS it is removed after the rename. A folder `reforgeon-part-<JobId>` that a failed, cancelled or interrupted export leaves is never deleted by the program. The program names it in the job's result or event, by name only, and never says that it is safe to delete.
 
 `reforgeon-export.json`: `schema_version` (1), `game_id`, `build_id`, `engine` (`kind`, `commit`, `toolchain_manifest_sha256`), `disc_sha256` (the image hash that names the private disc copy), `created_at` (UTC, RFC 3339), `bytes`, `files`, `start_file` (boolean), `needs_reforgeon_data_dir` (always true). No host path and no game content. The folder works only on the computer that made it and only while the data directory and its private disc copy exist. It is made from the user's disc and is for the user's own use; the project never distributes it. The full path of the chosen folder must not contain a semicolon (`;`): the Windows loader cannot start the runner from such a path, so the export refuses it with `RF-OUT-001`.
 

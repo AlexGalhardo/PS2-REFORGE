@@ -275,6 +275,40 @@ fn run_options_windowed_keeps_todays_arguments_for_every_supported_backend() {
 }
 
 #[test]
+fn run_options_every_combination_gives_one_window_flag_and_the_scale() {
+	let w = world();
+	for backend in [Backend::Auto, Backend::Dx12, Backend::Vulkan] {
+		for fullscreen in [false, true] {
+			for scale in [1, 2, 4] {
+				let spec = run_spec_for(
+					&w,
+					RunOptions {
+						backend,
+						scale,
+						fullscreen,
+					},
+				)
+				.unwrap();
+				let flag = if fullscreen {
+					"--fullscreen"
+				} else {
+					"--window"
+				};
+				assert_eq!(strings(&spec.args), expected_run_args(&w, flag));
+				assert_eq!(spec.scale, Some(scale));
+			}
+		}
+	}
+}
+
+#[test]
+fn run_options_the_default_options_keep_the_window_arguments() {
+	let w = world();
+	let spec = run_spec_for(&w, RunOptions::default()).unwrap();
+	assert_eq!(strings(&spec.args), expected_run_args(&w, "--window"));
+}
+
+#[test]
 fn run_options_a_backend_the_runner_does_not_support_is_refused() {
 	let w = world();
 	let options = RunOptions {

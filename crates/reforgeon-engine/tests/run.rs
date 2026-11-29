@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use reforgeon_engine::test_support::{CollectingSink, FakeEngineRoot};
-use reforgeon_engine::{EngineError, EngineEvent, NativeRecompEngine, RunCtx};
+use reforgeon_engine::{Backend, EngineError, EngineEvent, NativeRecompEngine, RunCtx};
 
 const FAKE: &str = env!("CARGO_BIN_EXE_reforgeon-fake-engine");
 
@@ -186,4 +186,58 @@ fn cancelling_terminates_the_runner() {
 			..
 		})
 	));
+}
+
+#[test]
+fn run_options_a_backend_the_runner_lacks_is_refused_before_anything_is_made() {
+	let (root, _dir, engine) = built("run-ok");
+	let mut req = root.run_request();
+	req.options.backend = Backend::Metal;
+	let saves = req.memory_card.parent().unwrap().to_path_buf();
+	assert!(!saves.exists(), "test premise: no saves folder yet");
+	let (result, events) = run_once(&root, &engine, &req);
+	assert_eq!(result.unwrap_err().code(), Some("RF-ENGINE-006"));
+	assert_eq!(events.len(), 0, "no process started");
+	assert!(!saves.exists(), "the refusal comes before the saves folder");
+	assert!(!req.memory_card.exists());
+	assert!(
+		!root
+			.dirs
+			.logs_root
+			.join(format!("run-{}.log", root.build_id))
+			.exists(),
+		"no run log"
+	);
+}
+
+#[test]
+fn run_options_full_screen_reaches_the_runner_process() {
+	for (fullscreen, expected) in [
+		(
+			false,
+			"game running
+",
+		),
+		(
+			true,
+			"game running fullscreen
+",
+		),
+	] {
+		let (root, _dir, engine) = built("run-ok");
+		let mut req = root.run_request();
+		req.options.fullscreen = fullscreen;
+		let (result, _) = run_once(&root, &engine, &req);
+		result.unwrap();
+		let log = std::fs::read_to_string(
+			root.dirs
+				.logs_root
+				.join(format!("run-{}.log", root.build_id)),
+		)
+		.unwrap();
+		assert!(log.contains(expected), "{fullscreen}: {log}");
+		if !fullscreen {
+			assert!(!log.contains("fullscreen"), "{log}");
+		}
+	}
 }

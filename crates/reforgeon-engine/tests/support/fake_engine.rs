@@ -372,7 +372,11 @@ fn main() -> ExitCode {
 		}
 		"run-ok" | "run-fail" => {
 			let card = args.next().unwrap_or_default();
-			println!("game running");
+			let fullscreen = args.any(|a| a == "--fullscreen");
+			println!(
+				"game running{}",
+				if fullscreen { " fullscreen" } else { "" }
+			);
 			if !card.is_empty()
 				&& std::fs::write(
 					&card,

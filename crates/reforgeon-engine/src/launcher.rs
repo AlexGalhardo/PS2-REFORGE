@@ -183,7 +183,7 @@ pub trait Launcher: Send + Sync {
 /// Refuses a back end the pinned runner cannot use, before any process starts. The runner knows
 /// Direct3D 12 and Vulkan only (`docs/engine/runner-options.md`); it ignores any other value
 /// silently, so the check is made here. The message holds no path and no value from the user.
-fn ensure_backend_supported(backend: Backend) -> Result<(), EngineError> {
+pub(crate) fn ensure_backend_supported(backend: Backend) -> Result<(), EngineError> {
 	match backend {
 		Backend::Auto | Backend::Dx12 | Backend::Vulkan => Ok(()),
 		Backend::Metal => Err(EngineError::RunFailed(
@@ -375,12 +375,17 @@ impl Launcher for FakeLauncher {
 	) -> Result<ProcessSpec, EngineError> {
 		validate_game_name(req.game_id.as_str())?;
 		ensure_under_data_dir(dirs, req.disc.path())?;
+		ensure_backend_supported(req.options.backend)?;
+		let mut args: Vec<OsString> = vec![
+			self.run_mode.clone().into(),
+			req.memory_card.as_os_str().to_owned(),
+		];
+		if req.options.fullscreen {
+			args.push("--fullscreen".into());
+		}
 		Ok(ProcessSpec {
 			program: self.program.clone(),
-			args: vec![
-				self.run_mode.clone().into(),
-				req.memory_card.as_os_str().to_owned(),
-			],
+			args,
 			cwd: layout.game_dir.clone(),
 			path_dirs: child_path_dirs(&dirs.engine_root),
 			scratch: scratch.to_path_buf(),

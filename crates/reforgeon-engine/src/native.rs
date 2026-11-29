@@ -483,6 +483,8 @@ impl NativeRecompEngine {
 		dirs: &EngineDirs,
 		ctx: &mut RunCtx<'_>,
 	) -> Result<RunOutcome, EngineError> {
+		// Before anything is read or made: a back end the runner lacks is no reason to touch the disk.
+		crate::launcher::ensure_backend_supported(req.options.backend)?;
 		self.require_prepared(dirs)?;
 		req.disc.validate()?;
 		let game = req.game_id.as_str();

@@ -4,10 +4,10 @@
 
 - Answers the maintainer's feedback after a manual test of v0.6.0 on Windows on 2026-11-28, where no other epic already covers it.
 - The launcher window gets the REFORGEON icon and opens **without a terminal**. Errors at start-up become visible in a window, and no child process opens a terminal.
-- A game enters the library with a **name taken from its file name**, which the user can edit. The user can set a **cover from a local image** in Game settings.
+- A game enters the library with a **name taken from its file name**, which the user can edit. The user can set a **cover from a local image** in Game settings. The maintainer asked for a game saved with its name; taking it from the file name is the orchestrator's reading of that request, not a decision of the maintainer, and the maintainer can still change it (section 6, item 6).
 - Nothing is downloaded, and no title database or cover ships with the project.
 - Two requests stay where they are: the built-in engine default and the automatic preparation (EPIC-025, `TASK-471` onwards, and EPIC-026), and the system dialog that picks the disc image (`TASK-487`).
-- Delivery 1 is small and app-only. Delivery 2 changes the core, so it waits for the core tasks of EPIC-025.
+- Delivery 1 is small: the app, one function of the engine crate and the release tools. Delivery 2 changes the core, so it waits for the core tasks of EPIC-025 and for the maintainer to confirm the name rule.
 
 ## 1. Metadata
 
@@ -21,8 +21,8 @@
 | Size | M (delivery 1 is S, delivery 2 is M) |
 | Owner role | Delivery 1: Slint UI (`senior-d`). Delivery 2: Rust systems for core and CLI, then Slint UI |
 | Status | `TODO` |
-| Depends on | 028. Delivery 2 also depends on the core tasks of 025 (`TASK-471` to `TASK-479`) and on 030 delivery 2 for its app tasks |
-| Crates touched | Delivery 1: `reforgeon-app`, and one function in `reforgeon-engine`. Delivery 2: `reforgeon-core`, `reforgeon-cli`, `reforgeon-app` |
+| Depends on | 028. Delivery 2 also depends on the core tasks of 025 (`TASK-471` to `TASK-479`), on 030 delivery 2 for its app tasks, on `TASK-480` and `TASK-487` of 025 for `TASK-851`, and on the maintainer's confirmation of the name rule for `TASK-845` |
+| Crates touched | Delivery 1: `reforgeon-app`, one function in `reforgeon-engine`, and `tools/release/`. Delivery 2: `reforgeon-core`, `reforgeon-cli`, `reforgeon-app` |
 | Branch | `epic/040-launcher-feedback` (delivery 1), `epic/040-names-and-covers` (delivery 2) |
 | Target release | `v0.7.0` for delivery 1; delivery 2 when it fits, never ahead of work that leads to M-A |
 | Wave | delivery 1 before 030 delivery 2 (same crate); delivery 2 after 025 core |
@@ -40,7 +40,7 @@ A serial such as `SLUS-00000` does not tell a person which game it is, and a ter
 
 | Requirement | Covered how | ADR | SDD |
 | --- | --- | --- | --- |
-| `FR-LIB-008` (display name and cover from a local file) | Delivery 2. `TASK-845` adds the name taken from the file name to the requirement and to PRD-010 | none | `SDD-000` 11.7, `SDD-040`, `SDD-050` |
+| `FR-LIB-008` (display name and cover from a local file) | Delivery 2. `TASK-845` adds the name taken from the file name to the requirement and to PRD-010 once the maintainer confirms the rule; PRD-010 today allows a user-set name and the serial only | none | `SDD-000` 11.7, `SDD-040`, `SDD-050` |
 | Roadmap blocker B-11, the name and cover accessors only | Delivery 2 | none | `SDD-040` |
 | Maintainer feedback of 2026-11-28: icon, no terminal | Delivery 1 | none | none |
 
@@ -50,7 +50,6 @@ A serial such as `SLUS-00000` does not tell a person which game it is, and a ter
 
 - The window icon (title bar and task bar) from the versioned brand asset.
 - The Windows graphical subsystem for release builds of `reforgeon-app`, visible start-up errors, and no visible child terminals.
-- A check that identifying a large image shows real progress.
 - A name from the file name at import, editing it, and a cover from a local image, in the core and the CLI first and then in the launcher.
 
 ### 5.2 Out of scope
@@ -60,23 +59,26 @@ A serial such as `SLUS-00000` does not tell a person which game it is, and a ter
 - A title database, any download of names or covers, and reading names from the disc's content.
 - Running the engine inside the launcher process (ADR-0002 and ADR-0014).
 - Any change to the published v0.6.0.
+- The icon of the `.exe` file in Explorer: it needs a Windows resource and probably a new crate, and nobody asked for it. Ask the maintainer if it is wanted.
+- An audit of the progress shown while an image is identified: nobody asked for it, and the "Checking" state with its progress bar belongs to EPIC-025 (`TASK-483`). `TASK-844` is dropped; the number is not reused.
+- Running the new subsystem check in the CI and release workflows. `tools/release/check_exe.py` runs in `ci.yml` only for the Windows ARM64 job; wiring the new check is a follow-up for `specialist-release` after EPIC-028 is integrated, because `.github/` is not in section 5.3.
 
 ### 5.3 File scope
 
-- Delivery 1: `crates/reforgeon-app/src/main.rs`, `crates/reforgeon-app/src/startup.rs` (new), `crates/reforgeon-app/ui/app.slint`, `crates/reforgeon-app/ui/startup.slint` (new), `crates/reforgeon-app/ui/assets/` (the icon copy, if the embedding needs one), `crates/reforgeon-app/tests/`, `crates/reforgeon-engine/src/process.rs` (`run_utility` only) with its tests, and `tools/release/` (the subsystem check and its tests). `TASK-844` may also change the import progress in `controller.rs` and its test, if the audit finds a fault.
-- Delivery 2: `crates/reforgeon-core/src/library.rs`, `crates/reforgeon-core/src/title.rs` and `cover.rs` (new), `src/error.rs`, `src/layout.rs` and `src/lib.rs` (declare and re-export only); the CLI files of one new command group and its goldens; in the app, the Game settings screen, the tile and game page, and their view models and tests; `docs/sdds/000-shared-definitions.md`, `040-core.md` and `050-cli.md`; `docs/prds/010-launcher-and-library.md` and `traceability.md`.
+- Delivery 1: `crates/reforgeon-app/src/main.rs`, `src/startup.rs` (new), `src/lib.rs` (declare `startup` only; integration tests reach the library, not `main.rs`), `ui/app.slint` (the `icon`, and the import and export of the start-up window, because `build.rs` compiles only `app.slint`), `ui/startup.slint` (new), `ui/assets/` (the icon copy), `crates/reforgeon-app/tests/window_icon.rs` and `tests/startup.rs` (new); `crates/reforgeon-engine/src/process.rs` (`run_utility` only) and `crates/reforgeon-engine/tests/hidden_window.rs` (new); `tools/release/check_exe.py` and `tools/release/tests/test_check_exe.py`.
+- Delivery 2: `crates/reforgeon-core/src/library.rs`, `src/title.rs` and `src/cover.rs` (new), `src/error.rs`, `src/layout.rs` and `src/lib.rs` (declare and re-export only), and `crates/reforgeon-core/tests/` for the new tests; the CLI files of one new command group and the goldens `crates/reforgeon-cli/tests/golden/library-add.json.txt`, `library-list.json.txt` and `library-show.json.txt`, which hold `"title":null` today and change when `TASK-846` fills the name; in the app, `src/backend.rs`, `src/bridge.rs`, `src/controller.rs`, `src/view/library.rs`, `ui/screens/settings.slint`, `ui/screens/detail.slint`, `ui/components/game-tile.slint`, `ui/components/list-row.slint` and new tests `tests/game_name.rs` and `tests/game_cover.rs`; `docs/design/launcher-reforgeon.md` and `docs/design/tools/copy_b2.py` (`TASK-853`); `docs/sdds/000-shared-definitions.md`, `040-core.md` and `050-cli.md`; `docs/prds/010-launcher-and-library.md` and `traceability.md`.
 - The root `Cargo.toml` and `Cargo.lock` are not edited. A change outside this scope is a stop condition.
 
 ## 6. Design
 
-1. **Icon.** The `Window` gets `icon: @image-url(...)`, from a copy of `docs/assets/brand/icon-512.png` or from the file itself, whichever the embedding supports. A test compares a copy with the source, byte for byte. The icon of the `.exe` file needs a Windows resource, so `TASK-841` records whether that needs a crate. If it does, that part waits for the maintainer's approval.
-2. **No terminal.** `#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]` in `main.rs` only. Debug builds keep the terminal. `--version` must still print to a redirected output, because release checks read it.
-3. **Visible start-up errors.** Every early exit in `main` that a double click can reach shows the code and a plain message in a small Slint window, and still writes to stderr. If no window can be created at all, the same text goes to a file in the system temporary directory, with no other content. The exit codes do not change. The `--version` request never opens a window.
-4. **Warnings** from `args` and the migration notice are also invisible without a terminal. They are shown once in the launcher's existing notice mechanism after the window opens.
-5. **Child processes.** `run_utility` in `reforgeon-engine` sets `CREATE_NO_WINDOW` on Windows, as the job launcher already does. A source test lists every place that starts a process in non-test code of `reforgeon-core`, `reforgeon-engine` and `reforgeon-app`, and fails on a Windows path without that flag.
-6. **Name from the file name.** A pure function takes the file stem. It drops trailing groups in round or square brackets only when every part of the group is on a fixed list (regions, languages, disc, version and revision marks). It turns underscores into spaces, removes control and bidirectional format characters, collapses spaces and limits the length. If nothing readable is left, or the result is only the serial, the result is `None` and the serial is shown. It runs only when a game is first added, and never replaces a stored name. Existing entries keep their state; there is no batch rename.
+1. **Icon.** The `Window` gets `icon: @image-url(...)`, from a copy of `docs/assets/brand/icon-512.png` or from the file itself, whichever the embedding supports. A test compares a copy with the source, byte for byte. The winit backend of the pinned Slint 1.19.1 sets both the window icon and the task bar icon from `Window.icon` (`winitwindowadapter.rs`), and PNG decoding is on (section 6, item 8). The test also checks that `app.slint` sets `icon:` to that file, because a byte comparison alone passes when the window never uses it.
+2. **No terminal.** `#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]` in `main.rs` only. Debug builds keep the terminal. `--version` must still print to a redirected output, because release checks read it (`ci.yml` captures it with `$(...)`). Typed in a terminal without redirection, the release launcher prints nothing; that is accepted, and attaching a console would need `unsafe` (stop condition).
+3. **Visible start-up errors.** Every early exit in `main` that a double click can reach (today: `Core::open` fails with exit 1, `AppWindow::new` fails with exit 1, `window.run` fails with exit 1; argument errors with exit 2 only through a shortcut with arguments) shows a plain message in a small Slint window, and still writes to stderr. The window shows the error code where the error has one (core errors do; usage and window errors have none), a fixed sentence, and never the error's detail or the text of an argument, because both can hold a path (`error_text` in `controller.rs` appends the detail, so it is not reused as it is). A pure function in `startup.rs` maps each failure to its exit code, code and text, and `main` only calls it, so the mapping is tested through the library. If no window can be created at all, the same text goes to a file with a fixed name in the system temporary directory, created without following an existing link, with no other content. The exit codes do not change. The `--version` request never opens a window. A panic at start-up is not covered; it stays silent in a release build.
+4. **Warnings** from `args` and the migration notice are also invisible without a terminal. The controller has one notice slot (`notice` in `controller.rs`), so they are joined into one message and shown once after the window opens.
+5. **Child processes.** `run_utility` in `reforgeon-engine` (it runs `taskkill` on Windows) sets `CREATE_NO_WINDOW` on Windows, as `ProcessSpec::command` already does. The guard is a source test that reads the non-test code of `reforgeon-core`, `reforgeon-engine` and `reforgeon-app` (the text before the first `#[cfg(test)]` of each file) and finds every `Command::new`. It holds an explicit table of the allowed places: `ProcessSpec::command` and `run_utility` (Windows: the same function must contain `CREATE_NO_WINDOW`), and `process_list` of the engine and `terminate` of the core (Unix only). A place that is not in the table fails, so a later task has to classify its own; `opener.rs` of `TASK-480` (EPIC-025) is the next one. The mklink call in `manifest.rs` is inside its test module and the oracle crate is developer tooling, so neither is in scope.
+6. **Name from the file name.** A pure function takes the file stem. It drops trailing groups in round or square brackets only when every part of the group is on a fixed list (regions, languages, disc, version and revision marks). It turns underscores into spaces, removes control and bidirectional format characters, collapses spaces and limits the length. If nothing readable is left, or the result is only the serial, the result is `None` and the serial is shown. It runs only when a game is first added, and never replaces a stored name. Existing entries keep their state; there is no batch rename. The rule is the orchestrator's reading of "a game saved with its name", not a maintainer decision, and `TASK-845` waits for the maintainer to confirm or change it. A name is stored only in `library.json`, and `recovery.rs` (`entry_from`) rebuilds a lost index from the identity records with `title: None`, so a name is lost when the index is rebuilt. This is recorded as a known limit and tested; a schema change to avoid it is a stop condition.
 7. **Editing.** Setting a name validates and cleans the text with the same rules; an empty text clears it and the serial is shown again.
-8. **Cover.** The core reads the chosen file through the existing path screening and bounded reads, accepts PNG and JPEG by content and not by extension, checks the size in bytes and the width and height from the header, and copies it into the game's directory with an atomic write. The stored file has a fixed name; no path of the user's original is kept. Removing a cover brings the generated one back. The decoder that draws the file runs on untrusted input, so the limits apply before decoding, and a file that fails to decode shows the generated cover. `TASK-849` first records which decoder and formats the pinned Slint features already include; a new feature or crate is a stop condition.
+8. **Cover.** The core reads the chosen file through the existing path screening and bounded reads, accepts PNG and JPEG by content and not by extension, checks the size in bytes and the width and height from the header, and copies it into the game's directory with an atomic write. The stored file has a fixed name chosen from the detected type (`cover.png` or `cover.jpg`), never from the original extension, because Slint decodes SVG by extension and SVG is on in the pinned build; no path of the user's original is kept. Removing a cover brings the generated one back, and removing the game removes the cover with its directory. The decoder that draws the file runs on untrusted input, so the limits apply before decoding, and a file that fails to decode shows the generated cover. Checked in the local cargo registry: `i-slint-core` 1.19.1 enables `image-decoders` through the winit and femtovg features already pinned, with the `image` 0.25.10 features `png` and `jpeg` fixed in its manifest. PNG and JPEG are therefore available with no change to features or crates, and no other format is accepted. A new feature or crate is a stop condition.
 
 ## 7. Public contracts
 
@@ -94,21 +96,22 @@ Commit trailer: `Refs: EPIC-040 TASK-NNN`. For every task that changes code, the
 
 | Task | Objective | Files | Verify (exact command) | Expected result |
 | --- | --- | --- | --- | --- |
-| `TASK-840` | Delivery 1: a guard for processes started without a hidden window, and the fix of `run_utility` | `crates/reforgeon-engine/src/process.rs`, `crates/reforgeon-engine/tests/` | `cargo test -p reforgeon-engine hidden_window` | The guard fails before the fix and passes after it; it names each place it checked |
-| `TASK-841` | Delivery 1: the window icon; record whether the `.exe` icon needs a crate | `crates/reforgeon-app/ui/app.slint`, `ui/assets/`, `crates/reforgeon-app/tests/` | `cargo test -p reforgeon-app window_icon` | The icon is embedded and equals the brand asset; the dependency question is answered with evidence |
-| `TASK-842` | Delivery 1: visible start-up errors and warnings | `crates/reforgeon-app/src/main.rs`, `src/startup.rs`, `ui/startup.slint`, `crates/reforgeon-app/tests/` | `cargo test -p reforgeon-app startup` | Each early exit maps to a window with its code and text; the text contains no path; exit codes are unchanged; `--version` opens no window |
-| `TASK-843` | Delivery 1: the graphical subsystem in release builds, and its check in the release tools | `crates/reforgeon-app/src/main.rs`, `tools/release/` | `cargo build --release -p reforgeon-app`, `python -I -m unittest discover -s tools/release/tests`, and the new check on the built program | The check reads `gui` for the launcher and `console` for the command line, and fails on a console launcher; redirected `--version` prints the version |
-| `TASK-844` | Delivery 1: audit the progress shown while a large image is identified; fix it only if it is missing or frozen | a note in the hand-off, plus the narrow fix and its test if needed | `cargo test -p reforgeon-app identify_progress` if code changes; otherwise the recorded event-to-screen trace | Either the evidence that real progress reaches the screen, or a fix with a test that failed before |
-| `TASK-845` | Delivery 2: canonical names, error codes, layout and requirement text before the code | `docs/sdds/000-shared-definitions.md`, `040-core.md`, `050-cli.md`, `docs/prds/010-launcher-and-library.md`, `docs/prds/traceability.md` | markdownlint | 0 errors; every contract of section 7 is defined; PRD-010 allows the name from the file name and still excludes title databases and downloads |
-| `TASK-846` | Delivery 2: the name function and its use when a game is added | `crates/reforgeon-core/src/title.rs`, `library.rs`, `lib.rs` | `cargo test -p reforgeon-core title` | Table and property tests pass, including Unicode, bidirectional marks, long names, names that are only marks, and a real title that contains brackets; a stored name is never replaced |
-| `TASK-847` | Delivery 2: set and clear a name in the core | `crates/reforgeon-core/src/library.rs`, `error.rs` | `cargo test -p reforgeon-core set_title` | The name persists across a reopen; locks and atomic writes are used; other fields are unchanged |
-| `TASK-848` | Delivery 2: store, clear and read a cover in the core | `crates/reforgeon-core/src/cover.rs`, `layout.rs`, `error.rs`, `lib.rs` | `cargo test -p reforgeon-core cover` | Valid PNG and JPEG round trip; wrong content, truncated headers, oversized files and dimensions, links, device and network paths are refused; a failed replacement keeps the old cover |
-| `TASK-849` | Delivery 2: the command line for names and covers; record the image formats the pinned Slint features decode | `crates/reforgeon-cli/src/`, goldens, hand-off note | `cargo test -p reforgeon-cli wired_names_and_covers` | Human and JSON output, exit codes and a reopen are covered; the format list has its evidence from the pinned sources |
-| `TASK-850` | Delivery 2: show and edit the name in Game settings, on tiles and on the game page | `crates/reforgeon-app/src/`, `ui/`, tests | `cargo test -p reforgeon-app game_name` | Keyboard and gamepad reach the field; saving updates every screen; the serial stays visible on the game page |
-| `TASK-851` | Delivery 2: "Choose a cover image" and "Remove cover" in Game settings, through the system dialog of `TASK-487` | same pattern | `cargo test -p reforgeon-app game_cover` | With a fake dialog: choose, cancel, refuse and remove; a file that cannot be decoded shows the generated cover |
+| `TASK-840` | Delivery 1: a guard for processes started without a hidden window, and the fix of `run_utility` | `crates/reforgeon-engine/src/process.rs`, `crates/reforgeon-engine/tests/hidden_window.rs` | `cargo test -p reforgeon-engine --test hidden_window` | The guard of section 6 item 5 fails before the fix and passes after it; the output names each place it checked; a `Command::new` that is not in its table fails |
+| `TASK-841` | Delivery 1: the window icon | `crates/reforgeon-app/ui/app.slint`, `ui/assets/`, `crates/reforgeon-app/tests/window_icon.rs` | `cargo test -p reforgeon-app --test window_icon` | The embedded copy equals `docs/assets/brand/icon-512.png` byte for byte, and `app.slint` sets `icon:` to it |
+| `TASK-842` | Delivery 1: visible start-up errors and warnings | `crates/reforgeon-app/src/main.rs`, `src/startup.rs`, `src/lib.rs`, `ui/app.slint`, `ui/startup.slint`, `crates/reforgeon-app/tests/startup.rs` | `cargo test -p reforgeon-app --test startup` | Each early exit maps to a window with its text, and to its code where it has one; a test with a path in the error detail and in an argument finds no path in the text; exit codes are unchanged; `--version` opens no window; joined warnings appear once |
+| `TASK-843` | Delivery 1: the graphical subsystem in release builds, and its check in the release tools | `crates/reforgeon-app/src/main.rs`, `tools/release/check_exe.py`, `tools/release/tests/test_check_exe.py` | `python -I -m unittest discover -s tools/release/tests -p "test_check_exe.py"`, `cargo build --release -p reforgeon-app -p reforgeon-cli`, then `python -I tools/release/check_exe.py --kind pe --cpu x64 --subsystem gui target/release/reforgeon-app.exe` and the same with `--subsystem console target/release/reforgeon.exe` (on an x64 host), and `target/release/reforgeon-app.exe --version` with its output redirected to a file | The new `--subsystem` option (default: not checked) reads `gui` and `console` from the existing `exe_formats.py`, exits 1 on a console launcher in a synthetic fixture (`make_pe(gui=...)`), and the redirected `--version` file holds the version |
+| `TASK-844` | **Dropped** (see section 5.2). The number is not reused | none | none | none |
+| `TASK-845` | Delivery 2, after the maintainer confirms the name rule: canonical names, error codes, layout and requirement text before the code | `docs/sdds/000-shared-definitions.md`, `040-core.md`, `050-cli.md`, `docs/prds/010-launcher-and-library.md`, `docs/prds/traceability.md` | markdownlint | 0 errors; every contract of section 7 is defined; PRD-010 allows the name from the file name and still excludes title databases and downloads |
+| `TASK-846` | Delivery 2: the name function and its use when a game is added | `crates/reforgeon-core/src/title.rs`, `library.rs`, `lib.rs`, `crates/reforgeon-cli/tests/golden/library-add.json.txt`, `library-list.json.txt`, `library-show.json.txt` | `cargo test -p reforgeon-core title::` and `cargo test -p reforgeon-cli --test golden` | Table and property tests pass, including Unicode, bidirectional marks, long names, names that are only marks, and a real title that contains brackets; a stored name is never replaced; the three goldens are updated and reviewed |
+| `TASK-847` | Delivery 2: set and clear a name in the core | `crates/reforgeon-core/src/library.rs`, `error.rs` | `cargo test -p reforgeon-core set_title` | The name persists across a reopen; locks and atomic writes are used; other fields are unchanged; a test records that an index rebuilt by recovery has no name (section 6 item 6) |
+| `TASK-848` | Delivery 2: store, clear and read a cover in the core | `crates/reforgeon-core/src/cover.rs`, `layout.rs`, `error.rs`, `lib.rs` | `cargo test -p reforgeon-core cover::` (the filter `cover` alone also runs the `recovery` tests) | Valid PNG and JPEG round trip; wrong content, SVG, truncated headers, oversized files and dimensions, links, device and network paths are refused; a failed replacement keeps the old cover; removing the game removes the cover |
+| `TASK-849` | Delivery 2: the command line for names and covers | `crates/reforgeon-cli/src/`, `crates/reforgeon-cli/tests/` and its goldens | `cargo test -p reforgeon-cli wired_names_and_covers` | Human and JSON output, exit codes and a reopen are covered |
+| `TASK-853` | Delivery 2: draw the name field and the "Choose a cover image" and "Remove cover" controls in Game settings, with their texts. The approved screens do not draw them, and plan 025 D-7 left Game settings unchanged | `docs/design/launcher-reforgeon.md`, `docs/design/tools/copy_b2.py` | `python -I docs/design/tools/gen_copy_deck.py --check` and markdownlint | The placement, focus order and text are in the document and the copy deck check passes; the maintainer approves them before `TASK-850` starts |
+| `TASK-850` | Delivery 2: show and edit the name in Game settings, on tiles and on the game page | `crates/reforgeon-app/src/backend.rs`, `src/bridge.rs`, `src/controller.rs`, `src/view/library.rs`, `ui/screens/settings.slint`, `ui/screens/detail.slint`, `ui/components/game-tile.slint`, `ui/components/list-row.slint`, `tests/game_name.rs` | `cargo test -p reforgeon-app --test game_name` | Keyboard and gamepad reach the field; saving updates every screen; the serial stays visible on the game page |
+| `TASK-851` | Delivery 2: "Choose a cover image" and "Remove cover" in Game settings, through the system dialog of `TASK-487` (an image filter is added to `pick_file` if `TASK-480` has none) | the same app files as `TASK-850`, and `tests/game_cover.rs` | `cargo test -p reforgeon-app --test game_cover` | With a fake dialog: choose, cancel, refuse and remove; a generated PNG and JPEG load through Slint in the testing backend; a file that cannot be decoded shows the generated cover |
 | `TASK-852` | **Manual, maintainer:** start the release build from Explorer, read one start-up error, rename a game and set a cover | none | The checklist the hand-off prepares | Signed off by the maintainer |
 
-`TASK-853` to `TASK-859` are spare. `TASK-851` waits for `TASK-487`.
+`TASK-854` to `TASK-859` are spare. `TASK-844` is dropped and never reused. `TASK-851` waits for `TASK-480` and `TASK-487`, and `TASK-850` waits for `TASK-853`. A test filter that matches no test exits with 0, so every new test file above is run with `--test <file>`, which fails while the file does not exist.
 
 ## 9. Test strategy
 
@@ -121,7 +124,8 @@ Commit trailer: `Refs: EPIC-040 TASK-NNN`. For every task that changes code, the
 
 - A cover is untrusted input: it uses the path screening, bounded reads, limits before decoding, and no link or network path. `specialist-security` reviews `TASK-848` and `TASK-851`.
 - A name is untrusted text: control and bidirectional format characters are removed, the length is limited, and it is shown as plain text only. A name is never used to build a path.
-- Start-up messages carry the error code and no path. The fallback file has the same content.
+- Start-up messages carry the error code where there is one, a fixed sentence, and no path, no error detail and no argument text. The fallback file has the same content and is created without following a link.
+- The stored cover has a name chosen from the detected type, so Slint never decodes it as SVG.
 - File names, names and covers stay on the machine. Logs, reports and diagnostics of this epic do not add them.
 
 ## 11. Performance
@@ -140,31 +144,31 @@ The subsystem, the hidden windows and the window flag are Windows only, behind `
 | AC-2 | No lint warnings | `cargo clippy --workspace --all-targets -- -D warnings` | Exit code 0 |
 | AC-3 | All tests pass | `cargo test --workspace` | Exit code 0 |
 | AC-4 | The release launcher is a graphical program and reports its version | the check of `TASK-843` | `gui`, and the version on redirected output |
-| AC-5 | No child process opens a terminal | `cargo test -p reforgeon-engine hidden_window` | Pass, with each checked place named |
+| AC-5 | No child process opens a terminal | `cargo test -p reforgeon-engine --test hidden_window` | Pass, with each checked place named |
 | AC-6 | Names and covers persist and are refused as designed (delivery 2) | the commands of `TASK-846` to `TASK-851` | Pass |
 | AC-7 | A person confirms it | `TASK-852` | Signed off by the maintainer |
 
 ## 14. Required evidence
 
-For each task, the failing output before the change and the passing output after it. For `TASK-841`, the answer on the `.exe` icon. For `TASK-844`, the trace or the fix. For `TASK-849`, the decoder and formats with their source lines. For delivery 1, the subsystem that the release check reads.
+For each task, the failing output before the change and the passing output after it. For `TASK-851`, a test that loads a generated PNG and JPEG through Slint (the decoders were read in the registry sources, and that is not a run). For delivery 1, the subsystem that the release check reads.
 
 ## 15. Definition of done
 
-Delivery 1: `TASK-840` to `TASK-844` done and AC-1 to AC-5 pass. Delivery 2: `TASK-845` to `TASK-851` done and AC-6 passes. The epic closes after AC-7. Each delivery is reviewed on its own commit.
+Delivery 1: `TASK-840` to `TASK-843` done and AC-1 to AC-5 pass. Delivery 2: `TASK-845` to `TASK-851` and `TASK-853` done and AC-6 passes. The epic closes after AC-7. Each delivery is reviewed on its own commit.
 
 ## 16. Risks
 
 | Risk | Likelihood | Impact | Mitigation |
 | --- | --- | --- | --- |
 | Start-up fails silently without the terminal | High without the design | High | `TASK-842` is integrated before `TASK-843` |
-| The name from the file name is wrong | Medium | Low | The user can edit it; only known marks are removed; the serial stays visible |
+| The name from the file name is wrong, or is not what the maintainer meant | Medium | Low | It is the orchestrator's reading; `TASK-845` waits for the maintainer; the user can edit it; only known marks are removed; the serial stays visible |
 | A hostile image reaches the decoder | Medium | High | Limits and content checks before decoding, security review, generated cover on failure |
 | The same work is done here and in 025 | Medium | Medium | Section 5.2, and the system dialog is used only through `TASK-487` |
 | Delivery 2 delays M-A | Medium | High | It waits for its slot and never goes ahead of M-A work |
 
 ## 17. Stop conditions
 
-Stop and report when: a new crate, a new Slint feature or `unsafe` is needed (including for the `.exe` icon or a start-up message without Slint); a stored schema has to change; the decoder cannot be limited before it runs; a file outside section 5.3 is needed; or another agent owns the crate.
+Stop and report when: a new crate, a new Slint feature or `unsafe` is needed (including to attach a console, or for a start-up message without Slint); a stored schema has to change; the decoder cannot be limited before it runs; a file outside section 5.3 is needed; or another agent owns the crate.
 
 ## 18. Rollback
 
@@ -172,7 +176,7 @@ Delivery 1: revert its commits; `TASK-843` is the last one, and reverting it alo
 
 ## 19. Parallelisation
 
-Delivery 1 owns `reforgeon-app` and `run_utility`, so it is integrated before EPIC-030 delivery 2, and it is sequenced with any other work in `reforgeon-engine`. Delivery 2 owns `reforgeon-core` and `reforgeon-cli` only after the core tasks of EPIC-025, and `reforgeon-app` only after EPIC-030 delivery 2. The shared definitions have one editor at a time.
+Delivery 1 owns `reforgeon-app` and `run_utility` (not `launcher.rs` or `types.rs` of the engine crate, which `senior-c` owns), so it is integrated before EPIC-030 delivery 2, and it is sequenced with any other work in `reforgeon-engine`. Delivery 2 owns `reforgeon-core` and `reforgeon-cli` only after the core tasks of EPIC-025, and `reforgeon-app` only after EPIC-030 delivery 2. The shared definitions have one editor at a time.
 
 ## 20. Hand-off for review
 

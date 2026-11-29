@@ -20,7 +20,7 @@
 | Size | L |
 | Owner role | Runtime and hardware; Rust systems for the core and CLI tasks |
 | Status | `TODO` |
-| Depends on | 028; 025 (simple build flow) for `TASK-578` onward; 016 (engine pin, done); 026 deliveries 0 and 1 only if an engine fix is needed |
+| Depends on | 028; 025 (simple build flow): `TASK-471` for `TASK-570`, the whole epic for `TASK-578` onward; 016 (engine pin, done); 026 deliveries 0 and 1 only if an engine fix is needed |
 | Crates touched | `reforgeon-core`, `reforgeon-engine`, `reforgeon-cli`, `reforgeon-app` (narrow), the engine source for fixes |
 | Branch | `epic/029-first-playable-ps2` |
 | Target release | the release that follows EPIC-025 |
@@ -91,7 +91,7 @@ Commit trailer: `Refs: EPIC-029 TASK-NNN`.
 
 | Task | Objective | Files | Verify (exact command) | Expected result |
 | --- | --- | --- | --- | --- |
-| `TASK-570` | **Same work as `TASK-471` of EPIC-025, done there once.** Here: run the verify command and record the result. Default engine commit from the built-in pin | `crates/reforgeon-core/src/engine_service.rs`, settings resolver | `cargo test -p reforgeon-core engine_default` | With no setting, the service selects the pin; with a wrong setting, the existing error |
+| `TASK-570` | **Same work as `TASK-471` of EPIC-025, done there once (in `settings.rs`).** Here: after `TASK-471` is integrated, run its test and record the result; write no code | none | `cargo test -p reforgeon-core --test engine_default` | With no setting, the engine is the built-in pin; with a wrong setting, `RF-ENGINE-008` |
 | `TASK-571` | Confirm how the pinned runner accepts back-end, full screen and scale; record it | `docs/engine/runner-options.md` | markdownlint | A table of option, mechanism and source file of the pinned commit |
 | `TASK-572` | Pass back-end and full screen to the runner; remove the `not_applied` flags | `crates/reforgeon-engine/src/launcher.rs`, `types.rs`, `crates/reforgeon-core/src/settings.rs` | `cargo test -p reforgeon-engine run_options` and `cargo test -p reforgeon-core settings` | The fake engine receives the options; an unsupported value is refused with its code |
 | `TASK-573` | Smoke script for the test set, metadata only | `tools/smoke/`, `docs/testing/smoke-run.md` | `python -I -m unittest discover -s tools/smoke/tests` | Tests pass with the fake engine; the output contains no path or hash |
@@ -159,7 +159,7 @@ All tasks except the optional `TASK-583` are committed; AC-1 to AC-8 pass; the m
 | The control title has a defect in gameplay that the engine cannot fix cheaply | Medium | High | Triage first (`TASK-575`); if blocked, another test title that reaches gameplay may become the control title, recorded as a change |
 | The engine needs fixes before EPIC-026 imports it | Medium | Medium | Fix in the fork; the import takes the fixed commit |
 | Sound or control problems only a person notices | High | Medium | The checklist; reserved tasks for findings |
-| The simple flow (EPIC-025) is late | Medium | High | Tasks `570` to `577` do not depend on it |
+| The simple flow (EPIC-025) is late | Medium | High | Tasks `571` to `577` do not depend on it; `570` only needs `TASK-471`, the first core task |
 
 ## 17. Stop conditions
 
@@ -171,7 +171,7 @@ Launcher-side commits revert independently. A new engine pin is rolled back by r
 
 ## 19. Parallelisation
 
-`TASK-570` to `TASK-573` run in parallel with EPIC-025 only if their files are disjoint from its core tasks; the orchestrator sequences shared files (`settings.rs`, the shared definitions). EPIC-030 runs in parallel. Engine fixes run in parallel with launcher tasks.
+`TASK-571` to `TASK-573` run in parallel with EPIC-025 only if their files are disjoint from its core tasks; the orchestrator sequences shared files (`settings.rs`, the shared definitions). EPIC-030 runs in parallel. Engine fixes run in parallel with launcher tasks.
 
 ## 20. Hand-off for review
 

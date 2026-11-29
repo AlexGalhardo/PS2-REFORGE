@@ -272,7 +272,9 @@ fn the_real_binary_without_a_pinned_engine_reports_the_core_error() {
 			.args(["--json", "--data-dir"])
 			.arg(dir.path().join("data"))
 			.args(["engine", sub])
+			.env_remove("REFORGEON_DATA_DIR")
 			.env_remove("REFORGE_DATA_DIR")
+			.env_remove("REFORGEON_OFFLINE")
 			.env_remove("REFORGE_OFFLINE")
 			.output()
 			.expect("spawn reforgeon");

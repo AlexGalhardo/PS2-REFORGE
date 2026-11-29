@@ -280,7 +280,7 @@ pub struct RunRequest {
 	/// Run options.
 	pub options: RunOptions,
 	/// Effective-settings snapshot of the in-game menu (`games/<GameId>/runtime-settings.json`),
-	/// passed to the runner as the `REFORGE_SETTINGS_SNAPSHOT` environment variable. A run
+	/// passed to the runner as the `REFORGEON_SETTINGS_SNAPSHOT` environment variable. A run
 	/// without it has no overlay channel: the output tap stays off.
 	pub settings_snapshot: Option<PathBuf>,
 }

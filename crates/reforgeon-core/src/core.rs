@@ -166,7 +166,7 @@ impl Core {
 	///
 	/// # Errors
 	/// `RF-IO-006` when the directory cannot be created or written; `RF-CFG-002` when
-	/// `REFORGE_OFFLINE` is invalid; `RF-IO-*` when the index cannot be repaired.
+	/// `REFORGEON_OFFLINE` is invalid; `RF-IO-*` when the index cannot be repaired.
 	pub fn open(options: CoreOptions) -> Result<Self, CoreError> {
 		Self::open_with(options, CoreDeps::default())
 	}

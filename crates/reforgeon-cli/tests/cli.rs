@@ -9,7 +9,8 @@ fn reforgeon(args: &[&str]) -> Output {
 	let dir = tempfile::tempdir().unwrap();
 	Command::new(env!("CARGO_BIN_EXE_reforgeon"))
 		.args(args)
-		.env("REFORGE_DATA_DIR", dir.path().join("data"))
+		.env("REFORGEON_DATA_DIR", dir.path().join("data"))
+		.env_remove("REFORGEON_OFFLINE")
 		.env_remove("REFORGE_OFFLINE")
 		.output()
 		.unwrap()
@@ -103,7 +104,7 @@ fn non_unicode_argument_is_a_coded_usage_error_never_a_panic() {
 		let out = cmd
 			.arg("identify")
 			.arg(non_unicode_arg())
-			.env("REFORGE_DATA_DIR", dir.path().join("data"))
+			.env("REFORGEON_DATA_DIR", dir.path().join("data"))
 			.output()
 			.unwrap();
 		assert_eq!(out.status.code(), Some(2), "json={json}");
@@ -123,7 +124,9 @@ fn empty_data_dir_flag_exits_2_and_creates_nothing() {
 		let out = Command::new(env!("CARGO_BIN_EXE_reforgeon"))
 			.args(args)
 			.current_dir(cwd.path())
+			.env_remove("REFORGEON_DATA_DIR")
 			.env_remove("REFORGE_DATA_DIR")
+			.env_remove("REFORGEON_OFFLINE")
 			.env_remove("REFORGE_OFFLINE")
 			.output()
 			.unwrap();
@@ -140,7 +143,8 @@ fn empty_data_dir_flag_exits_2_and_creates_nothing() {
 fn reforge_in(dir: &std::path::Path, args: &[&str]) -> Output {
 	Command::new(env!("CARGO_BIN_EXE_reforgeon"))
 		.args(args)
-		.env("REFORGE_DATA_DIR", dir.join("data"))
+		.env("REFORGEON_DATA_DIR", dir.join("data"))
+		.env_remove("REFORGEON_OFFLINE")
 		.env_remove("REFORGE_OFFLINE")
 		.output()
 		.unwrap()
@@ -198,4 +202,47 @@ fn negative_value_rules_keep_flags_and_other_commands_strict() {
 		assert_eq!(code, "RF-CFG-004", "{args:?}");
 	}
 	assert!(!dir.path().join("data").join("config.toml").exists());
+}
+
+#[test]
+fn env_fallback_old_variable_name_works_and_warns_once_on_stderr() {
+	let dir = tempfile::tempdir().unwrap();
+	let out = Command::new(env!("CARGO_BIN_EXE_reforgeon"))
+		.args(["--json", "config", "list"])
+		.env_remove("REFORGEON_DATA_DIR")
+		.env_remove("REFORGEON_OFFLINE")
+		.env_remove("REFORGE_OFFLINE")
+		.env("REFORGE_DATA_DIR", dir.path().join("data"))
+		.output()
+		.unwrap();
+	assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+	let stderr = text(&out.stderr);
+	assert_eq!(stderr.matches("REFORGE_DATA_DIR").count(), 1, "{stderr}");
+	assert!(stderr.contains("REFORGEON_DATA_DIR"), "{stderr}");
+	assert!(
+		dir.path().join("data").is_dir(),
+		"the old name chose the directory"
+	);
+	assert!(
+		!text(&out.stdout).contains("deprecated"),
+		"stdout stays data only"
+	);
+}
+
+#[test]
+fn env_fallback_new_variable_name_wins_and_does_not_warn() {
+	let new_dir = tempfile::tempdir().unwrap();
+	let old_dir = tempfile::tempdir().unwrap();
+	let out = Command::new(env!("CARGO_BIN_EXE_reforgeon"))
+		.args(["--json", "config", "list"])
+		.env_remove("REFORGEON_OFFLINE")
+		.env_remove("REFORGE_OFFLINE")
+		.env("REFORGEON_DATA_DIR", new_dir.path().join("data"))
+		.env("REFORGE_DATA_DIR", old_dir.path().join("data"))
+		.output()
+		.unwrap();
+	assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+	assert!(text(&out.stderr).is_empty(), "{}", text(&out.stderr));
+	assert!(new_dir.path().join("data").is_dir());
+	assert!(!old_dir.path().join("data").exists());
 }

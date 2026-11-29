@@ -2,7 +2,7 @@
 //! `config.toml` / `settings.toml` files.
 //!
 //! Precedence, lowest to highest: built-in default, `config.toml`, per-game `settings.toml`,
-//! environment, command-line flag. The environment only matters through `REFORGE_OFFLINE`,
+//! environment, command-line flag. The environment only matters through `REFORGEON_OFFLINE`,
 //! which, like `--offline`, forces every `network.*` key to false and wins over everything.
 //! `network.allow_patch_lookup` also has the both-switch rule: a game uses the lookup only
 //! when the global and the per-game values are both true.
@@ -897,17 +897,17 @@ pub struct SettingsStore {
 }
 
 impl SettingsStore {
-	/// A store that reads `REFORGE_OFFLINE` from the process environment.
+	/// A store that reads `REFORGEON_OFFLINE` from the process environment.
 	///
 	/// # Errors
-	/// `RF-CFG-002` when `REFORGE_OFFLINE` has a value other than `1`, `true`, `0`, `false`
+	/// `RF-CFG-002` when `REFORGEON_OFFLINE` has a value other than `1`, `true`, `0`, `false`
 	/// (an empty value counts as unset).
 	pub fn new(layout: &DataDirLayout, offline_flag: bool) -> Result<Self, CoreError> {
-		let env = std::env::var("REFORGE_OFFLINE").ok();
+		let env = crate::env_fallback::lookup_process("REFORGEON_OFFLINE").map(|found| found.value);
 		Self::with_env(layout, offline_flag, env.as_deref())
 	}
 
-	/// Like [`SettingsStore::new`] with the value of `REFORGE_OFFLINE` given by the caller.
+	/// Like [`SettingsStore::new`] with the value of `REFORGEON_OFFLINE` given by the caller.
 	///
 	/// # Errors
 	/// `RF-CFG-002` when `env_offline` is not `1`, `true`, `0` or `false`.
@@ -922,7 +922,7 @@ impl SettingsStore {
 			Some(_) => {
 				return Err(CoreError::config(
 					ErrorCode::CFG_INVALID_VALUE,
-					"invalid value for REFORGE_OFFLINE",
+					"invalid value for REFORGEON_OFFLINE",
 				)
 				.with_detail("expected 1, true, 0 or false"));
 			}
@@ -966,14 +966,14 @@ impl SettingsStore {
 		Ok(self)
 	}
 
-	/// True when `--offline` or `REFORGE_OFFLINE` forces network keys off.
+	/// True when `--offline` or `REFORGEON_OFFLINE` forces network keys off.
 	#[must_use]
 	pub fn is_offline(&self) -> bool {
 		self.offline.is_some()
 	}
 
 	/// True when the engine must not use the network to fetch the toolchain: `--offline`,
-	/// `REFORGE_OFFLINE`, or `network.allow_toolchain_download` resolving to false.
+	/// `REFORGEON_OFFLINE`, or `network.allow_toolchain_download` resolving to false.
 	///
 	/// # Errors
 	/// `RF-CFG-003` or `RF-CFG-001`/`-002` when the configuration file is bad.

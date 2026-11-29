@@ -2,7 +2,7 @@
 //! storage of candidates (EPIC-011 section 6.4). No network code lives here: a
 //! [`PatchProvider`] is supplied by the caller, and this build has none.
 //!
-//! The gate, in this order: offline (`--offline`, `REFORGE_OFFLINE`), then the global
+//! The gate, in this order: offline (`--offline`, `REFORGEON_OFFLINE`), then the global
 //! `network.allow_patch_lookup` true AND an explicit per-game value true. The settings
 //! resolver narrows only when a per-game value exists ("global on, game unset: on"), so the
 //! gate reads both scopes and checks the source (open question Q-5); the resolver is not
@@ -183,7 +183,7 @@ impl PatchesApi<'_> {
 		let settings = &self.services.settings;
 		if settings.is_offline() {
 			return Err(net_disabled(
-				"offline mode is on (--offline or REFORGE_OFFLINE)",
+				"offline mode is on (--offline or REFORGEON_OFFLINE)",
 			));
 		}
 		let global = settings.get(PATCH_LOOKUP_KEY, None)?;

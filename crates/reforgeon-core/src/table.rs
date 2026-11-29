@@ -196,7 +196,7 @@ pub const ERROR_TABLE: &[ErrorInfo] = &[
 	),
 	info(
 		"RF-NET-001",
-		"The operation needs the network but it is disabled (--offline, REFORGE_OFFLINE or configuration)",
+		"The operation needs the network but it is disabled (--offline, REFORGEON_OFFLINE or configuration)",
 		50,
 	),
 	info(

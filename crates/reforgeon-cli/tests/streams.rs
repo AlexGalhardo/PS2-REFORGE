@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-/// Runs the binary with closed input, a clean `REFORGE_*` environment and an empty working
+/// Runs the binary with closed input, a clean `REFORGEON_*` environment and an empty working
 /// directory unless `cwd` is given.
 fn reforge_in(cwd: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
 	let mut command = Command::new(env!("CARGO_BIN_EXE_reforgeon"));
@@ -18,8 +18,11 @@ fn reforge_in(cwd: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
 		.args(args)
 		.current_dir(cwd)
 		.stdin(Stdio::null())
+		.env_remove("REFORGEON_DATA_DIR")
 		.env_remove("REFORGE_DATA_DIR")
+		.env_remove("REFORGEON_OFFLINE")
 		.env_remove("REFORGE_OFFLINE")
+		.env_remove("REFORGEON_LOG")
 		.env_remove("REFORGE_LOG")
 		.env_remove("NO_COLOR");
 	for (k, v) in env {
@@ -34,7 +37,7 @@ fn reforgeon(args: &[&str]) -> Output {
 	reforge_in(
 		dir.path(),
 		args,
-		&[("REFORGE_DATA_DIR", data.to_str().unwrap())],
+		&[("REFORGEON_DATA_DIR", data.to_str().unwrap())],
 	)
 }
 
@@ -216,7 +219,7 @@ fn no_command_waits_for_standard_input() {
 		let mut child = Command::new(env!("CARGO_BIN_EXE_reforgeon"))
 			.args(args)
 			.current_dir(dir.path())
-			.env("REFORGE_DATA_DIR", dir.path().join("data"))
+			.env("REFORGEON_DATA_DIR", dir.path().join("data"))
 			.stdin(Stdio::piped())
 			.stdout(Stdio::null())
 			.stderr(Stdio::null())
@@ -279,7 +282,7 @@ fn nothing_is_written_to_the_working_directory_or_the_data_directory() {
 #[test]
 fn help_and_version_ignore_a_bad_environment_but_commands_reject_it() {
 	let work = tempfile::tempdir().unwrap();
-	let bad = [("REFORGE_OFFLINE", "maybe")];
+	let bad = [("REFORGEON_OFFLINE", "maybe")];
 	for args in [&["--help"][..], &["--version"]] {
 		let out = reforge_in(work.path(), args, &bad);
 		assert_eq!(out.status.code(), Some(0), "{args:?}");
@@ -290,7 +293,7 @@ fn help_and_version_ignore_a_bad_environment_but_commands_reject_it() {
 	let out = reforge_in(work.path(), &["--json", "doctor"], &bad);
 	assert_eq!(out.status.code(), Some(2));
 	assert_eq!(json_lines(&out.stdout)[0]["error"]["code"], "RF-CFG-002");
-	let out = reforge_in(work.path(), &["doctor"], &[("REFORGE_LOG", "loud")]);
+	let out = reforge_in(work.path(), &["doctor"], &[("REFORGEON_LOG", "loud")]);
 	assert_eq!(out.status.code(), Some(2));
 }
 
@@ -300,9 +303,9 @@ fn an_invalid_offline_environment_value_is_rejected_even_with_the_flag() {
 	let out = reforge_in(
 		work.path(),
 		&["--offline", "--data-dir", "d", "doctor"],
-		&[("REFORGE_OFFLINE", "maybe")],
+		&[("REFORGEON_OFFLINE", "maybe")],
 	);
-	// The core validates REFORGE_OFFLINE itself, even when the flag is given, so the invalid
+	// The core validates REFORGEON_OFFLINE itself, even when the flag is given, so the invalid
 	// value is reported (exit 2). The CLI cannot change that without a core change.
 	assert_eq!(out.status.code(), Some(2), "{}", text(&out.stderr));
 	assert!(text(&out.stderr).contains("RF-CFG-002"));
@@ -329,7 +332,7 @@ fn the_flag_wins_over_a_valid_offline_environment_value() {
 			"get",
 			key,
 		],
-		&[("REFORGE_OFFLINE", "0")],
+		&[("REFORGEON_OFFLINE", "0")],
 	);
 	assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
 	let body = text(&out.stdout);
@@ -363,13 +366,13 @@ fn offline_source(args: &[&str], env: &[(&str, &str)]) -> (String, String) {
 
 #[test]
 fn the_offline_source_is_env_flag_or_flag_when_both_are_set() {
-	let env_only = offline_source(&[], &[("REFORGE_OFFLINE", "1")]);
+	let env_only = offline_source(&[], &[("REFORGEON_OFFLINE", "1")]);
 	assert_eq!(env_only, ("false".to_owned(), "env".to_owned()));
 	let flag_only = offline_source(&["--offline"], &[]);
 	assert_eq!(flag_only, ("false".to_owned(), "flag".to_owned()));
-	let both = offline_source(&["--offline"], &[("REFORGE_OFFLINE", "1")]);
+	let both = offline_source(&["--offline"], &[("REFORGEON_OFFLINE", "1")]);
 	assert_eq!(both, ("false".to_owned(), "flag".to_owned()));
-	let empty = offline_source(&[], &[("REFORGE_OFFLINE", "")]);
+	let empty = offline_source(&[], &[("REFORGEON_OFFLINE", "")]);
 	assert_ne!(empty.1, "env");
 	assert_ne!(empty.1, "flag");
 }

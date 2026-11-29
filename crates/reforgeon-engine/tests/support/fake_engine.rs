@@ -153,10 +153,10 @@ fn fake_setup(args: &[String]) -> ExitCode {
 #[path = "overlay_script.rs"]
 mod overlay_script;
 
-/// Reads the settings snapshot named by `REFORGE_SETTINGS_SNAPSHOT` and returns its token and
+/// Reads the settings snapshot named by `REFORGEON_SETTINGS_SNAPSHOT` and returns its token and
 /// the number of values it holds.
 fn read_snapshot() -> Option<(String, usize)> {
-	let path = std::env::var_os("REFORGE_SETTINGS_SNAPSHOT")?;
+	let path = std::env::var_os("REFORGEON_SETTINGS_SNAPSHOT")?;
 	let json: serde_json::Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
 	let token = json.get("token")?.as_str()?.to_owned();
 	let values = json.get("values")?.as_object()?.len();

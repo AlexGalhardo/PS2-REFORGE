@@ -1,6 +1,7 @@
 //! Launch options of `reforgeon-app` (SDD-000 section 6): `--data-dir`, `--offline`,
 //! `--reduced-motion`, and nothing else.
 
+use std::cell::RefCell;
 use std::path::PathBuf;
 
 /// What the command line and the environment say.
@@ -9,6 +10,8 @@ pub struct Args {
 	pub data_dir: PathBuf,
 	pub offline: bool,
 	pub reduced_motion: bool,
+	/// Warnings about deprecated environment variable names that were read; the caller shows them.
+	pub warnings: Vec<String>,
 }
 
 /// A usage error, printed with the exit code 2.
@@ -39,7 +42,7 @@ pub fn version_line() -> String {
 
 /// Parses `args` (without the program name). `env` reads one environment variable.
 ///
-/// The data directory follows the command line: `--data-dir`, then `REFORGE_DATA_DIR`, then
+/// The data directory follows the command line: `--data-dir`, then `REFORGEON_DATA_DIR`, then
 /// the platform default (`LOCALAPPDATA`, `XDG_DATA_HOME` or `HOME`).
 ///
 /// # Errors
@@ -50,9 +53,20 @@ where
 	F: Fn(&str) -> Option<String>,
 {
 	// An empty variable counts as unset, as in the command line (`reforgeon-cli` env.rs): an empty
-	// `REFORGE_DATA_DIR`, `LOCALAPPDATA` or `HOME` must not put the data directory in the
+	// `REFORGEON_DATA_DIR`, `LOCALAPPDATA` or `HOME` must not put the data directory in the
 	// current working directory.
-	let env = |k: &str| env(k).filter(|v| !v.is_empty());
+	// The deprecated `REFORGE_` spelling is read when the new one is unset (ADR-0019).
+	let warnings = RefCell::new(Vec::<String>::new());
+	let env = |k: &str| -> Option<String> {
+		let found = reforgeon_core::env_fallback::lookup(&env, k)?;
+		if let Some(warning) = found.warning {
+			let mut seen = warnings.borrow_mut();
+			if !seen.contains(&warning) {
+				seen.push(warning);
+			}
+		}
+		Some(found.value)
+	};
 	let mut data_dir: Option<PathBuf> = None;
 	let mut offline = false;
 	let mut reduced = false;
@@ -82,23 +96,24 @@ where
 		None => default_data_dir(&env)?,
 	};
 	let reduced_motion =
-		reduced || env("REFORGE_REDUCED_MOTION").is_some_and(|v| !v.is_empty() && v != "0");
+		reduced || env("REFORGEON_REDUCED_MOTION").is_some_and(|v| !v.is_empty() && v != "0");
 	Ok(Args {
 		data_dir,
 		offline,
 		reduced_motion,
+		warnings: warnings.into_inner(),
 	})
 }
 
 fn default_data_dir<F: Fn(&str) -> Option<String>>(env: &F) -> Result<PathBuf, UsageError> {
 	const APP_DIR: &str = "ps2-reforge";
-	if let Some(dir) = env("REFORGE_DATA_DIR") {
+	if let Some(dir) = env("REFORGEON_DATA_DIR") {
 		return Ok(PathBuf::from(dir));
 	}
 	let need = |var: &str| {
 		env(var).map(PathBuf::from).ok_or_else(|| {
 			UsageError(format!(
-				"cannot choose a data directory: {var} is not set; pass --data-dir or set REFORGE_DATA_DIR"
+				"cannot choose a data directory: {var} is not set; pass --data-dir or set REFORGEON_DATA_DIR"
 			))
 		})
 	};
@@ -132,16 +147,35 @@ mod tests {
 	}
 
 	#[test]
+	fn env_fallback_old_names_are_read_with_one_warning_each() {
+		let a = run(
+			&[],
+			&[("REFORGE_DATA_DIR", "old"), ("REFORGE_REDUCED_MOTION", "1")],
+		)
+		.unwrap_or_default();
+		assert_eq!(a.data_dir, PathBuf::from("old"));
+		assert!(a.reduced_motion);
+		assert_eq!(a.warnings.len(), 2, "{:?}", a.warnings);
+		let b = run(
+			&[],
+			&[("REFORGEON_DATA_DIR", "new"), ("REFORGE_DATA_DIR", "old")],
+		)
+		.unwrap_or_default();
+		assert_eq!(b.data_dir, PathBuf::from("new"));
+		assert_eq!(b.warnings, Vec::<String>::new());
+	}
+
+	#[test]
 	fn flags_and_environment() {
 		let a = run(&["--data-dir", "d", "--offline", "--reduced-motion"], &[]).unwrap_or_default();
 		assert_eq!(a.data_dir, PathBuf::from("d"));
 		assert!(a.offline && a.reduced_motion);
-		let b = run(&["--data-dir=x=y"], &[("REFORGE_REDUCED_MOTION", "1")]).unwrap_or_default();
+		let b = run(&["--data-dir=x=y"], &[("REFORGEON_REDUCED_MOTION", "1")]).unwrap_or_default();
 		assert_eq!(b.data_dir, PathBuf::from("x=y"));
 		assert!(b.reduced_motion && !b.offline);
-		let c = run(&["--data-dir=d"], &[("REFORGE_REDUCED_MOTION", "0")]).unwrap_or_default();
+		let c = run(&["--data-dir=d"], &[("REFORGEON_REDUCED_MOTION", "0")]).unwrap_or_default();
 		assert!(!c.reduced_motion);
-		let d = run(&[], &[("REFORGE_DATA_DIR", "e")]).unwrap_or_default();
+		let d = run(&[], &[("REFORGEON_DATA_DIR", "e")]).unwrap_or_default();
 		assert_eq!(d.data_dir, PathBuf::from("e"));
 	}
 
@@ -151,7 +185,7 @@ mod tests {
 		assert!(is_version_request(&one(&["--version"])));
 		assert!(!is_version_request(&one(&[])));
 		assert!(!is_version_request(&one(&["--version", "--offline"])));
-		assert!(run(&["--version", "--offline"], &[("REFORGE_DATA_DIR", "e")]).is_err());
+		assert!(run(&["--version", "--offline"], &[("REFORGEON_DATA_DIR", "e")]).is_err());
 		assert_eq!(
 			version_line(),
 			format!("reforgeon-app {}", env!("CARGO_PKG_VERSION"))
@@ -160,11 +194,11 @@ mod tests {
 
 	#[test]
 	fn rejects_everything_else() {
-		assert!(run(&["--verbose"], &[("REFORGE_DATA_DIR", "e")]).is_err());
+		assert!(run(&["--verbose"], &[("REFORGEON_DATA_DIR", "e")]).is_err());
 		assert!(run(&["--data-dir"], &[]).is_err());
 		assert!(run(&["--data-dir="], &[]).is_err());
 		assert!(run(&["--offline=1", "--data-dir=d"], &[]).is_err());
-		assert!(run(&["game.iso"], &[("REFORGE_DATA_DIR", "e")]).is_err());
+		assert!(run(&["game.iso"], &[("REFORGEON_DATA_DIR", "e")]).is_err());
 	}
 
 	#[test]
@@ -174,13 +208,16 @@ mod tests {
 		} else {
 			"HOME"
 		};
-		let a = run(&[], &[("REFORGE_DATA_DIR", ""), (home, "h")]).unwrap_or_default();
+		let a = run(&[], &[("REFORGEON_DATA_DIR", ""), (home, "h")]).unwrap_or_default();
 		assert!(a.data_dir.starts_with("h"), "{:?}", a.data_dir);
 		assert!(a.data_dir.ends_with("ps2-reforge"), "{:?}", a.data_dir);
-		assert!(run(&[], &[("REFORGE_DATA_DIR", ""), (home, "")]).is_err());
+		assert!(run(&[], &[("REFORGEON_DATA_DIR", ""), (home, "")]).is_err());
 		let b = run(
 			&[],
-			&[("REFORGE_DATA_DIR", "e"), ("REFORGE_REDUCED_MOTION", "")],
+			&[
+				("REFORGEON_DATA_DIR", "e"),
+				("REFORGEON_REDUCED_MOTION", ""),
+			],
 		)
 		.unwrap_or_default();
 		assert!(!b.reduced_motion);

@@ -12,6 +12,7 @@ mod core_report;
 mod core_scan;
 mod doctor;
 mod engine_service;
+pub mod env_fallback;
 mod error;
 mod events;
 mod identify;

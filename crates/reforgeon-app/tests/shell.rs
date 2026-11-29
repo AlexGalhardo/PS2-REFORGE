@@ -8,7 +8,7 @@
 //! - it cannot show a drawn focus ring or real layout pixels: those are covered by the manual
 //!   screenshots, not claimed by a test;
 //! - Slint applies the operating-system animation setting to its own animations by itself but
-//!   exposes no value to read, so only `--reduced-motion` and `REFORGE_REDUCED_MOTION` can be
+//!   exposes no value to read, so only `--reduced-motion` and `REFORGEON_REDUCED_MOTION` can be
 //!   tested (NFR-A11Y-004 stays partly open).
 
 #![allow(clippy::expect_used, reason = "test helpers fail loudly by design")]

@@ -160,7 +160,7 @@ def motion():
 	data = read("motion.json")
 	lines = [HEADER.format(files="motion.json")]
 	lines.append("export global Motion {\n")
-	lines.append("\t// Set by --reduced-motion or REFORGE_REDUCED_MOTION (EPIC-008 D-17).\n")
+	lines.append("\t// Set by --reduced-motion or REFORGEON_REDUCED_MOTION (EPIC-008 D-17).\n")
 	lines.append("\tin-out property <bool> reduced: false;\n")
 	for name, node in leaves(data["motion"] if "motion" in data else data):
 		value = node["$value"]

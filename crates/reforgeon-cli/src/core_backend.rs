@@ -146,7 +146,7 @@ impl CoreBackend {
 	/// Opens the data directory with the real engine resolution.
 	///
 	/// # Errors
-	/// The core's error for an unusable data directory or an invalid `REFORGE_OFFLINE`. `offline` is
+	/// The core's error for an unusable data directory or an invalid `REFORGEON_OFFLINE`. `offline` is
 	/// the `--offline` flag only; the core reads the environment variable itself.
 	pub fn open(data_dir: PathBuf, offline: bool) -> Result<Self, BackendError> {
 		Core::open(CoreOptions { data_dir, offline })

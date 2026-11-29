@@ -493,7 +493,7 @@ fn usage_failures_by_mode() {
 fn environment_failures_use_the_registry_code_and_exit_2() {
 	let error = crate::env::EnvError {
 		code: "RF-CFG-002",
-		message: "REFORGE_OFFLINE must be 1, true, 0 or false, got 'x'".to_owned(),
+		message: "REFORGEON_OFFLINE must be 1, true, 0 or false, got 'x'".to_owned(),
 	};
 	let (mut out, mut err) = (Vec::new(), Vec::new());
 	let clock = Fixed;

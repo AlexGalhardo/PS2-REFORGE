@@ -43,7 +43,7 @@ pub trait Backend: Send + Sync {
 	/// # Errors
 	/// As `Core::engine_status`.
 	fn engine_status(&self) -> Result<EngineStatus, CoreError>;
-	/// True when `--offline` or `REFORGE_OFFLINE` forces the network off.
+	/// True when `--offline` or `REFORGEON_OFFLINE` forces the network off.
 	fn is_offline(&self) -> bool;
 	fn settings_registry(&self) -> Vec<KeyInfo>;
 	/// # Errors

@@ -211,7 +211,7 @@ fn job_logs(logs: &Path) -> Vec<String> {
 	})
 }
 
-/// Runs the real binary with closed input and a clean `REFORGE_*` environment. With `data` the
+/// Runs the real binary with closed input and a clean `REFORGEON_*` environment. With `data` the
 /// data directory is passed as a flag; without it the binary falls back to the platform default
 /// only when `env` says otherwise, so callers always pass one of the two.
 pub fn spawn(args: &[&str], data: Option<&Path>, env: &[(&str, &str)]) -> Run {
@@ -224,8 +224,11 @@ pub fn spawn(args: &[&str], data: Option<&Path>, env: &[(&str, &str)]) -> Run {
 		.stdin(Stdio::null())
 		.stdout(Stdio::piped())
 		.stderr(Stdio::piped())
+		.env_remove("REFORGEON_DATA_DIR")
 		.env_remove("REFORGE_DATA_DIR")
+		.env_remove("REFORGEON_OFFLINE")
 		.env_remove("REFORGE_OFFLINE")
+		.env_remove("REFORGEON_LOG")
 		.env_remove("REFORGE_LOG")
 		.env_remove("NO_COLOR");
 	for (key, value) in env {

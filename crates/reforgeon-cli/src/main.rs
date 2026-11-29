@@ -46,11 +46,13 @@ fn main() -> ExitCode {
 		Ok(Action::Command(invocation)) => {
 			// Resolving and opening here, and only for commands, keeps --help and --version free
 			// of any data-directory access.
-			match env::resolve(
-				&invocation.flags,
-				&Environment::from_process(),
-				Platform::current(),
-			) {
+			let environment = Environment::from_process();
+			let resolution = env::resolve(&invocation.flags, &environment, Platform::current());
+			// A deprecated variable name was read (ADR-0019); stdout stays machine-readable.
+			for warning in environment.take_warnings() {
+				let _ = writeln!(streams.err, "reforgeon: warning: {warning}");
+			}
+			match resolution {
 				Ok(resolved) => match open_backend(&invocation.command, resolved) {
 					Ok(backend) => app::run(&invocation, &backend, &mut streams),
 					Err(e) => app::backend_failure(&e, invocation.flags.json, &mut streams),

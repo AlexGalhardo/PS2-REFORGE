@@ -21,6 +21,9 @@ fn main() -> ExitCode {
 			return ExitCode::from(2);
 		}
 	};
+	for warning in &args.warnings {
+		eprintln!("reforgeon-app: warning: {warning}");
+	}
 	let core = match Core::open(CoreOptions {
 		data_dir: args.data_dir.clone(),
 		offline: args.offline,

@@ -4,7 +4,7 @@
 //! The scenario runs in process over a core with an injected fake engine (the real binary has
 //! no engine pin); `--help` and `--version` are goldens of the real binary. Timestamps, job and
 //! build ids, durations and the temporary directory are normalised before comparing.
-//! `REFORGE_BLESS_GOLDEN=1` rewrites the files and then fails the test on purpose; it is
+//! `REFORGEON_BLESS_GOLDEN=1` rewrites the files and then fails the test on purpose; it is
 //! refused when `CI` is set.
 
 #![expect(
@@ -250,10 +250,10 @@ fn slash_tmp_paths(text: &str) -> String {
 /// Returns true when a file was written.
 fn check(name: &str, actual: &str) -> bool {
 	let path = golden_dir().join(name);
-	if std::env::var_os("REFORGE_BLESS_GOLDEN").is_some() {
+	if std::env::var_os("REFORGEON_BLESS_GOLDEN").is_some() {
 		assert!(
 			std::env::var_os("CI").is_none(),
-			"REFORGE_BLESS_GOLDEN is set while CI is set; refusing to bless"
+			"REFORGEON_BLESS_GOLDEN is set while CI is set; refusing to bless"
 		);
 		fs::create_dir_all(golden_dir()).expect("golden dir");
 		fs::write(&path, actual).expect("bless");
@@ -267,7 +267,7 @@ fn check(name: &str, actual: &str) -> bool {
 fn finish(blessed: bool) {
 	assert!(
 		!blessed,
-		"goldens were rewritten; unset REFORGE_BLESS_GOLDEN and rerun to verify them"
+		"goldens were rewritten; unset REFORGEON_BLESS_GOLDEN and rerun to verify them"
 	);
 }
 

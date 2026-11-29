@@ -184,7 +184,7 @@ fn the_path_is_a_typed_environment_value_not_an_argument() {
 	let cmd = spec.command().unwrap();
 	let value = cmd
 		.get_envs()
-		.find(|(k, _)| *k == "REFORGE_SETTINGS_SNAPSHOT")
+		.find(|(k, _)| *k == "REFORGEON_SETTINGS_SNAPSHOT")
 		.and_then(|(_, v)| v)
 		.unwrap();
 	assert_eq!(value, path.as_os_str());

@@ -939,9 +939,13 @@ mod tests {
 			}
 		}
 		assert_eq!(used, []);
-		assert!(places_from(Some("C:".into()), None).is_empty());
-		assert!(places_from(None, Some("".into())).is_empty());
-		assert!(places_from(None, Some(r"D:\x".into())).is_empty());
+		for (home, drive) in [
+			(Some("C:".into()), None),
+			(None, Some("".into())),
+			(None, Some(r"D:\x".into())),
+		] {
+			assert_eq!(places_from(home, drive), Vec::<PathBuf>::new());
+		}
 		assert_eq!(
 			places_from(Some(r"C:\Users\someone".into()), Some("D:".into())),
 			[

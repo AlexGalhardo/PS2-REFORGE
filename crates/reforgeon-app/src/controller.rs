@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use reforgeon_core::engine::EngineState;
 use reforgeon_core::{
-	CoreError, GameId, GameState, HasErrorCode, JobHandle, JobKind, JobState, LibraryEntry,
-	RecoveryOutcome, RemoveScope,
+	CoreError, ErrorCode, GameId, GameState, HasErrorCode, JobHandle, JobKind, JobState,
+	LibraryEntry, RecoveryOutcome, RemoveScope,
 };
 use serde_json::Value;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -771,15 +771,26 @@ impl Inner {
 		let Ok(game_id) = GameId::new(&id) else {
 			return;
 		};
-		let Ok(entry) = self.backend.library_get(&game_id) else {
-			// The game is gone (removed elsewhere): leave the detail view.
-			self.st.borrow_mut().current_game = None;
-			self.with_ui(|ui| {
-				if ui.get_route() == Route::Detail {
-					ui.set_route(Route::Library);
-				}
-			});
-			return;
+		let entry = match self.backend.library_get(&game_id) {
+			Ok(entry) => entry,
+			Err(e) if e.code() == Some(ErrorCode::LIB_NOT_FOUND.as_str()) => {
+				// The game is gone (removed elsewhere): leave the detail view.
+				self.st.borrow_mut().current_game = None;
+				self.with_ui(|ui| {
+					if ui.get_route() == Route::Detail {
+						ui.set_route(Route::Library);
+					}
+				});
+				return;
+			}
+			Err(e) => {
+				// The read failed (for example the index file was replaced while it was read):
+				// that says nothing about the game (BUG-014). The user keeps their place and
+				// sees the failure; the next good read of the entry clears it.
+				let (code, message) = error_text(&e);
+				self.with_ui(|ui| ui.set_detail_error(ss(&format!("{code} {message}"))));
+				return;
+			}
 		};
 		let region = self.st.borrow().regions.get(&id).cloned();
 		let image_ok = self.backend.image_present(&entry);

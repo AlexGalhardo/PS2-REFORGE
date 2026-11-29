@@ -315,11 +315,24 @@ thread_local! {
 		const { std::cell::RefCell::new(None) };
 }
 
-/// From now on, on this thread, every engine lock that `prepare` takes also keeps a duplicate of
-/// its file. A duplicate shares the open file description, so it stands for the copy of the
+/// Dropping it, also in a failed test, turns the hook off and closes the duplicates. It stays on
+/// the thread that made it.
+#[must_use = "the hook ends when this is dropped"]
+pub struct KeptLockCopies(std::marker::PhantomData<*const ()>);
+
+impl Drop for KeptLockCopies {
+	fn drop(&mut self) {
+		// An error means that the thread is ending, which closes the duplicates too.
+		let _ = KEPT_LOCK_COPIES.try_with(|k| k.borrow_mut().take());
+	}
+}
+
+/// On this thread, until the returned guard is dropped, every engine lock that `prepare` takes
+/// also keeps a duplicate of its file. A duplicate shares the open file description, so it stands for the copy of the
 /// descriptor that a process started by another thread holds between `fork` and `exec`.
-pub fn keep_copies_of_engine_locks() {
+pub fn keep_copies_of_engine_locks() -> KeptLockCopies {
 	KEPT_LOCK_COPIES.with(|k| *k.borrow_mut() = Some(Vec::new()));
+	KeptLockCopies(std::marker::PhantomData)
 }
 
 /// How many duplicates of engine lock files this thread holds.

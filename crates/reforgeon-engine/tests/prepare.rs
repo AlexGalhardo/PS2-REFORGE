@@ -378,7 +378,7 @@ impl ArtifactSource for PanickingSource {
 
 #[test]
 fn prepare_releases_the_engine_lock_while_a_copy_of_its_descriptor_is_still_open() {
-	reforgeon_engine::test_support::keep_copies_of_engine_locks();
+	let _kept = reforgeon_engine::test_support::keep_copies_of_engine_locks();
 	let w = world();
 	let e = engine(&w, false);
 	// Success.
@@ -419,4 +419,71 @@ fn prepare_releases_the_engine_lock_while_a_copy_of_its_descriptor_is_still_open
 		3
 	);
 	assert!(lock_can_be_taken_again(&w), "after a panic");
+}
+
+/// Fails when the engine lock is free while the archives are read and unpacked.
+struct LockWatch(PathBuf, Arc<AtomicUsize>);
+
+impl Extractor for LockWatch {
+	fn list(&self, archive: &Path, cancel: &AtomicBool) -> Result<Vec<String>, EngineError> {
+		DirExtractor.list(archive, cancel)
+	}
+	fn extract(&self, archive: &Path, dest: &Path, cancel: &AtomicBool) -> Result<(), EngineError> {
+		let file = fs::OpenOptions::new().write(true).open(&self.0).unwrap();
+		assert!(
+			matches!(file.try_lock(), Err(fs::TryLockError::WouldBlock)),
+			"the engine lock is free while prepare works"
+		);
+		self.1.fetch_add(1, Ordering::SeqCst);
+		DirExtractor.extract(archive, dest, cancel)
+	}
+}
+
+#[test]
+fn the_engine_lock_is_held_while_prepare_works() {
+	let w = world();
+	let lock = w.dirs.cache_root.join("locks");
+	let lock = lock.join("engine-a1b2c3d4e5f6.lock");
+	let pin = w.pins.lookup("native-recomp", COMMIT).unwrap().clone();
+	let e = NativeRecompEngine::with_parts(
+		pin,
+		Box::new(PortScriptLauncher::new(trusted_bash())),
+		Box::new(FileSource::new(w.artifacts.clone())),
+		Box::new(LockWatch(lock, w.extracts.clone())),
+	)
+	.unwrap();
+	prepare(&e, &w, false, &AtomicBool::new(false)).0.unwrap();
+	assert_eq!(w.extracts.load(Ordering::SeqCst), 2);
+	assert!(lock_can_be_taken_again(&w));
+}
+
+/// With one test thread every test runs on the same thread, so a failed test must not leave the
+/// hook on, or its copies open, for the tests after it.
+#[test]
+fn the_lock_hook_ends_when_its_test_fails() {
+	let failed = std::panic::catch_unwind(|| {
+		let _kept = reforgeon_engine::test_support::keep_copies_of_engine_locks();
+		let w = world();
+		let e = engine(&w, false);
+		prepare(&e, &w, false, &AtomicBool::new(false)).0.unwrap();
+		assert_eq!(
+			reforgeon_engine::test_support::kept_copies_of_engine_locks(),
+			0,
+			"this test fails on purpose"
+		);
+	});
+	assert!(failed.is_err());
+	assert_eq!(
+		reforgeon_engine::test_support::kept_copies_of_engine_locks(),
+		0,
+		"copies stay open after the failed test"
+	);
+	let w = world();
+	let e = engine(&w, false);
+	prepare(&e, &w, false, &AtomicBool::new(false)).0.unwrap();
+	assert_eq!(
+		reforgeon_engine::test_support::kept_copies_of_engine_locks(),
+		0,
+		"the hook is still on"
+	);
 }

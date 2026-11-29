@@ -9,6 +9,7 @@
 - Twenty tasks in the block `TASK-370` to `TASK-389`: fifteen startable (`TASK-370` to `TASK-384`) and five BLOCKED runtime tasks (`TASK-385` to `TASK-389`); no identifier is left reserved.
 - Keys, the event channel, the snapshot file and an SDD-030 change are proposals in section 6.4; they shall be added to `docs/sdds/000-shared-definitions.md` and `docs/sdds/030-engine-adapter.md` before `TASK-370`.
 - The runtime's output is untrusted (a guest can print any text), so the event channel is authenticated: stdout only, a reserved prefix and a per-run random token (D-3). Only per-game settings can be changed from the runtime (D-17).
+- Note of 2026-11-28: the launcher half of this plan is unchanged by EPIC-026. `TASK-385` to `TASK-389` may move to `engine/` after Delivery 1 of EPIC-026, if this plan and its scope are updated first.
 
 ## 1. Metadata
 

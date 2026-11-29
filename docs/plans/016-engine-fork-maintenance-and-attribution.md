@@ -9,6 +9,7 @@
 - Twenty tasks in the block `TASK-290` to `TASK-309`: fifteen automated, two prepared-then-pushed by the orchestrator (`TASK-291`, `TASK-309`), one local network smoke (`TASK-306`), one synthetic build smoke (`TASK-307`) and one owner-only manual step with a real disc (`TASK-308`).
 - Key finding that changes the existing code: the adapter currently unpacks toolchain archives itself into `tools/portable/<name>/` and puts `tools/portable/bin` on the child `PATH`. The real fork layout is different (section 6.2), so `TASK-296` and `TASK-298` replace that with the engine's own script and the real directory list.
 - Public document rules apply: no local paths, no disc hashes, no game content. The synthetic smoke uses a four-instruction program that the build step writes itself, never game data (ADR-0004).
+- Note of 2026-11-28: EPIC-026 `TASK-492` combines the two fork branches of this plan into one new source commit. The attribution, audit, pin and recovery duties here stay, and the regular upstream checks continue until the fork is frozen, even when nothing is merged.
 
 ## 1. Metadata
 

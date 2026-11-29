@@ -8,6 +8,7 @@
 - Twenty tasks in the block `TASK-270` to `TASK-289`, all used. Fourteen are startable now against synthetic data and the fake engine (`TASK-270` to `TASK-283`); six are manual sessions for the owner (`TASK-284` to `TASK-289`) and are `BLOCKED` until the pinned engine exists (B-1, EPIC-016) and the owner has run the v0.1.0 disc smoke check on this title. The plan does not claim the stall is understood: the four hypotheses of section 6.2 are untested and stay labelled as hypotheses.
 - Two things this epic does not do: it does not fix the fork (a fix is an EPIC-016 change, requested by the finding and by the fork request of `TASK-278`), and it does not claim playability (the audio drift tools are delivered and tested on synthetic data; a real measurement needs a title that reaches C6, which is not this epic's outcome).
 - Open owner questions: Q-1 to Q-6 in section 20, each with a recommendation. None adds a dependency or `unsafe`.
+- Note of 2026-11-28: EPIC-026 may later move the engine into this repository's `engine/` directory. This plan keeps working against the current fork. After Delivery 1 of EPIC-026, a future fix can be a separate `engine/` task. No SPU2 fix is assumed, and this epic's scope does not change.
 
 ## 1. Metadata
 

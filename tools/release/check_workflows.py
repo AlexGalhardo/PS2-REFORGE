@@ -362,6 +362,8 @@ def check_uses(uses, step, job, add):
 			add(f"upload-artifact needs retention-days between 1 and {MAX_RETENTION_DAYS}", job)
 
 
+# The files besides the archive that verify_draft.py stage copies (its COPIED_EXTRA); a test keeps them equal.
+STAGE_EXTRA_FILES = {"windows-x64": ("SBOM.cdx.json",)}
 UNVERIFIED_INSTALLER_WORDS = ("setup.exe", "build_installer", "verify_installer", "reforgeon.iss", "innosetup", "ISCC")
 
 
@@ -536,6 +538,15 @@ def lint_targets(jobs, text, add):
 				add(f"{job_name} does not check the glibc floor", job_name)
 		if target == "windows-arm64" and "check_exe.py --kind pe --cpu arm64" not in runs:
 			add(f"{job_name} does not run check_exe.py --kind pe --cpu arm64", job_name)
+		outputs = job.get("outputs") if isinstance(job.get("outputs"), dict) else {}
+		hashed = [s for s in as_list(job.get("steps")) if isinstance(s, dict) and s.get("id") == "hash"]
+		hash_run = run_text(hashed[0]) if len(hashed) == 1 else ""
+		if outputs.get("sha256") != "${{ steps.hash.outputs.sha256 }}" or 'echo "sha256=$sha" >> "$GITHUB_OUTPUT"' not in hash_run:
+			add(f"{job_name} must output the SHA-256 of its archive (outputs.sha256 from the step with id hash)", job_name)
+		if job_name == "build" and (outputs.get("sbom_sha256") != "${{ steps.hash.outputs.sbom_sha256 }}" or 'echo "sbom_sha256=$sbom" >> "$GITHUB_OUTPUT"' not in hash_run):
+			add("build must output the SHA-256 of SBOM.cdx.json (outputs.sbom_sha256 from the step with id hash)", job_name)
+		if re.search(r"RELEASE_NOTES\.md|SHA256SUMS", slices.get(job_name, "")):
+			add(f"{job_name} must not create RELEASE_NOTES.md or SHA256SUMS: only publish makes them, after its checks", job_name)
 		if job_name == "build":
 			if "gen_sbom.py --out dist/SBOM.cdx.json" not in runs:
 				add("build must write dist/SBOM.cdx.json", job_name)
@@ -543,41 +554,111 @@ def lint_targets(jobs, text, add):
 				add("build must record the hash of dist/SBOM.cdx.json", job_name)
 		else:
 			if re.search(r"gen_sbom\.py --out dist/", runs):
-				add(f"{job_name} must not put the SBOM in dist/ (it would collide in the merged download)", job_name)
+				add(f"{job_name} must not put the SBOM in dist/ (the stage step refuses any file besides the archive and its checksum file)", job_name)
 			if re.search(r"gen_licenses\.py --out dist/", runs):
-				add(f"{job_name} must not put the licence texts in dist/ (they would collide in the merged download)", job_name)
+				add(f"{job_name} must not put the licence texts in dist/ (the stage step refuses any file besides the archive and its checksum file)", job_name)
 	for name, count in artefacts.items():
 		if count > 1:
 			add(f"artefact name {name} is used by {count} jobs")
-	needs_all = set(by_job)
+	lint_consumers(jobs, targets, by_job, add)
+
+
+def run_text(step):
+	return normalise_version(step["run"]) if isinstance(step.get("run"), str) else ""
+
+
+def lint_consumers(jobs, targets, by_job, add):
+	"""attest and publish: one download per artefact, the stage step, exact paths, no fallback (EPIC-024 TASK-465)."""
+	artefacts = {artefact_name(job_name): target for job_name, target in by_job.items()}
 	for consumer in ("attest", "publish"):
 		job = jobs.get(consumer)
 		if not isinstance(job, dict):
 			continue
-		for job_name in sorted(needs_all) + (["attest"] if consumer == "publish" else []):
+		for job_name in sorted(by_job) + (["attest"] if consumer == "publish" else []):
 			if job_name not in as_list(job.get("needs")):
 				add(f"{consumer} must need {job_name}", consumer)
-		with_ = step_with(job, "actions/download-artifact@")
-		if with_ is None or with_.get("pattern") != "release-build-*":
-			add(f"{consumer} must download pattern release-build-*", consumer)
-		elif str(with_.get("merge-multiple")).lower() != "true":
-			add(f"{consumer} must download with merge-multiple", consumer)
+		steps = [s for s in as_list(job.get("steps")) if isinstance(s, dict)]
+		stage_idx = next((i for i, s in enumerate(steps) if "verify_draft.py stage" in run_text(s)), None)
+		seen = {}
+		for i, step in enumerate(steps):
+			if not str(step.get("uses", "")).startswith("actions/download-artifact@"):
+				continue
+			with_ = step.get("with") if isinstance(step.get("with"), dict) else {}
+			if "pattern" in with_ or "merge-multiple" in with_:
+				add(f"{consumer} must not download with a pattern or merge-multiple: each artefact is downloaded by its exact name into its own folder", consumer)
+			name = with_.get("name")
+			if name is None:
+				continue
+			if name not in artefacts:
+				add(f"{consumer} downloads {name}, which no build job uploads", consumer)
+				continue
+			seen[name] = seen.get(name, 0) + 1
+			if with_.get("path") != f"incoming/{artefacts[name]}":
+				add(f"{consumer} must download {name} into incoming/{artefacts[name]}", consumer)
+			if stage_idx is not None and i > stage_idx:
+				add(f"{consumer} downloads {name} after the stage step", consumer)
+		for name in artefacts:
+			if seen.get(name, 0) == 0:
+				add(f"{consumer} does not download {name}", consumer)
+			elif seen[name] > 1:
+				add(f"{consumer} downloads {name} twice", consumer)
+		if stage_idx is None:
+			add(f"{consumer} must run verify_draft.py stage before it uses any downloaded file", consumer)
+			continue
+		cmd = command_of(run_text(steps[stage_idx]), "verify_draft.py stage")
+		if '--version "$VERSION"' not in cmd:
+			add(f"{consumer} stage step must be given --version", consumer)
+		if not re.search(r"--incoming incoming(\s|$)", cmd):
+			add(f"{consumer} stage step must read --incoming incoming", consumer)
+		if not re.search(r"--out dist(\s|$)", cmd):
+			add(f"{consumer} stage step must write --out dist", consumer)
+		if consumer == "attest" and "--subjects-out " not in cmd:
+			add("attest stage step must write --subjects-out", consumer)
+		env = job.get("env") if isinstance(job.get("env"), dict) else {}
+		checks = [(f"--expect {target}", target, by_job_name(target), "sha256") for target in targets]
+		checks += [(f"--expect-file {target}/{name}", f"{target}/{name}", by_job_name(target), "sbom_sha256") for target, names in STAGE_EXTRA_FILES.items() for name in names]
+		for flag, label, source, output in checks:
+			m = re.search(re.escape(flag) + r'="\$([A-Z0-9_]+)"', cmd)
+			if not m:
+				add(f"{consumer} stage step must check the job output of {label}", consumer)
+			elif env.get(m.group(1)) != "${{ needs." + source + ".outputs." + output + " }}":
+				add(f"{consumer} must take the SHA-256 of {label} from needs.{source}.outputs.{output}", consumer)
+		runs = "\n".join(run_text(s) for s in steps)
+		if re.search(r"(^|[\s;&|])(cp|mv|rsync|ditto|install|ln)\s", runs):
+			add(f"{consumer} copies files outside verify_draft.py stage", consumer)
+		for step in steps[:stage_idx]:
+			if re.search(r"\bdist\b", run_text(step) + str(step.get("with", ""))):
+				add(f"{consumer} uses dist/ before the stage step", consumer)
+		if "||" in runs or re.search(r"(?m)^\s*(set\s+\+e|set\s+\+o\s+errexit)", runs):
+			add(f"{consumer} must not hide a failure with ||, set +e or a fallback", consumer)
 	attest = jobs.get("attest")
 	if isinstance(attest, dict):
-		with_ = step_with(attest, "actions/attest-build-provenance@") or {}
-		subjects = [ln.strip() for ln in str(with_.get("subject-path", "")).splitlines()]
-		for pattern in ("dist/reforgeon-*-portable.zip", "dist/reforgeon-*-portable.tar.gz"):
-			if pattern not in subjects:
-				add(f"attestation subject-path must list {pattern}", "attest")
+		steps = [s for s in as_list(attest.get("steps")) if isinstance(s, dict)]
+		stage_idx = next((i for i, s in enumerate(steps) if "verify_draft.py stage" in run_text(s)), None)
+		stage_id = steps[stage_idx].get("id") if stage_idx is not None else None
+		for i, step in enumerate(steps):
+			if str(step.get("uses", "")).startswith("actions/attest-build-provenance@"):
+				subject = str((step.get("with") or {}).get("subject-path", ""))
+				if "*" in subject:
+					add("attestation subject-path must not contain a wildcard: it lists the six exact paths", "attest")
+				want = "${{ steps." + str(stage_id) + ".outputs.subjects }}"
+				if not stage_id or subject != want or i < stage_idx:
+					add("attestation subject-path must be the subjects output of the stage step", "attest")
+	lint_publish(jobs, targets, add)
+
+
+def by_job_name(target):
+	return build_job_name(target)
+
+
+def lint_publish(jobs, targets, add):
 	publish = jobs.get("publish")
 	if not isinstance(publish, dict):
 		return
+	steps = [s for s in as_list(publish.get("steps")) if isinstance(s, dict)]
 	runs = job_runs(publish)
 	for target, spec in targets.items():
 		asset = spec["asset"].replace("{version}", "$VERSION")
-		sums = "dist/build.sha256" if target == "windows-x64" else f"dist/build-{target}.sha256"
-		if not re.search(re.escape(f"verify_checksums.py {sums}") + r"(\s|$)", runs):
-			add(f"publish does not verify {sums}", "publish")
 		if spec["packager"] == "package_windows.py":
 			check = f'check_content.py "dist/{asset}"'
 		elif spec["packager"] == "package_portable.py":
@@ -586,13 +667,48 @@ def lint_targets(jobs, text, add):
 			check = f'check_content_macos.py "dist/{asset}"' + (" --arch x86_64" if spec["cpu"] == "x64" else "") + " --require-seal"
 		if not re.search(re.escape(check) + r"(\s|$)", runs):
 			add(f"publish does not run the content check of {asset}", "publish")
-		attestation = command_of(runs, "gh attestation verify")
-		loop = next((ln for ln in runs.split("\n") if ln.lstrip().startswith("for f in ")), "")
-		if f'"dist/{asset}"' not in loop or not attestation:
+	loop = next((ln for ln in runs.split("\n") if ln.lstrip().startswith("for f in ")), "")
+	for target, spec in targets.items():
+		asset = spec["asset"].replace("{version}", "$VERSION")
+		if f'"dist/{asset}"' not in loop:
 			add(f"publish does not verify the attestation of {asset}", "publish")
+	prov_idx = next((i for i, s in enumerate(steps) if "gh attestation verify" in run_text(s)), None)
+	env = publish.get("env") if isinstance(publish.get("env"), dict) else {}
+	if env.get("TAG") != "${{ github.ref_name }}":
+		add("publish must set TAG from github.ref_name", "publish")
+	if prov_idx is not None:
+		step = steps[prov_idx]
+		prov = run_text(step)
+		if step.get("shell") != "bash":
+			add("publish must run the provenance step with shell: bash (bash -eo pipefail)", "publish")
+		if re.search(r"\|\||(?m:^\s*if\b)|\bif\s+gh\b|;\s*then\b|set\s+\+e|set\s+\+o\s+errexit", prov):
+			add("publish must not hide a failed provenance check: no ||, if, set +e or fallback", "publish")
+		cmd = command_of(prov, "gh attestation verify")
+		if '--repo "$GH_REPO"' not in cmd:
+			add('publish must pass --repo "$GH_REPO" to gh attestation verify', "publish")
+		if '--signer-workflow "$GH_REPO/.github/workflows/release.yml"' not in cmd:
+			add('publish must pass --signer-workflow "$GH_REPO/.github/workflows/release.yml" to gh attestation verify', "publish")
+		if '--source-ref "refs/tags/$TAG"' not in cmd:
+			add('publish must pass --source-ref "refs/tags/$TAG" to gh attestation verify', "publish")
+		tag_idx = next((i for i, s in enumerate(steps) if 'check_version.py --tag "$TAG" --git-checks' in run_text(s)), None)
+		if tag_idx is None or tag_idx > prov_idx:
+			add("publish must check the tag before the provenance check", "publish")
+		last_check = prov.rfind("gh attestation verify")
+		assignments = [m.start() for m in re.finditer(r"PROVENANCE=verified\b", prov)]
+		if not assignments:
+			add("publish must set PROVENANCE=verified after the provenance check", "publish")
+		elif len(assignments) > 1:
+			add("PROVENANCE must be set once", "publish")
+		elif assignments[0] < last_check:
+			add("PROVENANCE must be set only after every attestation check", "publish")
+	for m in re.finditer(r"PROVENANCE=(\S+)", runs):
+		if m.group(1).strip("\"'") != "verified":
+			add("PROVENANCE must be verified, never none: a failed check stops the release", "publish")
+	if re.search(r"PROVENANCE=(?!verified\b)|--provenance\s+none", runs):
+		add("release.yml must not use the provenance value none: a failed check stops the release", "publish")
 	sums_cmd = command_of(runs, "--out dist/SHA256SUMS")
 	create_cmd = command_of(runs, "gh release create")
-	draft_cmd = command_of(runs, "verify_draft.py")
+	draft_cmd = command_of(runs, "verify_draft.py release-view.json")
 	for target, spec in targets.items():
 		asset = spec["asset"].replace("{version}", "$VERSION")
 		if f'"dist/{asset}"' not in sums_cmd:
@@ -610,8 +726,11 @@ def lint_targets(jobs, text, add):
 			add(f"verify_draft does not expect {fixed}", "publish")
 	if '--version "$VERSION"' not in draft_cmd:
 		add("verify_draft must be given --version", "publish")
-	if "--targets all" not in command_of(runs, "notes.py"):
+	notes_cmd = command_of(runs, "notes.py")
+	if "--targets all" not in notes_cmd:
 		add("notes.py must be given --targets all", "publish")
+	if '--provenance "$PROVENANCE"' not in notes_cmd:
+		add('notes.py must be given --provenance "$PROVENANCE"', "publish")
 
 
 def main(argv=None):

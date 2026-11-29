@@ -8,6 +8,7 @@ import unittest
 from helpers import REPO_ROOT, load
 
 cw = load("check_workflows")
+notes_module = load("notes")
 WORKFLOWS = REPO_ROOT / ".github" / "workflows"
 SHA = "3d3c42e5aac5ba805825da76410c181273ba90b1"
 
@@ -118,6 +119,7 @@ class Mutations(unittest.TestCase):
 
 BUILD_JOBS = ["build", "build-windows-arm64", "build-linux-x64", "build-linux-arm64", "build-macos-arm64", "build-macos-x64"]
 NEW_JOBS = BUILD_JOBS[1:]
+BUILD_TARGETS = ["windows-x64", "windows-arm64", "linux-x64", "linux-arm64", "macos-arm64", "macos-x64"]
 NEEDS = "[" + ", ".join(BUILD_JOBS) + "]"
 PUBLISH_NEEDS = "[" + ", ".join(BUILD_JOBS + ["attest"]) + "]"
 ASSETS = {
@@ -220,20 +222,172 @@ class SixTargets(unittest.TestCase):
 			self.flagged(self.in_job(job, f"          name: {want}\n", "          name: release-build\n"), f"{job} must upload the artefact {want}")
 		self.flagged(self.in_job("build-linux-arm64", "name: release-build-linux-arm64\n", "name: release-build-linux-x64\n"), "must upload the artefact release-build-linux-arm64")
 
-	def test_later_jobs_download_every_artefact_by_pattern(self):
-		for job in ("attest", "publish"):
-			self.flagged(self.in_job(job, "          pattern: release-build-*\n", "          name: release-build-windows-x64\n"), f"{job} must download pattern release-build-*")
-			self.flagged(self.in_job(job, "          merge-multiple: true\n", ""), f"{job} must download with merge-multiple")
+	def download(self, target):
+		return (
+			"      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2\n"
+			f"        with:\n          name: release-build-{target}\n          path: incoming/{target}\n"
+		)
 
-	def test_the_attestation_covers_all_six_archives(self):
-		both = "            dist/reforgeon-*-portable.zip\n            dist/reforgeon-*-portable.tar.gz\n"
-		self.flagged(self.mutate(both, "            dist/reforgeon-*-portable.zip\n"), "attestation subject-path must list dist/reforgeon-*-portable.tar.gz")
-		self.flagged(self.mutate(both, "            dist/reforgeon-*-portable.tar.gz\n"), "attestation subject-path must list dist/reforgeon-*-portable.zip")
+	def test_a_merged_or_wildcard_download_is_refused(self):
+		for job in ("attest", "publish"):
+			one = self.download("linux-x64")
+			merged = "      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2\n        with:\n          pattern: release-build-*\n          merge-multiple: true\n          path: dist\n"
+			self.flagged(self.in_job(job, one, merged), f"{job} must not download with a pattern or merge-multiple")
+			self.flagged(self.in_job(job, one, merged), f"{job} does not download release-build-linux-x64")
+			self.flagged(self.in_job(job, one, one.replace("          path:", "          merge-multiple: true\n          path:")), f"{job} must not download with a pattern or merge-multiple")
+			self.flagged(self.in_job(job, one, one.replace("          name: release-build-linux-x64\n", "          pattern: release-build-linux-*\n")), f"{job} must not download with a pattern or merge-multiple")
+			self.flagged(self.in_job(job, one, one.replace("path: incoming/linux-x64", "path: dist")), f"{job} must download release-build-linux-x64 into incoming/linux-x64")
+			self.flagged(self.in_job(job, one, one.replace("path: incoming/linux-x64", "path: incoming/linux-arm64")), f"{job} must download release-build-linux-x64 into incoming/linux-x64")
+			self.flagged(self.in_job(job, one, one.replace("path: incoming/linux-x64", "path: incoming")), f"{job} must download release-build-linux-x64 into incoming/linux-x64")
+
+	def test_a_missing_or_repeated_artefact_folder_is_refused(self):
+		for job in ("attest", "publish"):
+			for target in BUILD_TARGETS:
+				one = self.download(target)
+				self.flagged(self.in_job(job, one, ""), f"{job} does not download release-build-{target}")
+				self.flagged(self.in_job(job, one, one + one), f"{job} downloads release-build-{target} twice")
+			other = self.download("linux-arm64")
+			self.flagged(self.in_job(job, self.download("linux-x64"), other), f"{job} downloads release-build-linux-arm64 twice")
+			self.flagged(self.in_job(job, self.download("linux-x64"), self.download("linux-x64").replace("release-build-linux-x64", "release-build")), f"{job} downloads release-build, which no build job uploads")
+
+	def test_the_downloads_come_before_the_stage_step(self):
+		for job in ("attest", "publish"):
+			one = self.download("macos-x64")
+			block = job_text(self.good, job)
+			text = self.good.replace(block, block.replace(one, "", 1) + one, 1)
+			self.flagged(text, f"{job} downloads release-build-macos-x64 after the stage step")
+
+	def test_the_attestation_paths_are_exact(self):
+		sp = "          subject-path: ${{ steps.stage.outputs.subjects }}\n"
+		for wild in ("dist/reforgeon-*-portable.zip", "dist/*", "dist/reforgeon-$VERSION-*"):
+			self.flagged(self.in_job("attest", sp, f"          subject-path: {wild}\n"), "attestation subject-path must not contain a wildcard")
+		both = "          subject-path: |\n            dist/reforgeon-*-portable.zip\n            dist/reforgeon-*-portable.tar.gz\n"
+		self.flagged(self.in_job("attest", sp, both), "attestation subject-path must not contain a wildcard")
+		self.flagged(self.in_job("attest", sp, "          subject-path: dist/reforgeon-1.2.3-linux-x64-portable.tar.gz\n"), "attestation subject-path must be the subjects output of the stage step")
+		self.flagged(self.in_job("attest", sp, "          subject-path: ${{ steps.other.outputs.subjects }}\n"), "attestation subject-path must be the subjects output of the stage step")
+		self.flagged(self.in_job("attest", sp, "          subject-path: ${{ steps.stage.outputs.paths }}\n"), "attestation subject-path must be the subjects output of the stage step")
+		self.flagged(self.in_job("attest", " --subjects-out subjects.txt", ""), "attest stage step must write --subjects-out")
+
+	def test_nothing_is_copied_before_the_checks(self):
+		for job in ("attest", "publish"):
+			text = self.in_job(job, "      - name: Check each artefact folder", "      - name: Early copy\n        run: cp incoming/linux-x64/x dist/\n      - name: Check each artefact folder") if job == "attest" else self.in_job(job, "      - name: Check each artefact folder again", "      - name: Early copy\n        run: cp incoming/linux-x64/x dist/\n      - name: Check each artefact folder again")
+			self.flagged(text, f"{job} uses dist/ before the stage step")
+			self.flagged(text, f"{job} copies files outside verify_draft.py stage")
+		self.flagged(self.in_job("publish", "      - name: Release notes\n", "      - name: Late copy\n        run: mv incoming/linux-x64/x dist/\n      - name: Release notes\n"), "publish copies files outside verify_draft.py stage")
+		self.flagged(self.in_job("publish", "      - name: Release notes\n", "      - name: Late copy\n        run: rsync -a incoming/ dist/\n      - name: Release notes\n"), "publish copies files outside verify_draft.py stage")
+
+	def test_the_stage_step_is_required_with_its_checks(self):
+		for job, marker in (("attest", "verify_draft.py stage"), ("publish", "verify_draft.py stage")):
+			self.flagged(self.in_job(job, marker, "echo stage"), f"{job} must run verify_draft.py stage")
+		for job in ("attest", "publish"):
+			self.flagged(self.in_job(job, ' --version "$VERSION" --incoming', " --incoming"), f"{job} stage step must be given --version")
+			self.flagged(self.in_job(job, " --incoming incoming", ""), f"{job} stage step must read --incoming incoming")
+			self.flagged(self.in_job(job, " --out dist", " --out release"), f"{job} stage step must write --out dist")
+			for target in BUILD_TARGETS:
+				var = "SHA_" + target.upper().replace("-", "_")
+				self.flagged(self.in_job(job, f' --expect {target}="${var}"', ""), f"{job} stage step must check the job output of {target}")
+				bad = f"      {var}: ${{{{ needs.build-linux-x64.outputs.sha256 }}}}\n" if target != "linux-x64" else f"      {var}: ${{{{ needs.build.outputs.sha256 }}}}\n"
+				old = next(ln for ln in job_text(self.good, job).splitlines(keepends=True) if ln.startswith(f"      {var}:"))
+				self.flagged(self.in_job(job, old, bad), f"{job} must take the SHA-256 of {target} from needs.{'build' if target == 'windows-x64' else 'build-' + target}.outputs.sha256")
+
+	def test_each_build_job_outputs_the_sha256_of_its_archive(self):
+		out = "    outputs:\n      sha256: ${{ steps.hash.outputs.sha256 }}\n"
+		for job in BUILD_JOBS:
+			self.flagged(self.in_job(job, out, ""), f"{job} must output the SHA-256 of its archive")
+			self.flagged(self.in_job(job, "        id: hash\n", ""), f"{job} must output the SHA-256 of its archive")
+			self.flagged(self.in_job(job, 'echo "sha256=$sha" >> "$GITHUB_OUTPUT"', 'echo "sha256=$sha"'), f"{job} must output the SHA-256 of its archive")
+			self.flagged(self.in_job(job, "sha256: ${{ steps.hash.outputs.sha256 }}", "sha256: ${{ steps.other.outputs.sha256 }}"), f"{job} must output the SHA-256 of its archive")
+
+	def test_the_sbom_digest_is_required_from_the_windows_job(self):
+		expect = ' --expect-file windows-x64/SBOM.cdx.json="$SHA_WINDOWS_X64_SBOM"'
+		taken = "must take the SHA-256 of windows-x64/SBOM.cdx.json from needs.build.outputs.sbom_sha256"
+		for job in ("attest", "publish"):
+			self.flagged(self.in_job(job, expect, ""), f"{job} stage step must check the job output of windows-x64/SBOM.cdx.json")
+			self.flagged(self.in_job(job, expect, expect.replace("_SBOM", "")), f"{job} {taken}")
+			old = "      SHA_WINDOWS_X64_SBOM: ${{ needs.build.outputs.sbom_sha256 }}\n"
+			for bad in ("needs.build.outputs.sha256", "needs.build-linux-x64.outputs.sbom_sha256", "needs.build-windows-arm64.outputs.sbom_sha256"):
+				self.flagged(self.in_job(job, old, "      SHA_WINDOWS_X64_SBOM: ${{ " + bad + " }}\n"), f"{job} {taken}")
+			self.flagged(self.in_job(job, old, ""), f"{job} {taken}")
+		self.flagged(self.in_job("build", "      sbom_sha256: ${{ steps.hash.outputs.sbom_sha256 }}\n", ""), "build must output the SHA-256 of SBOM.cdx.json")
+		self.flagged(self.in_job("build", 'echo "sbom_sha256=$sbom" >> "$GITHUB_OUTPUT"', 'echo "sbom_sha256=$sbom"'), "build must output the SHA-256 of SBOM.cdx.json")
+
+	def test_the_notes_and_the_sums_are_made_only_in_publish_after_the_checks(self):
+		marker = "      - name: Upload the build output for the later jobs\n"
+		for job in BUILD_JOBS:
+			for name in ("RELEASE_NOTES.md", "SHA256SUMS"):
+				early = f"      - name: Early file\n        run: echo x > dist/{name}\n"
+				self.flagged(self.in_job(job, marker, early + marker), f"{job} must not create RELEASE_NOTES.md or SHA256SUMS")
+		block = job_text(self.good, "publish")
+		step = block[block.index("      - name: Release notes\n"):block.index("      - name: Checksums over the final files")]
+		again = "      - name: Check each artefact folder again"
+		moved = block.replace(step, "", 1).replace(again, step + again, 1)
+		self.flagged(self.good.replace(block, moved, 1), "publish uses dist/ before the stage step")
+		self.assertNotIn("RELEASE_NOTES.md", job_text(self.good, "attest"))
+
+	def provenance_step(self):
+		return job_text(self.good, "publish")[job_text(self.good, "publish").index("      # Every check must pass"):job_text(self.good, "publish").index("      - name: Release notes")]
+
+	def test_a_failed_provenance_check_cannot_be_hidden(self):
+		check = '            gh attestation verify "$f" --repo "$GH_REPO" --signer-workflow "$GH_REPO/.github/workflows/release.yml" --source-ref "refs/tags/$TAG"\n'
+		hide = "publish must not hide a failed provenance check"
+		self.flagged(self.in_job("publish", check, check.rstrip("\n") + " || true\n"), hide)
+		self.flagged(self.in_job("publish", check, check.rstrip("\n") + " || provenance=none\n"), hide)
+		self.flagged(self.in_job("publish", check, check.rstrip("\n") + " || continue\n"), hide)
+		self.flagged(self.in_job("publish", check, "            if " + check.strip() + "; then echo ok; fi\n"), hide)
+		self.flagged(self.in_job("publish", "          for f in ", "          set +e\n          for f in "), hide)
+		self.flagged(self.in_job("publish", "          for f in ", "          set +o errexit\n          for f in "), hide)
+		self.flagged(self.in_job("publish", "        shell: bash\n        env:\n          GH_TOKEN", "        shell: bash\n        continue-on-error: true\n        env:\n          GH_TOKEN"), "continue-on-error")
+		self.flagged(self.in_job("publish", "        shell: bash\n        env:\n          GH_TOKEN", "        env:\n          GH_TOKEN"), "publish must run the provenance step with shell: bash")
+
+	def test_the_provenance_check_names_the_signer_and_the_tag(self):
+		for old, new, needle in (
+			(' --repo "$GH_REPO"', "", 'must pass --repo "$GH_REPO"'),
+			(' --signer-workflow "$GH_REPO/.github/workflows/release.yml"', "", "must pass --signer-workflow"),
+			(' --signer-workflow "$GH_REPO/.github/workflows/release.yml"', ' --signer-workflow "$GH_REPO/.github/workflows/other.yml"', "must pass --signer-workflow"),
+			(' --source-ref "refs/tags/$TAG"', "", "must pass --source-ref"),
+			(' --source-ref "refs/tags/$TAG"', ' --source-ref "refs/heads/main"', "must pass --source-ref"),
+		):
+			self.flagged(self.in_job("publish", old, new), "publish " + needle)
+
+	def test_the_tag_is_set_and_checked_before_the_provenance_check(self):
+		self.flagged(self.in_job("publish", "      TAG: ${{ github.ref_name }}\n", ""), "publish must set TAG from github.ref_name")
+		self.flagged(self.in_job("publish", "      TAG: ${{ github.ref_name }}\n", "      TAG: v9.9.9\n"), "publish must set TAG from github.ref_name")
+		block = job_text(self.good, "publish")
+		check = block[block.index("      - name: Re-run the version and content checks"):block.index("      - uses: actions/download-artifact")]
+		moved = block.replace(check, "", 1).replace("      # Every check must pass", check + "      # Every check must pass", 1)
+		self.assertNotIn("must run after", "".join(lint(self.good.replace(block, moved, 1), "release.yml")))
+		late = block.replace(check, "", 1).replace("      - name: Release notes", check + "      - name: Release notes", 1)
+		self.flagged(self.good.replace(block, late, 1), "publish must check the tag before the provenance check")
+		self.flagged(self.in_job("publish", ' --git-checks', ""), "publish must check the tag before the provenance check")
+
+	def test_provenance_is_set_only_after_every_check(self):
+		verified = '          echo "PROVENANCE=verified" >> "$GITHUB_ENV"\n'
+		loop = "          for f in "
+		self.flagged(self.in_job("publish", verified, "").replace(loop, verified + loop, 1), "PROVENANCE must be set only after every attestation check")
+		self.flagged(self.in_job("publish", verified, ""), "publish must set PROVENANCE=verified")
+		first = self.good.index('gh attestation verify "$f"')
+		self.flagged(self.in_job("publish", verified, verified + verified), "PROVENANCE must be set once")
+		self.flagged(self.in_job("publish", verified, '          echo "PROVENANCE=none" >> "$GITHUB_ENV"\n'), "PROVENANCE must be verified, never none")
+		self.flagged(self.in_job("publish", '--provenance "$PROVENANCE"', "--provenance none"), "release.yml must not use the provenance value none")
+		self.flagged(self.in_job("publish", verified, '          echo "PROVENANCE=verified" >> "$GITHUB_ENV"\n          echo "PROVENANCE=none" >> "$GITHUB_ENV"\n'), "PROVENANCE must be verified, never none")
+		self.assertGreater(first, 0)
+
+	def test_none_stays_for_release_check_only(self):
+		check = read("release-check.yml")
+		self.assertIn("notes.py", check)
+		self.assertNotIn("--provenance", check)
+		self.assertIn("none", notes_module.PROVENANCE_TEXT)
+		self.assertNotIn("--provenance none", self.good)
+		self.assertNotIn("PROVENANCE=none", self.good)
+
+	def test_the_lint_and_the_stage_step_agree_on_the_extra_copied_files(self):
+		self.assertEqual({k: tuple(v) for k, v in load("verify_draft").COPIED_EXTRA.items()}, cw.STAGE_EXTRA_FILES)
+
+	def test_the_attestation_loop_names_each_archive(self):
+		loop = self.line("for f in ")
+		self.assertNotIn("*", loop)
 
 	def test_publish_rechecks_every_download(self):
-		for job in BUILD_JOBS:
-			sums = "dist/build.sha256" if job == "build" else f"dist/{job}.sha256"
-			self.flagged(self.in_job("publish", f"          python -I tools/release/verify_checksums.py {sums}\n", ""), f"publish does not verify {sums}")
 		linux = '          python -I tools/release/check_content_portable.py "dist/reforgeon-$VERSION-linux-x64-portable.tar.gz" --target linux-x64\n'
 		needle = "publish does not run the content check of reforgeon-$VERSION-linux-x64-portable.tar.gz"
 		self.flagged(self.mutate(linux, ""), needle)
@@ -242,8 +396,8 @@ class SixTargets(unittest.TestCase):
 		self.flagged(self.mutate(mac, mac.replace(" --require-seal", "")), "publish does not run the content check of reforgeon-$VERSION-macos-arm64-portable.zip")
 		intel = '          python -I tools/release/check_content_macos.py "dist/reforgeon-$VERSION-macos-x64-portable.zip" --arch x86_64 --require-seal\n'
 		self.flagged(self.mutate(intel, intel.replace(" --arch x86_64", "")), "publish does not run the content check of reforgeon-$VERSION-macos-x64-portable.zip")
-		win = '          python -I tools/release/check_content.py "dist/reforgeon-${TAG#v}-windows-x64-portable.zip"\n'
-		self.flagged(self.mutate(win, ""), "publish does not run the content check of reforgeon-$VERSION-windows-x64-portable.zip")
+		win = '          python -I tools/release/check_content.py "dist/reforgeon-$VERSION-windows-x64-portable.zip"\n'
+		self.flagged(self.in_job("publish", win, ""), "publish does not run the content check of reforgeon-$VERSION-windows-x64-portable.zip")
 
 	def test_the_provenance_of_every_archive_is_verified(self):
 		loop = self.line("for f in ")

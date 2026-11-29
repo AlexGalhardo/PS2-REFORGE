@@ -32,6 +32,9 @@ jobs:
     env:
       TAG: ${{ github.ref_name }}
       RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=.
+    outputs:
+      sha256: ${{ steps.hash.outputs.sha256 }}
+      sbom_sha256: ${{ steps.hash.outputs.sbom_sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -81,6 +84,16 @@ jobs:
         run: |
           python -I tools/release/write_checksums.py "dist/reforgeon-$VERSION-windows-x64-portable.zip" dist/SBOM.cdx.json --out dist/build.sha256
           python -I tools/release/verify_checksums.py dist/build.sha256
+      - name: Output the SHA-256 of the archive for the later jobs
+        id: hash
+        shell: bash
+        run: |
+          sha=$(grep -F "  reforgeon-$VERSION-windows-x64-portable.zip" dist/build.sha256 | cut -d' ' -f1)
+          test "${#sha}" = 64
+          echo "sha256=$sha" >> "$GITHUB_OUTPUT"
+          sbom=$(grep -F "  SBOM.cdx.json" dist/build.sha256 | cut -d' ' -f1)
+          test "${#sbom}" = 64
+          echo "sbom_sha256=$sbom" >> "$GITHUB_OUTPUT"
       - name: Upload the build output for the later jobs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -102,6 +115,8 @@ jobs:
       TAG: ${{ github.ref_name }}
       RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=.
       PY: python
+    outputs:
+      sha256: ${{ steps.hash.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -154,6 +169,13 @@ jobs:
         run: |
           "$PY" -I tools/release/write_checksums.py "dist/reforgeon-$VERSION-windows-arm64-portable.zip" --out dist/build-windows-arm64.sha256
           "$PY" -I tools/release/verify_checksums.py dist/build-windows-arm64.sha256
+      - name: Output the SHA-256 of the archive for the later jobs
+        id: hash
+        shell: bash
+        run: |
+          sha=$(grep -F "  reforgeon-$VERSION-windows-arm64-portable.zip" dist/build-windows-arm64.sha256 | cut -d' ' -f1)
+          test "${#sha}" = 64
+          echo "sha256=$sha" >> "$GITHUB_OUTPUT"
       - name: Upload the build output for the later jobs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -172,6 +194,8 @@ jobs:
       TAG: ${{ github.ref_name }}
       RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=.
       CPU: x64
+    outputs:
+      sha256: ${{ steps.hash.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -242,6 +266,13 @@ jobs:
         run: |
           "$PY" -I tools/release/write_checksums.py "dist/reforgeon-$VERSION-linux-x64-portable.tar.gz" --out dist/build-linux-x64.sha256
           "$PY" -I tools/release/verify_checksums.py dist/build-linux-x64.sha256
+      - name: Output the SHA-256 of the archive for the later jobs
+        id: hash
+        shell: bash
+        run: |
+          sha=$(grep -F "  reforgeon-$VERSION-linux-x64-portable.tar.gz" dist/build-linux-x64.sha256 | cut -d' ' -f1)
+          test "${#sha}" = 64
+          echo "sha256=$sha" >> "$GITHUB_OUTPUT"
       - name: Upload the build output for the later jobs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -260,6 +291,8 @@ jobs:
       TAG: ${{ github.ref_name }}
       RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=.
       CPU: arm64
+    outputs:
+      sha256: ${{ steps.hash.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -330,6 +363,13 @@ jobs:
         run: |
           "$PY" -I tools/release/write_checksums.py "dist/reforgeon-$VERSION-linux-arm64-portable.tar.gz" --out dist/build-linux-arm64.sha256
           "$PY" -I tools/release/verify_checksums.py dist/build-linux-arm64.sha256
+      - name: Output the SHA-256 of the archive for the later jobs
+        id: hash
+        shell: bash
+        run: |
+          sha=$(grep -F "  reforgeon-$VERSION-linux-arm64-portable.tar.gz" dist/build-linux-arm64.sha256 | cut -d' ' -f1)
+          test "${#sha}" = 64
+          echo "sha256=$sha" >> "$GITHUB_OUTPUT"
       - name: Upload the build output for the later jobs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -348,6 +388,8 @@ jobs:
       TAG: ${{ github.ref_name }}
       RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=.
       PY: python3
+    outputs:
+      sha256: ${{ steps.hash.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -421,6 +463,13 @@ jobs:
         run: |
           "$PY" -I tools/release/write_checksums.py "dist/reforgeon-$VERSION-macos-arm64-portable.zip" --out dist/build-macos-arm64.sha256
           "$PY" -I tools/release/verify_checksums.py dist/build-macos-arm64.sha256
+      - name: Output the SHA-256 of the archive for the later jobs
+        id: hash
+        shell: bash
+        run: |
+          sha=$(grep -F "  reforgeon-$VERSION-macos-arm64-portable.zip" dist/build-macos-arm64.sha256 | cut -d' ' -f1)
+          test "${#sha}" = 64
+          echo "sha256=$sha" >> "$GITHUB_OUTPUT"
       - name: Upload the build output for the later jobs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -439,6 +488,8 @@ jobs:
       TAG: ${{ github.ref_name }}
       RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=.
       PY: python3
+    outputs:
+      sha256: ${{ steps.hash.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -507,6 +558,13 @@ jobs:
         run: |
           "$PY" -I tools/release/write_checksums.py "dist/reforgeon-$VERSION-macos-x64-portable.zip" --out dist/build-macos-x64.sha256
           "$PY" -I tools/release/verify_checksums.py dist/build-macos-x64.sha256
+      - name: Output the SHA-256 of the archive for the later jobs
+        id: hash
+        shell: bash
+        run: |
+          sha=$(grep -F "  reforgeon-$VERSION-macos-x64-portable.zip" dist/build-macos-x64.sha256 | cut -d' ' -f1)
+          test "${#sha}" = 64
+          echo "sha256=$sha" >> "$GITHUB_OUTPUT"
       - name: Upload the build output for the later jobs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -524,18 +582,62 @@ jobs:
       contents: read
       id-token: write
       attestations: write
+    env:
+      TAG: ${{ github.ref_name }}
+      SHA_WINDOWS_X64: ${{ needs.build.outputs.sha256 }}
+      SHA_WINDOWS_ARM64: ${{ needs.build-windows-arm64.outputs.sha256 }}
+      SHA_LINUX_X64: ${{ needs.build-linux-x64.outputs.sha256 }}
+      SHA_LINUX_ARM64: ${{ needs.build-linux-arm64.outputs.sha256 }}
+      SHA_MACOS_ARM64: ${{ needs.build-macos-arm64.outputs.sha256 }}
+      SHA_MACOS_X64: ${{ needs.build-macos-x64.outputs.sha256 }}
+      SHA_WINDOWS_X64_SBOM: ${{ needs.build.outputs.sbom_sha256 }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Version agreement with the tag
+        run: |
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          python -I tools/release/check_version.py --tag "$TAG" --git-checks
+          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: release-build-*
-          merge-multiple: true
-          path: dist
+          name: release-build-windows-x64
+          path: incoming/windows-x64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-build-windows-arm64
+          path: incoming/windows-arm64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-build-linux-x64
+          path: incoming/linux-x64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-build-linux-arm64
+          path: incoming/linux-arm64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-build-macos-arm64
+          path: incoming/macos-arm64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-build-macos-x64
+          path: incoming/macos-x64
+      - name: Check each artefact folder, then copy the files by exact name
+        id: stage
+        run: |
+          python -I tools/release/verify_draft.py stage --version "$VERSION" --incoming incoming --out dist --subjects-out subjects.txt --expect windows-x64="$SHA_WINDOWS_X64" --expect windows-arm64="$SHA_WINDOWS_ARM64" --expect linux-x64="$SHA_LINUX_X64" --expect linux-arm64="$SHA_LINUX_ARM64" --expect macos-arm64="$SHA_MACOS_ARM64" --expect macos-x64="$SHA_MACOS_X64" --expect-file windows-x64/SBOM.cdx.json="$SHA_WINDOWS_X64_SBOM"
+          {
+            echo "subjects<<SUBJECTS_END"
+            cat subjects.txt
+            echo "SUBJECTS_END"
+          } >> "$GITHUB_OUTPUT"
       - name: Attest the provenance of the six portable archives (not a signature)
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: |
-            dist/reforgeon-*-portable.zip
-            dist/reforgeon-*-portable.tar.gz
+          subject-path: ${{ steps.stage.outputs.subjects }}
 
   publish:
     name: publish (draft only)
@@ -547,44 +649,67 @@ jobs:
     env:
       TAG: ${{ github.ref_name }}
       GH_REPO: ${{ github.repository }}
+      SHA_WINDOWS_X64: ${{ needs.build.outputs.sha256 }}
+      SHA_WINDOWS_ARM64: ${{ needs.build-windows-arm64.outputs.sha256 }}
+      SHA_LINUX_X64: ${{ needs.build-linux-x64.outputs.sha256 }}
+      SHA_LINUX_ARM64: ${{ needs.build-linux-arm64.outputs.sha256 }}
+      SHA_MACOS_ARM64: ${{ needs.build-macos-arm64.outputs.sha256 }}
+      SHA_MACOS_X64: ${{ needs.build-macos-x64.outputs.sha256 }}
+      SHA_WINDOWS_X64_SBOM: ${{ needs.build.outputs.sbom_sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: release-build-*
-          merge-multiple: true
-          path: dist
       - name: Re-run the version and content checks
         run: |
           git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
           python -I tools/release/check_version.py --tag "$TAG" --git-checks
           echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
-      - name: Verify what the build jobs produced
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-build-windows-x64
+          path: incoming/windows-x64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-build-windows-arm64
+          path: incoming/windows-arm64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-build-linux-x64
+          path: incoming/linux-x64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-build-linux-arm64
+          path: incoming/linux-arm64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-build-macos-arm64
+          path: incoming/macos-arm64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-build-macos-x64
+          path: incoming/macos-x64
+      - name: Check each artefact folder again, then copy the files by exact name
+        run: python -I tools/release/verify_draft.py stage --version "$VERSION" --incoming incoming --out dist --expect windows-x64="$SHA_WINDOWS_X64" --expect windows-arm64="$SHA_WINDOWS_ARM64" --expect linux-x64="$SHA_LINUX_X64" --expect linux-arm64="$SHA_LINUX_ARM64" --expect macos-arm64="$SHA_MACOS_ARM64" --expect macos-x64="$SHA_MACOS_X64" --expect-file windows-x64/SBOM.cdx.json="$SHA_WINDOWS_X64_SBOM"
+      - name: Content check of every archive
         run: |
-          python -I tools/release/verify_checksums.py dist/build.sha256
-          python -I tools/release/verify_checksums.py dist/build-windows-arm64.sha256
-          python -I tools/release/verify_checksums.py dist/build-linux-x64.sha256
-          python -I tools/release/verify_checksums.py dist/build-linux-arm64.sha256
-          python -I tools/release/verify_checksums.py dist/build-macos-arm64.sha256
-          python -I tools/release/verify_checksums.py dist/build-macos-x64.sha256
-          python -I tools/release/check_content.py "dist/reforgeon-${TAG#v}-windows-x64-portable.zip"
+          python -I tools/release/check_content.py "dist/reforgeon-$VERSION-windows-x64-portable.zip"
           python -I tools/release/check_content_portable.py "dist/reforgeon-$VERSION-windows-arm64-portable.zip" --target windows-arm64
           python -I tools/release/check_content_portable.py "dist/reforgeon-$VERSION-linux-x64-portable.tar.gz" --target linux-x64
           python -I tools/release/check_content_portable.py "dist/reforgeon-$VERSION-linux-arm64-portable.tar.gz" --target linux-arm64
           python -I tools/release/check_content_macos.py "dist/reforgeon-$VERSION-macos-arm64-portable.zip" --require-seal
           python -I tools/release/check_content_macos.py "dist/reforgeon-$VERSION-macos-x64-portable.zip" --arch x86_64 --require-seal
+      # Every check must pass: there is no fallback. A failure of any one stops the job and the release.
       - name: Verify the provenance attestation of every archive
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          provenance=verified
           for f in "dist/reforgeon-$VERSION-windows-x64-portable.zip" "dist/reforgeon-$VERSION-windows-arm64-portable.zip" "dist/reforgeon-$VERSION-linux-x64-portable.tar.gz" "dist/reforgeon-$VERSION-linux-arm64-portable.tar.gz" "dist/reforgeon-$VERSION-macos-arm64-portable.zip" "dist/reforgeon-$VERSION-macos-x64-portable.zip"; do
-            gh attestation verify "$f" --repo "$GH_REPO" || provenance=none
+            gh attestation verify "$f" --repo "$GH_REPO" --signer-workflow "$GH_REPO/.github/workflows/release.yml" --source-ref "refs/tags/$TAG"
           done
-          echo "PROVENANCE=$provenance" >> "$GITHUB_ENV"
+          echo "PROVENANCE=verified" >> "$GITHUB_ENV"
       - name: Release notes
         run: python -I tools/release/notes.py --version "$VERSION" --dist dist/ --targets all --provenance "$PROVENANCE" --out dist/RELEASE_NOTES.md
       - name: Checksums over the final files

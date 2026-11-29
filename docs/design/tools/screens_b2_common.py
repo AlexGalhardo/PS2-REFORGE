@@ -126,9 +126,9 @@ def main_area(ctx, win, title=None, pad=None):
 
 def flow_content(ctx, main, gap=None):
     """The centred reading column of Home: flow-width wide, content padding from the top."""
-    content = ctx.frame(main, "Content", layout="vertical", pad=[SPACE["6"] if ctx.small else SPACE["10"], SPACE["8"], SPACE["6"], SPACE["8"]],
+    content = ctx.frame(main, "Content", layout="vertical", pad=[SPACE["6"] if ctx.small else SPACE["10"], SPACE["8"], SPACE["4"] if ctx.small else SPACE["6"], SPACE["8"]],
                         sh="fill", sv="fill", cross="center", clip=True)
-    col = ctx.frame(content, "Flow", layout="vertical", gap=gap if gap is not None else (SPACE["4"] if ctx.small else SPACE["6"]),
+    col = ctx.frame(content, "Flow", layout="vertical", gap=gap if gap is not None else (SPACE["3"] if ctx.small else SPACE["6"]),
                     w=ctx.sz("flow-width"), sh="fixed")
     return col
 
@@ -167,8 +167,14 @@ def found_panel(ctx, parent, guest=GUEST_PS2, name_line=True):
     p = card(ctx, parent, "DiscFound", pad=SPACE["5"])
     row = ctx.frame(p, "Row", layout="horizontal", gap=SPACE["4"], cross="center", sh="fill")
     info = ctx.frame(row, "Info", layout="vertical", gap=SPACE["2"], sh="fill")
-    ctx.inst("ConsoleBadge", info, {"Guest": guest, "Size": "md"})
-    ctx.text(info, T["found.title"].format(console=guest), "lead-strong", name="Title", fill_w=True)
+    if ctx.small:
+        # Compact: the console badge sits on the same line as the sentence.
+        line = ctx.frame(info, "Line", layout="horizontal", gap=SPACE["3"], cross="center", sh="fill")
+        ctx.text(line, T["found.title"].format(console=guest), "lead-strong", name="Title")
+        ctx.inst("ConsoleBadge", line, {"Guest": guest, "Size": "md"})
+    else:
+        ctx.inst("ConsoleBadge", info, {"Guest": guest, "Size": "md"})
+        ctx.text(info, T["found.title"].format(console=guest), "lead-strong", name="Title", fill_w=True)
     ctx.text(info, (T["found.name"] + ". " if name_line else "") + T["found.facts"], "body", "text/secondary", name="Facts", fill_w=True)
     ctx.inst("Button", row, {"Variant": "Ghost", "State": "Default"}, texts={"Label": T["found.change"]})
     return p

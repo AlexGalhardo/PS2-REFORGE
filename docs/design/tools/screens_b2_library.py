@@ -87,7 +87,7 @@ def library(ctx, name, x, view="grid", state="normal", with_tray=False):
     elif state == "loading":
         console_filter(ctx, content, T["library.loading"])
         g = ctx.frame(content, "Skeleton", layout="horizontal", gap=SPACE["6"], wrap=True, sh="fill", crossGap=SPACE["6"])
-        for _ in range(7 if not ctx.small else 5):
+        for _ in range(7 if not ctx.small else 4):
             s = ctx.frame(g, "SkeletonTile", layout="vertical", gap=SPACE["2"], pad=SPACE["2"])
             ctx.b.rect(s, "Cover", ctx.sz("tile-width"), 245, fill="surface/hover", radius=6)
             ctx.b.rect(s, "Title", 120, 14, fill="surface/hover", radius=4)

@@ -24,7 +24,10 @@ def disc_widget(ctx, col, disc):
     if disc in ("empty", "focus", "over", "wrong", "hover", "disabled"):
         state = {"empty": "Default", "focus": "Focus", "over": "DragOver", "wrong": "WrongType", "hover": "Hover",
                  "disabled": "Disabled"}[disc]
-        ctx.inst("DropZone", col, {"State": state})
+        z = ctx.inst("DropZone", col, {"State": state})
+        if ctx.small:
+            # A shorter zone at 1280 by 720, so the whole flow stays in view.
+            ctx.b.set(z, height=ctx.sz("drop-zone-height") - SPACE["12"])
     elif disc == "checking":
         checking_panel(ctx, col)
     elif disc == "found":
@@ -44,7 +47,8 @@ def home_screen(ctx, name, x, disc="empty", folder="empty", build="Disabled", re
     if first:
         heading(ctx, col, T["home.welcome"], T["home.welcome_text"])
     else:
-        heading(ctx, col, T["home.title"], T["home.lead"])
+        # At 1280 by 720 the lead line goes: the three numbered steps say the same thing.
+        heading(ctx, col, T["home.title"], None if ctx.small else T["home.lead"])
     if top_notice:
         top_notice(col)
     s1 = step_head(ctx, col, 1, T["step.disc"], done=disc == "found")

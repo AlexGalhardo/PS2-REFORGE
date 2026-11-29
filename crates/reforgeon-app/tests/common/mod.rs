@@ -5,6 +5,7 @@
 pub mod app;
 pub mod fake_backend;
 pub mod fake_engine;
+pub mod faulty_backend;
 mod fixtures;
 pub mod flow;
 pub mod pad_rig;

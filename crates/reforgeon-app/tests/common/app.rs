@@ -20,6 +20,7 @@ use reforgeon_disc::test_support::IsoBuilder;
 use slint::ComponentHandle;
 
 use super::fake_engine::FakeEngine;
+use super::faulty_backend::{Faults, Faulty};
 use super::{TempDir, settle};
 
 /// A disc image with a valid boot executable; `serial` is a boot file name such as
@@ -47,6 +48,8 @@ pub struct App {
 	pub ctl: Controller,
 	pub engine: Arc<FakeEngine>,
 	pub backend: Arc<CoreBackend>,
+	/// Faults the window's backend returns on purpose; none unless a test queues one.
+	pub faults: Arc<Faults>,
 }
 
 impl App {
@@ -91,7 +94,12 @@ impl App {
 		}
 		let backend = Arc::new(CoreBackend::new(core));
 		let window = AppWindow::new().expect("window");
-		let ctl = Controller::new(&window, backend.clone(), reduced);
+		let faults = Arc::new(Faults::default());
+		let ctl = Controller::new(
+			&window,
+			Arc::new(Faulty::new(backend.clone(), faults.clone())),
+			reduced,
+		);
 		window.show().expect("show");
 		let app = Self {
 			dir,
@@ -99,6 +107,7 @@ impl App {
 			ctl,
 			engine,
 			backend,
+			faults,
 		};
 		app.settle();
 		app

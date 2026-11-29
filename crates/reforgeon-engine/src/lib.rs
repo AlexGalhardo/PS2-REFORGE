@@ -27,6 +27,7 @@ mod audio;
 pub mod conformance;
 mod contract;
 mod disc;
+mod engine_lock;
 mod error;
 mod events;
 mod folder_safety;

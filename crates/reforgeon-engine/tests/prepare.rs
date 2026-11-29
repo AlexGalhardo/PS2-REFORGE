@@ -336,3 +336,87 @@ fn a_stale_tree_from_another_prepare_is_replaced() {
 	prepare(&e, &w, false, &AtomicBool::new(false)).0.unwrap();
 	assert!(!w.dirs.engine_root.join("leftover.txt").exists());
 }
+
+/// BUG-022. A process that another thread starts holds a copy of every open descriptor between
+/// `fork` and `exec`, and on Unix the lock belongs to the open file description, so closing our
+/// file does not release it while that copy lives. The hook keeps a duplicate of the lock file
+/// (the same open file description) for the whole test, as that copy would be kept.
+fn lock_can_be_taken_again(w: &World) -> bool {
+	let path = w
+		.dirs
+		.cache_root
+		.join("locks")
+		.join("engine-a1b2c3d4e5f6.lock");
+	let file = fs::OpenOptions::new()
+		.read(true)
+		.write(true)
+		.open(path)
+		.unwrap();
+	file.try_lock().is_ok()
+}
+
+struct PanickingSource;
+
+impl ArtifactSource for PanickingSource {
+	fn needs_network(&self) -> bool {
+		false
+	}
+	#[expect(
+		clippy::panic,
+		reason = "the test needs a panic inside the locked part"
+	)]
+	fn fetch(
+		&self,
+		_item: &PinnedArchive,
+		_dest: &Path,
+		_cancel: &AtomicBool,
+		_progress: &mut dyn FnMut(u64, u64),
+	) -> Result<(), EngineError> {
+		panic!("a source that fails in the middle of prepare");
+	}
+}
+
+#[test]
+fn prepare_releases_the_engine_lock_while_a_copy_of_its_descriptor_is_still_open() {
+	reforgeon_engine::test_support::keep_copies_of_engine_locks();
+	let w = world();
+	let e = engine(&w, false);
+	// Success.
+	prepare(&e, &w, false, &AtomicBool::new(false)).0.unwrap();
+	assert_eq!(
+		reforgeon_engine::test_support::kept_copies_of_engine_locks(),
+		1
+	);
+	assert!(lock_can_be_taken_again(&w), "after a success");
+	// Cancel before any work: an error out of the locked part.
+	let w = world();
+	let e = engine(&w, false);
+	let err = prepare(&e, &w, false, &AtomicBool::new(true))
+		.0
+		.unwrap_err();
+	assert!(matches!(err, EngineError::Cancelled), "{err}");
+	assert_eq!(
+		reforgeon_engine::test_support::kept_copies_of_engine_locks(),
+		2
+	);
+	assert!(lock_can_be_taken_again(&w), "after a cancel");
+	// A panic that unwinds out of the locked part.
+	let w = world();
+	let pin = w.pins.lookup("native-recomp", COMMIT).unwrap().clone();
+	let e = NativeRecompEngine::with_parts(
+		pin,
+		Box::new(PortScriptLauncher::new(trusted_bash())),
+		Box::new(PanickingSource),
+		Box::new(DirExtractor),
+	)
+	.unwrap();
+	let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+		let _ = prepare(&e, &w, false, &AtomicBool::new(false));
+	}));
+	assert!(unwound.is_err(), "the source must panic");
+	assert_eq!(
+		reforgeon_engine::test_support::kept_copies_of_engine_locks(),
+		3
+	);
+	assert!(lock_can_be_taken_again(&w), "after a panic");
+}

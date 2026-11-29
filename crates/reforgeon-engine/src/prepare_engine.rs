@@ -1,11 +1,12 @@
 //! `NativeRecompEngine::prepare`: obtain, verify, unpack and record the pinned engine.
 
-use std::fs::{self, File};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use crate::contract::RunCtx;
+use crate::engine_lock::EngineLock;
 use crate::error::EngineError;
 use crate::events::EngineEvent;
 use crate::hash::sha256_file;
@@ -91,20 +92,12 @@ impl NativeRecompEngine {
 		let locks = dirs.cache_root.join("locks");
 		fs::create_dir_all(&locks)
 			.map_err(|e| EngineError::io("creating the lock directory", &e))?;
-		let lock = File::create(locks.join(format!(
+		let lock = EngineLock::acquire(&locks.join(format!(
 			"engine-{}.lock",
 			dirs.engine_root
 				.file_name()
 				.map_or_default(|n| n.to_string_lossy().into_owned())
-		)))
-		.map_err(|e| EngineError::io("creating the engine lock", &e))?;
-		lock.try_lock().map_err(|e| match e {
-			std::fs::TryLockError::WouldBlock => EngineError::Io {
-				detail: "the engine directory is locked by another process".into(),
-				out_of_space: false,
-			},
-			std::fs::TryLockError::Error(e) => EngineError::io("locking the engine directory", &e),
-		})?;
+		)))?;
 		let result = self.prepare_locked(req.offline || ctx.offline, dirs, ctx);
 		drop(lock);
 		result

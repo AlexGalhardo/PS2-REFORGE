@@ -309,3 +309,30 @@ impl crate::prepare::Extractor for DirExtractor {
 pub fn sha256_hex(bytes: &[u8]) -> String {
 	crate::hash::sha256_hex(bytes)
 }
+
+thread_local! {
+	static KEPT_LOCK_COPIES: std::cell::RefCell<Option<Vec<std::fs::File>>> =
+		const { std::cell::RefCell::new(None) };
+}
+
+/// From now on, on this thread, every engine lock that `prepare` takes also keeps a duplicate of
+/// its file. A duplicate shares the open file description, so it stands for the copy of the
+/// descriptor that a process started by another thread holds between `fork` and `exec`.
+pub fn keep_copies_of_engine_locks() {
+	KEPT_LOCK_COPIES.with(|k| *k.borrow_mut() = Some(Vec::new()));
+}
+
+/// How many duplicates of engine lock files this thread holds.
+#[must_use]
+pub fn kept_copies_of_engine_locks() -> usize {
+	KEPT_LOCK_COPIES.with(|k| k.borrow().as_ref().map_or(0, Vec::len))
+}
+
+/// Called by the engine lock when it is taken.
+pub(crate) fn keep_copy_of_engine_lock(file: &std::fs::File) {
+	KEPT_LOCK_COPIES.with(|k| {
+		if let (Some(copies), Ok(copy)) = (k.borrow_mut().as_mut(), file.try_clone()) {
+			copies.push(copy);
+		}
+	});
+}

@@ -205,7 +205,7 @@ export component AppWindow inherits Window {
 			y: parent.height - self.height - Metrics.size-toolbar-height - Metrics.space-6;
 			width: min(Metrics.size-tile-width * 3, parent.width - Metrics.space-8);
 			// The box grows with its text, so a long notice (the warnings of the launch) is not cut.
-			height: min(max(Metrics.size-toolbar-height + Metrics.space-8, notice-toast.preferred-height), parent.height - Metrics.size-toolbar-height * 2);
+			height: min(max(Metrics.size-toolbar-height + Metrics.space-8, notice-toast.wanted-height), parent.height - Metrics.size-toolbar-height * 2);
 			notice-toast := Toast {
 				kind: Ui.notice-danger ? ToastKind.danger : ToastKind.info;
 				title: Ui.notice-title;

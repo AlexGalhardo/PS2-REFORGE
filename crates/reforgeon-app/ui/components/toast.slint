@@ -1,4 +1,5 @@
-import { Palette, Metrics, Type } from "../theme.slint";
+import { Palette, Metrics, Type, Focus } from "../theme.slint";
+import { FocusRing } from "focus-ring.slint";
 import { Button, ButtonVariant } from "button.slint";
 
 export enum ToastKind { info, success, warning, danger }
@@ -10,6 +11,23 @@ export component Toast inherits Rectangle {
 	in property <string> message;
 	in property <string> dismiss-text;
 	callback dismissed();
+	// The height the whole message needs: the host gives the box this much, or less, and the
+	// message scrolls when it gets less.
+	out property <length> wanted-height: Metrics.space-3 * 2 + title-text.preferred-height + message-text.preferred-height;
+	// Moves the message by `delta` (positive reads on) and tells whether it moved.
+	function scroll-by(delta: length) -> bool {
+		if (!message-box.scrollable) {
+			return false;
+		}
+		let limit = message-text.preferred-height - message-view.height;
+		let from = -message-view.content-y;
+		let to = Math.max(limit - limit, Math.min(limit, from + delta));
+		if (to == from) {
+			return false;
+		}
+		message-view.content-y = -to;
+		return true;
+	}
 	property <color> ink: root.kind == ToastKind.success ? Palette.status-success
 		: root.kind == ToastKind.warning ? Palette.status-warning
 		: root.kind == ToastKind.danger ? Palette.status-danger
@@ -40,7 +58,7 @@ export component Toast inherits Rectangle {
 		VerticalLayout {
 			horizontal-stretch: 1;
 			alignment: center;
-			Text {
+			title-text := Text {
 				accessible-role: AccessibleRole.none;
 				text: root.title;
 				color: Palette.text-primary;
@@ -49,13 +67,79 @@ export component Toast inherits Rectangle {
 				font-size: Type.body-strong-size;
 				wrap: word-wrap;
 			}
-			Text {
-				accessible-role: AccessibleRole.none;
-				text: root.message;
-				color: Palette.text-secondary;
-				font-family: Type.body-family;
-				font-size: Type.body-size;
-				wrap: word-wrap;
+			// The message grows with its text up to the room the host gives the box; beyond that it
+			// scrolls. The arrow keys, Page Up, Page Down, Home and End (the D-pad and the pad's page
+			// buttons arrive as the same keys) scroll it once it has the focus, and an arrow at the end of
+			// the text moves the focus on, so nothing is trapped. A text that fits adds no focus stop.
+			message-box := Rectangle {
+				min-height: Metrics.space-8;
+				preferred-height: message-text.preferred-height;
+				property <bool> scrollable: message-text.preferred-height > message-view.height + Metrics.border-width;
+				message-view := Flickable {
+					width: parent.width;
+					height: parent.height;
+					content-width: self.width;
+					content-height: message-text.preferred-height;
+					message-text := Text {
+						accessible-role: AccessibleRole.none;
+						width: message-view.width;
+						text: root.message;
+						color: Palette.text-secondary;
+						font-family: Type.body-family;
+						font-size: Type.body-size;
+						wrap: word-wrap;
+					}
+				}
+				// Where the visible part lies in the whole text: a shape, so the cue is not colour.
+				if message-box.scrollable: Rectangle {
+					x: parent.width - Metrics.space-1;
+					width: Metrics.space-1;
+					y: (-message-view.content-y / message-text.preferred-height) * parent.height;
+					height: (message-view.height / message-text.preferred-height) * parent.height;
+					border-radius: Metrics.space-1 / 2;
+					background: Palette.border-strong;
+				}
+				scroll-scope := FocusScope {
+					enabled: message-box.scrollable;
+					focus-on-click: false;
+					accessible-role: AccessibleRole.text;
+					accessible-label: @tr("Notice text");
+					accessible-description: @tr("Use the arrow keys to read the rest of the text.");
+					changed has-focus => {
+						if (self.has-focus) {
+							Focus.current = @tr("Notice text");
+							Focus.window-active = true;
+							Focus.focus-x = message-box.absolute-position.x;
+							Focus.focus-y = message-box.absolute-position.y;
+							Focus.focus-height = message-box.height;
+							Focus.changes += 1;
+						}
+					}
+					key-pressed(event) => {
+						if (event.text == Key.DownArrow && root.scroll-by(Metrics.space-6)) {
+							return accept;
+						}
+						if (event.text == Key.UpArrow && root.scroll-by(-Metrics.space-6)) {
+							return accept;
+						}
+						if (event.text == Key.PageDown && root.scroll-by(message-view.height - Metrics.space-6)) {
+							return accept;
+						}
+						if (event.text == Key.PageUp && root.scroll-by(-(message-view.height - Metrics.space-6))) {
+							return accept;
+						}
+						if (event.text == Key.End && root.scroll-by(message-text.preferred-height)) {
+							return accept;
+						}
+						if (event.text == Key.Home && root.scroll-by(-message-text.preferred-height)) {
+							return accept;
+						}
+						return reject;
+					}
+				}
+				FocusRing {
+					active: scroll-scope.has-focus;
+				}
 			}
 		}
 		Button {

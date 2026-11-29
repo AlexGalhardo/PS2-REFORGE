@@ -16,6 +16,7 @@ use common::app::App;
 use common::{find, press, settle};
 use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 use reforgeon_app::args;
+use reforgeon_app::router;
 use reforgeon_app::startup::{self, Failure};
 use reforgeon_app::ui::{AppWindow, Metrics, Palette, StartupWindow, ThemeMode, Ui};
 use reforgeon_core::{Core, CoreOptions};
@@ -150,39 +151,264 @@ fn startup_the_notice_reads_as_sentences() {
 	);
 }
 
-#[test]
-fn startup_the_notice_box_holds_all_its_text() {
-	// Two old variable names and the migration notice are the longest message a start can show.
-	let warnings = [
-		"the environment variable REFORGE_DATA_DIR is deprecated; use REFORGEON_DATA_DIR instead (the old name is removed in version 0.9.0)".to_owned(),
-		"the environment variable REFORGE_OFFLINE is deprecated; use REFORGEON_OFFLINE instead (the old name is removed in version 0.9.0)".to_owned(),
-	];
-	let migration = "the data directory was renamed to reforgeon (nothing was copied or deleted); some stored paths could not be updated yet and are tried again at the next start";
-	let text = startup::join_notice(&warnings, Some(migration)).expect("text");
-	let app = App::new(true, false);
-	app.window.show().expect("show");
-	startup::show_notice(&app.window, &text);
-	settle();
-	let height = f64::from(app.window.window().size().height);
+// ---- the longest start-up notice ------------------------------------------------------------
+//
+// The texts below are those of `Migration::notice` and `KeptReason::as_str` in
+// `reforgeon-core/src/data_dir.rs` as they are with the engine reset of EPIC-028 TASK-568 (commit
+// 26cc20f), and of `env_fallback::warning_for` with `REMOVED_IN` 0.8.0. They are copied here as
+// test data so that the longest message a start can show is measured against the box.
+// `startup_the_pinned_notice_texts_match_the_core` fails when the core's text drifts from them.
+
+const MIGRATED: &str =
+	"the data directory was renamed to reforgeon (nothing was copied or deleted)";
+const ENGINES_RESET: &str = "; the engine must be prepared again before the next build (run 'reforgeon engine prepare', which replaces the engine folder), and games built before may have to be built again";
+const PATHS_PENDING: &str =
+	"; some stored paths could not be updated yet and are tried again at the next start";
+const ENGINES_PENDING: &str = "; an engine could not be marked as not prepared and is tried again at the next start, so do not build before that";
+const KEPT_REASONS: [&str; 6] = [
+	"the old data directory is a link, so it was not renamed",
+	"the new data directory name is a link, so nothing was renamed",
+	"the old data directory cannot be written, so it was not renamed",
+	"another program is using the old data directory, so it was not renamed",
+	"an engine folder in the old data directory is a link or cannot be read, so nothing was renamed",
+	"the old data directory could not be renamed",
+];
+const OLD_VARIABLES: [(&str, &str); 3] = [
+	("REFORGE_DATA_DIR", "REFORGEON_DATA_DIR"),
+	("REFORGE_REDUCED_MOTION", "REFORGEON_REDUCED_MOTION"),
+	("REFORGE_OFFLINE", "REFORGEON_OFFLINE"),
+];
+
+fn old_variable_warning((old, new): (&str, &str)) -> String {
+	format!(
+		"the environment variable {old} is deprecated; use {new} instead (the old name is removed in version 0.8.0)"
+	)
+}
+
+fn migrated(reset: bool, paths: bool, pending: bool) -> String {
+	let mut text = MIGRATED.to_owned();
+	if reset {
+		text.push_str(ENGINES_RESET);
+	}
+	if paths {
+		text.push_str(PATHS_PENDING);
+	}
+	if pending {
+		text.push_str(ENGINES_PENDING);
+	}
+	text
+}
+
+/// Every notice the core can give, each with no, one, two and three old variable names.
+fn every_notice() -> Vec<(String, Vec<String>, Option<String>)> {
+	let mut migrations: Vec<String> = Vec::new();
+	for bits in 0..8_u8 {
+		migrations.push(migrated(bits & 1 != 0, bits & 2 != 0, bits & 4 != 0));
+	}
+	for reason in KEPT_REASONS {
+		migrations.push(format!(
+			"warning: {reason}; the old directory keeps being used"
+		));
+	}
+	let warnings: Vec<String> = OLD_VARIABLES
+		.iter()
+		.copied()
+		.map(old_variable_warning)
+		.collect();
+	let mut all = Vec::new();
+	for migration in migrations.iter().map(|m| Some(m.clone())).chain([None]) {
+		for count in 0..=3 {
+			let w = warnings[..count].to_vec();
+			if w.is_empty() && migration.is_none() {
+				continue;
+			}
+			let label = format!("{count} old names, {migration:?}");
+			all.push((label, w, migration.clone()));
+		}
+	}
+	all
+}
+
+fn longest_notice() -> (Vec<String>, String, String) {
+	let warnings: Vec<String> = OLD_VARIABLES
+		.iter()
+		.copied()
+		.map(old_variable_warning)
+		.collect();
+	let migration = migrated(true, true, true);
+	let text = startup::join_notice(&warnings, Some(&migration)).expect("text");
+	(warnings, migration, text)
+}
+
+/// The smallest window the launcher allows (`min-width` and `min-height` of `AppWindow`).
+fn smallest_window(app: &App) -> (f32, f32) {
+	let m = app.window.global::<Metrics>();
+	(
+		m.get_size_sidebar_width() + m.get_size_tile_width() * 2.0,
+		m.get_size_tile_height() + m.get_size_toolbar_height() * 2.0,
+	)
+}
+
+/// What a person can read of the notice in a window of this size.
+struct Fit {
+	/// The box is inside the window.
+	inside: bool,
+	/// The lowest line of the message is inside the part of the box that shows it.
+	fits: bool,
+	/// The message needs the keyboard to be read to the end.
+	scrolls: bool,
+	box_top: f64,
+	box_bottom: f64,
+	window_height: f64,
+}
+
+fn bottom(e: &ElementHandle) -> f64 {
+	f64::from(e.absolute_position().y) + f64::from(e.size().height)
+}
+
+fn the_message(toast: &ElementHandle) -> ElementHandle {
+	// The message is the text inside the part of the box that shows it.
+	the_view(toast)
+		.query_descendants()
+		.match_type_name("Text")
+		.find_first()
+		.expect("the message")
+}
+
+fn the_view(toast: &ElementHandle) -> ElementHandle {
+	toast
+		.query_descendants()
+		.match_type_name("Flickable")
+		.find_first()
+		.expect("the part of the box that shows the message")
+}
+
+fn find_toast(app: &App) -> ElementHandle {
 	let toasts: Vec<ElementHandle> =
 		ElementHandle::find_by_element_type_name(&app.window, "Toast").collect();
 	assert_eq!(toasts.len(), 1, "one notice");
-	let bottom =
-		|e: &ElementHandle| f64::from(e.absolute_position().y) + f64::from(e.size().height);
-	let box_bottom = bottom(&toasts[0]);
-	let texts = toasts[0]
-		.query_descendants()
-		.match_type_name("Text")
-		.find_all();
-	assert!(texts.len() >= 2, "the title and the message");
-	for t in &texts {
-		assert!(
-			bottom(t) <= box_bottom + 0.5,
-			"a line of the notice ends at {} below its box at {box_bottom}",
-			bottom(t)
+	toasts.into_iter().next().expect("one")
+}
+
+fn measure(app: &App, notice: &str, size: (f32, f32)) -> Fit {
+	app.window
+		.window()
+		.set_size(slint::LogicalSize::new(size.0, size.1));
+	app.window.global::<Ui>().set_notice_title("".into());
+	startup::show_notice(&app.window, notice);
+	settle();
+	let toast = find_toast(app);
+	let (message, view) = (the_message(&toast), the_view(&toast));
+	let window_height = f64::from(app.window.window().size().height);
+	Fit {
+		inside: f64::from(toast.absolute_position().y) >= 0.0 && bottom(&toast) <= window_height,
+		fits: bottom(&message) <= bottom(&view) + 0.5,
+		scrolls: bottom(&message) > bottom(&view) + 0.5,
+		box_top: f64::from(toast.absolute_position().y),
+		box_bottom: bottom(&toast),
+		window_height,
+	}
+}
+
+/// Reads the notice to the end with the keyboard only: Tab to the text, then Down. Returns the
+/// number of Down presses, and checks that one more Down moves the focus on (no trap).
+fn read_to_the_end(app: &App) -> usize {
+	let window = app.window.window();
+	let mut tabs = 0;
+	while router::focus_name(&app.window) != "Notice text" {
+		press(window, Key::Tab);
+		settle();
+		tabs += 1;
+		assert!(tabs < 80, "Tab never reaches the notice text");
+	}
+	let toast = find_toast(app);
+	let (message, view) = (the_message(&toast), the_view(&toast));
+	let mut downs = 0;
+	while bottom(&message) > bottom(&view) + 0.5 {
+		press(window, Key::DownArrow);
+		settle();
+		downs += 1;
+		assert!(downs < 400, "the text never reaches its end");
+		assert_eq!(
+			router::focus_name(&app.window),
+			"Notice text",
+			"the focus stayed"
 		);
 	}
-	assert!(box_bottom <= height, "the notice leaves the window");
+	press(window, Key::DownArrow);
+	settle();
+	assert_ne!(
+		router::focus_name(&app.window),
+		"Notice text",
+		"an arrow at the end of the text moves the focus on"
+	);
+	downs
+}
+
+#[test]
+fn startup_the_longest_notice_is_readable_in_the_smallest_window() {
+	let (_, _, text) = longest_notice();
+	let app = App::new(true, false);
+	let size = smallest_window(&app);
+	let fit = measure(&app, &text, size);
+	println!(
+		"longest notice: {} characters, window {size:?}: box {}..{} in {}, scrolls: {}",
+		text.chars().count(),
+		fit.box_top,
+		fit.box_bottom,
+		fit.window_height,
+		fit.scrolls
+	);
+	assert!(fit.inside, "the box leaves the window");
+	assert!(fit.fits || fit.scrolls);
+	if fit.scrolls {
+		let downs = read_to_the_end(&app);
+		println!("read to the end with {downs} Down presses");
+		// Escape still closes it, from the text as from anywhere.
+		let ui = app.window.global::<Ui>();
+		assert!(!ui.get_notice_title().is_empty());
+		press(app.window.window(), Key::Escape);
+		settle();
+		assert!(ui.get_notice_title().is_empty(), "Escape closes the notice");
+	}
+}
+
+#[test]
+fn startup_every_notice_is_readable_in_the_smallest_window_and_in_the_usual_one() {
+	let app = App::new(true, false);
+	let small = smallest_window(&app);
+	let mut scrolled = 0;
+	for (label, warnings, migration) in every_notice() {
+		let text = startup::join_notice(&warnings, migration.as_deref()).expect("text");
+		for size in [small, (1280.0, 720.0)] {
+			let fit = measure(&app, &text, size);
+			assert!(
+				fit.inside,
+				"{label} in {size:?}: box {}..{} in a window of {}",
+				fit.box_top, fit.box_bottom, fit.window_height
+			);
+			if fit.scrolls {
+				scrolled += 1;
+				read_to_the_end(&app);
+			} else {
+				assert!(fit.fits, "{label} in {size:?}: the text is cut");
+			}
+		}
+	}
+	println!("{scrolled} cases needed the keyboard to be read to the end");
+}
+
+#[test]
+fn startup_a_notice_that_fits_adds_no_focus_stop() {
+	let app = App::new(true, false);
+	let fit = measure(&app, "Short.", (1280.0, 720.0));
+	assert!(fit.fits && !fit.scrolls);
+	let window = app.window.window();
+	for _ in 0..80 {
+		press(window, Key::Tab);
+		settle();
+		assert_ne!(router::focus_name(&app.window), "Notice text");
+	}
 }
 
 #[test]
@@ -587,4 +813,108 @@ fn startup_the_fallback_file_does_not_follow_a_windows_file_link() {
 	}
 	assert!(!missing.exists(), "nothing is created through the link");
 	assert_eq!(std::fs::read_to_string(&victim).expect("read"), "keep");
+}
+
+// ---- the pinned texts and the core ---------------------------------------------------------
+
+/// The text of every string literal in `source`, with `\"` and `\` resolved.
+fn literals(source: &str) -> Vec<String> {
+	let mut out = Vec::new();
+	let mut chars = source.chars().peekable();
+	while let Some(c) = chars.next() {
+		if c != '"' {
+			continue;
+		}
+		let mut text = String::new();
+		while let Some(c) = chars.next() {
+			match c {
+				'"' => break,
+				c if c == char::from(92) => {
+					if let Some(next) = chars.next() {
+						text.push(next);
+					}
+				}
+				c => text.push(c),
+			}
+		}
+		out.push(text);
+	}
+	out
+}
+
+fn between<'a>(source: &'a str, from: &str, to: &str) -> &'a str {
+	let start = source
+		.find(from)
+		.expect("the start marker is still in the core source");
+	let rest = &source[start..];
+	&rest[..rest
+		.find(to)
+		.expect("the end marker is still in the core source")]
+}
+
+/// The texts above are copies of the core's. When the core adds a clause, changes a word or
+/// lengthens `REMOVED_IN`, this fails, and the pinned texts (and the measurement that uses them)
+/// must be updated. It reads the core's source because the notice is built from string literals
+/// inside functions that are not reachable otherwise.
+#[test]
+fn startup_the_pinned_notice_texts_match_the_core() {
+	let core = Path::new(env!("CARGO_MANIFEST_DIR")).join("../reforgeon-core/src");
+	let data_dir = std::fs::read_to_string(core.join("data_dir.rs")).expect("read data_dir.rs");
+	let env_fallback =
+		std::fs::read_to_string(core.join("env_fallback.rs")).expect("read env_fallback.rs");
+	// Every text the pinned pieces can make, in the order the core writes them: the core may keep a
+	// clause in a literal of its own or inside a longer one.
+	let corpus = every_notice()
+		.into_iter()
+		.filter_map(|(_, _, migration)| migration)
+		.chain(KEPT_REASONS.iter().map(|r| (*r).to_owned()))
+		.collect::<Vec<_>>()
+		.join(
+			"
+",
+		);
+	let regions = [
+		between(
+			&data_dir,
+			"pub fn notice(&self) -> Option<String> {",
+			"/// Why the old directory was not renamed.",
+		),
+		between(
+			&data_dir,
+			"pub fn as_str(&self) -> &'static str {",
+			"/// The directory to use and what the migration did.",
+		),
+	];
+	let mut checked = 0;
+	for region in regions {
+		for literal in literals(region) {
+			for part in literal.split("{}").filter(|p| !p.is_empty()) {
+				checked += 1;
+				assert!(
+					corpus.contains(part),
+					"the core says {part:?}, which the pinned notice texts do not: update them"
+				);
+			}
+		}
+	}
+	assert!(checked >= 8, "the scan found only {checked} pieces of text");
+	let warning = literals(between(
+		&env_fallback,
+		"pub fn warning_for(old: &str, new: &str) -> String {",
+		"/// Reads `name`",
+	))
+	.concat();
+	let probe = old_variable_warning(("REFORGE_X", "REFORGEON_X"));
+	for part in warning.split(['{', '}']).filter(|p| !p.is_empty()) {
+		let known = ["old", "new", "REMOVED_IN"].contains(&part);
+		assert!(
+			known || probe.contains(part),
+			"the old-variable warning changed: {part:?}"
+		);
+	}
+	let removed_in = literals(between(&env_fallback, "pub const REMOVED_IN: &str", ";")).concat();
+	assert!(
+		removed_in.len() <= "0.8.0".len(),
+		"REMOVED_IN {removed_in:?} is longer than the pinned one: the warnings are longer"
+	);
 }

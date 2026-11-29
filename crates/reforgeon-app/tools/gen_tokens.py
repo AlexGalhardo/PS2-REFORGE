@@ -115,13 +115,20 @@ def colors():
 	return "".join(lines).replace(" : \n\t\t", " : ")
 
 
+def read_all(*names):
+	"""The leaves of several DTCG files, in order: version 1 and its version 2 additions."""
+	out = []
+	for name in names:
+		out.extend(leaves(read(name)))
+	return out
+
+
 def metrics():
-	data = read("dimension.json")
-	lines = [HEADER.format(files="dimension.json")]
+	lines = [HEADER.format(files="dimension.json and dimension.v2.json")]
 	lines.append("export global Metrics {\n")
 	lines.append("\t// Delivery 2 (TV mode) gives this meaning; delivery 1 has the desktop set only.\n")
 	lines.append("\tin-out property <bool> tv: false;\n")
-	for name, node in leaves(data):
+	for name, node in read_all("dimension.json", "dimension.v2.json"):
 		value = node["$value"]
 		if value["unit"] != "px":
 			sys.exit("unsupported unit")
@@ -133,10 +140,9 @@ def metrics():
 
 
 def typography():
-	data = read("typography.json")
-	lines = [HEADER.format(files="typography.json")]
+	lines = [HEADER.format(files="typography.json and typography.v2.json")]
 	lines.append("export global Type {\n")
-	for name, node in leaves(data):
+	for name, node in read_all("typography.json", "typography.v2.json"):
 		value = node["$value"]
 		if name == "font-display" or name == "font-body" or name == "font-mono":
 			lines.append('\tout property <string> %s: "%s";\n' % (name, value))
@@ -148,7 +154,12 @@ def typography():
 		lines.append('\tout property <string> %s-family: "%s";\n' % (style, value["fontFamily"]))
 		lines.append("\tout property <int> %s-weight: %d;\n" % (style, value["fontWeight"]))
 		lines.append("\tout property <length> %s-size: %spx;\n" % (style, num(size)))
-		lines.append("\tout property <length> %s-line: %spx;\n" % (style, num(size * value["lineHeight"])))
+		# The files keep the line height as a ratio rounded to four places; the design's value is a
+		# whole number of pixels, so the product is rounded to two places (31.9992 is 32).
+		lines.append(
+			"\tout property <length> %s-line: %spx;\n"
+			% (style, num(round(size * value["lineHeight"], 2)))
+		)
 		lines.append(
 			"\tout property <length> %s-tracking: %spx;\n" % (style, num(value["letterSpacing"]["value"]))
 		)
@@ -183,6 +194,21 @@ def motion():
 	return "".join(lines)
 
 
+def elevation():
+	data = read("shadow.json")
+	lines = [HEADER.format(files="shadow.json")]
+	lines.append("export global Elevation {\n")
+	for name, node in leaves(data["shadow"]):
+		v = node["$value"]
+		for part, key in (("offset-x", "offsetX"), ("offset-y", "offsetY"), ("blur", "blur"), ("spread", "spread")):
+			if v[key]["unit"] != "px":
+				sys.exit("unsupported unit")
+			lines.append("\tout property <length> shadow-%s-%s: %spx;\n" % (name, part, num(v[key]["value"])))
+		lines.append("\tout property <color> shadow-%s-color: %s;\n" % (name, slint_color(v["color"])))
+	lines.append("}\n")
+	return "".join(lines)
+
+
 def main():
 	OUT.mkdir(parents=True, exist_ok=True)
 	files = {
@@ -190,6 +216,7 @@ def main():
 		"metrics.slint": metrics(),
 		"typography.slint": typography(),
 		"motion.slint": motion(),
+		"elevation.slint": elevation(),
 	}
 	for name, text in files.items():
 		with open(OUT / name, "w", encoding="utf-8", newline="\n") as handle:

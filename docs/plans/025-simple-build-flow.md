@@ -328,7 +328,7 @@ One new module `reforgeon_core::simple`, exposed through `Core`. The app and the
 
 | Call | Kind | Purpose |
 | --- | --- | --- |
-| `Core::simple_check_output(parent: &Path, image_bytes: u64) -> Result<OutputCheck, CoreError>` | synchronous, no job | Screens and resolves the folder, checks that it can be written, reports free space against the estimate (section 6.6). Runs on every folder choice |
+| `Core::simple_check_output(parent: &Path, image_bytes: u64) -> Result<OutputCheck, CoreError>` | synchronous, no job | Screens and resolves the folder, checks that it is a directory (it does not check that it can be written: the staging `create_dir` of `TASK-474` is the probe, section 6.3), reports free space against the estimate (section 6.6). Runs on every folder choice |
 | `Core::simple_support() -> Support` | synchronous, no I/O | Says whether this system can build games at all (Windows on x86-64), before any disc is chosen. The app calls it when Home opens and shows the notice of section 6.7 at the top; the drop zone and "Choose a disc" stay visible but disabled with that reason |
 | `Core::simple_plan(image: &Path) -> Result<SimplePlan, CoreError>` | synchronous, no network | States what Build will do: engine ready or not, the download plan with sizes and origins, whether downloads are blocked (and by what), the space estimate |
 | `Core::simple_build(req: SimpleRequest) -> Result<JobHandle, CoreError>` | job `simple-build` (heavy class) | Runs the phases below in one job; result is `simple-result` JSON |

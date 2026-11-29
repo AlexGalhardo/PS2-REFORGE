@@ -24,7 +24,7 @@ use crate::types::ProcessLimits;
 /// only (programs there need them to start); on other platforms they are never set. The user's `PS2_*` and proxy variables are never
 /// forwarded; `PS2_JOBS`, `PS2_SCALE`, `PS2_GPU_BACKEND` and `REFORGEON_SETTINGS_SNAPSHOT` are set from
 /// typed fields only.
-pub const ALLOWED_ENV: [&str; 15] = [
+pub const ALLOWED_ENV: [&str; 16] = [
 	"PATH",
 	"HOME",
 	"USERPROFILE",
@@ -40,7 +40,19 @@ pub const ALLOWED_ENV: [&str; 15] = [
 	"PS2_GPU_BACKEND",
 	"COMSPEC",
 	"REFORGEON_SETTINGS_SNAPSHOT",
+	"PROCESSOR_ARCHITECTURE",
 ];
+
+/// The value of `PROCESSOR_ARCHITECTURE` that a child gets, a fixed text and never the host's.
+///
+/// The build tool (`CMake`) reads `CMAKE_SYSTEM_PROCESSOR` from this variable on Windows, and the pinned engine
+/// links `winmm` only when that value matches `x86_64|AMD64` (`CMakeLists.txt` of the engine,
+/// lines 671 to 678); without it the runner does not link (BUG-017). Only a Windows x64
+/// program sets it. On Windows on Arm the system adds its own value to every child
+/// ([`SYSTEM_ENV`]), and elsewhere nothing is set.
+const fn fixed_processor_architecture(windows: bool, x64: bool) -> Option<&'static str> {
+	if windows && x64 { Some("AMD64") } else { None }
+}
 
 /// Variables the operating system adds to every child, even to one started with an empty
 /// environment. They are fixed by the system, so they carry nothing from the host
@@ -142,6 +154,13 @@ impl ProcessSpec {
 				"REFORGEON_SETTINGS_SNAPSHOT" => {
 					if let Some(p) = &self.settings_snapshot {
 						cmd.env(key, p);
+					}
+				}
+				"PROCESSOR_ARCHITECTURE" => {
+					if let Some(v) =
+						fixed_processor_architecture(cfg!(windows), cfg!(target_arch = "x86_64"))
+					{
+						cmd.env(key, v);
 					}
 				}
 				// Windows programs need these to start at all; forwarded from the host.
@@ -1182,6 +1201,29 @@ mod tests {
 			host_forwarded,
 			cfg!(windows) && std::env::var_os("SYSTEMROOT").is_some()
 		);
+	}
+
+	#[test]
+	fn the_fixed_processor_architecture_is_for_windows_x64_only() {
+		assert_eq!(fixed_processor_architecture(true, true), Some("AMD64"));
+		assert_eq!(fixed_processor_architecture(true, false), None);
+		assert_eq!(fixed_processor_architecture(false, true), None);
+		assert_eq!(fixed_processor_architecture(false, false), None);
+	}
+
+	#[test]
+	fn the_command_sets_the_processor_architecture_only_on_windows_x64() {
+		let cmd = spec().command().unwrap();
+		let set: Vec<_> = cmd
+			.get_envs()
+			.filter(|(k, _)| k.eq_ignore_ascii_case("PROCESSOR_ARCHITECTURE"))
+			.collect();
+		if cfg!(all(windows, target_arch = "x86_64")) {
+			assert_eq!(set.len(), 1);
+			assert_eq!(set[0].1, Some(std::ffi::OsStr::new("AMD64")));
+		} else {
+			assert!(set.is_empty(), "{set:?}");
+		}
 	}
 
 	#[test]

@@ -226,3 +226,94 @@ fn a_missing_program_is_a_spawn_error() {
 	let err = supervise(&s, &sup, &mut |_| {}, &mut |_, _| {}).unwrap_err();
 	assert!(matches!(err, reforgeon_engine::SuperviseError::Spawn(_)));
 }
+
+const PROCESSOR_ARCHITECTURE: &str = "PROCESSOR_ARCHITECTURE";
+const INNER_MARKER: &str = "REFORGEON_TEST_INNER_PROCESSOR_ARCHITECTURE";
+
+/// What a supervised child must see: the fixed value on Windows x64, what the system adds on
+/// Windows on Arm (`SYSTEM_ENV`), and nothing elsewhere.
+fn expected_processor_architecture() -> Option<&'static str> {
+	if cfg!(all(windows, target_arch = "x86_64")) {
+		Some("AMD64")
+	} else if cfg!(all(windows, target_arch = "aarch64")) {
+		Some("ARM64")
+	} else {
+		None
+	}
+}
+
+#[expect(clippy::unwrap_used, reason = "test helper")]
+fn processor_architecture_seen_by_a_supervised_child() -> Option<String> {
+	let dir = tempfile::tempdir().unwrap();
+	let (_, lines) = run(
+		&spec(dir.path(), &["dump-env"]),
+		ProcessLimits::default(),
+		None,
+	);
+	let found: Vec<String> = lines
+		.iter()
+		.filter_map(|(_, l)| l.strip_prefix("ENV "))
+		.filter_map(|l| l.split_once('='))
+		.filter(|(k, _)| k.eq_ignore_ascii_case(PROCESSOR_ARCHITECTURE))
+		.map(|(_, v)| v.to_owned())
+		.collect();
+	assert!(found.len() <= 1, "{found:?}");
+	found.into_iter().next()
+}
+
+#[test]
+fn a_supervised_child_gets_the_processor_architecture_the_build_needs() {
+	assert_eq!(
+		processor_architecture_seen_by_a_supervised_child().as_deref(),
+		expected_processor_architecture()
+	);
+}
+
+/// Runs only inside the child that [`the_parent_value_never_reaches_the_child`] starts.
+#[test]
+fn inner_child_of_the_parent_value_test() {
+	if std::env::var_os(INNER_MARKER).is_none() {
+		return;
+	}
+	assert_eq!(
+		processor_architecture_seen_by_a_supervised_child().as_deref(),
+		expected_processor_architecture()
+	);
+}
+
+/// The test binary starts itself with a different, empty, missing or hostile value, so the
+/// parent of the supervised child really has that value.
+#[test]
+fn the_parent_value_never_reaches_the_child() {
+	let me = std::env::current_exe().unwrap();
+	let values: [Option<&str>; 7] = [
+		None,
+		Some(""),
+		Some("ARM64"),
+		Some("x86"),
+		Some("AMD64\nEVIL=1"),
+		Some("A;B&C %PATH% \"q\""),
+		Some("AMD64 "),
+	];
+	for value in values {
+		let mut cmd = std::process::Command::new(&me);
+		cmd.args([
+			"--exact",
+			"inner_child_of_the_parent_value_test",
+			"--nocapture",
+			"--test-threads=1",
+		])
+		.env(INNER_MARKER, "1");
+		match value {
+			Some(v) => cmd.env(PROCESSOR_ARCHITECTURE, v),
+			None => cmd.env_remove(PROCESSOR_ARCHITECTURE),
+		};
+		let out = cmd.output().unwrap();
+		let text = String::from_utf8_lossy(&out.stdout).into_owned();
+		assert!(
+			out.status.success() && text.contains("1 passed"),
+			"parent value {value:?}: {text} {}",
+			String::from_utf8_lossy(&out.stderr)
+		);
+	}
+}

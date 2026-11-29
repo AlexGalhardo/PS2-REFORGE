@@ -346,6 +346,26 @@ Each entry has these fields.
 - Payment condition: the Metal item before the first macOS build of a game. The back end and scale items with the remaining parts of `TASK-572`. The per-system item when Linux or macOS builds of games are added. The real runner item with `TASK-574`.
 - Owner: Senior C (engine), Senior A (core). Status: open.
 
+### TD-037: Launcher start-up residual items after EPIC-040 delivery 1
+
+- Area: ui. Severity: LOW. Created: 2026-11-29.
+- Description: found by the UI, security and release reviews of `TASK-840` to `TASK-843`. None of these items was observed on a real desktop.
+  - **No graphics.** The launcher has one renderer, which needs OpenGL. If no OpenGL window can be created, the error window cannot open either. The message then goes only to `reforgeon-startup-error.txt` in the temporary directory, and nothing tells the user about that file. A second renderer needs a new Slint feature. A native message box needs `unsafe` or a new dependency. Both need a decision from the maintainer.
+  - **Event loop failure.** After the event loop fails, the error window runs in the same process and may fail too. The main window is not hidden first, so closing the error window may not end the process.
+  - **Migration before a failure.** If the data directory is renamed and the core then cannot open, the error window does not mention the rename.
+  - **Error window.** It has no gamepad input. It does not use the saved theme, and its button animation ignores the reduced motion option. The error code cannot be selected or copied.
+  - **Icon.** Windows scales the 512-pixel icon down, so it may look rough at small sizes. The `.exe` file has no icon of its own. The brand files have no licence statement of their own, and the effect of the icon on the program size was not measured.
+  - **Screen readers.** A notice that is already on the screen when the window opens may not be read aloud.
+  - **Hidden-window guard.** It reads the source code. It does not see processes started by dependencies or code made by macros, and it does not check which `Command` a `creation_flags` call belongs to. Any new way to open links or files needs its own review, including `TASK-480`.
+  - **Error file.** In a temporary directory shared with other users, something that cannot be replaced can block the fixed name, and the message is then not saved. The file has the default permissions, so with a permissive umask another user could change the message. If a start is killed before the rename, a temporary file with the fixed text stays, and a later start with the same process id may then fail to save its message. No link is followed.
+  - **Panics.** Other panics at start-up are silent in a release build.
+  - **Notices.** Older than EPIC-040: the controller adds the detail of a core error to its notices. A search found no detail that holds a path, but that does not prove that none does.
+  - **Output in Windows shells.** PowerShell and `cmd` do not wait for a graphical program. In a PowerShell test with the output redirected to a file, the output and the exit code of `reforgeon-app.exe --version` were lost. A script that needs them must use Bash, Python or `Start-Process -Wait` with redirected output.
+  - **Release tools.** `check_version.py` does not check the exit code of `--version`. D-4 of plan 017 still says that the content check reads 16 bytes of each program. It now reads 4 KiB.
+- Impact: on some systems a start-up failure can stay invisible. The other items need unusual conditions or affect only appearance, accessibility or tools.
+- Payment condition: the graphics item and the event loop item before the first release announced publicly. The process guard item in `TASK-480`. The icon items after `TASK-852`. The others when that code or document changes next.
+- Owner: Senior D (launcher), Senior E (release tools). Status: open.
+
 ## How to use this register
 
 1. Add an entry when you leave a known gap; a task that creates debt is not done until the entry exists.

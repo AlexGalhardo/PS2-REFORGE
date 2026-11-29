@@ -45,7 +45,7 @@ mod stages;
 pub mod test_support;
 mod types;
 
-pub use audio::{AUDIO_MAX_LINE_BYTES, AUDIO_SCAN_LINES, AudioState, AudioWatch};
+pub use audio::{AudioState, AudioWatch};
 pub use contract::{ENGINE_CONTRACT_VERSION, Engine, EngineKind, EngineRef, RunCtx};
 pub use disc::{ensure_args_exclude_original, link_into_engine_root, seal_read_only};
 pub use error::EngineError;

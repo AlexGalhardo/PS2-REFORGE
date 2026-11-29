@@ -1,17 +1,19 @@
 //! Reading whether the runner opened a sound device (EPIC-029 `TASK-579`, engine half).
 //!
 //! The pinned runner writes these lines to its error stream when it opens the window
-//! (`docs/engine/runner-options.md`, section "Sound"). Only those exact forms are read. The
-//! runner's own text cannot be told from text that a game manages to print to the same stream,
-//! so the first decisive line wins, only the start-up lines are looked at, and a missing line is
-//! `Unknown`, never `Opened`.
+//! (`docs/engine/runner-options.md`, section "Sound"). Only those exact forms are read. A game's
+//! own text can reach the same stream byte for byte (the runner echoes what the game writes to
+//! its standard output), so the runner's text cannot be told from the game's. The first decisive
+//! line wins, only the start-up lines are looked at (the window opens before the game runs), and
+//! a missing line is `Unknown`, never `Opened`.
 
 use crate::events::LogStream;
 
 /// What the run's output says about the sound device.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum AudioState {
 	/// No decisive line was seen. Never means that sound works.
+	#[default]
 	Unknown,
 	/// The runner printed that it opened a sound device.
 	Opened,
@@ -20,33 +22,24 @@ pub enum AudioState {
 }
 
 /// Watches the lines of one run.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct AudioWatch {
 	state: AudioState,
 	scanned: usize,
-}
-
-impl Default for AudioWatch {
-	fn default() -> Self {
-		Self::new()
-	}
 }
 
 impl AudioWatch {
 	/// A watch that has seen nothing.
 	#[must_use]
 	pub fn new() -> Self {
-		Self {
-			state: AudioState::Unknown,
-			scanned: 0,
-		}
+		Self::default()
 	}
 
 	/// Offers one line; returns the new state when this line decided it.
 	///
-	/// Only the error stream is read (the runner writes there; a build tool or a game writing
-	/// to standard output is never taken for it), only the first [`AUDIO_SCAN_LINES`] lines of
-	/// it, and once a line has decided, later lines change nothing.
+	/// Only the error stream is read (the runner writes there; the standard output, which
+	/// carries the overlay channel, is never taken for it), only the first 256 lines of it,
+	/// and once a line has decided, later lines change nothing.
 	pub fn observe(&mut self, stream: LogStream, line: &str) -> Option<AudioState> {
 		if stream != LogStream::Stderr || self.state != AudioState::Unknown {
 			return None;
@@ -68,10 +61,10 @@ impl AudioWatch {
 }
 
 /// Longest line that is read as an audio line; longer ones are ignored.
-pub const AUDIO_MAX_LINE_BYTES: usize = 512;
+const AUDIO_MAX_LINE_BYTES: usize = 512;
 
 /// How many lines of the error stream are looked at; the runner opens the device at start-up.
-pub const AUDIO_SCAN_LINES: usize = 256;
+const AUDIO_SCAN_LINES: usize = 256;
 
 /// The two lines the runner prints when the device is open and it does not know the device's
 /// own name (`host/window.cpp` lines 1931 and 1932 of the pinned commit).

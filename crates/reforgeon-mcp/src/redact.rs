@@ -66,6 +66,14 @@
 //! or build one; a marker is never replaced again; the cap only shortens the text. None of these
 //! steps reads the hidden part or writes text that came from it.
 //!
+//! # Keys
+//!
+//! Keys are cleaned and hidden like values, so two keys can become the same text (`ti<U+200B>tle`
+//! and `title`, or two paths that are both `<path>`). The first one, in the order of the object,
+//! keeps the plain text and the later ones get ` (2)`, ` (3)` and so on, so no value is lost. The
+//! shape of a result changes only for such keys, which the plan does not cover; the reviewer
+//! decides whether this is allowed.
+//!
 //! # What can still leak
 //!
 //! - A path that no start rule recognises: a relative path (`games\X`, `a/b/c`), a path after a
@@ -82,6 +90,7 @@
 //! name is a whole word when no letter or digit touches it on a side where the name itself ends in
 //! one.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use serde_json::{Map, Value};
@@ -191,6 +200,7 @@ fn walk(value: Value, depth: usize, prepared: &Prepared) -> Value {
 		),
 		Value::Object(map) => {
 			let mut out = Map::new();
+			let mut repeats: HashMap<String, usize> = HashMap::new();
 			for (key, v) in map {
 				let key = clean_chars(&key);
 				if DENIED_KEYS.iter().any(|d| key.eq_ignore_ascii_case(d)) {
@@ -203,11 +213,37 @@ fn walk(value: Value, depth: usize, prepared: &Prepared) -> Value {
 					}
 					other => walk(other, depth + 1, prepared),
 				};
-				out.insert(filter_cleaned(&key, MAX_STRING_CHARS, prepared), value);
+				let key = filter_cleaned(&key, MAX_STRING_CHARS, prepared);
+				out.insert(unique_key(&out, &mut repeats, key), value);
 			}
 			Value::Object(out)
 		}
 		other => other,
+	}
+}
+
+/// A key that is not in `out` yet. Two keys that become the same text after the filter (a hidden
+/// character removed, two paths that are both `<path>`) must not lose a value, so the later one gets
+/// ` (2)`, ` (3)` and so on, still within the length cap. A key that was not changed is never
+/// renamed unless an earlier key already took its name. The first key keeps the plain text, in the
+/// order of the input object.
+fn unique_key(
+	out: &Map<String, Value>,
+	repeats: &mut HashMap<String, usize>,
+	key: String,
+) -> String {
+	if !out.contains_key(&key) {
+		return key;
+	}
+	let count = repeats.entry(key.clone()).or_insert(1);
+	loop {
+		*count += 1;
+		let suffix = format!(" ({count})");
+		let room = MAX_STRING_CHARS.saturating_sub(suffix.chars().count());
+		let candidate: String = key.chars().take(room).chain(suffix.chars()).collect();
+		if !out.contains_key(&candidate) {
+			return candidate;
+		}
 	}
 }
 

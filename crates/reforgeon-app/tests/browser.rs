@@ -669,11 +669,11 @@ fn browser_lists_the_root_of_a_drive_and_up_from_a_first_level_folder_reaches_it
 #[test]
 fn browser_the_end_of_the_program_never_waits_for_a_read_that_is_stuck() {
 	let exec = ThreadExecutor::new();
-	let (hold, held) = std::sync::mpsc::channel::<()>();
+	let (release, parked) = std::sync::mpsc::channel::<()>();
 	let (started_tx, started) = std::sync::mpsc::channel::<()>();
 	exec.run(Box::new(move || {
 		let _ = started_tx.send(());
-		let _ = held.recv();
+		let _ = parked.recv();
 	}));
 	started
 		.recv_timeout(std::time::Duration::from_secs(10))
@@ -684,7 +684,7 @@ fn browser_the_end_of_the_program_never_waits_for_a_read_that_is_stuck() {
 		let _ = done_tx.send(());
 	});
 	let ended = done.recv_timeout(std::time::Duration::from_secs(2)).is_ok();
-	drop(hold);
+	drop(release);
 	assert!(ended, "dropping the worker waited for a stuck read");
 }
 

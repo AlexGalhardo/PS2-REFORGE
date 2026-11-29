@@ -438,6 +438,23 @@ Each entry has these fields.
 - Payment condition: the logo before `TASK-603` is complete. Give the parts with no task to a task before the screens that need them. A person checks the icon shapes with the pictures of `TASK-604`. The enums when that code changes next.
 - Owner: Senior D. Status: open.
 
+### TD-043: Residual items of the last v0.8.0 integrations
+
+- Area: app, core, engine, docs, tests. Severity: MEDIUM. Created: 2026-11-29.
+- Description: found by the reviews of `TASK-485`, `TASK-572`, `BUG-018` and `BUG-021`. No real window, game, second operating system, network share or cloud drive was used in these reviews.
+  - **File browser, paths (MEDIUM).** A drive letter can lead to a network or substituted drive. A file can be swapped between the last check of the browser and the moment when the core opens the image again. D-068 does not cover this. A cloud file that shows none of the checked Windows attributes can be listed. No decision accepts these risks.
+  - **File browser, messages (LOW).** A folder that has only links or online-only files says that there is nothing to choose, and a folder behind a link says that it cannot be opened. Neither gives the reason. If the worker cannot start, or one read never ends, the browser stays on Loading until the launcher restarts. The texts of the browser are not in section 6 of the launcher design, and `folder.notlocal` suggests that a drive letter is always a drive of this computer.
+  - **Logo (release check).** The launcher does not show the logo, but `ui/app.slint` exports the gallery that uses it, and the build embeds files. The origin and rights of the logo are not recorded. Check the release program before it is published.
+  - **Engine folders (MEDIUM).** `BUG-018` stays open. A folder can be swapped between a check and a move or removal. Some other removals and writes in the data folder do not check for links. `verify` and the status check accept a linked `downloads` folder, and the drift marker can be written through a link. No decision accepts the swap.
+  - **Network use of set-up scripts (MEDIUM).** The archive checks do not prove that a script makes no request, even in offline mode and with every archive correct. In the terminal, an offline preparation that has every archive still starts the scripts. The Prepare button needs the refusal of its contract before it can ship.
+  - **Compatibility levels (LOW).** A build can raise the stored level to C3 without reading the stored analysis. A stored C2 stays until the next report or index rebuild. The report does not check the game identifier or schema version of the analysis, as the rebuild does, and it says that a file that cannot be read is missing. SDD-040 does not say what happens with a word count that cannot be used, and other block names in SDD-000 section 11.4 differ from SDD-020.
+  - **Run options (LOW).** On macOS, `metal` can start a run job before the engine refuses it. The error returned by `JobHandle::wait()` still has exit code 21 for a run stopped at a limit, although no real run can reach that error yet. The comment on `RunOptions`, `f1-menu.md`, plans 009, 021 and 025, and the threat model describe older behaviour.
+  - **Entry point (LOW).** The analysis accepts an entry point in a segment that has only 1 to 3 file bytes, if another segment has words.
+  - **Serials in tests (LOW).** Some new and older tests and goldens use serials of real titles as sample identifiers. New tests must use invented serials. Replace the others in one planned change.
+- Impact: a path can contact the network or change after its check, data in another folder can be moved or removed if a program that can write in the engine folder swaps a folder, and some levels or messages can be wrong until the next check.
+- Payment condition: the logo check before v0.8.0 is published. The refusal of offline preparation before the Prepare button. The file browser paths, the engine folder swaps and the network use of scripts before the first release announced publicly, with a decision of the maintainer for each risk that stays. The others when that code or document changes next.
+- Owner: Senior A (core), Senior C (engine) and Senior D (app). Status: open.
+
 ## How to use this register
 
 1. Add an entry when you leave a known gap; a task that creates debt is not done until the entry exists.

@@ -208,25 +208,50 @@ fn item_of(archive: &PinnedArchive, downloads: &Path) -> DownloadItem {
 }
 
 /// The host of an address, for the consent dialog: after the scheme and any user part, before
-/// the port, the path, a query or a fragment. Anything that is not a plain host name is empty.
+/// the port, the path, a query or a fragment. A backslash ends the host as a slash does, as a
+/// browser reads it. Anything that is not a plain host name is empty: a dot-separated list of
+/// labels of letters, digits and hyphens, none empty or longer than 63, none starting or
+/// ending with a hyphen.
 fn host_of(url: &str) -> String {
-	let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
-	let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+	let rest = match url.split_once("://") {
+		Some((scheme, rest))
+			if !scheme.is_empty()
+				&& scheme
+					.bytes()
+					.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.')) =>
+		{
+			rest
+		}
+		// "://" inside a path or a query of an address with no scheme names no host.
+		Some(_) => return String::new(),
+		None => url,
+	};
+	let authority = rest.split(['/', '\\', '?', '#']).next().unwrap_or_default();
 	let host = authority.rsplit('@').next().unwrap_or_default();
 	let host = host.split(':').next().unwrap_or_default();
-	let plain = !host.is_empty()
-		&& host
-			.bytes()
-			.all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-');
-	if plain {
+	if is_plain_host(host) {
 		host.to_ascii_lowercase()
 	} else {
 		String::new()
 	}
 }
 
-/// A plain file (never a link) with the size and the SHA-256 of the pin: the same test as the
-/// preparation applies before it reuses an archive. It reads the file and changes nothing.
+fn is_plain_host(host: &str) -> bool {
+	host.len() <= 253
+		&& host.split('.').all(|label| {
+			(1..=63).contains(&label.len())
+				&& !label.starts_with('-')
+				&& !label.ends_with('-')
+				&& label
+					.bytes()
+					.all(|b| b.is_ascii_alphanumeric() || b == b'-')
+		})
+}
+
+/// A plain file with the size and the SHA-256 of the pin: the test of the preparation before it
+/// reuses an archive, with one difference. A link is never counted here, although the
+/// preparation follows it, so a plan may name a download that the preparation then skips: the
+/// number errs on the safe side. It reads the file and changes nothing.
 fn is_cached(archive: &PinnedArchive, path: &Path) -> bool {
 	let Ok(meta) = fs::symlink_metadata(path) else {
 		return false;
@@ -237,8 +262,13 @@ fn is_cached(archive: &PinnedArchive, path: &Path) -> bool {
 	let Ok(file) = fs::File::open(path) else {
 		return false;
 	};
-	// One byte more than the length seen: a file that grows while it is read does not match.
-	let mut reader = file.take(meta.len().saturating_add(1));
+	digest_matches(file, meta.len(), &archive.sha256)
+}
+
+/// Whether `source` holds exactly `len` bytes with the SHA-256 `sha256`. It reads one byte more
+/// than `len`, so a file that grew after its length was read does not match.
+fn digest_matches(source: impl Read, len: u64, sha256: &str) -> bool {
+	let mut reader = source.take(len.saturating_add(1));
 	let mut hasher = Sha256::new();
 	let mut buffer = vec![0_u8; HASH_CHUNK];
 	let mut total: u64 = 0;
@@ -253,12 +283,62 @@ fn is_cached(archive: &PinnedArchive, path: &Path) -> bool {
 			Err(_) => return false,
 		}
 	}
-	total == meta.len() && hex_lower(&hasher.finalize()) == archive.sha256
+	total == len && hex_lower(&hasher.finalize()) == sha256
 }
 
 #[cfg(test)]
 mod tests {
-	use super::host_of;
+	use std::fmt::Write as _;
+	use std::io::{self, Cursor, Read};
+
+	use sha2::{Digest, Sha256};
+
+	use super::{digest_matches, host_of};
+
+	fn sha256(bytes: &[u8]) -> String {
+		let mut out = String::new();
+		for byte in Sha256::digest(bytes) {
+			let _ = write!(out, "{byte:02x}");
+		}
+		out
+	}
+
+	/// Gives the data in two reads, with a failure in between that the reader may retry.
+	struct Interrupted<'a> {
+		data: &'a [u8],
+		step: u8,
+	}
+
+	impl Read for Interrupted<'_> {
+		fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+			self.step += 1;
+			match self.step {
+				1 => Err(io::ErrorKind::Interrupted.into()),
+				2 => {
+					let n = self.data.len().min(buf.len());
+					buf[..n].copy_from_slice(&self.data[..n]);
+					self.data = &self.data[n..];
+					Ok(n)
+				}
+				_ => Ok(0),
+			}
+		}
+	}
+
+	struct Fails {
+		sent: bool,
+	}
+
+	impl Read for Fails {
+		fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+			if self.sent {
+				return Err(io::Error::other("the disk failed"));
+			}
+			self.sent = true;
+			buf[0] = 1;
+			Ok(1)
+		}
+	}
 
 	#[test]
 	fn the_host_is_what_the_address_names_and_nothing_else() {
@@ -269,6 +349,10 @@ mod tests {
 			("https://user:secret@frippery.org/p", "frippery.org"),
 			("https://host.example", "host.example"),
 			("host.example/path", "host.example"),
+			("https://xn--bcher-kva.example/", "xn--bcher-kva.example"),
+			// A backslash ends the host as a browser reads it.
+			("https://good.example\\@evil.example/x", "good.example"),
+			("https://good.example\\x", "good.example"),
 		] {
 			assert_eq!(host_of(url), host, "{url}");
 		}
@@ -279,8 +363,58 @@ mod tests {
 			"https://[::1]/x",
 			"https://a b/x",
 			"https://a%b/x",
+			"https://a..b/x",
+			"https://.a.example/x",
+			"https://a.example./x",
+			"https://-a.example/x",
+			"https://a-.example/x",
+			"https://a.example\t/x",
+			"https://caf\u{e9}.example/x",
+			// "://" inside the path or the query of an address with no scheme is no scheme.
+			"host.example/p?u=http://evil.example/",
+			"/p://evil.example/",
+			"1 2://evil.example/",
 		] {
 			assert_eq!(host_of(odd), "", "{odd}");
 		}
+		let label = "a".repeat(63);
+		assert_eq!(
+			host_of(&format!("https://{label}.example/")),
+			format!("{label}.example")
+		);
+		assert_eq!(host_of(&format!("https://{label}a.example/")), "");
+		let long = [label.as_str(); 4].join(".");
+		assert_eq!(host_of(&format!("https://{long}/")), "", "over 253 bytes");
+	}
+
+	#[test]
+	fn a_source_matches_only_with_exactly_the_length_and_the_hash_of_the_pin() {
+		let good: Vec<u8> = (0..=255).cycle().take(70_000).collect();
+		let hash = sha256(&good);
+		let len = u64::try_from(good.len()).unwrap_or(u64::MAX);
+		assert!(digest_matches(Cursor::new(&good), len, &hash));
+		// The file grew after its length was read: one byte more is enough.
+		let grown = [good.as_slice(), b"x"].concat();
+		assert!(!digest_matches(Cursor::new(&grown), len, &hash));
+		// It shrank.
+		assert!(!digest_matches(
+			Cursor::new(&good[..good.len() - 1]),
+			len,
+			&hash
+		));
+		// Same length, other bytes.
+		let mut other = good.clone();
+		other[5] ^= 1;
+		assert!(!digest_matches(Cursor::new(&other), len, &hash));
+		// A source that never ends is read for one byte more than the length and no further.
+		assert!(!digest_matches(io::repeat(7), len, &hash));
+		// A read that fails is not a match, and an interrupted read is tried again.
+		assert!(!digest_matches(Fails { sent: false }, 1, &sha256(&[1])));
+		let small = [9_u8; 10];
+		let source = Interrupted {
+			data: &small,
+			step: 0,
+		};
+		assert!(digest_matches(source, 10, &sha256(&small)));
 	}
 }

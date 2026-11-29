@@ -23,7 +23,7 @@ const FIXED_DIRS: &[&[&str]] = &[
 const ENGINE_DIR_DIGITS: usize = 12;
 
 /// Name of the record `reforgeon-engine` writes inside a prepared engine directory.
-const PREPARED_RECORD: &str = ".reforge-prepared.json";
+pub(crate) const PREPARED_RECORD: &str = ".reforge-prepared.json";
 
 /// Paths inside one data directory.
 ///

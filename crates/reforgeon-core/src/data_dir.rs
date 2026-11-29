@@ -15,8 +15,20 @@
 //!    keeps being used and the reason is reported;
 //! 4. rewrite the absolute paths that the stored files keep and that point into the old
 //!    directory (`image_path` of the library, `paths.library_dirs` of the settings), each with
-//!    the atomic writer, then remove the marker. A crash before the marker is removed is
-//!    finished by the next start.
+//!    the atomic writer;
+//! 5. set aside the preparation record of every engine directory directly under `engine/`
+//!    (rename, never delete), so that the engine counts as not prepared: its tool folders hold
+//!    absolute paths of the old directory, and `engine prepare` replaces an engine that does not
+//!    verify. Then remove the marker. A crash before the marker is removed is finished by the
+//!    next start.
+//!
+//! Step 5 decides once which engines it handles: it writes the list (with the identity of each
+//! record: its length and modification time) before it changes anything, and a later start only
+//! handles an engine whose record still has the identity of that list. An engine that the user
+//! prepares again, even while the marker stays for another reason, has a new record and is never
+//! reset again. Only equality of the identity is compared, so a clock that moves backwards changes
+//! nothing. A link, or a record that is not a plain file, is never followed: it is left in place
+//! and the step stays pending.
 //!
 //! If both directories exist the new one is used and the old one is only reported (`doctor`).
 //!
@@ -33,12 +45,14 @@ use std::fs::{self, File, TryLockError};
 use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
 
 use crate::atomic::write_atomic;
 use crate::env_fallback;
 use crate::error::CoreError;
-use crate::layout::DataDirLayout;
+use crate::layout::{DataDirLayout, PREPARED_RECORD};
 use crate::library::LibraryStore;
 use crate::locks::{LockManager, LockName};
 use crate::settings::MAX_FILE_BYTES;
@@ -49,6 +63,10 @@ pub const DIR_NAME: &str = "reforgeon";
 pub const LEGACY_DIR_NAME: &str = "ps2-reforge";
 /// Name of the marker file that makes a half-finished migration resumable.
 const MARKER_NAME: &str = ".reforgeon-migration";
+/// Name of the file that lists the engines the migration has to handle.
+const ENGINES_NAME: &str = ".reforgeon-migration.engines";
+/// Appended to the name of a preparation record that the migration sets aside.
+const RESET_SUFFIX: &str = ".before-migration";
 /// Name of the lock file next to both directories. It is removed when the migration is done.
 const TURN_NAME: &str = ".reforgeon-migration.lock";
 /// How long a start waits for the one that is migrating: longer than its two lock timeouts.
@@ -124,6 +142,11 @@ pub enum Migration {
 		paths_rewritten: usize,
 		/// True when a stored file could not be rewritten; the next start tries again.
 		paths_pending: bool,
+		/// Engines whose preparation record was set aside by this start, so that they count as
+		/// not prepared.
+		engines_reset: usize,
+		/// True when an engine could not be handled; the next start tries again.
+		engines_pending: bool,
 	},
 	/// The old directory keeps being used; nothing was moved.
 	Kept(KeptReason),
@@ -137,12 +160,32 @@ impl Migration {
 	pub fn notice(&self) -> Option<String> {
 		match self {
 			Self::NotNeeded | Self::LegacyLeftover => None,
-			Self::Migrated { paths_pending, .. } => Some(if *paths_pending {
-				"the data directory was renamed to reforgeon (nothing was copied or deleted); some stored paths could not be updated yet and are tried again at the next start".to_owned()
-			} else {
-				"the data directory was renamed to reforgeon (nothing was copied or deleted)"
-					.to_owned()
-			}),
+			Self::Migrated {
+				paths_pending,
+				engines_reset,
+				engines_pending,
+				..
+			} => {
+				let mut text = String::from(
+					"the data directory was renamed to reforgeon (nothing was copied or deleted)",
+				);
+				if *engines_reset > 0 {
+					text.push_str(
+						"; the engine must be prepared again before the next build (run 'reforgeon engine prepare', which replaces the engine folder), and games built before may have to be built again",
+					);
+				}
+				if *paths_pending {
+					text.push_str(
+						"; some stored paths could not be updated yet and are tried again at the next start",
+					);
+				}
+				if *engines_pending {
+					text.push_str(
+						"; an engine could not be marked as not prepared and is tried again at the next start",
+					);
+				}
+				Some(text)
+			}
 			Self::Kept(reason) => Some(format!(
 				"warning: {}; the old directory keeps being used",
 				reason.as_str()
@@ -442,13 +485,236 @@ pub fn migrate(location: &Location) -> Resolved {
 /// The part of the migration after the rename. Each stored file has its own lock, and doing it
 /// twice changes nothing.
 fn finish(old: &Path, new: &Path) -> Migration {
-	let outcome = rewrite_stored_paths(new, old);
-	if outcome.complete {
+	let paths = rewrite_stored_paths(new, old);
+	let engines = reset_engines(new);
+	if paths.complete && engines.complete {
+		// The list first: a marker without a list is finished by the next start, a list without
+		// a marker would never be looked at.
+		let _ = fs::remove_file(new.join(ENGINES_NAME));
 		let _ = fs::remove_file(new.join(MARKER_NAME));
 	}
 	Migration::Migrated {
-		paths_rewritten: outcome.rewritten,
-		paths_pending: !outcome.complete,
+		paths_rewritten: paths.rewritten,
+		paths_pending: !paths.complete,
+		engines_reset: engines.reset,
+		engines_pending: !engines.complete,
+	}
+}
+
+/// What was found for one engine directory when the list was made.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum Found {
+	/// The engine directory is a link or a reparse point.
+	DirLink,
+	/// The record is a link or a reparse point.
+	RecordLink,
+	/// The record is a plain file; `identity` is its length and modification time, or `None`
+	/// when the file system gives no time.
+	Record { identity: Option<String> },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Tracked {
+	name: String,
+	found: Found,
+}
+
+/// The list of step 5: decided once, before any record is changed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Snapshot {
+	schema_version: u32,
+	/// True when `engine/` could not be listed (a link, not a directory, unreadable): nothing was
+	/// looked at, and the step stays pending while it is still so.
+	engine_root_blocked: bool,
+	engines: Vec<Tracked>,
+}
+
+/// The length and modification time of a plain file. Only ever compared for equality.
+fn identity_of(meta: &fs::Metadata) -> Option<String> {
+	let nanos = meta
+		.modified()
+		.ok()?
+		.duration_since(UNIX_EPOCH)
+		.ok()?
+		.as_nanos();
+	Some(format!("{}:{nanos}", meta.len()))
+}
+
+fn build_snapshot(new: &Path) -> Snapshot {
+	let engine_root = new.join("engine");
+	let blocked = |engine_root_blocked| Snapshot {
+		schema_version: 1,
+		engine_root_blocked,
+		engines: Vec::new(),
+	};
+	match probe(&engine_root) {
+		Entry::Missing => return blocked(false),
+		Entry::Dir => {}
+		_ => return blocked(true),
+	}
+	let Ok(entries) = fs::read_dir(&engine_root) else {
+		return blocked(true);
+	};
+	let mut engines = Vec::new();
+	for entry in entries.flatten() {
+		// An engine directory is named after a commit: a name that is not text is none of ours.
+		let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+			continue;
+		};
+		let dir = entry.path();
+		let found = match probe(&dir) {
+			Entry::Link => Some(Found::DirLink),
+			Entry::Dir => {
+				let record = dir.join(PREPARED_RECORD);
+				match probe(&record) {
+					Entry::Link => Some(Found::RecordLink),
+					Entry::Other | Entry::Unreadable => match fs::symlink_metadata(&record) {
+						Ok(meta) if meta.is_file() => Some(Found::Record {
+							identity: identity_of(&meta),
+						}),
+						Ok(_) => None,
+						Err(_) => Some(Found::Record { identity: None }),
+					},
+					// No record: the engine is not prepared. A directory: it cannot count as one.
+					Entry::Missing | Entry::Dir => None,
+				}
+			}
+			Entry::Missing | Entry::Other | Entry::Unreadable => None,
+		};
+		if let Some(found) = found {
+			engines.push(Tracked { name, found });
+		}
+	}
+	engines.sort_by(|a, b| a.name.cmp(&b.name));
+	Snapshot {
+		schema_version: 1,
+		engine_root_blocked: false,
+		engines,
+	}
+}
+
+/// Writes the list of step 5 when there is none yet. Only an absent list is made: a list that is
+/// there is never replaced, because it records what existed when the migration happened.
+fn take_engine_snapshot(new: &Path) -> Result<(), ()> {
+	let bytes = serde_json::to_vec(&build_snapshot(new)).map_err(|_| ())?;
+	write_atomic(&new.join(ENGINES_NAME), &bytes).map_err(|_| ())
+}
+
+enum Listed {
+	Absent,
+	/// Present but not usable: no guess is made.
+	Unusable,
+	Found(Snapshot),
+}
+
+fn read_snapshot(new: &Path) -> Listed {
+	let path = new.join(ENGINES_NAME);
+	match probe(&path) {
+		Entry::Missing => return Listed::Absent,
+		Entry::Other => {}
+		_ => return Listed::Unusable,
+	}
+	let Ok(meta) = fs::metadata(&path) else {
+		return Listed::Unusable;
+	};
+	if meta.len() > MAX_FILE_BYTES {
+		return Listed::Unusable;
+	}
+	fs::read(&path)
+		.ok()
+		.and_then(|bytes| serde_json::from_slice::<Snapshot>(&bytes).ok())
+		.filter(|snapshot| snapshot.schema_version == 1)
+		.map_or(Listed::Unusable, Listed::Found)
+}
+
+struct EngineStep {
+	reset: usize,
+	complete: bool,
+}
+
+/// Step 5. Doing it twice changes nothing more.
+fn reset_engines(new: &Path) -> EngineStep {
+	let pending = EngineStep {
+		reset: 0,
+		complete: false,
+	};
+	let snapshot = match read_snapshot(new) {
+		Listed::Found(snapshot) => snapshot,
+		Listed::Unusable => return pending,
+		Listed::Absent => {
+			if take_engine_snapshot(new).is_err() {
+				return pending;
+			}
+			match read_snapshot(new) {
+				Listed::Found(snapshot) => snapshot,
+				_ => return pending,
+			}
+		}
+	};
+	let mut step = EngineStep {
+		reset: 0,
+		complete: true,
+	};
+	// `engine/` could not be listed when the list was made. It stays pending until it is gone.
+	if snapshot.engine_root_blocked && probe(&new.join("engine")) != Entry::Missing {
+		step.complete = false;
+	}
+	for tracked in &snapshot.engines {
+		match reset_one(new, tracked) {
+			Applied::Reset => step.reset += 1,
+			Applied::Done => {}
+			Applied::Pending => step.complete = false,
+		}
+	}
+	step
+}
+
+enum Applied {
+	Reset,
+	Done,
+	Pending,
+}
+
+fn reset_one(new: &Path, tracked: &Tracked) -> Applied {
+	// The list is a file in the data directory: its names are checked like any other input.
+	let mut parts = Path::new(&tracked.name).components();
+	if !matches!(
+		(parts.next(), parts.next()),
+		(Some(Component::Normal(_)), None)
+	) {
+		return Applied::Pending;
+	}
+	let dir = new.join("engine").join(&tracked.name);
+	let record = dir.join(PREPARED_RECORD);
+	match (&tracked.found, probe(&dir)) {
+		(Found::DirLink, Entry::Link) | (_, Entry::Link | Entry::Unreadable) => Applied::Pending,
+		(Found::DirLink, _) | (_, Entry::Missing | Entry::Other) => Applied::Done,
+		(Found::RecordLink, Entry::Dir) => match probe(&record) {
+			Entry::Link | Entry::Unreadable => Applied::Pending,
+			_ => Applied::Done,
+		},
+		(Found::Record { identity }, Entry::Dir) => match probe(&record) {
+			Entry::Link | Entry::Unreadable => Applied::Pending,
+			Entry::Missing | Entry::Dir => Applied::Done,
+			Entry::Other => match fs::symlink_metadata(&record) {
+				Ok(meta) if !meta.is_file() => Applied::Done,
+				Ok(meta) => match identity {
+					None => Applied::Pending,
+					// A record with another identity was made after the list: the user prepared
+					// the engine again.
+					Some(listed) if Some(listed) != identity_of(&meta).as_ref() => Applied::Done,
+					Some(_) => {
+						let aside = dir.join(format!("{PREPARED_RECORD}{RESET_SUFFIX}"));
+						match fs::rename(&record, aside) {
+							Ok(()) => Applied::Reset,
+							Err(_) => Applied::Pending,
+						}
+					}
+				},
+				Err(_) => Applied::Pending,
+			},
+		},
 	}
 }
 
@@ -716,6 +982,16 @@ mod tests {
 		}
 	}
 
+	/// A migration that rewrote `paths_rewritten` paths and found no engine to handle.
+	fn migrated(paths_rewritten: usize, paths_pending: bool) -> Migration {
+		Migration::Migrated {
+			paths_rewritten,
+			paths_pending,
+			engines_reset: 0,
+			engines_pending: false,
+		}
+	}
+
 	fn default_location(new: &Path) -> Location {
 		Location {
 			path: new.to_path_buf(),
@@ -772,13 +1048,7 @@ mod tests {
 		write(&p.old.join("config.toml"), "[engine]\njobs = 4\n");
 		let resolved = migrate(&default_location(&p.new));
 		assert_eq!(resolved.path, p.new);
-		assert_eq!(
-			resolved.migration,
-			Migration::Migrated {
-				paths_rewritten: 0,
-				paths_pending: false
-			}
-		);
+		assert_eq!(resolved.migration, migrated(0, false));
 		assert!(
 			!p.old.exists(),
 			"the old name is gone: it was renamed, not copied"
@@ -962,13 +1232,7 @@ mod tests {
 		);
 		write(&p.old.join("config.toml"), &config);
 		let resolved = migrate(&default_location(&p.new));
-		assert_eq!(
-			resolved.migration,
-			Migration::Migrated {
-				paths_rewritten: 2,
-				paths_pending: false
-			}
-		);
+		assert_eq!(resolved.migration, migrated(2, false));
 		let moved = p
 			.new
 			.join("elsewhere-inside")
@@ -1008,13 +1272,7 @@ mod tests {
 		let before_library = fs::read(p.old.join("library.json")).expect("library");
 		let before_config = fs::read(p.old.join("config.toml")).expect("config");
 		let resolved = migrate(&default_location(&p.new));
-		assert_eq!(
-			resolved.migration,
-			Migration::Migrated {
-				paths_rewritten: 0,
-				paths_pending: false
-			}
-		);
+		assert_eq!(resolved.migration, migrated(0, false));
 		// No path pointed in, so no file was rewritten: the bytes are the same.
 		assert_eq!(
 			fs::read(p.new.join("library.json")).expect("library"),
@@ -1035,13 +1293,7 @@ mod tests {
 		// name, the marker is still there and the stored path still names the old directory.
 		write(&p.new.join(MARKER_NAME), "");
 		let resolved = migrate(&default_location(&p.new));
-		assert_eq!(
-			resolved.migration,
-			Migration::Migrated {
-				paths_rewritten: 1,
-				paths_pending: false
-			}
-		);
+		assert_eq!(resolved.migration, migrated(1, false));
 		assert_eq!(
 			stored_paths(&p.new),
 			vec![p.new.join("inside").to_string_lossy().into_owned()]
@@ -1058,13 +1310,7 @@ mod tests {
 		let p = parent();
 		write(&p.old.join("library.json"), "{ not json");
 		let resolved = migrate(&default_location(&p.new));
-		assert_eq!(
-			resolved.migration,
-			Migration::Migrated {
-				paths_rewritten: 0,
-				paths_pending: true
-			}
-		);
+		assert_eq!(resolved.migration, migrated(0, true));
 		assert_eq!(resolved.path, p.new, "the directory itself was moved");
 		assert!(
 			p.new.join(MARKER_NAME).is_file(),
@@ -1242,10 +1488,7 @@ mod tests {
 		write(&p.old.join("config.toml"), &config);
 		assert_eq!(
 			migrate(&default_location(&p.new)).migration,
-			Migration::Migrated {
-				paths_rewritten: 0,
-				paths_pending: true
-			}
+			migrated(0, true)
 		);
 		let after = fs::read_to_string(p.new.join("config.toml")).expect("config");
 		assert_eq!(after, config, "untouched");
@@ -1272,6 +1515,653 @@ mod tests {
 		#[cfg(unix)]
 		fs::remove_file(&p.new).expect("remove the link");
 		assert!(target.path().join("library.json").is_file());
+	}
+
+	// ---- TASK-568: the migration marks every engine as not prepared ----
+
+	use crate::layout::PREPARED_RECORD as RECORD;
+	use std::collections::BTreeMap;
+	use std::time::{SystemTime, UNIX_EPOCH};
+
+	type Tree = BTreeMap<String, Vec<u8>>;
+
+	const ENGINE: &str = "955a12562134";
+	const OTHER_ENGINE: &str = "0123456789ab";
+	const RECORD_TEXT: &str = r#"{"schema_version":1,"engine_ref":{"commit":"955a12562134aaaa"},"prepared_at":"2026-01-01T00:00:00Z"}"#;
+
+	/// Every entry below `root` by relative name with its bytes; links are listed, never followed.
+	fn tree(root: &Path) -> Tree {
+		fn walk(root: &Path, dir: &Path, out: &mut Tree) {
+			let Ok(entries) = fs::read_dir(dir) else {
+				return;
+			};
+			for entry in entries.flatten() {
+				let path = entry.path();
+				let rel = path
+					.strip_prefix(root)
+					.expect("below the root")
+					.to_string_lossy()
+					.replace('\\', "/");
+				let meta = fs::symlink_metadata(&path).expect("metadata");
+				if meta.file_type().is_symlink() || is_reparse(&meta) {
+					out.insert(rel, b"<link>".to_vec());
+				} else if meta.is_dir() {
+					out.insert(format!("{rel}/"), Vec::new());
+					walk(root, &path, out);
+				} else {
+					out.insert(rel, fs::read(&path).expect("read"));
+				}
+			}
+		}
+		let mut out = Tree::new();
+		walk(root, root, &mut out);
+		out
+	}
+
+	/// A synthetic engine directory: tool folders that name the data directory, a runner built in
+	/// place, what a run records beside it, a seeded download, and (optionally) the record.
+	fn put_engine(root: &Path, name: &str, record: Option<&str>) {
+		let dir = root.join("engine").join(name);
+		write(&dir.join("tools/clang.exe"), "tool");
+		write(
+			&dir.join("tools/config.txt"),
+			&format!("path={}", root.display()),
+		);
+		write(&dir.join("build/native-G/ps2run.exe"), "runner");
+		write(&dir.join("games/G/vu1/a.bin"), "vu");
+		write(&dir.join("games/G/entries.txt"), "entries");
+		write(&dir.join("downloads/a.tar"), "archive");
+		if let Some(text) = record {
+			write(&dir.join(RECORD), text);
+		}
+	}
+
+	/// What the migration must never touch: downloads, builds, saves, backups, states, disc copy.
+	fn put_other_data(root: &Path) {
+		write(&root.join("cache/downloads/a.tar"), "cached");
+		write(&root.join("builds/G/B/native/ps2run.exe"), "built");
+		write(&root.join("games/G/saves/card.ps2"), "card");
+		write(&root.join("games/G/saves/backups/b1/card.ps2"), "backup");
+		write(&root.join("games/G/saves/states/s1"), "state");
+		write(&root.join("games/G/disc.copy"), "disc");
+	}
+
+	/// `before` with the records of `names` renamed as the migration is expected to do.
+	fn with_records_set_aside(mut before: Tree, names: &[&str]) -> Tree {
+		for name in names {
+			let key = format!("engine/{name}/{RECORD}");
+			let bytes = before.remove(&key).expect("a record");
+			before.insert(format!("{key}{RESET_SUFFIX}"), bytes);
+		}
+		before
+	}
+
+	fn engines_of(migration: &Migration) -> (usize, bool) {
+		match migration {
+			Migration::Migrated {
+				engines_reset,
+				engines_pending,
+				..
+			} => (*engines_reset, *engines_pending),
+			other => panic!("not migrated: {other:?}"),
+		}
+	}
+
+	fn record_path(root: &Path, name: &str) -> PathBuf {
+		root.join("engine").join(name).join(RECORD)
+	}
+
+	/// The state of a start that crashed right after the rename: the new name and the marker.
+	fn crashed_after_the_rename(p: &Parent) {
+		write(&p.new.join(MARKER_NAME), "");
+	}
+
+	/// Makes the rename of a record fail until the guard is dropped. `None` when this machine
+	/// cannot (a Unix user that ignores permissions).
+	#[cfg_attr(
+		windows,
+		allow(clippy::unnecessary_wraps, reason = "only Unix can say no")
+	)]
+	fn block_rename(record: &Path) -> Option<Box<dyn std::any::Any>> {
+		#[cfg(windows)]
+		{
+			use std::os::windows::fs::OpenOptionsExt;
+			let handle = fs::OpenOptions::new()
+				.read(true)
+				.share_mode(1) // FILE_SHARE_READ only: no delete sharing, so no rename
+				.open(record)
+				.expect("hold the record open");
+			Some(Box::new(handle))
+		}
+		#[cfg(unix)]
+		{
+			use std::os::unix::fs::PermissionsExt;
+			struct Restore(PathBuf);
+			impl Drop for Restore {
+				fn drop(&mut self) {
+					let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
+				}
+			}
+			let dir = record.parent().expect("engine directory").to_path_buf();
+			fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).expect("lock");
+			let guard = Restore(dir.clone());
+			if fs::File::create(dir.join(".probe")).is_ok() {
+				let _ = fs::remove_file(dir.join(".probe"));
+				return None;
+			}
+			Some(Box::new(guard))
+		}
+		#[cfg(not(any(windows, unix)))]
+		{
+			let _ = record;
+			None
+		}
+	}
+
+	#[test]
+	fn data_dir_engine_with_a_record_is_not_prepared_after_the_migration_and_nothing_else_changes()
+	{
+		let p = parent();
+		put_engine(&p.old, ENGINE, Some(RECORD_TEXT));
+		put_other_data(&p.old);
+		let before = tree(&p.old);
+		let resolved = migrate(&default_location(&p.new));
+		assert_eq!(engines_of(&resolved.migration), (1, false));
+		assert!(
+			!record_path(&p.new, ENGINE).exists(),
+			"without its record the engine is not prepared"
+		);
+		let after = tree(&p.new);
+		assert_eq!(
+			after,
+			with_records_set_aside(before, &[ENGINE]),
+			"the record was set aside, every other name and byte is the same; the marker and the \
+			 bookkeeping file are gone"
+		);
+		assert_eq!(
+			fs::read_to_string(
+				p.new
+					.join("engine")
+					.join(ENGINE)
+					.join(format!("{RECORD}{RESET_SUFFIX}"))
+			)
+			.expect("the old record is kept"),
+			RECORD_TEXT
+		);
+	}
+
+	#[test]
+	fn data_dir_several_engines_each_with_a_record_are_all_reset_and_one_without_is_not_touched() {
+		let p = parent();
+		put_engine(&p.old, ENGINE, Some(RECORD_TEXT));
+		put_engine(&p.old, OTHER_ENGINE, Some(RECORD_TEXT));
+		put_engine(&p.old, "ffffffffffff", None);
+		write(
+			&p.old.join("engine").join("stray.txt"),
+			"a file, not an engine",
+		);
+		let before = tree(&p.old);
+		let resolved = migrate(&default_location(&p.new));
+		assert_eq!(engines_of(&resolved.migration), (2, false));
+		assert_eq!(
+			tree(&p.new),
+			with_records_set_aside(before, &[ENGINE, OTHER_ENGINE])
+		);
+	}
+
+	#[test]
+	fn data_dir_without_an_engine_directory_nothing_is_created_or_reported() {
+		let p = parent();
+		write(&p.old.join("note.txt"), "kept");
+		let before = tree(&p.old);
+		let resolved = migrate(&default_location(&p.new));
+		assert_eq!(resolved.migration, migrated(0, false));
+		assert_eq!(tree(&p.new), before, "no engine directory appears");
+		assert_eq!(
+			resolved.migration.notice().map(|n| n.contains("engine")),
+			Some(false)
+		);
+	}
+
+	#[test]
+	fn data_dir_an_engine_without_a_record_is_left_exactly_as_it_is() {
+		let p = parent();
+		put_engine(&p.old, ENGINE, None);
+		let before = tree(&p.old);
+		let resolved = migrate(&default_location(&p.new));
+		assert_eq!(engines_of(&resolved.migration), (0, false));
+		assert_eq!(tree(&p.new), before);
+	}
+
+	#[test]
+	fn data_dir_an_engine_directory_that_is_a_link_changes_nothing_outside_and_stays_pending() {
+		let outside = tempfile::tempdir().expect("outside");
+		put_engine(outside.path(), ENGINE, Some(RECORD_TEXT));
+		let outside_before = tree(outside.path());
+		let p = parent();
+		write(&p.old.join("config.toml"), "x = 1\n");
+		fs::create_dir_all(p.old.join("engine")).expect("engine directory");
+		let made = crate::test_links::try_dir_link(
+			&outside.path().join("engine").join(ENGINE),
+			&p.old.join("engine").join(ENGINE),
+		);
+		if !crate::test_links::link_made_or_skip(made) {
+			return;
+		}
+		for round in 0..2 {
+			let resolved = migrate(&default_location(&p.new));
+			assert_eq!(engines_of(&resolved.migration), (0, true), "round {round}");
+			assert_eq!(tree(outside.path()), outside_before, "round {round}");
+			assert!(
+				p.new.join(MARKER_NAME).is_file(),
+				"kept: the next start tries again"
+			);
+		}
+	}
+
+	#[test]
+	fn data_dir_a_record_that_is_a_link_is_not_followed_and_stays_pending() {
+		let outside = tempfile::tempdir().expect("outside");
+		write(&outside.path().join("record.json"), RECORD_TEXT);
+		let outside_before = tree(outside.path());
+		let p = parent();
+		put_engine(&p.old, ENGINE, None);
+		let made = crate::test_links::try_file_symlink(
+			&outside.path().join("record.json"),
+			&record_path(&p.old, ENGINE),
+		);
+		if !crate::test_links::link_made_or_skip(made) {
+			return;
+		}
+		let resolved = migrate(&default_location(&p.new));
+		assert_eq!(engines_of(&resolved.migration), (0, true));
+		assert_eq!(tree(outside.path()), outside_before);
+		assert!(
+			fs::symlink_metadata(record_path(&p.new, ENGINE)).is_ok(),
+			"the link itself is left in place"
+		);
+		assert!(p.new.join(MARKER_NAME).is_file());
+	}
+
+	#[test]
+	fn data_dir_a_record_that_is_a_directory_cannot_make_an_engine_prepared_and_is_left_alone() {
+		let p = parent();
+		put_engine(&p.old, ENGINE, None);
+		write(&record_path(&p.old, ENGINE).join("inner.txt"), "inside");
+		let before = tree(&p.old);
+		let resolved = migrate(&default_location(&p.new));
+		assert_eq!(engines_of(&resolved.migration), (0, false));
+		assert_eq!(tree(&p.new), before);
+	}
+
+	#[test]
+	fn data_dir_an_engine_directory_that_is_itself_a_link_is_not_followed() {
+		let outside = tempfile::tempdir().expect("outside");
+		put_engine(outside.path(), ENGINE, Some(RECORD_TEXT));
+		let outside_before = tree(outside.path());
+		let p = parent();
+		write(&p.old.join("config.toml"), "x = 1\n");
+		let made =
+			crate::test_links::try_dir_link(&outside.path().join("engine"), &p.old.join("engine"));
+		if !crate::test_links::link_made_or_skip(made) {
+			return;
+		}
+		let resolved = migrate(&default_location(&p.new));
+		assert_eq!(engines_of(&resolved.migration), (0, true));
+		assert_eq!(tree(outside.path()), outside_before);
+	}
+
+	#[test]
+	fn data_dir_a_record_that_cannot_be_changed_keeps_the_marker_and_the_next_start_finishes() {
+		let p = parent();
+		put_engine(&p.new, ENGINE, Some(RECORD_TEXT));
+		crashed_after_the_rename(&p);
+		let Some(guard) = block_rename(&record_path(&p.new, ENGINE)) else {
+			eprintln!("skipped: a record cannot be made unchangeable here");
+			return;
+		};
+		let resolved = migrate(&default_location(&p.new));
+		assert_eq!(engines_of(&resolved.migration), (0, true));
+		assert!(record_path(&p.new, ENGINE).is_file(), "still there");
+		assert!(p.new.join(MARKER_NAME).is_file(), "the marker stays");
+		let notice = resolved.migration.notice().expect("a notice");
+		assert!(notice.contains("tried again at the next start"), "{notice}");
+		drop(guard);
+		let resolved = migrate(&default_location(&p.new));
+		assert_eq!(engines_of(&resolved.migration), (1, false));
+		assert!(!record_path(&p.new, ENGINE).exists());
+		assert!(!p.new.join(MARKER_NAME).exists(), "finished");
+	}
+
+	#[test]
+	fn data_dir_a_start_that_crashed_before_the_step_resets_the_engines() {
+		let p = parent();
+		put_engine(&p.new, ENGINE, Some(RECORD_TEXT));
+		crashed_after_the_rename(&p);
+		let resolved = migrate(&default_location(&p.new));
+		assert_eq!(engines_of(&resolved.migration), (1, false));
+		assert!(!record_path(&p.new, ENGINE).exists());
+		assert!(!p.new.join(MARKER_NAME).exists());
+	}
+
+	#[test]
+	fn data_dir_a_start_that_crashed_during_the_step_finishes_what_is_left() {
+		let p = parent();
+		put_engine(&p.new, ENGINE, Some(RECORD_TEXT));
+		put_engine(&p.new, OTHER_ENGINE, Some(RECORD_TEXT));
+		crashed_after_the_rename(&p);
+		take_engine_snapshot(&p.new).expect("the snapshot is written");
+		// The first start set one record aside and then died.
+		fs::rename(
+			record_path(&p.new, ENGINE),
+			record_path(&p.new, ENGINE).with_file_name(format!("{RECORD}{RESET_SUFFIX}")),
+		)
+		.expect("set one aside");
+		let resolved = migrate(&default_location(&p.new));
+		assert_eq!(
+			engines_of(&resolved.migration),
+			(1, false),
+			"only the one left"
+		);
+		assert!(!record_path(&p.new, ENGINE).exists());
+		assert!(!record_path(&p.new, OTHER_ENGINE).exists());
+		assert!(!p.new.join(MARKER_NAME).exists());
+		assert_eq!(
+			fs::read_to_string(
+				p.new
+					.join("engine")
+					.join(ENGINE)
+					.join(format!("{RECORD}{RESET_SUFFIX}"))
+			)
+			.expect("kept"),
+			RECORD_TEXT
+		);
+	}
+
+	#[test]
+	fn data_dir_a_start_that_crashed_after_the_step_only_removes_the_marker() {
+		let p = parent();
+		put_engine(&p.new, ENGINE, Some(RECORD_TEXT));
+		crashed_after_the_rename(&p);
+		take_engine_snapshot(&p.new).expect("the snapshot is written");
+		fs::rename(
+			record_path(&p.new, ENGINE),
+			record_path(&p.new, ENGINE).with_file_name(format!("{RECORD}{RESET_SUFFIX}")),
+		)
+		.expect("set aside");
+		let resolved = migrate(&default_location(&p.new));
+		assert_eq!(engines_of(&resolved.migration), (0, false));
+		assert!(!p.new.join(MARKER_NAME).exists());
+		assert!(
+			!p.new.join(ENGINES_NAME).exists(),
+			"no bookkeeping file is left"
+		);
+		// The same, when the bookkeeping file was already removed and the marker was not.
+		crashed_after_the_rename(&p);
+		let resolved = migrate(&default_location(&p.new));
+		assert_eq!(engines_of(&resolved.migration), (0, false));
+		assert!(!p.new.join(MARKER_NAME).exists());
+	}
+
+	/// The marker stays for another reason (an unreadable library), the engine is reset by the
+	/// first start, and the user prepares it again: later starts must leave it alone.
+	fn stay_pending_with_one_reset_engine(p: &Parent) {
+		put_engine(&p.old, ENGINE, Some(RECORD_TEXT));
+		write(&p.old.join("library.json"), "{ not json");
+		let resolved = migrate(&default_location(&p.new));
+		assert_eq!(
+			resolved.migration,
+			Migration::Migrated {
+				paths_rewritten: 0,
+				paths_pending: true,
+				engines_reset: 1,
+				engines_pending: false,
+			}
+		);
+		assert!(p.new.join(MARKER_NAME).is_file(), "kept for the library");
+	}
+
+	#[test]
+	fn data_dir_an_engine_prepared_again_is_not_reset_by_a_later_start() {
+		let p = parent();
+		stay_pending_with_one_reset_engine(&p);
+		// Preparing again replaces the whole engine directory with a new record inside.
+		fs::remove_dir_all(p.new.join("engine").join(ENGINE)).expect("replaced");
+		put_engine(
+			&p.new,
+			ENGINE,
+			Some(
+				r#"{"schema_version":1,"engine_ref":{"commit":"955a12562134aaaa"},"prepared_at":"2026-11-30T10:00:00Z","tools":[]}"#,
+			),
+		);
+		let prepared = tree(&p.new.join("engine"));
+		for round in 0..3 {
+			let resolved = migrate(&default_location(&p.new));
+			assert_eq!(engines_of(&resolved.migration), (0, false), "round {round}");
+			assert_eq!(tree(&p.new.join("engine")), prepared, "round {round}");
+			assert!(
+				p.new.join(MARKER_NAME).is_file(),
+				"still kept for the library"
+			);
+		}
+	}
+
+	#[test]
+	fn data_dir_a_record_rewritten_in_place_is_not_reset_even_with_the_same_length() {
+		let p = parent();
+		stay_pending_with_one_reset_engine(&p);
+		let new_record = record_path(&p.new, ENGINE);
+		// Same length as the old record, a different time: the clock may even have moved back,
+		// because only equality of the length and the time is ever compared.
+		for time in [
+			UNIX_EPOCH + Duration::from_secs(1),
+			SystemTime::now() + Duration::from_hours(24),
+		] {
+			write(
+				&new_record,
+				&RECORD_TEXT.replace("2026-01-01", "2027-02-02"),
+			);
+			fs::File::options()
+				.write(true)
+				.open(&new_record)
+				.expect("open")
+				.set_modified(time)
+				.expect("set the time");
+			let resolved = migrate(&default_location(&p.new));
+			assert_eq!(engines_of(&resolved.migration), (0, false));
+			assert!(new_record.is_file(), "left alone");
+		}
+	}
+
+	#[test]
+	fn data_dir_a_pending_engine_that_the_user_replaced_is_not_reset_afterwards() {
+		let outside = tempfile::tempdir().expect("outside");
+		put_engine(outside.path(), ENGINE, Some(RECORD_TEXT));
+		let p = parent();
+		write(&p.old.join("config.toml"), "x = 1\n");
+		fs::create_dir_all(p.old.join("engine")).expect("engine directory");
+		let made = crate::test_links::try_dir_link(
+			&outside.path().join("engine").join(ENGINE),
+			&p.old.join("engine").join(ENGINE),
+		);
+		if !crate::test_links::link_made_or_skip(made) {
+			return;
+		}
+		assert_eq!(
+			engines_of(&migrate(&default_location(&p.new)).migration),
+			(0, true)
+		);
+		// Preparing again removes the link and publishes a real directory.
+		#[cfg(windows)]
+		fs::remove_dir(p.new.join("engine").join(ENGINE)).expect("remove the link");
+		#[cfg(unix)]
+		fs::remove_file(p.new.join("engine").join(ENGINE)).expect("remove the link");
+		put_engine(&p.new, ENGINE, Some(RECORD_TEXT));
+		let prepared = tree(&p.new.join("engine"));
+		let resolved = migrate(&default_location(&p.new));
+		assert_eq!(engines_of(&resolved.migration), (0, false));
+		assert_eq!(tree(&p.new.join("engine")), prepared);
+		assert!(
+			!p.new.join(MARKER_NAME).exists(),
+			"nothing is pending any more"
+		);
+	}
+
+	#[test]
+	fn data_dir_a_snapshot_that_cannot_be_read_resets_nothing_and_stays_pending() {
+		let p = parent();
+		put_engine(&p.new, ENGINE, Some(RECORD_TEXT));
+		crashed_after_the_rename(&p);
+		write(&p.new.join(ENGINES_NAME), "{ not json");
+		let resolved = migrate(&default_location(&p.new));
+		assert_eq!(engines_of(&resolved.migration), (0, true));
+		assert!(record_path(&p.new, ENGINE).is_file(), "no guess is made");
+		assert!(p.new.join(MARKER_NAME).is_file());
+	}
+
+	#[test]
+	fn data_dir_an_explicit_directory_never_changes_an_engine() {
+		let p = parent();
+		put_engine(&p.old, ENGINE, Some(RECORD_TEXT));
+		put_engine(&p.new, OTHER_ENGINE, Some(RECORD_TEXT));
+		let (old_before, new_before) = (tree(&p.old), tree(&p.new));
+		for path in [&p.new, &p.old] {
+			let explicit = Location {
+				path: path.clone(),
+				explicit: true,
+				warnings: Vec::new(),
+			};
+			assert_eq!(migrate(&explicit).migration, Migration::NotNeeded);
+		}
+		assert_eq!((tree(&p.old), tree(&p.new)), (old_before, new_before));
+	}
+
+	#[test]
+	fn data_dir_a_leftover_old_directory_changes_no_engine_in_either_directory() {
+		let p = parent();
+		put_engine(&p.old, ENGINE, Some(RECORD_TEXT));
+		put_engine(&p.new, OTHER_ENGINE, Some(RECORD_TEXT));
+		let (old_before, new_before) = (tree(&p.old), tree(&p.new));
+		assert_eq!(
+			migrate(&default_location(&p.new)).migration,
+			Migration::LegacyLeftover
+		);
+		assert_eq!((tree(&p.old), tree(&p.new)), (old_before, new_before));
+	}
+
+	#[test]
+	fn data_dir_a_kept_old_directory_changes_no_engine() {
+		let p = parent();
+		put_engine(&p.old, ENGINE, Some(RECORD_TEXT));
+		let before = tree(&p.old);
+		// A file held open (Windows) or a read-only parent (Unix) refuses the rename.
+		#[cfg(windows)]
+		let _guard = {
+			use std::os::windows::fs::OpenOptionsExt;
+			fs::OpenOptions::new()
+				.read(true)
+				.share_mode(1)
+				.open(p.old.join("engine").join(ENGINE).join("tools/clang.exe"))
+				.expect("hold a file open")
+		};
+		#[cfg(unix)]
+		let _restore = {
+			use std::os::unix::fs::PermissionsExt;
+			struct Restore(PathBuf);
+			impl Drop for Restore {
+				fn drop(&mut self) {
+					let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
+				}
+			}
+			let parent_dir = p.old.parent().expect("parent").to_path_buf();
+			fs::set_permissions(&parent_dir, fs::Permissions::from_mode(0o555)).expect("lock");
+			Restore(parent_dir)
+		};
+		let resolved = migrate(&default_location(&p.new));
+		assert!(
+			matches!(resolved.migration, Migration::Kept(_)),
+			"{:?}",
+			resolved.migration
+		);
+		assert_eq!(resolved.path, p.old);
+		assert_eq!(tree(&p.old), before);
+	}
+
+	#[test]
+	fn data_dir_the_notice_says_to_prepare_again_only_when_an_engine_was_reset() {
+		let reset = Migration::Migrated {
+			paths_rewritten: 0,
+			paths_pending: false,
+			engines_reset: 2,
+			engines_pending: false,
+		};
+		let text = reset.notice().expect("a notice");
+		assert!(text.contains("engine prepare"), "{text}");
+		assert!(text.contains("built before"), "{text}");
+		assert!(
+			text.contains("nothing was copied or deleted"),
+			"still true: a record is set aside"
+		);
+		let plain = migrated(0, false).notice().expect("a notice");
+		assert_eq!(
+			plain,
+			"the data directory was renamed to reforgeon (nothing was copied or deleted)"
+		);
+		let pending_paths = migrated(0, true).notice().expect("a notice");
+		assert!(
+			pending_paths.contains("stored paths could not be updated"),
+			"{pending_paths}"
+		);
+		assert!(!pending_paths.contains("engine"), "{pending_paths}");
+		let pending_engine = Migration::Migrated {
+			paths_rewritten: 0,
+			paths_pending: false,
+			engines_reset: 0,
+			engines_pending: true,
+		}
+		.notice()
+		.expect("a notice");
+		assert!(
+			pending_engine.contains("engine could not be marked as not prepared"),
+			"{pending_engine}"
+		);
+		assert!(
+			pending_engine.contains("tried again at the next start"),
+			"{pending_engine}"
+		);
+		let both = Migration::Migrated {
+			paths_rewritten: 1,
+			paths_pending: true,
+			engines_reset: 1,
+			engines_pending: true,
+		}
+		.notice()
+		.expect("a notice");
+		assert!(
+			both.contains("engine prepare")
+				&& both.contains("stored paths")
+				&& both.contains("could not be marked")
+		);
+		for text in [&text, &plain, &pending_paths, &pending_engine, &both] {
+			assert!(
+				!text.contains('/') && !text.contains('\\'),
+				"no path in {text}"
+			);
+		}
+	}
+
+	#[test]
+	fn data_dir_the_notice_of_a_real_migration_with_an_engine_holds_no_path() {
+		let p = parent();
+		put_engine(&p.old, ENGINE, Some(RECORD_TEXT));
+		let text = migrate(&default_location(&p.new))
+			.migration
+			.notice()
+			.expect("a notice");
+		assert!(text.contains("engine prepare"), "{text}");
+		assert!(
+			!text.contains(&*p.new.to_string_lossy()) && !text.contains(&*p.old.to_string_lossy())
+		);
 	}
 
 	#[test]

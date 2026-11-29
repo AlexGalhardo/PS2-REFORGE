@@ -1,0 +1,10 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 188aaeee95bbfe2422f06eea0e609a30243afa1bfca7cda7ed636b688c678838 # shrinks to folder = Folder { text: "C:\\Data\\RF", sep: "\\" }, (prefix, visible, swallowed) = ("", "", false), (rest, relative, secrets) = ("\\Q00000\\..\\Q00000", None, ["Q00000", "Q00000"]), upper = false
+cc 1f9a518e94186b09a69e2afd2a2b291c355ea2deebfed92353f173582dc45179 # shrinks to folder = Folder { text: "C:\\Data\\RF" }, (prefix, visible, swallowed) = ("", "", false), (rest, relative, secrets) = ("/Q00000: Q00000", None, ["Q00000", "Q00000"]), upper = false
+cc 88014784d0240c94d6c4d5f6be94a0258e8eb4553b03ac0ad997259df6b264bd # shrinks to folder = Folder { text: "C:\\Data\\RF" }, (prefix, visible, swallowed) = ("", "", false), (rest, relative, secrets) = ("/Q00000 /Q00000/Q00000", None, ["Q00000", "Q00000"]), upper = false
+cc b34ea74a411ba9064fef2914fabbfc2c60dddaa909dd8d7630c1be2c48e7e6cd # shrinks to folder = Folder { text: "C:\\Data\\RF" }, (prefix, visible, swallowed) = ("-I", "-I", true), (rest, relative, secrets) = ("\\A", Some("A"), []), upper = false

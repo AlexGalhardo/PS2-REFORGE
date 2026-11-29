@@ -1,52 +1,86 @@
 //! The output filter (`EPIC-019` section 6.5, `TASK-353`): the only code that prepares a response.
 //!
-//! [`redact_value`] walks a JSON value and applies, to every string and every key, the rules of the
-//! plan in this order: 7 (hidden and control characters), 2 (path keys are removed), 3 (the data
-//! directory text becomes relative, then path-like substrings become `<path>`), 4 (the user and
-//! the host name become `<user>` and `<host>` as whole words) and 5 (length caps). Rule 6 holds by
-//! construction: the function takes and returns a JSON value, and a value nested deeper than
-//! [`MAX_DEPTH`] is replaced by `null`, so nothing it cannot walk is returned.
+//! [`redact_value`] walks a JSON value and applies, to every string and every key, these steps in
+//! this order: rule 7 (hidden characters, terminal sequences, control characters), rule 2 (path keys
+//! are removed), rule 3 (one scan that hides the paths and makes a path in the data folder
+//! relative), rule 4 (the user and host names), rule 5 (length caps). Rule 6 holds by construction:
+//! the function takes and returns a JSON value, and a value nested deeper than [`MAX_DEPTH`] is
+//! replaced by `null`, so nothing it cannot walk is returned.
 //!
-//! Where this code reads the plan more strictly than the plan's wording (more text is filtered, never
-//! less):
+//! # What this code does differently from the plan (more text is hidden, never less)
 //!
-//! - A path token may start after any character that is not a letter, a digit or `_`, not only after
-//!   a space, a quote, `(`, `=` or `:`.
-//! - Where a path ends (section 6.5 rule 3 ends it at a quote, `<`, `>`, `|` or a line break; two
-//!   security reviews showed that free text never says where a path ends, because every one of
-//!   those characters can be in a file name): once a path starts, everything to the end of the
-//!   string is hidden. There are two exceptions and nothing else. (a) The path starts right after a
-//!   quote, the last character of the string is that same quote, and that quote is nowhere else
-//!   between them: only that last quote is kept (`at "/home/x/y"` gives `at "<path>"`). (b) The whole
-//!   string ends with the one known suffix `: denied`, which is kept (`failed to open C:\x\y:
-//!   denied`). The list has one entry and grows only by a reviewed change. A file can be named
-//!   `x: denied`; then the suffix is all that shows, and it is not private. Anything else after a
-//!   path is hidden, `: busy` included, and so is the text between two paths.
-//! - The text before the first path stays, so what starts a path matters. A rooted path
-//!   (`/seg/seg`, `\seg\seg`) is a separator, one character or more, and a second separator
-//!   anywhere after them, with no rule for spaces, quotes or delimiters. A drive, UNC or device
-//!   form, a home form and `..` followed by a separator also start one. Ordinary text with two
-//!   slashes can be hidden; the plan accepts that.
-//! - Terminal sequences (goes beyond rule 7): complete ANSI CSI and OSC sequences, in both the `ESC`
-//!   form and the one-character C1 form, are removed, with their visible letters, before the other
-//!   control characters become spaces, and one space is left. Without this the last letter of a colour
-//!   code touched the path that followed and hid it. Hidden characters are removed before that, so
-//!   they cannot split a sequence either.
-//! - Drive, UNC and device forms are found after any character, a letter included (`-IC:\x`). Home
-//!   and rooted forms need a boundary or a flag before them (`-L/home/x/y`).
-//! - The data directory text becomes the relative form only when a separator follows it or it ends
-//!   the string. In every other case it is left alone, so the path scan hides the whole path: the
-//!   neighbours `RF backup`, `RF (old)`, `RF: x` and `RF"x` are not the data directory. The text
-//!   that stays after it is scanned like any other text, so `..` and a second path in it are
-//!   hidden, but a relative path such as `games\X` stays visible. A data directory with no
-//!   separator after trimming (empty, `/`, `C:\`, `RF`) is never used, so no path becomes relative
-//!   by accident.
-//! - The data directory text is matched without regard to case on every host, and the two separators
-//!   are the same character.
-//! - The user and host names are cleaned like the text (rule 7), folded with a case folding that can
-//!   change the length (`ss` and `\u{df}`), and looked for together in one pass over the original
-//!   text: the longest match wins at a position, a marker is never replaced again, and a name is a
-//!   whole word when no letter or digit touches it on a side where the name itself ends in one.
+//! Section 6.5 rule 3 ends a path at a quote, `<`, `>`, `|` or a line break, and the TASK-353 row
+//! keeps the text around each path. Three security reviews showed that free text never says where a
+//! path ends: every one of those characters can be in a file name, and rule 7 has already turned the
+//! line breaks into spaces. So:
+//!
+//! - **Where a path ends.** Once a path starts, everything to the end of the string is hidden,
+//!   delimiters and line breaks included, and so is the text between two paths. Two exceptions, and
+//!   nothing else: (a) the path starts right after a quote, the last character of the string is that
+//!   same quote, and that quote is nowhere else between them: only that last quote is kept
+//!   (`at "/home/x/y"` gives `at "<path>"`); (b) the whole string ends with the one known suffix
+//!   `: denied`, which is kept (`failed to open C:\x\y: denied`). The list has one entry and grows
+//!   only by a reviewed change. A file can be named `x: denied`; then the suffix is all that shows,
+//!   and it is not private. A path that starts after a quote and ends in neither way, or that could
+//!   take either exception, is hidden to the end.
+//! - **What starts a path** (the text before the first start stays). A drive form `X:\`, a UNC or
+//!   device form (`\\`, `//`, `\??\`) after any character, a letter included (`-IC:\x`). A home
+//!   form `~/`, a rooted form and `..` followed by a separator after a character that is not a
+//!   letter, a digit or `_`, or after a flag (`-L/home/x/y`). A rooted form is a separator, one
+//!   character or more, and a second separator anywhere after them, with no rule for spaces,
+//!   quotes or delimiters, so ordinary text with two slashes can be hidden.
+//! - **Rule 7 goes further than the plan.** Hidden characters (the set of the command line's
+//!   `human::sanitize`, the variation selectors and the Mongolian ones too) are removed first, so
+//!   they cannot split a sequence or a path. Then complete ANSI CSI and OSC sequences, in the `ESC`
+//!   form and the one-character C1 form, are replaced by one space, **with their visible letters**
+//!   (`[31m`), because after `ESC` became a space the last letter of a colour code touched the path
+//!   and hid it. A CSI that ends in a letter followed by `:` and a separator keeps that letter,
+//!   since it could be a drive letter; an unfinished sequence is not removed. Last, every other
+//!   control character becomes one space.
+//!
+//! # The data folder
+//!
+//! It is decided inside the same scan, never before it: nothing is deleted before the decision, and
+//! the path that starts first decides, so a data folder inside another path is never replaced. At
+//! the first path start there are two outcomes. If the data folder starts exactly there (any case,
+//! either separator), nothing before it can belong to the same path (only the start of the string,
+//! white space, a quote, a bracket, `<`, `>`, `=`, `,`, `;` or `|` count as clean), and a separator
+//! or the end of the path follows it, then what follows must be a plain relative path up to the end
+//! of the path: no separator first, no empty, `.` or `..` component, no colon, no quote and no
+//! place where any path starts. Then the path is written in its relative form (`.` when nothing
+//! follows). In every other case the whole path is `<path>`, the relative part too, because it is
+//! not clear where it ends. A relative path such as `games\X` stays visible; the plan allows that.
+//!
+//! The data folder is used only when its structure says that it is a normal folder below a root, the
+//! same way on every system: the `\\?\`, `\\.\` and `\??\` prefixes are taken off first (the `UNC`
+//! form too), and then at least one folder must be below the drive, the `/`, the share of
+//! `\\server\share`, the volume or the device name. A `.` or `..` component, an empty component, a
+//! relative folder and a form that is not known make it unusable, and then no path is made
+//! relative. A prefix on one side only never matches, and the path is hidden.
+//!
+//! # Names, terminal codes, rule 7 and the caps cannot undo the scan
+//!
+//! Rule 7 and the terminal codes run before the scan, so the scan sees the text that they leave.
+//! The names and the caps run after it, on the text that the scan left visible, and the hidden part
+//! is no longer in that text: a name is replaced by a fixed marker, so it cannot show part of a path
+//! or build one; a marker is never replaced again; the cap only shortens the text. None of these
+//! steps reads the hidden part or writes text that came from it.
+//!
+//! # What can still leak
+//!
+//! - A path that no start rule recognises: a relative path (`games\X`, `a/b/c`), a path after a
+//!   letter that is not a drive, UNC or device form (`word~/x/y`), a single segment (`/x`).
+//! - A relative path in the data folder, by design, and the end of a last segment `a: denied`.
+//! - A name that this code does not know: only the user and the host name that the caller gives.
+//! - Text between hidden characters that the sets above do not list.
+//! - A path inside a string is safer as a structured field: section 6.5 already removes the path
+//!   keys, so a message that carries a path in its text is the weakest place.
+//!
+//! The user and host names are cleaned like the text (rule 7), folded with a case folding that can
+//! change the length (`ss` and `\u{df}`), and looked for together in one pass over the text that
+//! the scan left: the longest match wins at a position, a marker is never replaced again, and a
+//! name is a whole word when no letter or digit touches it on a side where the name itself ends in
+//! one.
 
 use std::path::PathBuf;
 
@@ -125,17 +159,8 @@ struct Name {
 
 impl Prepared {
 	fn new(ctx: &RedactContext) -> Self {
-		let dir = ctx.data_dir.to_string_lossy();
-		let dir = clean_chars(dir.trim_end_matches(['/', '\\']));
-		// A folder with no separator left (empty, `/`, `C:\`, `RF`, `.`) is a root or a bare name:
-		// using it would turn every path into a relative one, or hide ordinary words.
-		let usable = dir.chars().any(is_separator);
 		Self {
-			data_dir: if usable {
-				dir.chars().collect()
-			} else {
-				Vec::new()
-			},
+			data_dir: usable_data_dir(&ctx.data_dir.to_string_lossy()),
 			names: [(&ctx.user, USER_MARK), (&ctx.host, HOST_MARK)]
 				.into_iter()
 				.filter_map(|(name, marker)| name_of(name.as_deref(), marker))
@@ -193,8 +218,7 @@ fn filter_text(text: &str, cap: usize, prepared: &Prepared) -> String {
 
 /// Rules 3, 4 and 5 for a string that rule 7 has already cleaned.
 fn filter_cleaned(cleaned: &str, cap: usize, prepared: &Prepared) -> String {
-	let relative = relative_to_data_dir(cleaned, &prepared.data_dir);
-	let no_paths = replace_paths(&relative);
+	let no_paths = scan_paths(cleaned, &prepared.data_dir);
 	let no_names = replace_names(&no_paths, &prepared.names);
 	cut(&no_names, cap)
 }
@@ -354,47 +378,127 @@ fn same_char(a: char, b: char) -> bool {
 	(is_separator(a) && is_separator(b)) || a == b || a.to_lowercase().eq(b.to_lowercase())
 }
 
-/// Replaces every occurrence of the data directory text by the relative form: the text after it
-/// without the separator, or `.` when nothing relative follows.
-fn relative_to_data_dir(text: &str, dir: &[char]) -> String {
-	if dir.is_empty() {
-		return text.to_owned();
+/// The data folder as the characters that the scan compares, or nothing. It is used only when it is a
+/// normal folder below a root, decided by the structure of the text and the same way on every
+/// system: either separator, any letter case, and the `\\?\`, `\\.\` and `\??\` prefixes taken off
+/// first (the `UNC` form too). Below the root there must be at least one folder: below the drive,
+/// the `/`, the share of `\\server\share`, the volume or any other device name. A `.` or `..`
+/// component, an empty component, a relative folder and any form that is not known make it
+/// unusable, and then no path is ever made relative, so all of them are hidden.
+fn usable_data_dir(dir: &str) -> Vec<char> {
+	let cleaned = clean_chars(dir);
+	let chars: Vec<char> = cleaned.trim_end_matches(['/', '\\']).chars().collect();
+	if is_normal_folder_below_a_root(&chars) {
+		chars
+	} else {
+		Vec::new()
 	}
-	let chars: Vec<char> = text.chars().collect();
-	let mut out = String::with_capacity(text.len());
-	let mut i = 0;
-	while i < chars.len() {
-		step();
-		let previous = i.checked_sub(1).map(|p| chars[p]);
-		if let Some(end) = match_data_dir(&chars, i, dir).filter(|_| is_boundary(previous)) {
-			let next = end + usize::from(end < chars.len());
-			if next >= chars.len() {
-				out.push('.');
-			}
-			i = next;
-		} else {
-			out.push(chars[i]);
-			i += 1;
-		}
-	}
-	out
 }
 
-/// The end of the data directory text at `start`, when it is there as a whole directory name: a
-/// separator follows it, or it ends the string. Nothing else counts: every other character, a
-/// quote, a colon, `<` or `*` included, can be in a Unix file name, so `RF: backup` is another
-/// folder and the path scan hides all of it.
-fn match_data_dir(chars: &[char], start: usize, dir: &[char]) -> Option<usize> {
-	let end = start.checked_add(dir.len())?;
-	let window = chars.get(start..end)?;
-	if !window.iter().zip(dir).all(|(a, b)| same_char(*a, *b)) {
+/// The text after a `\\?\`, `\\.\` or `\??\` prefix, when there is one.
+fn strip_device_prefix(chars: &[char]) -> Option<&[char]> {
+	let [a, b, c, d, rest @ ..] = chars else {
+		return None;
+	};
+	let verbatim = is_separator(*a) && is_separator(*b) && matches!(*c, '?' | '.');
+	let nt = is_separator(*a) && *b == '?' && *c == '?';
+	((verbatim || nt) && is_separator(*d)).then_some(rest)
+}
+
+fn is_normal_folder_below_a_root(chars: &[char]) -> bool {
+	let normal = |c: &&[char]| !c.is_empty() && *c != ['.'] && *c != ['.', '.'];
+	let prefixed = strip_device_prefix(chars);
+	let body = prefixed.unwrap_or(chars);
+	let parts: Vec<&[char]> = body.split(|c| is_separator(*c)).collect();
+	if prefixed.is_some() {
+		let unc = parts[0].len() == 3
+			&& parts[0]
+				.iter()
+				.collect::<String>()
+				.eq_ignore_ascii_case("unc");
+		// `UNC`, the server, the share and a folder; or a drive, a volume or a device and a folder.
+		let needed = if unc { 4 } else { 2 };
+		return parts.len() >= needed && parts.iter().all(normal);
+	}
+	match body {
+		[a, b, ..] if is_separator(*a) && is_separator(*b) => {
+			// \\server\share\folder
+			parts.len() >= 5
+				&& parts[..2].iter().all(|p| p.is_empty())
+				&& parts[2..].iter().all(normal)
+		}
+		[a, ..] if is_separator(*a) => {
+			parts.len() >= 2 && parts[0].is_empty() && parts[1..].iter().all(normal)
+		}
+		[d, ':', s, ..] if d.is_ascii_alphabetic() && is_separator(*s) => {
+			parts.len() >= 2 && parts.iter().all(normal)
+		}
+		_ => false,
+	}
+}
+
+/// A character that may stand right before a data folder that is to become relative. Anything else
+/// (a separator, `.`, `~`, `:`, a letter, a flag) means that the text before it can belong to the
+/// same path, and then the path is hidden.
+fn is_clean_before(c: char) -> bool {
+	c.is_whitespace()
+		|| matches!(
+			c,
+			'"' | '\'' | '`' | '(' | '[' | '{' | '<' | '>' | '=' | ',' | ';' | '|'
+		)
+}
+
+/// The end of the data folder text when it stands at `start` exactly as a whole folder: nothing
+/// before it can belong to the same path, and a separator or the end of the path follows it.
+fn data_dir_at(chars: &[char], start: usize, dir: &[char], path_end: usize) -> Option<usize> {
+	if dir.is_empty() || start.checked_add(dir.len())? > chars.len() {
 		return None;
 	}
-	match chars.get(end) {
-		None => Some(end),
-		Some(c) if is_separator(*c) => Some(end),
-		Some(_) => None,
+	if start > 0 && !is_clean_before(chars[start - 1]) {
+		return None;
 	}
+	let end = start + dir.len();
+	let same = chars[start..end]
+		.iter()
+		.zip(dir)
+		.inspect(|_| step())
+		.all(|(a, b)| same_char(*a, *b));
+	let closed = chars.get(end).is_none_or(|c| is_separator(*c)) || end == path_end;
+	(same && closed && end <= path_end).then_some(end)
+}
+
+/// The relative form of the path `chars[start..end]`, when the data folder starts exactly where the
+/// path starts and what follows it is a plain relative path up to the end of the path.
+fn relative_form(chars: &[char], start: usize, end: usize, dir: &[char]) -> Option<String> {
+	let matched = data_dir_at(chars, start, dir, end)?;
+	let rest_start = if matched < end { matched + 1 } else { matched };
+	if rest_start >= end {
+		return Some(".".to_owned());
+	}
+	plain_relative(chars, rest_start, end).then(|| chars[rest_start..end].iter().collect())
+}
+
+/// Whether `chars[start..end]` is a plain relative path: no separator first, no empty, `.` or `..`
+/// component, no colon or quote, and no place where any path form starts. When it is not plain, it
+/// is not clear where the path ends, and all of it is hidden.
+fn plain_relative(chars: &[char], start: usize, end: usize) -> bool {
+	let rest = &chars[start..end];
+	if rest.first().is_none_or(|c| is_separator(*c)) {
+		return false;
+	}
+	for c in rest {
+		step();
+		if *c == ':' || is_quote(*c) {
+			return false;
+		}
+	}
+	if rest
+		.split(|c| is_separator(*c))
+		.any(|part| part.is_empty() || part == ['.'] || part == ['.', '.'])
+	{
+		return false;
+	}
+	(start..end).all(|k| !starts_path(chars, k))
 }
 
 fn is_quote(c: char) -> bool {
@@ -505,8 +609,13 @@ fn token_end(chars: &[char], start: usize) -> usize {
 	n
 }
 
-/// Replaces every path-like token by `<path>`.
-fn replace_paths(text: &str) -> String {
+/// Rule 3 in one scan of the cleaned text, from left to right, deleting nothing before the
+/// decision. At the first place where a path starts there are two outcomes only. If the data folder
+/// starts exactly there, with nothing before it that can belong to the same path, and what follows
+/// it is a plain relative path up to the end of the path, the path is written in its relative form.
+/// In every other case the path is replaced by `<path>` up to its end (see [`token_end`]). The path
+/// that starts first decides, so a data folder inside another path is never replaced.
+fn scan_paths(text: &str, dir: &[char]) -> String {
 	let chars: Vec<char> = text.chars().collect();
 	let mut out = String::with_capacity(text.len());
 	let mut i = 0;
@@ -514,7 +623,10 @@ fn replace_paths(text: &str) -> String {
 		step();
 		if starts_path(&chars, i) {
 			let end = token_end(&chars, i).max(i + 1);
-			out.push_str(PATH_MARK);
+			match relative_form(&chars, i, end, dir) {
+				Some(relative) => out.push_str(&relative),
+				None => out.push_str(PATH_MARK),
+			}
 			i = end;
 		} else {
 			out.push(chars[i]);
@@ -709,6 +821,20 @@ mod tests {
 			"x\"y'z`",
 			"alice ",
 			"alice-ThinkPad_",
+			// Many path starts, partial matches of the data folder and many separators.
+			r"C:\Data\R",
+			r"C:\Data\RF\a ",
+			r"C:\Data\RF",
+			r"\\?\C:\Data\RF ",
+			"x /a/b/c ",
+			"/a",
+			"\\a\\",
+			"//",
+			"a/./",
+			"~/ ",
+			"-I/ ",
+			"'C:\\a' ",
+			"\"/a/b\" ",
 		] {
 			assert_linear(unit);
 		}

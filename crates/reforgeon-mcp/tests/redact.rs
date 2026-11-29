@@ -128,7 +128,9 @@ fn rule_3_a_path_inside_the_data_directory_becomes_relative() {
 		("C:/Data/RF/games/X", "games/X"),
 		(r"c:\data\rf\logs\a.log", r"logs\a.log"),
 		(r"C:\Data\RF", "."),
-		(r"error in C:\Data\RF\cache: busy", "error in cache: busy"),
+		// Changed by the single scan: what follows the data folder must be a plain relative path to
+		// the end of the string, and a colon makes it unclear where that path ends.
+		(r"error in C:\Data\RF\cache: busy", "error in <path>"),
 		(r#"open "C:\Data\RF\a\b""#, r#"open "a\b""#),
 		(r"C:\Data\RF/mixed\x", r"mixed\x"),
 	] {

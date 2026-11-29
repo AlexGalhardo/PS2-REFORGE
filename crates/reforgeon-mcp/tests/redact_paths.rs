@@ -161,7 +161,9 @@ fn the_data_folder_becomes_relative_only_before_a_separator_or_the_end() {
 		(r"C:\Data\RF", "."),
 		(r"C:\Data\RF\", "."),
 		("C:/Data/RF/games/X", "games/X"),
-		(r"error in C:\Data\RF\cache: busy", "error in cache: busy"),
+		// Changed by the single scan: what follows the data folder must be a plain relative path to
+		// the end of the string, and a colon makes it unclear where that path ends.
+		(r"error in C:\Data\RF\cache: busy", "error in <path>"),
 		(r#"open "C:\Data\RF\a\b""#, r#"open "a\b""#),
 		(r"x = C:\Data\RF", "x = ."),
 	] {
@@ -217,13 +219,15 @@ fn a_neighbour_of_the_data_folder_is_a_path_and_nothing_of_it_stays() {
 fn what_stays_after_the_data_folder_cannot_hold_another_path() {
 	for (input, expected) in [
 		(r"C:\Data\RF\..\secret\x", "<path>"),
-		(r"C:\Data\RF\sub\..\..\secret", r"sub\<path>"),
+		// Changed by the single scan: a relative part that is not plain (a `..`, a colon, a second
+		// path) hides the whole path, the relative part too.
+		(r"C:\Data\RF\sub\..\..\secret", "<path>"),
 		("/srv/RF/../other/x", "<path>"),
-		(r"C:\Data\RF\a and C:\Other\b", "a and <path>"),
-		(r"C:\Data\RF\a and /home/b/c", "a and <path>"),
-		(r"C:\Data\RF\a ~/b", "a <path>"),
+		(r"C:\Data\RF\a and C:\Other\b", "<path>"),
+		(r"C:\Data\RF\a and /home/b/c", "<path>"),
+		(r"C:\Data\RF\a ~/b", "<path>"),
 		(r"C:\Data\RF\\server\share\x", "<path>"),
-		(r"C:\Data\RF\x\C:\Data\RF\y", r"x\y"),
+		(r"C:\Data\RF\x\C:\Data\RF\y", "<path>"),
 	] {
 		assert_eq!(text(input), expected, "{input}");
 	}
@@ -248,7 +252,7 @@ fn text_cut_from_the_data_folder_cannot_join_the_text_before_it_into_a_missed_pa
 	for (input, expected) in [
 		(r"a=C:\Data\RF\/b/c", "a=<path>"),
 		(r"-IC:\Data\RF\a\b", "-I<path>"),
-		(r"~C:\Data\RF\/x/y", "<path>"),
+		(r"~C:\Data\RF\/x/y", "~<path>"),
 		(r"/C:\Data\RF\x/y", "<path>"),
 		(r"\\C:\Data\RF\x", "<path>"),
 	] {

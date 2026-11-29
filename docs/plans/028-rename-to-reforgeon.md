@@ -19,7 +19,7 @@
 | Priority | P0 |
 | Size | M |
 | Owner role | Platform and infrastructure, one senior alone in the repository |
-| Status | `TASK-550` to `TASK-566` integrated (`b5345ab`, with the Unix lint fix `eb92756`); `TASK-567` is open and belongs to the maintainer |
+| Status | `TASK-550` to `TASK-566` integrated (`b5345ab`, with the Unix lint fix `eb92756`); `TASK-568` is open; `TASK-567` is open, belongs to the maintainer and comes after `TASK-568` |
 | Depends on | An empty queue: every open branch integrated or parked by the orchestrator |
 | Crates touched | All crates, `extensions/gh3`, `tools/`, `.github/`, `site/`, `docs/`, root files |
 | Branch | `epic/028-rename-reforgeon` from the active release branch |
@@ -111,7 +111,25 @@ Commit trailer: `Refs: EPIC-028 TASK-NNN`.
 | `TASK-566` | The old-names check passes and joins `task check` and CI | `Taskfile.yml`, `ci.yml` | `python -I tools/release/check_old_names.py` | Exit 0 with only allow-listed occurrences |
 | `TASK-567` | Manual: the maintainer starts the new build on a machine with an existing data directory | none | Checklist in `docs/release/` | Library, settings and saves present after the migration |
 
-`TASK-568` and `TASK-569` are spare.
+| `TASK-568` | The migration marks every engine as not prepared (maintainer decision on the prepared engine item of `TD-032`) | `crates/reforgeon-core/src/data_dir.rs`; the migration text of SDD-000 and SDD-040; `TD-032` | `cargo test -p reforgeon-core data_dir` | The tests of section 8.1 pass, and they fail without the change |
+
+`TASK-569` is spare.
+
+### 8.1 `TASK-568`: prepare the engine again after the migration
+
+The folders of a prepared engine hold absolute paths of the old directory. Without its preparation record an engine is not prepared, and `engine prepare` then replaces the whole engine directory, in its final location, from the verified downloads. It can do that offline when they are all in the cache.
+
+1. The step runs after the rename and before the marker is removed, under the same lock. It only changes the preparation record of each engine directory directly under `engine/` in the new data directory. It touches no other file: no downloads, builds, saves, cards, backups or disc copies.
+2. An engine directory or a record that is a link, a reparse point or not of the expected kind is left unchanged, and nothing outside the data directory is ever changed. If such an engine could still count as prepared, that is a failure under rule 4.
+3. A crash at any point is finished by the next start.
+4. If a record cannot be changed, the marker stays and the next start tries again. The notice says so.
+5. An engine that the user prepares after the migration is never reset by a later start, also when the marker stays for another reason (for example an unreadable library file).
+6. When at least one engine was reset, the notice tells the user to prepare the engine again before the next build, and that games built before may have to be built again. It repeats no path.
+7. An explicit data directory, a kept old directory and a leftover old directory change nothing.
+
+Preparing an engine again removes its directory, with the runners that were built in place in it. The task first lists everything that can be stored there. If user data that cannot be made again can be there (for example a save that the game writes next to its files), the task stops and reports it, and nothing is implemented.
+
+A shared parent directory that other users can write to is not supported.
 
 ## 9. Test strategy
 

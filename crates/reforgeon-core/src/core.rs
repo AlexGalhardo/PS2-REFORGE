@@ -21,7 +21,7 @@ use crate::scheduler::Scheduler;
 use crate::settings::SettingsStore;
 
 /// Name of the file `Core::open` and `doctor` create and remove to test writing.
-const PROBE_NAME: &str = ".reforge-write-probe";
+const PROBE_NAME: &str = ".reforgeon-write-probe";
 
 /// How to open a data directory.
 #[derive(Debug, Clone, PartialEq, Eq)]

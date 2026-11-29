@@ -1,0 +1,5 @@
+$ reforgeon --json library show SLUS-21672
+exit: 0
+--- stdout ---
+{"data":{"game":{"added_at":"<TS>","base_state":null,"compat_level":"C1","game_id":"SLUS-21672","image_format":"iso","image_path":"<IMAGE>","image_sha256":"af860047ef1a236ddc827a3decabe162b7411e52dcf3569808371072c99e461a","last_error":null,"last_played_at":null,"latest_build_id":null,"state":"imported","title":null},"identity":{"boot_executable":{"name":"SLUS_216.72","size_bytes":96},"disc_version":"1.00","game_id":"SLUS-21672","identified_at":"<TS>","image":{"format":"iso","sha256":"af860047ef1a236ddc827a3decabe162b7411e52dcf3569808371072c99e461a","size_bytes":43008},"media":"cd","region":"NTSC-U","schema_version":1,"serial_raw":"SLUS_216.72","tool_version":"<VERSION>","video_mode":"NTSC","volume_id":"SYNTHETIC"},"image_present":true},"ok":true,"schema_version":1}
+--- stderr ---

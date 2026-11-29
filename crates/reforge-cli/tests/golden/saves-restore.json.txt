@@ -1,5 +1,0 @@
-$ reforge --json saves restore SLUS-21672 <BACKUP> --yes
-exit: 0
---- stdout ---
-{"data":{"backup_id":"<BACKUP>","kept":[],"previous_backup":"<BACKUP>","pruned":[],"restored":["card.ps2"]},"ok":true,"schema_version":1}
---- stderr ---

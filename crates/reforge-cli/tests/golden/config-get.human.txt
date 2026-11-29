@@ -1,5 +1,0 @@
-$ reforge config get run.scale
-exit: 0
---- stdout ---
-run.scale = 2  (global)
---- stderr ---

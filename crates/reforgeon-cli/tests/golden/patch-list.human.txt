@@ -1,0 +1,8 @@
+$ reforgeon patch list SLUS-21672
+exit: 0
+--- stdout ---
+NAME               STATUS  ENABLED  SIZE  ORIGIN
+synthetic-a.pnach  ok      yes      34 B  user
+2 other entries in the patch directory are ignored.
+Enabled set hash: 1b4fa379b3c33347c2ef31edd6a1741c3b4aa2f5a457c547eecd5b53408a0a85
+--- stderr ---

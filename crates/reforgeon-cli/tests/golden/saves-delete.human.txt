@@ -1,0 +1,5 @@
+$ reforgeon saves delete SLUS-21672 card.ps2 --yes
+exit: 0
+--- stdout ---
+Deleted card.ps2. It was backed up first as <BACKUP>.
+--- stderr ---

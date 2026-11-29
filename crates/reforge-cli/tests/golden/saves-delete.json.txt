@@ -1,5 +1,0 @@
-$ reforge --json saves delete SLUS-21672 card.ps2 --yes
-exit: 0
---- stdout ---
-{"data":{"backup":"<BACKUP>","deleted":"card.ps2"},"ok":true,"schema_version":1}
---- stderr ---

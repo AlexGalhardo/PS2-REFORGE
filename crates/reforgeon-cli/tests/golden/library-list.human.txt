@@ -1,0 +1,6 @@
+$ reforgeon library list
+exit: 0
+--- stdout ---
+GAME ID     TITLE       STATE     LEVEL  REGION
+SLUS-21672  SLUS-21672  imported  C1     NTSC-U
+--- stderr ---

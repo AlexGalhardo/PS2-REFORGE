@@ -1,0 +1,5 @@
+$ reforgeon --json patch list SLUS-21672
+exit: 0
+--- stdout ---
+{"data":{"game_id":"SLUS-21672","ignored":2,"patch_set_sha256":"1b4fa379b3c33347c2ef31edd6a1741c3b4aa2f5a457c547eecd5b53408a0a85","patches":[{"added_at":"<TS>","author":"","declared_crc":null,"description":"synthetic description","disc_version":"1.00","enabled":true,"name":"synthetic-a.pnach","origin":"user","sha256":"61c173c9d2215a8a7f64f5f4b3ebdf5193b50aadf0b1d9a7cdf1c1d49959e5b1","size_bytes":34,"status":"ok"}],"unregistered":[]},"ok":true,"schema_version":1}
+--- stderr ---

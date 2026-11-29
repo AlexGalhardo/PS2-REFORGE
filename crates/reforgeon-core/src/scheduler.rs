@@ -279,12 +279,12 @@ impl JobCtx<'_> {
 		});
 	}
 
-	/// Emits `job.log` with source `reforge`.
+	/// Emits `job.log` with source `reforgeon`.
 	pub fn log(&self, level: LogLevel, message: impl Into<String>) {
 		self.emitter.emit(EventBody::JobLog {
 			level,
 			message: message.into(),
-			source: LogSource::Reforge,
+			source: LogSource::Reforgeon,
 		});
 	}
 
@@ -591,7 +591,7 @@ where
 	let settle = job.settle.clone();
 	let tx = job.tx.clone();
 	let worker_shared = Arc::clone(shared);
-	let name = format!("reforge-{}", id.as_str());
+	let name = format!("reforgeon-{}", id.as_str());
 	if spawn(name, Box::new(move || run_job(&worker_shared, job))).is_err() {
 		let err = CoreError::scheduler(ErrorCode::IO_GENERIC, "could not start a worker thread");
 		if let Some(settle) = &settle {

@@ -1,9 +1,0 @@
-$ reforge saves list SLUS-21672
-exit: 0
---- stdout ---
-KIND    NAME                      SIZE   MODIFIED              NOTE
-card    card.ps2                  214 B  <TS>
-backup  backups/<BACKUP>  214 B  <TS>  pre-import
-backup  backups/<BACKUP>  214 B  <TS>  manual
-Quick saves: unavailable.
---- stderr ---

@@ -1,0 +1,5 @@
+$ reforgeon --json config unset run.scale
+exit: 0
+--- stdout ---
+{"data":{"key":"run.scale","not_applied":false,"source":"default","value":1},"ok":true,"schema_version":1}
+--- stderr ---

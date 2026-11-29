@@ -424,7 +424,7 @@ fn analyze_of_an_entry_without_a_recorded_image_asks_to_add_it_again() {
 	let err = failure(core.analyze(&GameRef::Id(id.clone())).expect("submit"));
 	assert_eq!(err.code(), Some("RF-LIB-008"));
 	assert_eq!(err.exit_code(), 10);
-	assert!(err.to_string().contains("reforge library add"), "{err}");
+	assert!(err.to_string().contains("reforgeon library add"), "{err}");
 }
 
 #[test]

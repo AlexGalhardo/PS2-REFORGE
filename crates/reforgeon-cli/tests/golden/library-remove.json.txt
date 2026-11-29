@@ -1,0 +1,5 @@
+$ reforgeon --json library remove SLUS-21672 --yes
+exit: 0
+--- stdout ---
+{"data":{"everything":false,"removed":"SLUS-21672"},"ok":true,"schema_version":1}
+--- stderr ---

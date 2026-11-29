@@ -111,7 +111,7 @@ pub(crate) fn recorded_image_path(entry: &LibraryEntry) -> Result<PathBuf, CoreE
 	if entry.image_path.is_empty() {
 		return Err(CoreError::library(
 			ErrorCode::LIB_IMAGE_NOT_RECORDED,
-			"the library entry has no recorded image; add the image again with `reforge library add <image>`",
+			"the library entry has no recorded image; add the image again with `reforgeon library add <image>`",
 		));
 	}
 	Ok(PathBuf::from(&entry.image_path))

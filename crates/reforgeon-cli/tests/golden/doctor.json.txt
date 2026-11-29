@@ -1,0 +1,5 @@
+$ reforgeon --json doctor
+exit: 0
+--- stdout ---
+{"data":{"checks":[{"id":"data-dir-writable","status":"ok"},{"id":"schema-versions","status":"ok"},{"id":"settings-files","status":"ok"},{"id":"index-consistent","status":"ok"},{"id":"images-present","status":"ok"},{"id":"stale-temp-files","status":"ok"},{"id":"stale-locks","status":"ok"},{"id":"platform","message":"os=<OS> arch=<ARCH> reforgeon=<VERSION>","status":"ok"}],"failures":0,"warnings":0},"ok":true,"schema_version":1}
+--- stderr ---

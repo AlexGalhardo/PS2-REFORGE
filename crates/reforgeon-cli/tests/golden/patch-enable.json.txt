@@ -1,0 +1,5 @@
+$ reforgeon --json patch enable SLUS-21672 synthetic-a.pnach
+exit: 0
+--- stdout ---
+{"data":{"added_at":"<TS>","author":"","declared_crc":null,"description":"synthetic description","disc_version":"1.00","enabled":true,"name":"synthetic-a.pnach","origin":"user","sha256":"61c173c9d2215a8a7f64f5f4b3ebdf5193b50aadf0b1d9a7cdf1c1d49959e5b1","size_bytes":34,"status":"ok"},"ok":true,"schema_version":1}
+--- stderr ---

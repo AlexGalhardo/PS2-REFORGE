@@ -1,6 +1,0 @@
-$ reforge --json library add <IMAGE>
-exit: 0
---- stdout ---
-{"args":{"add":true,"image_path":"<IMAGE>"},"event":"job.started","game_id":null,"job_id":"<JOB>","kind":"identify","schema_version":1,"ts":"<TS>"}
-{"duration_ms":<MS>,"event":"job.finished","game_id":null,"job_id":"<JOB>","result":{"entry":{"added_at":"<TS>","base_state":null,"compat_level":"C1","game_id":"SLUS-21672","image_format":"iso","image_path":"<IMAGE>","image_sha256":"af860047ef1a236ddc827a3decabe162b7411e52dcf3569808371072c99e461a","last_error":null,"last_played_at":null,"latest_build_id":null,"state":"imported","title":null},"outcome":"added"},"schema_version":1,"state":"succeeded","ts":"<TS>"}
---- stderr ---

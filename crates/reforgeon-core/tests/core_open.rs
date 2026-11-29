@@ -73,7 +73,7 @@ fn open_on_an_empty_directory_creates_the_layout() {
 	for sub in ["games", "logs", "diagnostics", "cache/locks"] {
 		assert!(root.join(sub).is_dir(), "{sub}");
 	}
-	assert!(!root.join(".reforge-write-probe").exists());
+	assert!(!root.join(".reforgeon-write-probe").exists());
 	let report = core.open_report();
 	assert_eq!(report.stale_temps_removed, 0);
 	assert_eq!(report.index, RecoveryOutcome::NotNeeded);
@@ -298,7 +298,7 @@ fn doctor_reports_a_newer_analysis_file() {
 fn block_writes(root: &Path) {
 	fs::create_dir_all(root).expect("root");
 	Core::open(options(root)).expect("first open creates the layout");
-	fs::create_dir(root.join(".reforge-write-probe")).expect("block");
+	fs::create_dir(root.join(".reforgeon-write-probe")).expect("block");
 }
 
 #[test]
@@ -412,7 +412,7 @@ fn doctor_reports_on_a_half_created_directory_that_cannot_be_written() {
 	let tmp = tempfile::tempdir().expect("tempdir");
 	// Only some fixed directories exist; the probe name is taken by a directory.
 	fs::create_dir(tmp.path().join("games")).expect("games");
-	fs::create_dir(tmp.path().join(".reforge-write-probe")).expect("block");
+	fs::create_dir(tmp.path().join(".reforgeon-write-probe")).expect("block");
 	let core = Core::open_for_doctor(options(tmp.path())).expect("diagnostic open");
 	let report = core.doctor().expect("doctor");
 	assert_eq!(

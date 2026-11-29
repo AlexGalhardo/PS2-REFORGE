@@ -1,0 +1,6 @@
+$ reforgeon --json report SLUS-21672
+exit: 0
+--- stdout ---
+{"args":{"build_id":"<BUILD>"},"event":"job.started","game_id":"SLUS-21672","job_id":"<JOB>","kind":"report","schema_version":1,"ts":"<TS>"}
+{"duration_ms":<MS>,"event":"job.finished","game_id":"SLUS-21672","job_id":"<JOB>","result":{"first_failing":{"level":"C4","reason":"no valid evidence record for C4 (first non-black frame without an abort)"},"level":"C3","paths":{"json":"games/SLUS-21672/reports/<BUILD>.json","markdown":"games/SLUS-21672/reports/<BUILD>.md"}},"schema_version":1,"state":"succeeded","ts":"<TS>"}
+--- stderr ---

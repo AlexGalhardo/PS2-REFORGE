@@ -1,0 +1,5 @@
+$ reforgeon --version
+exit: 0
+--- stdout ---
+reforgeon <VERSION>
+--- stderr ---

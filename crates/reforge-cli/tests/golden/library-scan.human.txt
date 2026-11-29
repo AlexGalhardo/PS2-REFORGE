@@ -1,8 +1,0 @@
-$ reforge library scan
-exit: 0
---- stdout ---
-RESULT  FILE      DETAIL
-Added   game.iso  SLUS-21672
-1 added, 0 skipped, 1 examined in 1 folder(s)
---- stderr ---
-scanning the library folders

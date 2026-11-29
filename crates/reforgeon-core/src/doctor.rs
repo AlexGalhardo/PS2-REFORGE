@@ -278,7 +278,7 @@ fn check_settings(core: &Core, folders: &[String]) -> DoctorCheck {
 
 fn platform_text() -> String {
 	format!(
-		"os={} arch={} reforge={}",
+		"os={} arch={} reforgeon={}",
 		std::env::consts::OS,
 		std::env::consts::ARCH,
 		env!("CARGO_PKG_VERSION")

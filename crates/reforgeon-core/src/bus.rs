@@ -257,7 +257,7 @@ mod tests {
 			EventBody::JobLog {
 				level: LogLevel::Info,
 				message: "m".into(),
-				source: LogSource::Reforge,
+				source: LogSource::Reforgeon,
 			},
 		));
 		bus.publish(&finished("job-1"));

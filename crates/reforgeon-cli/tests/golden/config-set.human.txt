@@ -1,0 +1,5 @@
+$ reforgeon config set run.scale 2
+exit: 0
+--- stdout ---
+run.scale = 2  (global)
+--- stderr ---

@@ -1,5 +1,0 @@
-$ reforge saves backup SLUS-21672
-exit: 0
---- stdout ---
-Backed up 1 file(s) as <BACKUP>.
---- stderr ---

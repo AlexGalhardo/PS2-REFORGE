@@ -1,5 +1,0 @@
-$ reforge --json saves backup SLUS-21672
-exit: 0
---- stdout ---
-{"data":{"backup_id":"<BACKUP>","created_at":"<TS>","files":[{"name":"card.ps2","sha256":"63499e2e99b5066c482e491ee31f57dd04d590fb3e03dd6149d18f66677b5ff2","size":214}],"pruned":[],"reason":"manual"},"ok":true,"schema_version":1}
---- stderr ---

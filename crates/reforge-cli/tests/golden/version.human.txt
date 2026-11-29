@@ -1,5 +1,0 @@
-$ reforge --version
-exit: 0
---- stdout ---
-reforge <VERSION>
---- stderr ---

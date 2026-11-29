@@ -1,0 +1,67 @@
+$ reforgeon --help
+exit: 0
+--- stdout ---
+reforgeon - turn a PlayStation 2 disc image you own into a native program
+
+USAGE:
+    reforgeon [GLOBAL FLAGS] <COMMAND>
+
+COMMANDS:
+    identify <image>                      Print serial, region, version, boot executable and image hash
+    analyze <image|GameId>                Produce analysis.json (level C2 evidence)
+    library add|list|show|remove|scan     Manage the library
+    engine status|prepare|verify          Show, prepare or re-verify the pinned engine and toolchain
+    build <GameId>                        Recompile through the engine
+    run <GameId> [--build <BuildId>]      Start the built game
+    report <GameId>                       Write the compatibility report
+    config get|set|unset|list             Settings
+    patch list|show|add|enable|disable|remove|export|lookup
+                                          Manage the patch files of a game
+    saves list|backup|export|import|restore|delete
+                                          Back up, export, import, restore and delete saves
+    doctor                                Environment diagnosis and local diagnostic bundle
+
+COMMAND FLAGS:
+    library remove --yes
+        Confirm the removal; the CLI never prompts
+    library remove --everything
+        Also delete the game's saves, patches, mods, settings and reports; needs --yes
+    run --build <BuildId>
+        Run this build instead of the latest successful one
+    config get --game <GameId>
+        Use the per-game scope
+    config set --game <GameId>
+        Use the per-game scope
+    config unset --game <GameId>
+        Use the per-game scope
+    config list --game <GameId>
+        Use the per-game scope
+    patch add --description <text>
+        Plain-text description stored with the patch (at most 200 characters)
+    patch add --author <text>
+        Plain-text author stored with the patch (at most 100 characters)
+    patch remove --yes
+        Confirm deleting the stored patch
+    patch lookup --yes
+        Confirm sending the game serial and executable CRC to the provider named in the disclosure
+    saves export --overwrite
+        Replace an existing destination file
+    saves restore --yes
+        Confirm the restore; the current files are backed up first
+    saves delete --yes
+        Confirm deleting the save file or backup; a save file is backed up first
+
+GLOBAL FLAGS:
+    --json                 Machine-readable output (JSON Lines for events)
+    --data-dir <path>      Data directory
+    --offline              Never use the network
+    --verbose              More output
+    --quiet                Less output
+    -h, --help             Print this help
+    -V, --version          Print the version
+
+EXIT CODES:
+    0 success, 1 failure, 2 usage error, 10 invalid image, 11 unsupported image format,
+    12 not a PS2 disc, 20 engine not prepared, 21 engine build failed, 22 engine run failed,
+    30 I/O error, 40 cancelled, 50 network needed but disabled
+--- stderr ---

@@ -56,7 +56,7 @@ mod tests {
 
 	#[test]
 	fn file_hash_matches_buffer_hash() {
-		let path = std::env::temp_dir().join(format!("reforge-hash-{}.bin", std::process::id()));
+		let path = std::env::temp_dir().join(format!("reforgeon-hash-{}.bin", std::process::id()));
 		std::fs::write(&path, b"abc").unwrap();
 		let h = sha256_file(&path).unwrap();
 		std::fs::remove_file(&path).unwrap();

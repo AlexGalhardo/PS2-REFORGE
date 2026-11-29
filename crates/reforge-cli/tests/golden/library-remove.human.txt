@@ -1,5 +1,0 @@
-$ reforge library remove SLUS-21672 --yes
-exit: 0
---- stdout ---
-Removed entry SLUS-21672 (identity, analysis, builds and older reports deleted; the image, saves, patches, mods and settings kept)
---- stderr ---

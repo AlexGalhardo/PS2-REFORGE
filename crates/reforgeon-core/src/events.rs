@@ -32,7 +32,7 @@ impl LogLevel {
 /// Origin of a `job.log` line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LogSource {
-	Reforge,
+	Reforgeon,
 	Engine,
 }
 
@@ -40,7 +40,7 @@ impl LogSource {
 	#[must_use]
 	pub fn as_str(self) -> &'static str {
 		match self {
-			Self::Reforge => "reforge",
+			Self::Reforgeon => "reforge",
 			Self::Engine => "engine",
 		}
 	}
@@ -589,7 +589,7 @@ mod tests {
 			body: EventBody::JobLog {
 				level: LogLevel::Info,
 				message: String::new(),
-				source: LogSource::Reforge,
+				source: LogSource::Reforgeon,
 			},
 		};
 		let v = ev.to_json();
@@ -637,7 +637,7 @@ mod tests {
 			!EventBody::JobLog {
 				level: LogLevel::Info,
 				message: String::new(),
-				source: LogSource::Reforge
+				source: LogSource::Reforgeon
 			}
 			.is_terminal()
 		);
@@ -651,7 +651,7 @@ mod tests {
 			EventBody::JobLog {
 				level: LogLevel::Info,
 				message: String::new(),
-				source: LogSource::Reforge,
+				source: LogSource::Reforgeon,
 			},
 		);
 		assert_eq!(ev.ts.len(), 24);

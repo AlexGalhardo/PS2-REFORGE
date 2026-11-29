@@ -1,6 +1,0 @@
-$ reforge saves import SLUS-21672 <TMP>/user-patches/exported-card.ps2
-exit: 0
---- stdout ---
-Replaced card.ps2 with <TMP>/user-patches/exported-card.ps2 (214 B).
-The previous files were backed up as <BACKUP>.
---- stderr ---

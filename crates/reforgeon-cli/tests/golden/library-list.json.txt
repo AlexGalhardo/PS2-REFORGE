@@ -1,0 +1,5 @@
+$ reforgeon --json library list
+exit: 0
+--- stdout ---
+{"data":{"games":[{"game_id":"SLUS-21672","level":"C1","region":"NTSC-U","state":"imported","title":null}]},"ok":true,"schema_version":1}
+--- stderr ---

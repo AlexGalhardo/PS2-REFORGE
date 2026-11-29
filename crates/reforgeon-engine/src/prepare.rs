@@ -934,7 +934,7 @@ mod tests {
 
 	#[test]
 	fn curl_scratch_dir_failure_stays_an_io_error() {
-		let missing = std::env::temp_dir().join("reforge-no-such-parent-td029/inner");
+		let missing = std::env::temp_dir().join("reforgeon-no-such-parent-td029/inner");
 		let err = curl_scratch_dir(&missing).expect_err("the parent does not exist");
 		assert!(matches!(err, EngineError::Io { .. }), "{err:?}");
 		assert_eq!(err.code(), Some("RF-IO-001"));

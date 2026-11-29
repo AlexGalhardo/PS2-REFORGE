@@ -1,6 +1,0 @@
-$ reforge saves restore SLUS-21672 <BACKUP> --yes
-exit: 0
---- stdout ---
-Restored backup <BACKUP>: card.ps2.
-The files before the restore were backed up as <BACKUP>; restore that backup to go back.
---- stderr ---

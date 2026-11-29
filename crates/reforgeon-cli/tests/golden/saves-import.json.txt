@@ -1,0 +1,5 @@
+$ reforgeon --json saves import SLUS-21672 <TMP>/user-patches/exported-card.ps2
+exit: 0
+--- stdout ---
+{"data":{"name":"card.ps2","previous_backup":"<BACKUP>","pruned":[],"sha256":"08278473f330ed734052ea119003731d074a542b751acd7946ecc2b2b538ae86","size":214},"ok":true,"schema_version":1}
+--- stderr ---

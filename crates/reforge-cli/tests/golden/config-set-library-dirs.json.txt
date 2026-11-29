@@ -1,5 +1,0 @@
-$ reforge --json config set paths.library_dirs <TMP>
-exit: 0
---- stdout ---
-{"data":{"key":"paths.library_dirs","not_applied":false,"source":"global","value":["<TMP>"]},"ok":true,"schema_version":1}
---- stderr ---

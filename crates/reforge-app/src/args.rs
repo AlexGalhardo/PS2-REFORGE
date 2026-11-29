@@ -49,7 +49,7 @@ where
 	I: IntoIterator<Item = String>,
 	F: Fn(&str) -> Option<String>,
 {
-	// An empty variable counts as unset, as in the command line (`reforge-cli` env.rs): an empty
+	// An empty variable counts as unset, as in the command line (`reforgeon-cli` env.rs): an empty
 	// `REFORGE_DATA_DIR`, `LOCALAPPDATA` or `HOME` must not put the data directory in the
 	// current working directory.
 	let env = |k: &str| env(k).filter(|v| !v.is_empty());

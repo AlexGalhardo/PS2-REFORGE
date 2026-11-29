@@ -182,7 +182,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
       - name: Release build of both binaries
-        run: cargo build --release --locked -p reforge-cli -p reforge-app
+        run: cargo build --release --locked -p reforgeon-cli -p reforge-app
       - name: Both binaries print the workspace version
         run: |
           ws=$(grep -m1 '^version' Cargo.toml | sed 's/^[^"]*"\([^"]*\)".*/\1/')
@@ -289,7 +289,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
       - name: Release build of both binaries
-        run: cargo build --release --locked -p reforge-cli -p reforge-app
+        run: cargo build --release --locked -p reforgeon-cli -p reforge-app
       - name: Both binaries print the workspace version
         run: |
           ws=$(grep -m1 '^version' Cargo.toml | sed 's/^[^"]*"\([^"]*\)".*/\1/')
@@ -371,7 +371,7 @@ jobs:
       # Every failure is shown in one run; any failure still fails the job.
       - run: cargo test --workspace --locked --no-fail-fast
       - name: Release build of both binaries
-        run: cargo build --release --locked -p reforge-cli -p reforge-app
+        run: cargo build --release --locked -p reforgeon-cli -p reforge-app
       - name: Both binaries print the workspace version
         run: |
           ws=$(grep -m1 '^version' Cargo.toml | sed 's/^[^"]*"\([^"]*\)".*/\1/')
@@ -440,7 +440,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
       - name: Release build of both binaries
-        run: cargo build --release --locked -p reforge-cli -p reforge-app
+        run: cargo build --release --locked -p reforgeon-cli -p reforge-app
       - name: Both binaries print the workspace version
         run: |
           ws=$(grep -m1 '^version' Cargo.toml | sed 's/^[^"]*"\([^"]*\)".*/\1/')

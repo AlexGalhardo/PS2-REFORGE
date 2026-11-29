@@ -1,0 +1,5 @@
+$ reforgeon --json saves list SLUS-21672
+exit: 0
+--- stdout ---
+{"data":{"entries":[{"backup":null,"damaged":false,"kind":"card","modified_at":"<TS>","name":"card.ps2","size":214},{"backup":{"build_id":null,"created_at":"<TS>","files":1,"id":"<BACKUP>","reason":"pre-import"},"damaged":false,"kind":"backup","modified_at":"<TS>","name":"backups/<BACKUP>","size":214},{"backup":{"build_id":null,"created_at":"<TS>","files":1,"id":"<BACKUP>","reason":"manual"},"damaged":false,"kind":"backup","modified_at":"<TS>","name":"backups/<BACKUP>","size":214}],"game_id":"SLUS-21672","quick_saves":"unavailable","skipped":0,"truncated":false},"ok":true,"schema_version":1}
+--- stderr ---

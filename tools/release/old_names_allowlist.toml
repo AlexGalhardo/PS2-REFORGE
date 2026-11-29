@@ -35,7 +35,7 @@ reason = "The real name of the published base branch of the engine fork (ADR-001
 
 [[allow]]
 path = "docs/engine/pin-record.md"
-line = '(?<![\w/-])reforge/base(?![\w/-])'
+line = '(?<![\w/-])(?:refs/heads/|(?:refs/remotes/)?origin/)?reforge/base(?![\w/-])'
 reason = "The real name of the base branch of the engine fork (ADR-0019 rule 4)."
 
 [[allow]]

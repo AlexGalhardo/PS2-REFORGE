@@ -89,10 +89,16 @@ Only after both numbers match are the URL, size and hash copied into `crates/ref
 An offline copy of the pinned history, so that the snapshot can be re-published if the fork or upstream disappears.
 
 ```sh
-git bundle create "$OUT/ps2-reforge-engine-955a125.bundle" reforge/base
+COMMIT=955a125621343c5dfbb08d3e9724fea4d6bfb299
+git show-ref --verify --quiet refs/heads/reforge/base ||
+  git branch --no-track reforge/base refs/remotes/origin/reforge/base
+test "$(git rev-parse refs/heads/reforge/base)" = "$COMMIT" &&
+  git bundle create "$OUT/ps2-reforge-engine-955a125.bundle" refs/heads/reforge/base
 git bundle verify "$OUT/ps2-reforge-engine-955a125.bundle"   # must report: is okay
 sha256sum "$OUT/ps2-reforge-engine-955a125.bundle"
 ```
+
+A fresh clone has this branch only as `origin/reforge/base`, so the commands first make a local branch. Without one, `git bundle create <file> reforge/base` fails with "unknown revision". A bundle of `origin/reforge/base` is not a replacement: `git bundle verify` accepts it, but a clone of it does not contain the commit. If the branch is no longer at the pinned commit, the commands create no bundle. This was tested with git 2.56.1 in a small synthetic repository, not in the fork. A clone of the bundle warns that it cannot check out a branch; section 2.1 does not need one.
 
 First bundle: 3271785 bytes, SHA-256 `03cd70b9c4527caac3d6c9b64ba10b9dfdc23a32b80c1759fa83cf477cfc4c14`, `git bundle verify` reported a complete history. The bundle bytes depend on the repository state at creation time; its hash is a record of that copy, not a pin. It was taken from the `reforge/base` branch before the tag existed (the same commit). The bundle is kept by the maintainers and is not published.
 

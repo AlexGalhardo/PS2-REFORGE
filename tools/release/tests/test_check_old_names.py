@@ -168,6 +168,13 @@ class OldNames(unittest.TestCase):
 			self.add(name, "".join(f"`{branch}` is a fork branch\n" for path, branch in places if path == name))
 		_, out, _ = self.run_main()
 		self.assertIn("0 occurrences in 0 files not allowed; 9 allowed", out)
+		refs = "".join(f"`{prefix}{base}`\n" for prefix in ("refs/heads/", "refs/remotes/origin/", "origin/"))
+		self.add("docs/engine/pin-record.md", refs)
+		_, out, _ = self.run_main()
+		self.assertIn("0 occurrences in 0 files not allowed; 11 allowed", out)
+		self.add("docs/plans/012-mods.md", refs)
+		_, out, _ = self.run_main()
+		self.assertIn("3 occurrences in 1 files not allowed; 10 allowed", out)
 		for name in {path for path, _ in places}:
 			self.add(name, f"`{base}-old`\n`{base}/x`\n`x/{base}`\n`{fix}2`\n`{OLD}/other`\n")
 		self.add("docs/plans/027-other.md", f"`{base}`\n`{fix}`\n")

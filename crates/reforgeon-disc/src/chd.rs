@@ -482,7 +482,7 @@ mod tests {
 			let got = image.identify().unwrap();
 			assert_eq!(got.image_format, ImageFormat::Chd);
 			assert_ne!(got.image_size_bytes, want.image_size_bytes);
-			let strip = |mut i: crate::identity::Identity| {
+			let strip = |mut i: crate::ps2::Identity| {
 				i.image_format = ImageFormat::Iso;
 				i.image_size_bytes = 0;
 				i

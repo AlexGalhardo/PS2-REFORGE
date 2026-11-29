@@ -8,13 +8,10 @@ use std::time::SystemTime;
 
 use crate::chd::ChdSource;
 use crate::error::DiscError;
-use crate::error::NotPs2Reason;
 use crate::hash::{BUFFER_BYTES, Sha256Hex, hash_reader, pump};
-use crate::identity::{BootExecutable, CD_MAX_SECTORS, Identity, Media, Region};
-use crate::iso9660::check_extent;
 use crate::limits::DiscLimits;
+use crate::ps2::Identity;
 use crate::source::{IsoSource, SECTOR, SectorReader, SectorSource, detect_format};
-use crate::system_cnf::parse_system_cnf_capped;
 use crate::volume::Iso9660;
 
 /// Container format of an image.
@@ -153,7 +150,10 @@ impl DiscImage {
 		self.volume.read_file(path, max_len)
 	}
 
-	/// Derives the disc identity from `SYSTEM.CNF` and the boot executable. No hashing.
+	/// Derives the PS2 identity from `SYSTEM.CNF` and the boot executable. No hashing.
+	///
+	/// This is the PS2 form of identification (see [`crate::Ps2Console`]); other
+	/// consoles use the [`crate::Console`] trait on the volume.
 	///
 	/// # Errors
 	///
@@ -161,40 +161,7 @@ impl DiscImage {
 	/// PS1 disc, `RF-DISC-006` when the boot name yields no valid serial, plus the
 	/// structural errors of [`DiscImage::list_dir`].
 	pub fn identify(&self) -> Result<Identity, DiscError> {
-		let cnf_entry = self
-			.volume
-			.find("SYSTEM.CNF")?
-			.filter(|e| !e.is_dir)
-			.ok_or(DiscError::NotPs2Disc(NotPs2Reason::SystemCnfMissing))?;
-		let cap = self.volume.limits().max_system_cnf_bytes;
-		let bytes = self.volume.read_entry(&cnf_entry, u64::from(cap))?;
-		let cnf = parse_system_cnf_capped(&bytes, usize::try_from(cap).unwrap_or(usize::MAX))?;
-		let boot = self
-			.volume
-			.find(&cnf.boot_file)?
-			.filter(|e| !e.is_dir)
-			.ok_or(DiscError::NotPs2Disc(NotPs2Reason::BootExecutableMissing))?;
-		check_extent(boot.extent, self.logical_sectors())?;
-		let prefix = cnf.boot_file.get(..4).unwrap_or_default();
-		Ok(Identity {
-			region: Region::from_prefix(prefix),
-			game_id: cnf.game_id,
-			serial_raw: cnf.boot_file.clone(),
-			disc_version: cnf.version,
-			video_mode: cnf.video_mode,
-			boot_executable: BootExecutable {
-				name: cnf.boot_file,
-				size_bytes: u64::from(boot.extent.len),
-			},
-			volume_id: self.volume.volume_id().to_owned(),
-			media: if self.logical_sectors() > CD_MAX_SECTORS {
-				Media::Dvd
-			} else {
-				Media::Cd
-			},
-			image_format: self.format,
-			image_size_bytes: self.file_size,
-		})
+		crate::ps2::identify(&self.volume, self.format, self.file_size)
 	}
 
 	/// SHA-256 of the image file bytes (for CHD, of the CHD file), streamed through a
@@ -294,6 +261,7 @@ impl DiscImage {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use crate::ps2::{Media, Region};
 	use crate::test_support::IsoBuilder;
 	use std::io::Write;
 

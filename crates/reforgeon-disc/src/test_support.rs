@@ -5,8 +5,14 @@
 use std::io;
 use std::path::Path;
 
+use crate::title_id::ConsoleId;
+
 /// Size of a logical sector.
 pub const SECTOR: usize = 2048;
+
+/// A console that does not exist and is not registered, for tests that prove the container API
+/// and the `Console` trait do not depend on one console.
+pub const FAKE_CONSOLE: ConsoleId = ConsoleId::unregistered("fake");
 const FIRST_FREE_SECTOR: usize = 18;
 const CRLF: &str = "\r\n";
 

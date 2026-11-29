@@ -1,6 +1,6 @@
 //! What a disc is: serial, region, version, boot executable.
 
-use crate::game_id::GameId;
+use super::GameId;
 use crate::image::ImageFormat;
 
 /// Sector count above which a disc is considered a DVD (a CD holds at most this many).

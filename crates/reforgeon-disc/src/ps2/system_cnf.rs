@@ -1,7 +1,7 @@
 use std::fmt;
 
+use super::{GameId, GameIdError};
 use crate::error::{DiscError, NotPs2Reason};
-use crate::game_id::{GameId, GameIdError};
 
 /// Error produced while parsing `SYSTEM.CNF`.
 #[derive(Debug, Clone, PartialEq, Eq)]

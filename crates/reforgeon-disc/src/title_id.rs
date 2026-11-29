@@ -8,7 +8,7 @@
 use std::fmt;
 use std::str::FromStr;
 
-use crate::game_id::GameId;
+use crate::ps2::GameId;
 
 /// Longest input echoed back by an error, in characters.
 const ECHO_CHARS: usize = 64;
@@ -73,6 +73,12 @@ pub struct ConsoleId(&'static str);
 impl ConsoleId {
 	/// The PS2.
 	pub const PS2: Self = Self("ps2");
+
+	/// A console that is not registered, for tests of code that must not depend on the console.
+	#[cfg(any(test, feature = "test-support"))]
+	pub(crate) const fn unregistered(name: &'static str) -> Self {
+		Self(name)
+	}
 
 	/// Every registered console, in registration order.
 	#[must_use]

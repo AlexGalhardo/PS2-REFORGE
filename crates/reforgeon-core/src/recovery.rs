@@ -26,6 +26,7 @@ use crate::process::{
 use crate::records::{
 	IdentityRecord, LibraryEntry, LibraryFile, RECORD_POLICY, RECORD_SCHEMA_VERSION,
 };
+use crate::report::read_word_count;
 use crate::scheduler::log_is_unfinished;
 use crate::schema::{
 	Extra, MAX_STORED_READ, presence, read_regular_capped, read_version, read_versioned,
@@ -157,7 +158,7 @@ impl LibraryStore {
 }
 
 /// C2 evidence (SDD-000 section 6): an `analysis.json` for the same image hash whose
-/// `evidence.satisfied` is true. An unreadable, newer or mismatching file proves nothing and
+/// `evidence.satisfied` is true and whose word count is usable. An unreadable, newer or mismatching file proves nothing and
 /// leaves the entry at C1. Higher levels need build and run records with an engine
 /// reference and are not derived here.
 fn analysis_proves_c2(layout: &DataDirLayout, id: &GameId, identity: &IdentityRecord) -> bool {
@@ -171,6 +172,9 @@ fn analysis_proves_c2(layout: &DataDirLayout, id: &GameId, identity: &IdentityRe
 	doc.get("game_id").and_then(Value::as_str) == Some(id.as_str())
 		&& doc.get("image_sha256").and_then(Value::as_str) == Some(identity.image.sha256.as_str())
 		&& doc.pointer("/evidence/satisfied").and_then(Value::as_bool) == Some(true)
+		// The same rule as the report (BUG-021): a count that is missing, invalid or zero
+		// next to a satisfied verdict is not evidence.
+		&& read_word_count(&doc, true).is_ok()
 }
 
 fn entry_from(record: &IdentityRecord) -> Result<LibraryEntry, CoreError> {
@@ -615,6 +619,7 @@ mod tests {
 				"schema_version": RECORD_POLICY.current,
 				"game_id": game,
 				"image_sha256": sha,
+				"instruction_stats": { "words_swept": 8 },
 				"evidence": { "satisfied": satisfied },
 			}),
 		);
@@ -635,6 +640,7 @@ mod tests {
 			"schema_version": RECORD_POLICY.current,
 			"game_id": "SLUS-21672",
 			"image_sha256": SHA_A,
+			"instruction_stats": { "words_swept": 8 },
 			"evidence": { "satisfied": true },
 		})
 	}
@@ -703,6 +709,48 @@ mod tests {
 			.expect("object")
 			.remove("evidence");
 		plant_analysis_doc(&layout, "SLUS-21672", &no_evidence);
+		assert_c1_for_both(&store, &layout);
+	}
+
+	#[test]
+	fn a_rebuild_does_not_trust_an_analysis_without_a_usable_word_count() {
+		let (_dir, layout, store) = setup();
+		two_games(&store);
+		let bad_counts = [
+			None,
+			Some(json!(null)),
+			Some(json!(-8)),
+			Some(json!("8")),
+			Some(json!(8.5)),
+			Some(json!(1e30)),
+			// Zero words with a satisfied verdict contradicts itself.
+			Some(json!(0)),
+		];
+		for count in bad_counts {
+			let mut doc = good_doc();
+			match &count {
+				Some(value) => doc["instruction_stats"]["words_swept"] = value.clone(),
+				None => {
+					doc["instruction_stats"]
+						.as_object_mut()
+						.expect("object")
+						.remove("words_swept");
+				}
+			}
+			plant_analysis_doc(&layout, "SLUS-21672", &doc);
+			assert_c1_for_both(&store, &layout);
+		}
+		// The name of the old input does not count either.
+		let mut old_name = good_doc();
+		old_name["instruction_stats"] = json!({ "total_words": 8 });
+		plant_analysis_doc(&layout, "SLUS-21672", &old_name);
+		assert_c1_for_both(&store, &layout);
+		let mut no_block = good_doc();
+		no_block
+			.as_object_mut()
+			.expect("object")
+			.remove("instruction_stats");
+		plant_analysis_doc(&layout, "SLUS-21672", &no_block);
 		assert_c1_for_both(&store, &layout);
 	}
 

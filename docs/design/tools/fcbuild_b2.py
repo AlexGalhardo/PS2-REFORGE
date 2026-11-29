@@ -138,7 +138,8 @@ class BuilderB2(Builder):
         tone = NOTICE_TONE[kind]
         n = self.frame(parent, "Notice", layout="horizontal", gap=SPACE["3"], pad=SPACE["4"], w=self.sz("flow-width"), sh="fixed",
                        fill="surface/default", radius=8, stroke="border/subtle", sw=1)
-        self.rect(n, "Accent", 4, 40, fill=tone, radius=2)
+        bar = self.rect(n, "Accent", 4, 40, fill=tone, radius=2)
+        self.set(bar, sizingV="fill")
         self.text(n, NOTICE_GLYPH[kind], "h3", tone, name="Glyph")
         body = self.frame(n, "Body", layout="vertical", gap=SPACE["1"], sh="fill")
         title, msg = {
@@ -156,7 +157,7 @@ class BuilderB2(Builder):
         fill = {"Hover": "surface/hover"}.get(state)
         d = self.frame(parent, "Disclosure", layout="horizontal", gap=SPACE["2"], pad=[SPACE["2"], SPACE["3"], SPACE["2"], SPACE["3"]],
                        cross="center", fill=fill, radius=8)
-        self.text(d, "▾" if shown else "▸", "body-strong", "text/secondary", name="Chevron", w=SPACE["4"], textAlign="center")
+        self.text(d, "▾" if shown else "▸", "lead-strong", "text/secondary", name="Chevron", w=SPACE["4"], textAlign="center")
         self.text(d, "Details", "body-strong", "text/primary", name="Label")
         if state == "Focus":
             self.focus(d, "bg/base")

@@ -383,6 +383,18 @@ Each entry has these fields.
 - Payment condition: the smoke document and the launcher button with the simple build flow (EPIC-025). The others when the engine preparation or the manual check changes next. The last item with `TASK-567`, if the data allows it.
 - Owner: Senior C (engine), Senior A (core), Senior D (launcher). Status: open.
 
+### TD-039: Launcher errors and notice, residual items after BUG-014
+
+- Area: ui. Severity: MEDIUM. Created: 2026-11-29.
+- Description: found by the QA and UI reviews of `BUG-014` and of the launcher notice of `TASK-568`. The sizes come from the testing backend, which does not use the real font. Nobody has checked this on a real display, with a gamepad or with a screen reader.
+  - **Long notice (MEDIUM).** In the smallest window, a long start-up notice covers most of the content until the user closes it with Escape or Dismiss. A shorter sentence for the engine would help, but that text is in the core.
+  - **Silent errors (LOW).** If the settings cannot be read, the launcher starts with default values, and the engine screen shows downloads as off. Neither case shows an error. The calls that read the last build, the identity and the presence of the image return no error, so a file that cannot be read can look like a missing image.
+  - **Other notices (LOW).** The error line of a game never shows the detail of a core error. Other notices still can (see TD-037).
+  - **Height limit of the notice (LOW).** No test fails without the height limit of the notice box, because with the test fonts the longest text still fits in the window. The limit keeps a margin, and longer text scrolls.
+- Impact: an error that the user does not see, or a notice that covers the content until it is closed.
+- Payment condition: the long notice with EPIC-030 delivery 2, or earlier if `TASK-852` shows a problem. The silent errors before the first release announced publicly. The others when that code changes next.
+- Owner: Senior D (launcher), Senior A (text in the core). Status: open.
+
 ## How to use this register
 
 1. Add an entry when you leave a known gap; a task that creates debt is not done until the entry exists.

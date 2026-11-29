@@ -1291,6 +1291,13 @@ class ReviewOutput(TargetCase):
 		self.assertTrue(other.exists(), "a file that the tool did not make was removed")
 		self.assertEqual(other.read_text(encoding="utf-8"), "mine")
 
+	def test_a_file_that_appears_during_the_run_is_kept(self):
+		out = self.tmp / "facts.txt"
+		with unittest.mock.patch.object(imp, "check_source", side_effect=lambda *_: out.write_text("mine", encoding="utf-8")):
+			code = self.check(None, None, "--output", str(out))[0]
+		self.assertEqual((code, out.read_text(encoding="utf-8")), (2, "mine"))
+		self.assertEqual([p.name for p in self.tmp.iterdir()], ["facts.txt"])
+
 	def test_a_name_that_is_a_stream_or_a_device_is_refused(self):
 		for name in ("facts.txt:more", "NUL", "com1.txt", "facts.txt."):
 			code = self.check(None, None, "--output", str(self.tmp / name))[0]
@@ -1339,6 +1346,13 @@ class ReviewTarget(TargetCase):
 			self.assertEqual(code, 2)
 			self.assertIn("the first git of PATH is inside a repository that is read", err)
 			self.assertFalse(marker.exists(), "a program of the target was started")
+
+	def test_one_commit_of_the_source_history_without_its_files_is_refused(self):
+		target, _ = self.make_target()
+		content = helpers.git(FORK, "cat-file", "commit", ROOT_COMMIT, text=False)
+		sha = target.git("hash-object", "-w", "--literally", "-t", "commit", "--stdin", input=content, text=False).decode().strip()
+		self.assertEqual(sha, ROOT_COMMIT)
+		self.fails(target, "source-history-present")
 
 	def test_a_parent_line_that_git_does_not_read_cannot_hide_a_root_commit(self):
 		target, _ = self.make_target()

@@ -11,7 +11,10 @@ use std::path::{Path, PathBuf};
 
 use slint::ComponentHandle;
 
-use crate::ui::StartupWindow;
+use reforgeon_core::{CoreError, HasErrorCode};
+
+use crate::args::UsageError;
+use crate::ui::{AppWindow, StartupWindow, Ui};
 
 /// Name of the file written when no window can be created at all, in the temporary directory.
 pub const FALLBACK_NAME: &str = "reforgeon-startup-error.txt";
@@ -27,6 +30,20 @@ pub enum Failure {
 	Window,
 	/// The window was created and its event loop failed.
 	EventLoop,
+}
+
+impl Failure {
+	/// A usage error. The error's text can hold an argument, so only the kind is kept.
+	#[must_use]
+	pub fn from_usage(_error: &UsageError) -> Self {
+		Self::Usage
+	}
+
+	/// A core error. Its detail can hold a path, so only the registered code is kept.
+	#[must_use]
+	pub fn from_core(error: &CoreError) -> Self {
+		Self::Core { code: error.code() }
+	}
 }
 
 /// What `main` shows and returns for one failure.
@@ -91,6 +108,9 @@ fn core_text(code: Option<&str>) -> &'static str {
 		Some("RF-CFG-003") => {
 			"A settings file could not be read. Repair or remove the file, then start REFORGEON again."
 		}
+		Some("RF-CFG-002") => {
+			"A setting or an environment variable has a value that REFORGEON cannot use. Correct it, then start REFORGEON again."
+		}
 		Some(c) if c.starts_with("RF-IO-") => {
 			"REFORGEON cannot use its data folder. Check that the drive is connected and that you can write to it, then start REFORGEON again."
 		}
@@ -134,6 +154,14 @@ pub fn show(report: &Report, theme: &str) -> Result<(), slint::PlatformError> {
 		}
 	});
 	window.run()
+}
+
+/// Puts the joined warnings of the launch into the one notice slot of the application window.
+pub fn show_notice(window: &AppWindow, text: &str) {
+	let ui = window.global::<Ui>();
+	ui.set_notice_title("Start-up".into());
+	ui.set_notice_message(text.into());
+	ui.set_notice_danger(false);
 }
 
 /// Writes the report to [`FALLBACK_NAME`] in `dir`, replacing an earlier file or link without

@@ -14,8 +14,10 @@ use std::time::{Duration, Instant};
 
 use common::{find, press, settle};
 use i_slint_backend_testing::AccessibleRole;
+use reforgeon_app::args;
 use reforgeon_app::startup::{self, Failure};
-use reforgeon_app::ui::{Palette, StartupWindow, ThemeMode};
+use reforgeon_app::ui::{AppWindow, Palette, StartupWindow, ThemeMode, Ui};
+use reforgeon_core::{Core, CoreOptions};
 use slint::ComponentHandle;
 use slint::platform::Key;
 
@@ -62,6 +64,63 @@ fn startup_the_text_holds_no_path_and_no_detail() {
 	// The reports are fixed sentences chosen by the failure: the same failure always gives the
 	// same text, so an error's detail or an argument can never reach it.
 	assert_eq!(startup::report(&ALL[1]), startup::report(&ALL[1]));
+}
+
+#[test]
+fn startup_a_path_in_an_argument_or_an_error_detail_never_reaches_the_text() {
+	// An argument: dropping a file on the program makes its path an argument.
+	let arg = "C:/Users/someone/secret-game.iso".to_owned();
+	let usage = args::parse([arg], |k| {
+		(k == "REFORGEON_DATA_DIR").then(|| "d".to_owned())
+	})
+	.expect_err("a file is not an option");
+	assert!(
+		usage.to_string().contains("secret-game"),
+		"the error holds the path"
+	);
+	let report = startup::report(&Failure::from_usage(&usage));
+	assert!(
+		!report.shown().contains("secret-game"),
+		"{}",
+		report.shown()
+	);
+	// An error detail: the data directory is a file, so the core's error names it.
+	let dir = scratch("detail");
+	let file = dir.path().join("secret-folder-name");
+	std::fs::write(&file, "x").expect("write");
+	let core = Core::open(CoreOptions {
+		data_dir: file,
+		offline: false,
+	})
+	.err()
+	.expect("a file cannot be a data directory");
+	// This core error does not repeat the path today; the report must stay free of it if one does.
+	assert_ne!(core.to_string(), "");
+	let report = startup::report(&Failure::from_core(&core));
+	assert!(
+		!report.shown().contains("secret-folder-name"),
+		"{}",
+		report.shown()
+	);
+	assert!(report.code.is_some(), "a core error keeps its code");
+}
+
+#[test]
+fn startup_the_joined_warnings_appear_once_in_the_notice_slot() {
+	common::init();
+	let window = AppWindow::new().expect("window");
+	let text = startup::join_notice(&["one".to_owned(), "two".to_owned()], Some("three"));
+	startup::show_notice(&window, text.as_deref().expect("text"));
+	startup::show_notice(&window, text.as_deref().expect("text"));
+	let ui = window.global::<Ui>();
+	assert_eq!(
+		ui.get_notice_message().as_str(),
+		"one
+two
+three"
+	);
+	assert_eq!(ui.get_notice_title().as_str(), "Start-up");
+	assert!(!ui.get_notice_danger());
 }
 
 #[test]

@@ -5,7 +5,7 @@ use reforgeon_app::args;
 use reforgeon_app::backend::CoreBackend;
 use reforgeon_app::controller::Controller;
 use reforgeon_app::startup::{self, Failure};
-use reforgeon_app::ui::{AppWindow, Ui};
+use reforgeon_app::ui::AppWindow;
 use reforgeon_core::data_dir::{self, Location};
 use reforgeon_core::{Core, CoreOptions, HasErrorCode};
 use slint::ComponentHandle;
@@ -27,7 +27,7 @@ fn main() -> ExitCode {
 		Ok(a) => a,
 		Err(e) => {
 			eprintln!("reforgeon-app: {e}");
-			return fail(&Failure::Usage);
+			return fail(&Failure::from_usage(&e));
 		}
 	};
 	for warning in &args.warnings {
@@ -52,7 +52,7 @@ fn main() -> ExitCode {
 		Ok(core) => core,
 		Err(e) => {
 			eprintln!("reforgeon-app: {} {e}", e.code().unwrap_or("RF"));
-			return fail(&Failure::Core { code: e.code() });
+			return fail(&Failure::from_core(&e));
 		}
 	};
 	let window = match AppWindow::new() {
@@ -69,10 +69,7 @@ fn main() -> ExitCode {
 	);
 	// The warnings and the migration notice are not visible without a terminal: one notice.
 	if let Some(text) = startup::join_notice(&args.warnings, migration_notice.as_deref()) {
-		let ui = window.global::<Ui>();
-		ui.set_notice_title("Start-up".into());
-		ui.set_notice_message(text.into());
-		ui.set_notice_danger(false);
+		startup::show_notice(&window, &text);
 	}
 	controller.start_timer();
 	let result = window.run();

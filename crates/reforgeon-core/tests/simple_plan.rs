@@ -443,6 +443,22 @@ fn a_damaged_cache_file_is_not_cached_and_is_left_alone() {
 	}
 }
 
+/// The preparation refuses an archive with the right hash and another size, so the plan must not
+/// count it either.
+#[test]
+fn a_cached_file_with_the_hash_but_not_the_size_of_the_pin_is_not_cached() {
+	for wrong in [199, 201] {
+		let (snap, mut tools) = archives();
+		let rig = Rig::new(false, false);
+		rig.cache(tools[0].file, &tools[0].bytes);
+		tools[0].size = wrong;
+		let plan = rig.plan(&pin_set(&commit(), &snap, &tools)).expect("plans");
+		let (items, remaining, _) = download(&plan);
+		assert!(!items[1].cached, "{wrong}");
+		assert_eq!(remaining, 400 + wrong, "{wrong}");
+	}
+}
+
 #[test]
 fn a_folder_a_part_file_or_a_link_in_the_cache_is_not_a_cached_archive() {
 	let (snap, tools) = archives();

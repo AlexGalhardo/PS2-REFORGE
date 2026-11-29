@@ -479,6 +479,8 @@ mod tests {
 		let mut other = good.clone();
 		other[5] ^= 1;
 		assert!(!digest_matches(Cursor::new(&other), len, &hash));
+		// The file grew by one byte, and the whole of it has the hash of the pin.
+		assert!(!digest_matches(Cursor::new(&good), len - 1, &hash));
 		// A source that never ends is read for one byte more than the length and no further.
 		assert!(!digest_matches(io::repeat(7), len, &hash));
 		// A read that fails is not a match, and an interrupted read is tried again.

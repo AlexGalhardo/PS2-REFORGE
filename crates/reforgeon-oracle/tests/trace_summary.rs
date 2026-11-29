@@ -803,3 +803,407 @@ proptest! {
 		assert_metadata_only(&c.to_json());
 	}
 }
+
+// ---- the fork request document (TASK-278) ----------------------------------
+//
+// `docs/research/gh3-fork-request.md` carries a `json schema` block and a
+// `json example` block. The tests below check that the schema names exactly the
+// keys, counters and kinds that the parser accepts, at every level, and that
+// the example parses. The parser's own field names are read from its source
+// text and its public constants, so no list of keys is written in this file.
+
+const FORK_REQUEST: &str = "../../docs/research/gh3-fork-request.md";
+const PARSER_SOURCE: &str = include_str!("../src/trace_summary.rs");
+
+fn fork_request_text() -> String {
+	let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(FORK_REQUEST);
+	std::fs::read_to_string(&path).expect("the fork request document is in the repository")
+}
+
+/// The lines of the fenced block that opens with three backticks and `info`.
+fn fenced_block(text: &str, info: &str) -> Result<String, String> {
+	let opening = format!("```{info}");
+	let mut inside = false;
+	let mut found: Vec<&str> = Vec::new();
+	let mut seen = false;
+	for line in text.lines() {
+		let line = line.trim_end();
+		if inside {
+			if line == "```" {
+				return Ok(found.join("\n"));
+			}
+			found.push(line);
+		} else if line == opening {
+			inside = true;
+			seen = true;
+		}
+	}
+	Err(if seen {
+		format!("the `{info}` block is never closed")
+	} else {
+		format!("the document has no `{info}` block")
+	})
+}
+
+/// Replaces the content of the `info` block with `content`.
+fn replace_block(text: &str, info: &str, content: &str) -> String {
+	let opening = format!("```{info}");
+	let mut out: Vec<String> = Vec::new();
+	let mut inside = false;
+	for line in text.lines() {
+		let trimmed = line.trim_end();
+		if inside {
+			if trimmed == "```" {
+				inside = false;
+				out.push(content.to_owned());
+				out.push(trimmed.to_owned());
+			}
+		} else {
+			out.push(trimmed.to_owned());
+			inside = trimmed == opening;
+		}
+	}
+	out.join("\n")
+}
+
+/// The field names of `struct name { ... }` in the parser's source.
+fn parser_fields(name: &str) -> Result<std::collections::BTreeSet<String>, String> {
+	let mut fields = std::collections::BTreeSet::new();
+	let mut inside = false;
+	let heading = format!("struct {name} {{");
+	for line in PARSER_SOURCE.lines() {
+		if inside {
+			if line == "}" {
+				return Ok(fields);
+			}
+			let trimmed = line.trim();
+			let trimmed = trimmed.strip_prefix("pub ").unwrap_or(trimmed);
+			if trimmed.starts_with("#[") || trimmed.starts_with("//") {
+				continue;
+			}
+			if let Some((field, _)) = trimmed.split_once(':') {
+				fields.insert(field.trim().to_owned());
+			}
+		} else if line.ends_with(&heading) {
+			inside = true;
+		}
+	}
+	Err(format!("the parser has no `{name}` struct in its source"))
+}
+
+fn key_set(value: &Value) -> Result<std::collections::BTreeSet<String>, String> {
+	value
+		.as_object()
+		.map(|o| o.keys().cloned().collect())
+		.ok_or_else(|| "a level of the schema is not an object".to_owned())
+}
+
+fn same_keys(
+	level: &str,
+	document: &std::collections::BTreeSet<String>,
+	parser: &std::collections::BTreeSet<String>,
+) -> Result<(), String> {
+	if document == parser {
+		return Ok(());
+	}
+	let only_document: Vec<&String> = document.difference(parser).collect();
+	let only_parser: Vec<&String> = parser.difference(document).collect();
+	Err(format!(
+		"{level}: only in the document {only_document:?}, only in the parser {only_parser:?}"
+	))
+}
+
+fn parses(value: &Value) -> bool {
+	TraceSummary::parse(&text(value)).is_ok()
+}
+
+/// The text of `value` with its one string `MARK` turned into the bare number.
+fn with_number(value: &Value, number: &str) -> Vec<u8> {
+	value.to_string().replace("\"MARK\"", number).into_bytes()
+}
+
+/// Sets `key` of the object at `path` of the example, then reads it.
+fn probe(example: &Value, path: &[&str], key: &str, number: &str) -> bool {
+	let mut doc = example.clone();
+	let mut at = &mut doc;
+	for step in path {
+		at = if *step == "0" {
+			&mut at[0]
+		} else {
+			&mut at[*step]
+		};
+	}
+	at[key] = json!("MARK");
+	TraceSummary::parse(&with_number(&doc, number)).is_ok()
+}
+
+const U64_MAX: &str = "18446744073709551615";
+const U64_PAST: &str = "18446744073709551616";
+const U32_MAX: &str = "4294967295";
+const U32_PAST: &str = "4294967296";
+
+/// Every documented key is accepted with the type the schema gives it, and
+/// refused one step past the limit of that type.
+fn check_types(
+	schema: &Value,
+	example: &Value,
+	kinds: &std::collections::BTreeSet<String>,
+) -> Result<(), String> {
+	let items = schema["pending"]
+		.as_array()
+		.ok_or("pending is not a list")?;
+	let limit = |kind: &str| -> Result<(&'static str, &'static str), String> {
+		match kind {
+			"u64" => Ok((U64_MAX, U64_PAST)),
+			"u32" => Ok((U32_MAX, U32_PAST)),
+			other => Err(format!("a type in the schema is not known: {other}")),
+		}
+	};
+	for (path, level) in [
+		(&["wait"][..], &schema["wait"]),
+		(&["counters"], &schema["counters"]),
+		(&["pending", "0"], &items[0]),
+	] {
+		for (key, kind) in level.as_object().into_iter().flatten() {
+			let Some(kind) = kind.as_str() else {
+				return Err("a type in the schema is not a string".into());
+			};
+			if kind.contains('|') {
+				// A list of names, not a number: the kinds are checked below.
+				continue;
+			}
+			let (max, past) = limit(kind)?;
+			if !probe(example, path, key, max) {
+				return Err(format!("the parser refuses a documented key as {kind}"));
+			}
+			if probe(example, path, key, past) {
+				return Err(format!("the parser takes a documented key past {kind}"));
+			}
+		}
+	}
+	let (frames_max, frames_past) = limit(
+		schema["frames"]
+			.as_str()
+			.ok_or("the type of frames is not a string")?,
+	)?;
+	if !probe(example, &[], "frames", frames_max) || probe(example, &[], "frames", frames_past) {
+		return Err("frames does not have the type the schema gives it".into());
+	}
+	for kind in kinds {
+		let mut doc = example.clone();
+		doc["pending"][0]["kind"] = json!(kind);
+		if !parses(&doc) {
+			return Err("the parser refuses a documented kind".into());
+		}
+	}
+	Ok(())
+}
+
+/// Every check that ties the document to the parser.
+fn check_document(document: &str) -> Result<(), String> {
+	let schema_text = fenced_block(document, "json schema")?;
+	let example_text = fenced_block(document, "json example")?;
+	let schema: Value = serde_json::from_str(&schema_text)
+		.map_err(|_| "the schema block is not valid JSON".to_owned())?;
+	let example: Value = serde_json::from_str(&example_text)
+		.map_err(|_| "the example block is not valid JSON".to_owned())?;
+
+	// The keys of every level of the schema against the parser's own fields.
+	let top = key_set(&schema)?;
+	same_keys("top level", &top, &parser_fields("RawSummary")?)?;
+	let wait = key_set(&schema["wait"])?;
+	same_keys("wait", &wait, &parser_fields("Wait")?)?;
+	let counters = key_set(&schema["counters"])?;
+	same_keys("counters", &counters, &parser_fields("Counters")?)?;
+	let items = schema["pending"]
+		.as_array()
+		.filter(|a| a.len() == 1)
+		.ok_or("pending in the schema is not a list of one record")?;
+	let record = key_set(&items[0])?;
+	same_keys("pending record", &record, &parser_fields("Pending")?)?;
+
+	// The counters and the kinds against the parser's public lists.
+	let named: std::collections::BTreeSet<String> =
+		COUNTER_NAMES.iter().map(|n| (*n).to_owned()).collect();
+	same_keys("counter names", &counters, &named)?;
+	let kinds: std::collections::BTreeSet<String> = items[0]["kind"]
+		.as_str()
+		.ok_or("the kind of a pending record is not a string")?
+		.split('|')
+		.map(|k| k.trim().to_owned())
+		.collect();
+	let accepted: std::collections::BTreeSet<String> =
+		PENDING_KINDS.iter().map(|k| (*k).to_owned()).collect();
+	same_keys("pending kinds", &kinds, &accepted)?;
+
+	// The example parses, and a key that is not in the schema is refused at
+	// every level of it.
+	if !parses(&example) {
+		return Err("the example does not parse".into());
+	}
+	for path in [&[][..], &["wait"], &["counters"], &["pending", "0"]] {
+		if probe(&example, path, "zz_unknown_key", "1") {
+			return Err("the parser accepts a key that nobody listed".into());
+		}
+	}
+
+	check_types(&schema, &example, &kinds)?;
+	// The schema number is required, and only the documented one is accepted.
+	let number = schema["schema"]
+		.as_str()
+		.ok_or("the schema number is not a string")?
+		.to_owned();
+	let mut other = example.clone();
+	other["schema"] = json!(
+		number
+			.parse::<u64>()
+			.map_err(|_| "schema is not a number")?
+			+ 1
+	);
+	if parses(&other) {
+		return Err("the parser takes another schema number".into());
+	}
+	let mut missing = example.clone();
+	if let Some(map) = missing.as_object_mut() {
+		map.remove("schema");
+	}
+	if parses(&missing) {
+		return Err("the parser takes a summary with no schema number".into());
+	}
+	Ok(())
+}
+
+#[test]
+fn fork_request_schema_and_example_agree_with_the_parser() {
+	if let Err(why) = check_document(&fork_request_text()) {
+		panic!("{why}");
+	}
+}
+
+#[test]
+fn fork_request_is_checked_the_same_with_windows_line_endings() {
+	let crlf = fork_request_text().replace('\n', "\r\n");
+	assert!(crlf.contains("\r\n"));
+	if let Err(why) = check_document(&crlf) {
+		panic!("{why}");
+	}
+}
+
+#[test]
+fn fork_request_check_fails_when_a_block_is_missing() {
+	let text = fork_request_text();
+	let no_schema = text.replace("```json schema", "```json other");
+	assert!(
+		check_document(&no_schema)
+			.expect_err("no schema block")
+			.contains("no `json schema`")
+	);
+	let no_example = text.replace("```json example", "```json other");
+	assert!(
+		check_document(&no_example)
+			.expect_err("no example block")
+			.contains("no `json example`")
+	);
+	let unclosed: String = text
+		.lines()
+		.take_while(|l| l.trim_end() != "```json example")
+		.collect::<Vec<_>>()
+		.join("\n")
+		+ "\n```json example\n{}\n";
+	assert!(
+		check_document(&unclosed)
+			.expect_err("unclosed")
+			.contains("never closed")
+	);
+}
+
+/// Every object of the schema, as a path of keys and list positions.
+fn object_paths(value: &Value, at: &mut Vec<String>, out: &mut Vec<Vec<String>>) {
+	match value {
+		Value::Object(map) => {
+			out.push(at.clone());
+			for (key, inner) in map {
+				at.push(key.clone());
+				object_paths(inner, at, out);
+				at.pop();
+			}
+		}
+		Value::Array(items) => {
+			for (i, inner) in items.iter().enumerate() {
+				at.push(i.to_string());
+				object_paths(inner, at, out);
+				at.pop();
+			}
+		}
+		_ => {}
+	}
+}
+
+fn object_at<'a>(value: &'a mut Value, path: &[String]) -> &'a mut serde_json::Map<String, Value> {
+	let mut at = value;
+	for step in path {
+		at = match step.parse::<usize>() {
+			Ok(i) => &mut at[i],
+			Err(_) => &mut at[step.as_str()],
+		};
+	}
+	at.as_object_mut().expect("an object")
+}
+
+#[test]
+fn fork_request_check_fails_when_a_key_is_added_or_removed_at_any_level() {
+	let text = fork_request_text();
+	let schema_text = fenced_block(&text, "json schema").expect("the schema block");
+	let schema: Value = serde_json::from_str(&schema_text).expect("a JSON schema");
+	let mut paths = Vec::new();
+	object_paths(&schema, &mut Vec::new(), &mut paths);
+	assert!(paths.len() >= 4, "the schema has {} objects", paths.len());
+	for path in &paths {
+		let mut added = schema.clone();
+		object_at(&mut added, path).insert("zz_added_key".into(), json!("u64"));
+		let edited = replace_block(
+			&text,
+			"json schema",
+			&serde_json::to_string_pretty(&added).expect("json"),
+		);
+		let why = check_document(&edited).expect_err("an added key");
+		assert!(why.contains("only in the document"), "{path:?}: {why}");
+		assert!(why.contains("zz_added_key"), "{path:?}: {why}");
+
+		let mut removed = schema.clone();
+		let map = object_at(&mut removed, path);
+		let key = map.keys().next().cloned().expect("a key");
+		map.remove(&key);
+		let edited = replace_block(
+			&text,
+			"json schema",
+			&serde_json::to_string_pretty(&removed).expect("json"),
+		);
+		let why = check_document(&edited).expect_err("a removed key");
+		assert!(why.contains("only in the parser"), "{path:?}: {why}");
+	}
+}
+
+#[test]
+fn fork_request_check_fails_when_the_example_or_a_type_drifts() {
+	let text = fork_request_text();
+	let example_text = fenced_block(&text, "json example").expect("the example block");
+	let mut example: Value = serde_json::from_str(&example_text).expect("a JSON example");
+	example["zz_extra"] = json!(1);
+	let edited = replace_block(&text, "json example", &example.to_string());
+	assert!(
+		check_document(&edited)
+			.expect_err("a bad example")
+			.contains("example does not parse")
+	);
+
+	let schema_text = fenced_block(&text, "json schema").expect("the schema block");
+	let narrowed = schema_text
+		.replacen("\"u64\"", "\"u32\"", 1)
+		.replacen("\"u32\"", "\"u16\"", 1);
+	let edited = replace_block(&text, "json schema", &narrowed);
+	assert!(
+		check_document(&edited).is_err(),
+		"a changed type must be caught"
+	);
+}

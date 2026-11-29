@@ -4,9 +4,9 @@
 //! The message is the lower error's text without its own `RF-` prefix, because
 //! [`CoreError`] prints the code itself.
 
-use reforge_engine::EngineError;
 use reforgeon_analysis::ElfError;
 use reforgeon_disc::DiscError;
+use reforgeon_engine::EngineError;
 
 use crate::error::{CoreError, ErrorCode};
 
@@ -44,7 +44,7 @@ pub fn from_elf(err: &ElfError) -> CoreError {
 	}
 }
 
-/// `RF-ENGINE-*`, `RF-NET-*` and `RF-IO-*` of `reforge-engine`.
+/// `RF-ENGINE-*`, `RF-NET-*` and `RF-IO-*` of `reforgeon-engine`.
 #[must_use]
 pub fn from_engine(err: &EngineError) -> CoreError {
 	match err {
@@ -59,9 +59,9 @@ pub fn from_engine(err: &EngineError) -> CoreError {
 
 #[cfg(test)]
 mod tests {
-	use reforge_engine::EngineError;
 	use reforgeon_analysis::ElfError;
 	use reforgeon_disc::{DiscError, NotPs2Reason};
+	use reforgeon_engine::EngineError;
 
 	use super::*;
 	use crate::error::HasErrorCode;

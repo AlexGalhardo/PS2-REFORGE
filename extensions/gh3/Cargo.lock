@@ -383,25 +383,14 @@ dependencies = [
 name = "reforge-core"
 version = "0.6.0"
 dependencies = [
- "reforge-engine",
  "reforgeon-analysis",
  "reforgeon-disc",
+ "reforgeon-engine",
  "serde",
  "serde_json",
  "sha2",
  "toml",
  "ulid",
-]
-
-[[package]]
-name = "reforge-engine"
-version = "0.6.0"
-dependencies = [
- "reforgeon-disc",
- "serde",
- "serde_json",
- "sha2",
- "toml",
 ]
 
 [[package]]
@@ -431,6 +420,17 @@ version = "0.6.0"
 dependencies = [
  "chd",
  "sha2",
+]
+
+[[package]]
+name = "reforgeon-engine"
+version = "0.6.0"
+dependencies = [
+ "reforgeon-disc",
+ "serde",
+ "serde_json",
+ "sha2",
+ "toml",
 ]
 
 [[package]]

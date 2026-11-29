@@ -1,7 +1,7 @@
 //! Engine, build, run, config and doctor commands through the dispatcher and a `CoreBackend`
 //! over a `Core` with an in-process fake engine.
 //!
-//! The fake engine of `reforge-engine` is a binary of that package and cannot be started from
+//! The fake engine of `reforgeon-engine` is a binary of that package and cannot be started from
 //! here (`CARGO_BIN_EXE_*` belongs to its own package), and a dependency on it would break the
 //! layering rule; the fake is injected through `Core::open_with` instead.
 

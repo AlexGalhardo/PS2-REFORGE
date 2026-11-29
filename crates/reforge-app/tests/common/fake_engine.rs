@@ -1,7 +1,7 @@
 //! An in-process fake of the engine contract for the build and run tests.
 //!
 //! `CARGO_BIN_EXE_*` exists only inside the package that owns a binary, so these tests
-//! cannot start `reforge-fake-engine` of `reforge-engine`. This type implements the same
+//! cannot start `reforgeon-fake-engine` of `reforgeon-engine`. This type implements the same
 //! `Engine` trait in process: hermetic, no child process, identical on Windows and Linux.
 //! It writes `build-manifest.json` in the shape the real engine writes.
 

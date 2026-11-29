@@ -11,11 +11,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use reforge_engine::{
+use reforgeon_disc::{DiscImage, DiscLimits, GameId, ImageFormat};
+use reforgeon_engine::{
 	BuildId, BuildOptions, BuildRequest, Engine, EngineDirs, PrivateDisc, ProcessLimits, RunCtx,
 	seal_read_only,
 };
-use reforgeon_disc::{DiscImage, DiscLimits, GameId, ImageFormat};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -86,7 +86,7 @@ impl BuildManifest {
 	/// `RF-ENGINE-005` when the file is missing or malformed.
 	pub fn read(path: &Path) -> Result<Self, CoreError> {
 		read_versioned(path, &MANIFEST_POLICY).map_err(|_| {
-			from_engine(&reforge_engine::EngineError::UnexpectedOutput(
+			from_engine(&reforgeon_engine::EngineError::UnexpectedOutput(
 				"build-manifest.json is missing or malformed".into(),
 			))
 		})
@@ -374,7 +374,7 @@ fn new_build_id(svc: &Services, game: &GameId, commit: &str) -> Result<BuildId, 
 	for offset in 0..BUILD_ID_TRIES {
 		let stamp = compact_stamp(&utc_from_unix(now + offset));
 		let id = BuildId::from_parts(&stamp, commit).map_err(|_| {
-			from_engine(&reforge_engine::EngineError::UnknownEngine(
+			from_engine(&reforgeon_engine::EngineError::UnknownEngine(
 				"the engine commit cannot form a build id".into(),
 			))
 		})?;
@@ -557,18 +557,22 @@ impl BuildJob {
 			ctx.log(crate::events::LogLevel::Warn, warning.clone());
 		}
 		if !is_inside(&self.dirs.builds_root, &outcome.manifest_path) {
-			return Err(from_engine(&reforge_engine::EngineError::UnexpectedOutput(
-				"the manifest lies outside the builds folder".into(),
-			)));
+			return Err(from_engine(
+				&reforgeon_engine::EngineError::UnexpectedOutput(
+					"the manifest lies outside the builds folder".into(),
+				),
+			));
 		}
 		let manifest = BuildManifest::read(&outcome.manifest_path)?;
 		if !manifest.succeeded()
 			|| manifest.build_id != self.build_id.as_str()
 			|| manifest.game_id != self.id.as_str()
 		{
-			return Err(from_engine(&reforge_engine::EngineError::UnexpectedOutput(
-				"the manifest does not describe a successful build of this game".into(),
-			)));
+			return Err(from_engine(
+				&reforgeon_engine::EngineError::UnexpectedOutput(
+					"the manifest does not describe a successful build of this game".into(),
+				),
+			));
 		}
 		Ok(manifest)
 	}

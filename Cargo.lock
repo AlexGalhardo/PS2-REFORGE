@@ -3780,41 +3780,15 @@ version = "0.6.0"
 dependencies = [
  "proptest",
  "reforge-core",
- "reforge-engine",
  "reforgeon-analysis",
  "reforgeon-disc",
+ "reforgeon-engine",
  "serde",
  "serde_json",
  "sha2",
  "tempfile",
  "toml",
  "ulid",
-]
-
-[[package]]
-name = "reforge-engine"
-version = "0.6.0"
-dependencies = [
- "proptest",
- "reforge-engine",
- "reforgeon-disc",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "toml",
-]
-
-[[package]]
-name = "reforge-oracle"
-version = "0.6.0"
-dependencies = [
- "proptest",
- "reforge-oracle",
- "serde",
- "serde_json",
- "tempfile",
- "toml",
 ]
 
 [[package]]
@@ -3837,6 +3811,32 @@ dependencies = [
  "reforgeon-disc",
  "sha2",
  "tempfile",
+]
+
+[[package]]
+name = "reforgeon-engine"
+version = "0.6.0"
+dependencies = [
+ "proptest",
+ "reforgeon-disc",
+ "reforgeon-engine",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "toml",
+]
+
+[[package]]
+name = "reforgeon-oracle"
+version = "0.6.0"
+dependencies = [
+ "proptest",
+ "reforgeon-oracle",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml",
 ]
 
 [[package]]

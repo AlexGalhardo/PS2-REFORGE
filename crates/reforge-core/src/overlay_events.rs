@@ -4,15 +4,15 @@
 //! column 0, one space and one JSON object that repeats the per-run token of the settings
 //! snapshot. Everything else on the output is guest and engine text and changes nothing. This
 //! module parses and validates a line; the byte, rate and log caps are the tap's
-//! (`reforge_engine::OverlayTap`), and applying the changes is the coalescer's.
+//! (`reforgeon_engine::OverlayTap`), and applying the changes is the coalescer's.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use reforge_engine::LogStream;
 use reforgeon_disc::GameId;
+use reforgeon_engine::LogStream;
 use serde_json::{Map, Value};
 
 use crate::core::Core;
@@ -21,13 +21,13 @@ use crate::runtime_settings::OverlayToken;
 use crate::settings::{KeyOutcome, SettingsStore};
 
 /// The reserved prefix of an event line. It is followed by one space and the JSON object.
-pub const LINE_PREFIX: &str = reforge_engine::OVERLAY_PREFIX;
+pub const LINE_PREFIX: &str = reforgeon_engine::OVERLAY_PREFIX;
 /// Most bytes of one event line, prefix included; a longer line is counted and not parsed.
-pub const MAX_LINE_BYTES: usize = reforge_engine::OVERLAY_MAX_LINE_BYTES;
+pub const MAX_LINE_BYTES: usize = reforgeon_engine::OVERLAY_MAX_LINE_BYTES;
 /// Most distinct keys the coalescer holds pending in one run.
 pub const MAX_DISTINCT_KEYS: usize = 64;
 /// Most prefixed lines parsed per second.
-pub const MAX_LINES_PER_SECOND: u32 = reforge_engine::OVERLAY_MAX_LINES_PER_SECOND;
+pub const MAX_LINES_PER_SECOND: u32 = reforgeon_engine::OVERLAY_MAX_LINES_PER_SECOND;
 /// Time between two flushes of the coalescer, in milliseconds.
 pub const FLUSH_INTERVAL_MS: u64 = 250;
 
@@ -660,7 +660,7 @@ impl OverlayHandler {
 	/// busy it is, and waits until it has ended. The game has ended by now, so waiting here
 	/// blocks no output, and no change is lost to a deadline. `tap` adds the lines the tap
 	/// dropped before they were parsed. Returns the report and the keys stored since the last call.
-	pub fn finish(&self, tap: Option<&reforge_engine::TapStats>) -> (OverlayReport, Vec<String>) {
+	pub fn finish(&self, tap: Option<&reforgeon_engine::TapStats>) -> (OverlayReport, Vec<String>) {
 		let (writer, batch) = {
 			let mut state = self.state();
 			let batch = state.coalescer.take();

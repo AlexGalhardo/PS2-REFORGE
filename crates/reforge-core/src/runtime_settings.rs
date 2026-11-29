@@ -27,7 +27,7 @@ use crate::settings::{ResolvedValue, SettingsStore, Source, is_menu_key};
 pub const SNAPSHOT_SCHEMA: u32 = 1;
 
 /// File name inside the game directory.
-pub const SNAPSHOT_FILE: &str = reforge_engine::SETTINGS_SNAPSHOT_FILE;
+pub const SNAPSHOT_FILE: &str = reforgeon_engine::SETTINGS_SNAPSHOT_FILE;
 
 /// The one snapshot key outside the menu: the interface language.
 const LANGUAGE: &str = "ui.language";

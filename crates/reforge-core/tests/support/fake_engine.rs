@@ -1,7 +1,7 @@
 //! An in-process fake of the engine contract for the build and run tests.
 //!
 //! `CARGO_BIN_EXE_*` exists only inside the package that owns a binary, so these tests
-//! cannot start `reforge-fake-engine` of `reforge-engine`. This type implements the same
+//! cannot start `reforgeon-fake-engine` of `reforgeon-engine`. This type implements the same
 //! `Engine` trait in process: hermetic, no child process, identical on Windows and Linux.
 //! It writes `build-manifest.json` in the shape the real engine writes.
 
@@ -64,7 +64,7 @@ pub enum OverlayPlay {
 	LongPlain,
 }
 
-#[path = "../../../reforge-engine/tests/support/overlay_script.rs"]
+#[path = "../../../reforgeon-engine/tests/support/overlay_script.rs"]
 pub mod overlay_script;
 
 /// The run log budget of the overlay fake: small, so that a fill exhausts it.

@@ -794,7 +794,7 @@ fn a_cancelled_chd_build_leaves_no_temporary_file() {
 	assert!(left.is_empty(), "temporary files left: {left:?}");
 }
 
-/// The manifest `reforge-engine` writes (its golden file), read by core.
+/// The manifest `reforgeon-engine` writes (its golden file), read by core.
 #[test]
 fn core_reads_every_field_of_the_manifest_in_the_engines_own_shape() {
 	let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/build-manifest.json");

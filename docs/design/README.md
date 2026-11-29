@@ -58,7 +58,7 @@ The FigCraft files and PNG exports are kept out of the repository, in the local-
 ## Shared rules (all three)
 
 - Compatibility levels always show code, name (or meter) and glyph; colour is never the only cue (NFR-A11Y-002).
-- Game state labels are the shared state names (`playable`, `build-failed`, and the rest), never paraphrased (FR-LIB-002).
+- Game state labels are the shared state names (`playable`, `build-failed`, and the rest), never paraphrased (FR-LIB-002). The version 2 launcher has the approved exception recorded below (decision 2 of its review).
 - Focus is never trapped. Escape and gamepad B close the topmost layer (FR-INPUT-003), and the button prompts follow the last used device (FR-INPUT-006).
 - Reduced motion zeroes every duration through the `motion` collection's `reduced` mode (NFR-A11Y-004). Each system has a high-contrast mode with a yellow focus ring.
 - Covers are neutral generated gradients with the title's number, or the user's own local image (FR-LIB-008). The title is always printed outside the cover, so cover contrast never carries information.

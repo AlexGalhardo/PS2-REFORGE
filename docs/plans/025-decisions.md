@@ -41,4 +41,4 @@ Status after the review of 2026-11-28. Details and evidence are in `025-simple-b
 ## Not a decision, but needed
 
 - Approve the merge of the SDD edits of `025-sdd-edits.md` before `TASK-472`, the two rows of `.agents/rules/dependencies.md` and the four notice rows of plan section 6.5.4.
-- Confirm the planning labels `EPIC-027` (one-file pack, from `TASK-530`) and the order "EPIC-021, then EPIC-023 core tasks, then EPIC-025 core" for `reforgeon-core`.
+- Confirm the planning labels `EPIC-027` (one-file pack, from `TASK-530`) and the order for `reforgeon-core`: EPIC-021 (its launcher half is integrated), then EPIC-025 core, then the EPIC-023 core tasks after M-A (roadmap section 6.4).

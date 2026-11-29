@@ -279,6 +279,47 @@ Each entry has these fields.
 - Payment condition: before v0.4.0 is released.
 - Owner: Senior A (disc), Senior E (oracle). Status: resolved.
 
+### TD-032: Data directory migration residual items after EPIC-028
+
+- Area: security. Severity: MEDIUM. Created: 2026-11-28.
+- Description: found by the security review of EPIC-028 (`b5345ab`).
+  - **Prepared engine (MEDIUM).** After the migration a prepared engine still counts as prepared. A comment in the preparation code says that the tool folders hold absolute paths, which would name the old directory. Nobody has checked this with a real toolchain. `engine verify` does not look for old paths, and `engine prepare` skips an engine that verifies. The recommended change marks every engine as not prepared while the migration finishes. The maintainer has not decided yet. If a shared parent directory that other users can write to is ever supported, this becomes HIGH.
+  - **Lock file (LOW).** A start that is killed during the migration, or a start that keeps the old directory, can leave an empty `.reforgeon-migration.lock` next to the data directory. It is harmless, and a later migration removes it.
+  - **Older versions (LOW).** An older version that is open but idle holds no lock and cannot be detected. If it keeps running after the migration, it can create a new directory under the old name. A program started with the old directory given explicitly does not take the migration lock; only its job locks are detected.
+  - **Links and a hung start (LOW).** Links are checked by path just before use. The standard library has no rename that works from an open handle, so someone who can write to the parent directory can still swap an entry between the check and the rename, or between the check and opening the lock file. If another start holds the lock for more than 30 seconds, this start uses the old directory without protection.
+  - **Equivalent paths (LOW).** The rewrite of stored paths compares whole components, not equivalent spellings: verbatim prefixes, short 8.3 names, non-ASCII case on Windows, or any case difference on macOS. Those paths stay unchanged and must be added again. A path equal to the old directory gains a trailing separator, and a path with `..` keeps it under the new prefix.
+  - **Settings text (LOW).** Rewriting a stored path removes TOML comments and reorders keys, as `config set` already does. The `.bak` file keeps the previous content. Restoring an old `.bak` after the marker is gone brings back old paths.
+  - **Unreadable file and power loss (LOW).** A stored file that stays unreadable, corrupt, too large or from a newer schema keeps the marker, so the rename notice appears at every start. The marker is not explicitly synced to disk. Recovery after a killed process is tested, but recovery after power loss is not.
+  - **Environment values (LOW, older than EPIC-028).** A value that is not Unicode counts as not set, so an unreadable `REFORGEON_DATA_DIR` falls back to the old variable or to the default directory, which can now be migrated. Relative `LOCALAPPDATA` and `HOME` values are accepted.
+- Impact: a build after the migration may fail or use an old path. The LOW items need unusual conditions.
+- Payment condition: the prepared engine item before v0.7.0 is released, because that version is the first to migrate. The LOW items before the first release announced publicly.
+- Owner: Senior A. Status: open.
+
+### TD-033: Release and rename residual items after EPIC-028
+
+- Area: tooling. Severity: LOW. Created: 2026-11-28.
+- Description: found by the release review of EPIC-028.
+  - The installer keeps its `AppId` and has no `[InstallDelete]` entry for the two programs under their old names, so an upgrade in place would leave both files. No installer has been published.
+  - Two old-names entries are broader than needed: the old variable prefix in `crates/*`, and the old directory name in `crates/reforgeon-core/*`. They go away when version 0.8.0 removes the old environment variables. What to do then with a leftover old offline variable is not decided. The security review recommends an error, so that network access never comes back silently.
+  - `REFORGEON_SETTINGS_SNAPSHOT` has no fallback, and the engine fork has not confirmed the name (EPIC-021, O-2).
+  - The site documents the program name `reforgeon` before a published version contains it. Publish the site only together with that release.
+  - Clippy for Linux cannot check `reforgeon-app` from Windows, because its fontconfig dependency does not cross-compile. Only CI checks it.
+- Impact: leftover files after an installer upgrade, or a site that names a program the download does not contain.
+- Payment condition: the installer item before the first published installer; the site item at the v0.7.0 release; the others by v0.8.0.
+- Owner: Senior E. Status: open.
+
+### TD-034: Launcher design version 2 and launcher start residual items
+
+- Area: docs. Severity: MEDIUM. Created: 2026-11-28.
+- Description: found by the reviews of EPIC-030 delivery 1 and of the EPIC-040 plan.
+  - MEDIUM: `docs/design/launcher-reforgeon.md` says the Toast is assertive only for danger, but `toast.slint` always is.
+  - LOW, in the design only: F17 says "Build tools ready" while building is not available; L03 has two "Build a game" buttons and its focus table lists one; L04 shows the library count while loading; L02 has no jobs tray although a tile is building; the sample size for the PlayStation Portable game is impossible for that format; F16 fits only just at 1280x720; the `StageRow` specification does not list its `status` and `glyph` fields; the focus of F14 without a start file is not defined.
+  - LOW: the reviewers opened most dark and small exports only at half size, or not at all. Nothing was rendered in Slint.
+  - LOW, planned for EPIC-040: a panic at start-up is silent without a terminal; a name is lost when recovery rebuilds the library index; the `.exe` file has no icon, which would need a new crate; CI and the release workflow do not run the subsystem check.
+- Impact: an implementation that follows a wrong detail of the design, or a start-up failure the user cannot see.
+- Payment condition: the design items in EPIC-030 delivery 2 and EPIC-025 `TASK-484`; the EPIC-040 items at the review of each delivery.
+- Owner: Senior D. Status: open.
+
 ## How to use this register
 
 1. Add an entry when you leave a known gap; a task that creates debt is not done until the entry exists.

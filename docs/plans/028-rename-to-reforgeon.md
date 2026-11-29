@@ -19,7 +19,7 @@
 | Priority | P0 |
 | Size | M |
 | Owner role | Platform and infrastructure, one senior alone in the repository |
-| Status | `TODO` |
+| Status | `TASK-550` to `TASK-566` integrated (`b5345ab`, with the Unix lint fix `eb92756`); `TASK-567` is open and belongs to the maintainer |
 | Depends on | An empty queue: every open branch integrated or parked by the orchestrator |
 | Crates touched | All crates, `extensions/gh3`, `tools/`, `.github/`, `site/`, `docs/`, root files |
 | Branch | `epic/028-rename-reforgeon` from the active release branch |

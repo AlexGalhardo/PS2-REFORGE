@@ -19,7 +19,7 @@
 | Priority | P1 |
 | Size | M |
 | Owner role | Slint UI and UX |
-| Status | `TODO` |
+| Status | Delivery 1 integrated (`0397d9c`); the maintainer approved the screens on 2026-11-28 (`TASK-600`, recorded in `docs/design/README.md`). Delivery 2 `TODO` |
 | Depends on | 008 delivery 1 (done); the plan of 025 (sections on the flow); 028 for delivery 2 only |
 | Crates touched | Delivery 1: none (`docs/design/`). Delivery 2: `crates/reforgeon-app/ui/` tokens and components |
 | Branch | `epic/030-launcher-redesign` |

@@ -4,7 +4,7 @@
 
 - Covers importing a disc image, the library index, game states and the GUI library, detail and first-run screens.
 - Import opens images read-only, derives the `GameId` from disc content, and never modifies the user's file.
-- CLI and GUI share the same state names and the same operations through the core.
+- CLI and GUI share the same state names (with the one exception in `FR-LIB-002`) and the same operations through the core.
 - The GUI follows the GUI design gate; the library views are M2, the import and build flow is M1.
 - This PRD holds 21 requirements (`FR-IMPORT-001` to `008`, `FR-LIB-001` to `011`, `NFR-LIB-001` and `002`).
 

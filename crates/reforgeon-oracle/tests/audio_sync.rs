@@ -147,6 +147,22 @@ fn extreme_finite_values_are_refused_without_overflow() {
 }
 
 #[test]
+fn the_time_bound_is_one_billion_ms_on_both_sides_of_zero() {
+	let mut at_edge = series(30);
+	*at_edge.last_mut().expect("not empty") = 1.0e9;
+	ok(&at_edge, &at_edge);
+	let mut over = series(30);
+	*over.last_mut().expect("not empty") = 1.0e9 + 1.0;
+	assert_eq!(err(&over, &over).kind(), "setup");
+	assert_eq!(err(&over, &series(30)).kind(), "setup");
+	assert_eq!(err(&series(30), &over).kind(), "setup");
+	let below: Vec<f64> = (0..30).map(|i| -1.0e9 - 1.0 + f64::from(i)).collect();
+	assert_eq!(err(&below, &below).kind(), "setup");
+	let edge: Vec<f64> = (0..30).map(|i| -1.0e9 + f64::from(i)).collect();
+	ok(&edge, &edge);
+}
+
+#[test]
 fn thirty_percent_unmatched_is_refused_and_ten_percent_is_not() {
 	let reference = series(100);
 	assert_eq!(err(&reference, &series(70)).kind(), "setup");

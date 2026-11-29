@@ -11,11 +11,11 @@
 use std::process::ExitCode;
 
 use i_slint_backend_testing::ElementHandle;
-use reforgeon_app::ui::{Gallery, Motion, Palette, ThemeMode};
-use slint::ComponentHandle;
+use reforgeon_app::ui::{Gallery, Motion, Palette, StageRow, ThemeMode};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 /// One name per component and state; each must exist exactly as written in the gallery.
-const NAMES: [&str; 24] = [
+const NAMES: [&str; 31] = [
 	"Gallery primary",
 	"Gallery large",
 	"Gallery disabled",
@@ -40,13 +40,43 @@ const NAMES: [&str; 24] = [
 	"Gallery path",
 	"Gallery path error",
 	"Gallery open dialog",
+	"Sample Game SLUS-00000, Built",
+	"Sample Game, PS2, Ready",
+	"Missing Game, Gallery long console name that cannot fit in one badge, Gallery long status that cannot fit beside the badge",
+	"Build stages",
+	"Build steps",
+	"step 1 of 2, read, done, 2 s",
+	"1 read: done",
 ];
 
-fn missing(gallery: &Gallery) -> Vec<&'static str> {
-	NAMES
-		.into_iter()
-		.filter(|name| ElementHandle::find_by_accessible_label(gallery, name).count() == 0)
+/// A name is missing when nothing carries it, or when what carries it has no size: a component
+/// that is named but draws nothing is as wrong as one that is absent.
+fn missing(gallery: &Gallery, names: &[&'static str]) -> Vec<&'static str> {
+	names
+		.iter()
+		.copied()
+		.filter(|name| {
+			!ElementHandle::find_by_accessible_label(gallery, name).any(|e| {
+				let size = e.size();
+				size.width > 0.0 && size.height > 0.0
+			})
+		})
 		.collect()
+}
+
+fn stages() -> ModelRc<StageRow> {
+	let row = |number: i32, name: &str, status: &str, tone: i32, duration: &str| StageRow {
+		number,
+		name: SharedString::from(name),
+		status: SharedString::from(status),
+		glyph: SharedString::from("*"),
+		tone,
+		duration: SharedString::from(duration),
+	};
+	ModelRc::new(VecModel::from(vec![
+		row(1, "read", "done", 2, "2 s"),
+		row(2, "build", "running", 1, "5 s"),
+	]))
 }
 
 fn run() -> Result<(), String> {
@@ -60,7 +90,12 @@ fn run() -> Result<(), String> {
 			let gallery = Gallery::new().map_err(|e| e.to_string())?;
 			gallery.global::<Palette>().set_mode(mode);
 			gallery.global::<Motion>().set_reduced(reduced);
-			let absent = missing(&gallery);
+			gallery.set_stages(stages());
+			gallery.show().map_err(|e| e.to_string())?;
+			let mut absent = missing(&gallery, &NAMES);
+			gallery.set_dialog_v2(true);
+			gallery.set_dialog_open(true);
+			absent.extend(missing(&gallery, &["Gallery dialog"]));
 			if !absent.is_empty() {
 				return Err(format!(
 					"{name}, reduced motion {reduced}: not found: {absent:?}"

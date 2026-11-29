@@ -5,7 +5,8 @@ const version = "0.6.0";
 
 /** Releases up to 0.6.0 were published under the old project name and keep it (ADR-0019 rule 4). */
 function assetStem(v: string): string {
-	return Number(v.split(".")[1]) <= 6 ? "ps2-reforge" : "reforgeon";
+	const [major, minor] = v.split(".").map(Number);
+	return major === 0 && minor <= 6 ? "ps2-reforge" : "reforgeon";
 }
 
 type Build =

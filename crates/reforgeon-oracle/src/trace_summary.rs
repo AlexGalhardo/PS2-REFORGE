@@ -56,6 +56,7 @@
 //! A classification names an operation that never completed; it does not name
 //! a cause.
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::marker::PhantomData;
@@ -178,8 +179,11 @@ pub struct TraceSummary {
 	pub pending: Vec<Pending>,
 }
 
-/// Marker of the one error of ours that the reader turns into a limit error.
-const TOO_MANY_PENDING: &str = "too many pending records";
+thread_local! {
+	/// Set by the record reader when it stops at the cap. The reader's error
+	/// text repeats keys of the input, so it cannot be used to tell this case.
+	static PENDING_CAP_HIT: Cell<bool> = const { Cell::new(false) };
+}
 
 /// A value that must be written as a JSON object. The derived readers also
 /// accept a list for a struct (field by field, in order); this wrapper turns
@@ -247,7 +251,8 @@ where
 			let mut out = Vec::new();
 			while let Some(MapOnly(item)) = seq.next_element::<MapOnly<Pending>>()? {
 				if out.len() >= MAX_PENDING {
-					return Err(de::Error::custom(TOO_MANY_PENDING));
+					PENDING_CAP_HIT.with(|hit| hit.set(true));
+					return Err(de::Error::custom("too many pending records"));
 				}
 				out.push(item);
 			}
@@ -261,7 +266,7 @@ where
 /// Turns a reader error into one with a fixed text: the reader's own text can
 /// repeat a key or a value of the input.
 fn read_error(error: &serde_json::Error) -> OracleError {
-	if error.to_string().contains(TOO_MANY_PENDING) {
+	if PENDING_CAP_HIT.with(Cell::get) {
 		return OracleError::Limit("the trace summary has too many pending records".into());
 	}
 	if error.is_data() {
@@ -289,6 +294,7 @@ impl TraceSummary {
 				"the trace summary is larger than the cap".into(),
 			));
 		}
+		PENDING_CAP_HIT.with(|hit| hit.set(false));
 		let MapOnly(raw): MapOnly<RawSummary> =
 			serde_json::from_slice(bytes).map_err(|e| read_error(&e))?;
 		if raw.schema != SCHEMA {

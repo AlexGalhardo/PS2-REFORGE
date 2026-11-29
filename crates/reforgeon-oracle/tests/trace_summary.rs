@@ -280,6 +280,18 @@ fn thirty_two_pending_records_are_the_most() {
 }
 
 #[test]
+fn a_key_that_spells_the_limit_message_is_a_format_error_not_a_limit() {
+	let error = TraceSummary::parse(br#"{"schema":1,"frames":1,"too many pending records":1}"#)
+		.expect_err("unknown key");
+	assert_eq!(error.kind(), "source");
+	let error = TraceSummary::parse(
+		br#"{"schema":1,"frames":1,"counters":{"too many pending records":1}}"#,
+	)
+	.expect_err("unknown counter");
+	assert_eq!(error.kind(), "source");
+}
+
+#[test]
 fn a_flood_of_pending_records_is_stopped_at_the_cap_not_collected() {
 	// 6000 small records fit in 64 KiB; the parser must give up at the 33rd.
 	let record = r#"{"kind":"cdvd_read","server_or_object":1,"function":1,"age_frames":1},"#;

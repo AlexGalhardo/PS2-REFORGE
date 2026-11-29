@@ -61,7 +61,7 @@ export component BrowserDialog inherits Dialog {
 		: p == BrowserPhase.cut ? @tr("Only the first 5,000 items are shown. Type a folder path to see another one.")
 		: p == BrowserPhase.missing ? @tr("This folder is not there any more.")
 		: p == BrowserPhase.unreadable ? @tr("This folder cannot be opened.")
-		: p == BrowserPhase.refused ? @tr("That path cannot be used. Type the full path of a folder on a drive of this computer.")
+		: p == BrowserPhase.refused ? @tr("That path cannot be used. Type the full path of a folder.")
 		: p == BrowserPhase.changed ? @tr("That file is not there any more or cannot be used. Choose another one.")
 		: p == BrowserPhase.no-text ? @tr("That name cannot be used as a path. Choose another one.")
 		: ""

@@ -1291,6 +1291,29 @@ mod flow {
 		);
 	}
 
+	/// A drive letter can be a network drive, so the text does not call a drive local.
+	#[test]
+	fn browser_the_refused_text_does_not_say_that_a_drive_is_local() {
+		let app = App::new(true, false);
+		open_chooser(&app, "");
+		app.browser_jobs.run_all();
+		app.settle();
+		app.ui().invoke_browser_go("relative".into());
+		app.settle();
+		assert_eq!(app.ui().get_browser_phase(), BrowserPhase::Refused);
+		let shown: Vec<_> = [
+			"That path cannot be used. Type the full path of a folder on a drive of this computer.",
+			"That path cannot be used. Type the full path of a folder.",
+		]
+		.into_iter()
+		.filter(|text| !find(&app.window, text).is_empty())
+		.collect();
+		assert_eq!(
+			shown,
+			["That path cannot be used. Type the full path of a folder."]
+		);
+	}
+
 	#[test]
 	fn browser_the_folder_field_tells_how_to_reach_another_drive() {
 		let app = App::new(true, false);

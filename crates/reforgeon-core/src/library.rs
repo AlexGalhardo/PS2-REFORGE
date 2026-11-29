@@ -18,7 +18,7 @@ use crate::records::{
 	IdentityRecord, LibraryEntry, LibraryFile, RECORD_POLICY, RECORD_SCHEMA_VERSION,
 	is_persisted_state,
 };
-use crate::schema::{presence, read_versioned, write_versioned};
+use crate::schema::{parse_versioned, presence, read_versioned, write_versioned};
 use crate::state::{BUILD_FROM, GameEvent, GameState, next_state};
 use crate::time::utc_now;
 
@@ -319,15 +319,7 @@ impl LibraryStore {
 			return Ok(LibraryFile::empty(utc_now()));
 		}
 		let mut index: LibraryFile = read_versioned(&path, &RECORD_POLICY)?;
-		for entry in &index.games {
-			let known = entry.game_id.parse::<GameId>().is_ok() && is_persisted_state(entry.state);
-			if !known {
-				return Err(CoreError::library(
-					ErrorCode::LIB_STORED_FILE,
-					"library index holds an invalid entry",
-				));
-			}
-		}
+		check_entries(&index)?;
 		index.games.sort_by(|a, b| a.game_id.cmp(&b.game_id));
 		Ok(index)
 	}
@@ -434,6 +426,24 @@ impl LibraryStore {
 		}
 		Ok(())
 	}
+}
+
+fn check_entries(index: &LibraryFile) -> Result<(), CoreError> {
+	for entry in &index.games {
+		let known = entry.game_id.parse::<GameId>().is_ok() && is_persisted_state(entry.state);
+		if !known {
+			return Err(CoreError::library(
+				ErrorCode::LIB_STORED_FILE,
+				"library index holds an invalid entry",
+			));
+		}
+	}
+	Ok(())
+}
+
+/// Checks the bytes of an index as `load_index` does, and writes nothing.
+pub(crate) fn parse_index(bytes: &[u8]) -> Result<(), CoreError> {
+	check_entries(&parse_versioned(bytes, &RECORD_POLICY)?.0)
 }
 
 fn not_found(id: &GameId) -> CoreError {
@@ -1132,7 +1142,7 @@ mod tests {
 		store
 			.add(&identity("SLUS-21672", SHA_A), "/x/a.iso")
 			.expect("add");
-		let _restore = Restore(dir.path().to_path_buf());
+		let restore = Restore(dir.path().to_path_buf());
 		fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o000)).expect("chmod");
 		if fs::symlink_metadata(layout.library_path()).is_ok() {
 			// The tests run with rights that ignore the mode (root): the failure cannot be made.
@@ -1140,7 +1150,7 @@ mod tests {
 		}
 		assert_eq!(code(store.list()), Some("RF-IO-002"));
 		assert_eq!(code(store.get(&id("SLUS-21672"))), Some("RF-IO-002"));
-		drop(_restore);
+		drop(restore);
 		assert_eq!(store.list().expect("readable again").len(), 1);
 	}
 

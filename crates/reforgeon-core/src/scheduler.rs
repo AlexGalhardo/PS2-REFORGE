@@ -511,13 +511,13 @@ const LOG_TAIL: u64 = 64 * 1024;
 
 /// The last [`LOG_TAIL`] bytes of `path` as text, from the start of a whole line, and whether
 /// the file holds anything at all.
-fn read_log_tail(path: &std::path::Path) -> Option<(String, bool)> {
-	let mut file = File::open(path).ok()?;
-	let len = file.metadata().ok()?.len();
+fn read_log_tail(path: &std::path::Path) -> std::io::Result<(String, bool)> {
+	let mut file = File::open(path)?;
+	let len = file.metadata()?.len();
 	let start = len.saturating_sub(LOG_TAIL);
-	file.seek(SeekFrom::Start(start)).ok()?;
+	file.seek(SeekFrom::Start(start))?;
 	let mut bytes = Vec::new();
-	file.take(LOG_TAIL).read_to_end(&mut bytes).ok()?;
+	file.take(LOG_TAIL).read_to_end(&mut bytes)?;
 	let mut text = String::from_utf8_lossy(&bytes).into_owned();
 	if start > 0 {
 		// The first line is probably cut; drop it.
@@ -525,14 +525,16 @@ fn read_log_tail(path: &std::path::Path) -> Option<(String, bool)> {
 			.split_once('\n')
 			.map_or_else(String::new, |(_, rest)| rest.to_owned());
 	}
-	Some((text, len > 0))
+	Ok((text, len > 0))
 }
 
-/// True when the job's log exists and holds no terminal event.
+/// True when the job's log exists and holds no terminal event, or cannot be read: it is then
+/// not shown to have ended.
 pub(crate) fn log_is_unfinished(layout: &DataDirLayout, id: &JobId) -> bool {
 	let path = layout.logs_dir().join(format!("{}.jsonl", id.as_str()));
-	let Some((text, non_empty)) = read_log_tail(&path) else {
-		return false;
+	let (text, non_empty) = match read_log_tail(&path) {
+		Ok(tail) => tail,
+		Err(e) => return e.kind() != std::io::ErrorKind::NotFound,
 	};
 	let mut any = non_empty;
 	for line in text.lines() {

@@ -18,7 +18,7 @@ use crate::error::{CoreError, ErrorCode, HasErrorCode};
 use crate::events::{Event, EventBody};
 use crate::ids::JobId;
 use crate::layout::DataDirLayout;
-use crate::library::LibraryStore;
+use crate::library::{LibraryStore, parse_index};
 use crate::locks::LockName;
 use crate::process::{
 	PID_POLICY, PidRecord, ProcessOps, REGISTRY_WAIT, alive_path, lock_registry, pid_path,
@@ -28,7 +28,7 @@ use crate::records::{
 };
 use crate::scheduler::log_is_unfinished;
 use crate::schema::{
-	Extra, MAX_STORED_READ, read_regular_capped, read_version, read_versioned,
+	Extra, MAX_STORED_READ, presence, read_regular_capped, read_version, read_versioned,
 	read_versioned_readonly, write_versioned,
 };
 use crate::state::{GameEvent, GameState, JobKind};
@@ -54,39 +54,56 @@ impl LibraryStore {
 	/// `RF-LIB-003` when the index is newer than supported (left untouched); `RF-IO-*` when
 	/// the repair cannot be written.
 	pub fn recover_index(&self) -> Result<RecoveryOutcome, CoreError> {
-		let path = self.layout.library_path();
-		match self.load_index() {
-			Ok(_) => return Ok(RecoveryOutcome::NotNeeded),
-			Err(e) if !is_corruption(&e) => return Err(e),
-			Err(e) => {
-				if read_version(&path).is_ok_and(|v| v > RECORD_SCHEMA_VERSION) {
-					return Err(e);
-				}
-			}
-		}
+		self.recover_index_with(&|| {})
+	}
 
-		let _library = self.locks.acquire(&LockName::Library)?;
-		// Another process may have repaired it while this one waited for the lock.
-		if self.load_index().is_ok() {
+	/// [`LibraryStore::recover_index`] with a hook that runs once the library lock is held, as if
+	/// another process had used the lock first, for tests.
+	fn recover_index_with(&self, locked: &dyn Fn()) -> Result<RecoveryOutcome, CoreError> {
+		if !self.index_is_corrupt()? {
 			return Ok(RecoveryOutcome::NotNeeded);
 		}
 
-		move_aside(&path)?;
-		let backup = path.with_file_name("library.json.bak");
-		if let Ok(bytes) = read_regular_capped(&backup, MAX_STORED_READ)
-			&& serde_json::from_slice::<serde_json::Value>(&bytes).is_ok()
-		{
-			write_atomic(&path, &bytes)?;
-			if self.load_index().is_ok() {
-				return Ok(RecoveryOutcome::RestoredFromBackup);
-			}
-			move_aside(&path)?;
+		let _library = self.locks.acquire(&LockName::Library)?;
+		locked();
+		// Another process may have repaired the index, or a newer version may have written it,
+		// while this one waited for the lock: the same rules decide again (BUG-016).
+		if !self.index_is_corrupt()? {
+			return Ok(RecoveryOutcome::NotNeeded);
 		}
 
+		// What replaces the index is complete before the index is moved. A start that found no
+		// index would begin an empty library, so a failure up to there changes nothing.
+		let path = self.layout.library_path();
+		let backup = path.with_file_name("library.json.bak");
+		if let Some(bytes) = usable_backup(&backup)? {
+			replace_corrupt(&path, || write_atomic(&path, &bytes))?;
+			return Ok(RecoveryOutcome::RestoredFromBackup);
+		}
 		let (index, skipped) = self.rebuild_from_identities()?;
 		let entries = index.games.len();
-		write_versioned(&path, &index, &RECORD_POLICY)?;
+		// The next saves would overwrite a backup that this version cannot use.
+		move_aside(&backup)?;
+		replace_corrupt(&path, || write_versioned(&path, &index, &RECORD_POLICY))?;
 		Ok(RecoveryOutcome::Rebuilt { entries, skipped })
+	}
+
+	/// Whether the index has to be repaired.
+	///
+	/// # Errors
+	/// `RF-LIB-003` when the index is newer than supported, and an `RF-IO-*` code when it cannot
+	/// be read: neither shows that it is corrupt.
+	fn index_is_corrupt(&self) -> Result<bool, CoreError> {
+		let err = match self.load_index() {
+			Ok(_) => return Ok(false),
+			Err(e) if !is_corruption(&e) => return Err(e),
+			Err(e) => e,
+		};
+		match read_version(&self.layout.library_path()) {
+			Ok(found) if found > RECORD_SCHEMA_VERSION => Err(err),
+			Err(e) if !is_corruption(&e) => Err(e),
+			_ => Ok(true),
+		}
 	}
 
 	fn rebuild_from_identities(&self) -> Result<(LibraryFile, usize), CoreError> {
@@ -97,8 +114,10 @@ impl LibraryStore {
 			Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((index, 0)),
 			Err(e) => return Err(CoreError::from_io(&e, "scan games directory")),
 		};
-		for dir in dirs.flatten() {
-			if !dir.file_type().is_ok_and(|t| t.is_dir()) {
+		let failed = |e: std::io::Error| CoreError::from_io(&e, "scan games directory");
+		for dir in dirs {
+			let dir = dir.map_err(failed)?;
+			if !dir.file_type().map_err(failed)?.is_dir() {
 				continue;
 			}
 			let name = dir.file_name().to_string_lossy().into_owned();
@@ -109,7 +128,7 @@ impl LibraryStore {
 			let identity_path = self.layout.identity_path(&id);
 			// A folder without identity.json is user data of a removed game, not a game.
 			// A link, even a broken one, is an identity file in the way, not an absent one.
-			if fs::symlink_metadata(&identity_path).is_err() {
+			if !presence(fs::symlink_metadata(&identity_path).map(|_| ()))? {
 				continue;
 			}
 			let identity: Result<IdentityRecord, CoreError> =
@@ -127,6 +146,8 @@ impl LibraryStore {
 					}
 					index.games.push(entry);
 				}
+				// Not shown to be unusable: an index without this game would hide it for good.
+				Err(e) if !is_corruption(&e) => return Err(e),
 				_ => skipped += 1,
 			}
 		}
@@ -178,10 +199,44 @@ fn is_corruption(err: &CoreError) -> bool {
 		.is_some_and(|b| b.code == ErrorCode::LIB_STORED_FILE)
 }
 
-/// Renames `path` to `<name>.corrupt-<UTC>`, adding a counter when that name is taken.
-fn move_aside(path: &Path) -> Result<PathBuf, CoreError> {
-	if !path.exists() {
-		return Ok(path.to_path_buf());
+/// The previous generation of the index; `None` when there is none or it cannot be used.
+///
+/// # Errors
+/// An `RF-IO-*` code when it is there and cannot be read now.
+fn usable_backup(backup: &Path) -> Result<Option<Vec<u8>>, CoreError> {
+	if !presence(fs::symlink_metadata(backup).map(|_| ()))? {
+		return Ok(None);
+	}
+	match read_regular_capped(backup, MAX_STORED_READ) {
+		Ok(bytes) => Ok(parse_index(&bytes).is_ok().then_some(bytes)),
+		Err(e) if is_corruption(&e) => Ok(None),
+		Err(e) => Err(e),
+	}
+}
+
+/// Moves the corrupt file at `path` aside and calls `write` to put the new one there. When that
+/// fails the old one goes back, so that the next start finds something to repair.
+fn replace_corrupt(
+	path: &Path,
+	write: impl FnOnce() -> Result<(), CoreError>,
+) -> Result<(), CoreError> {
+	let aside = move_aside(path)?;
+	write().inspect_err(|_| {
+		if let Some(aside) = &aside
+			&& presence(fs::symlink_metadata(path).map(|_| ())).is_ok_and(|there| !there)
+		{
+			// Best effort: the failure of the write is what the caller reports.
+			let _ = fs::rename(aside, path);
+		}
+	})
+}
+
+/// Renames `path` to `<name>.corrupt-<UTC>`, adding a counter when that name is taken, and
+/// returns the new name; `None` when there is nothing. A link is moved itself.
+fn move_aside(path: &Path) -> Result<Option<PathBuf>, CoreError> {
+	let there = |path: &Path| presence(fs::symlink_metadata(path).map(|_| ()));
+	if !there(path)? {
+		return Ok(None);
 	}
 	let stamp: String = utc_now()
 		.chars()
@@ -192,12 +247,12 @@ fn move_aside(path: &Path) -> Result<PathBuf, CoreError> {
 		.map_or_default(|n| n.to_string_lossy().into_owned());
 	let mut target = path.with_file_name(format!("{name}.corrupt-{stamp}"));
 	let mut n = 1;
-	while target.exists() {
+	while there(&target)? {
 		target = path.with_file_name(format!("{name}.corrupt-{stamp}-{n}"));
 		n += 1;
 	}
 	fs::rename(path, &target).map_err(|e| CoreError::from_io(&e, "move aside corrupt file"))?;
-	Ok(target)
+	Ok(Some(target))
 }
 
 /// Most bytes read for the first line of a job log.
@@ -345,7 +400,17 @@ pub(crate) fn recover_jobs(
 		let Owner::Gone(owner_lock) = find_owner(layout, &id) else {
 			continue;
 		};
-		let record: Option<PidRecord> = read_versioned(&pid_path(layout, &id), &PID_POLICY).ok();
+		let record: Option<PidRecord> =
+			match presence(fs::symlink_metadata(pid_path(layout, &id)).map(|_| ())) {
+				Ok(false) => None,
+				Ok(true) => match read_versioned(&pid_path(layout, &id), &PID_POLICY) {
+					Ok(record) => Some(record),
+					Err(e) if is_corruption(&e) => None,
+					// It may name a child that still runs: the next start looks again.
+					Err(_) => continue,
+				},
+				Err(_) => continue,
+			};
 
 		let mut child_terminated = false;
 		if let Some(child) = record.as_ref().and_then(|r| r.child.as_ref())
@@ -408,6 +473,7 @@ mod tests {
 	use crate::layout::DataDirLayout;
 	use crate::process::lock_registry;
 	use crate::records::{BootExecutable, ImageInfo};
+	use crate::schema::unreadable::Unreadable;
 	use std::time::Duration;
 
 	const SHA_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -1029,5 +1095,183 @@ mod tests {
 			}
 			done.store(true, Ordering::SeqCst);
 		});
+	}
+
+	// ---- BUG-016: nothing is repaired because of a failure that is not corruption --------------
+
+	fn aside(layout: &DataDirLayout) -> Vec<String> {
+		names(layout.root())
+			.into_iter()
+			.filter(|n| n.starts_with("library.json.corrupt-"))
+			.collect()
+	}
+
+	#[test]
+	fn a_newer_index_written_while_the_recovery_waited_for_the_lock_is_left_alone() {
+		let (_dir, layout, store) = setup();
+		two_games(&store);
+		let newer = fs::read_to_string(layout.library_path())
+			.expect("read")
+			.replace("\"schema_version\": 1", "\"schema_version\": 7");
+		fs::write(layout.library_path(), b"x").expect("corrupt");
+		let result = store.recover_index_with(&|| {
+			fs::write(layout.library_path(), &newer).expect("a newer version repairs it");
+		});
+		assert_eq!(
+			fs::read_to_string(layout.library_path()).expect("read"),
+			newer
+		);
+		assert_eq!(aside(&layout), Vec::<String>::new());
+		assert_eq!(
+			result.expect_err("refused like on the first look").code(),
+			Some("RF-LIB-003")
+		);
+	}
+
+	#[test]
+	fn an_index_that_cannot_be_read_under_the_lock_is_never_moved_aside() {
+		let (_dir, layout, store) = setup();
+		two_games(&store);
+		let good = fs::read(layout.library_path()).expect("read");
+		fs::write(layout.library_path(), b"x").expect("corrupt");
+		let held = std::cell::RefCell::new(None);
+		let result = store.recover_index_with(&|| {
+			fs::write(layout.library_path(), &good).expect("another process repairs it");
+			held.replace(Unreadable::new(&layout.library_path()));
+		});
+		if held.borrow_mut().take().is_none() {
+			return;
+		}
+		assert_eq!(fs::read(layout.library_path()).expect("still there"), good);
+		assert_eq!(aside(&layout), Vec::<String>::new());
+		let err = result.expect_err("an unreadable index is not corrupt");
+		assert!(
+			err.code().is_some_and(|c| c.starts_with("RF-IO-")),
+			"{err:?}"
+		);
+	}
+
+	#[test]
+	fn a_backup_that_cannot_be_read_stops_the_recovery_before_anything_is_changed() {
+		let (_dir, layout, store) = setup();
+		two_games(&store);
+		fs::write(layout.library_path(), b"x").expect("corrupt");
+		let Some(held) = Unreadable::new(&layout.root().join("library.json.bak")) else {
+			return;
+		};
+		let result = store.recover_index();
+		drop(held);
+		assert_eq!(fs::read(layout.library_path()).expect("there"), b"x");
+		assert_eq!(aside(&layout), Vec::<String>::new());
+		assert!(result.is_err(), "{result:?}");
+		assert_eq!(
+			store.recover_index().expect("the next start"),
+			RecoveryOutcome::RestoredFromBackup
+		);
+	}
+
+	#[test]
+	fn an_identity_that_cannot_be_read_stops_the_rebuild_before_anything_is_changed() {
+		let (_dir, layout, store) = setup();
+		two_games(&store);
+		fs::write(layout.library_path(), b"x").expect("corrupt");
+		fs::remove_file(layout.root().join("library.json.bak")).expect("rm bak");
+		let id = GameId::new("SCUS-97481").expect("id");
+		let Some(held) = Unreadable::new(&layout.identity_path(&id)) else {
+			return;
+		};
+		let result = store.recover_index();
+		drop(held);
+		assert_eq!(fs::read(layout.library_path()).expect("there"), b"x");
+		assert_eq!(aside(&layout), Vec::<String>::new());
+		assert!(result.is_err(), "{result:?}");
+		assert_eq!(
+			store.recover_index().expect("the next start"),
+			RecoveryOutcome::Rebuilt {
+				entries: 2,
+				skipped: 0
+			}
+		);
+	}
+
+	#[test]
+	fn a_broken_link_in_place_of_the_index_is_kept_aside_and_not_replaced() {
+		let (dir, layout, store) = setup();
+		let target = dir.path().join("elsewhere");
+		fs::create_dir(&target).expect("target");
+		let made = crate::test_links::try_dir_link(&target, &layout.library_path());
+		if !crate::test_links::link_made_or_skip(made) {
+			return;
+		}
+		fs::remove_dir(&target).expect("break the link");
+		let result = store.recover_index();
+		let kept = aside(&layout);
+		assert_eq!(kept.len(), 1, "{result:?}");
+		let meta = fs::symlink_metadata(layout.root().join(&kept[0])).expect("kept");
+		assert!(crate::scan::is_link(&meta));
+		assert_eq!(store.list().expect("list").len(), 0);
+	}
+
+	/// The files of a job are what the next start repairs it with, so they stay while one of
+	/// them cannot be read.
+	#[test]
+	fn a_job_whose_files_cannot_be_read_is_left_for_the_next_start() {
+		let (_dir, layout, store) = setup();
+		for blocked in ["record", "log"] {
+			let job = JobId::new();
+			let log = plant_log(&layout, &job, JobKind::Run);
+			let record = pid_path(&layout, &job);
+			fs::write(&record, b"{}").expect("record");
+			File::create(alive_path(&layout, &job)).expect("alive");
+			let Some(held) = Unreadable::new(if blocked == "record" { &record } else { &log })
+			else {
+				return;
+			};
+			let ops = CountingOps::default();
+			assert!(recover_jobs(&layout, &ops, &store).is_empty(), "{blocked}");
+			drop(held);
+			assert!(record.exists(), "{blocked}");
+			assert!(alive_path(&layout, &job).exists(), "{blocked}");
+			assert_eq!(recover_jobs(&layout, &ops, &store).len(), 1, "{blocked}");
+			assert!(!record.exists(), "{blocked}");
+		}
+	}
+
+	#[test]
+	fn a_corrupt_file_goes_back_when_its_replacement_cannot_be_written() {
+		let dir = tempfile::tempdir().expect("tempdir");
+		let path = dir.path().join("library.json");
+		fs::write(&path, b"x").expect("corrupt");
+		let failure = || CoreError::storage(ErrorCode::IO_NO_SPACE, "disk full");
+		let err = replace_corrupt(&path, || Err(failure())).expect_err("reported");
+		assert_eq!(err.code(), Some(ErrorCode::IO_NO_SPACE.as_str()));
+		assert_eq!(names(dir.path()), ["library.json"]);
+		assert_eq!(fs::read(&path).expect("read"), b"x");
+		// A write that failed after its rename: the new content stays.
+		replace_corrupt(&path, || {
+			fs::write(&path, b"new").expect("new");
+			Err(failure())
+		})
+		.expect_err("reported");
+		assert_eq!(fs::read(&path).expect("read"), b"new");
+		assert_eq!(names(dir.path()).len(), 2);
+	}
+
+	#[test]
+	fn a_backup_of_a_newer_version_is_kept_when_the_index_is_rebuilt() {
+		let (_dir, layout, store) = setup();
+		two_games(&store);
+		let newer = br#"{"schema_version": 7}"#;
+		fs::write(layout.library_path(), b"x").expect("corrupt");
+		fs::write(layout.root().join("library.json.bak"), newer).expect("bak");
+		store.recover_index().expect("recover");
+		for path in ["/new/a.iso", "/new/b.iso"] {
+			store
+				.add(&identity("SLUS-21672", SHA_A), path)
+				.expect("a save replaces the backup");
+		}
+		assert!(names(layout.root()).iter().any(|n| {
+			n.contains("corrupt-") && fs::read(layout.root().join(n)).expect("read") == newer
+		}));
 	}
 }

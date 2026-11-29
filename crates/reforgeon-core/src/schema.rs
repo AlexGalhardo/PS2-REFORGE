@@ -273,7 +273,7 @@ pub fn read_versioned_readonly<T: DeserializeOwned>(
 
 /// Parses and migrates `bytes`; the second item is the original version and the migrated
 /// document when a migration ran, for a caller that persists it.
-fn parse_versioned<T: DeserializeOwned>(
+pub(crate) fn parse_versioned<T: DeserializeOwned>(
 	bytes: &[u8],
 	policy: &SchemaPolicy,
 ) -> Result<(T, Option<(u32, Value)>), CoreError> {
@@ -367,6 +367,62 @@ mod tests {
 			.ok_or_else(|| corrupt("not an object"))?;
 		let title = object.remove("title").ok_or_else(|| corrupt("no title"))?;
 		object.insert("name".to_owned(), title);
+/// A file that exists and whose content cannot be read, for the tests of BUG-016.
+#[cfg(test)]
+pub(crate) mod unreadable {
+	use std::path::Path;
+
+	/// Holds the file unreadable until it is dropped.
+	#[derive(Debug)]
+	pub(crate) struct Unreadable {
+		#[cfg(windows)]
+		_handle: std::fs::File,
+		#[cfg(not(windows))]
+		path: std::path::PathBuf,
+	}
+
+	impl Unreadable {
+		/// None when the tests run with rights that ignore the mode (root on Unix).
+		pub(crate) fn new(path: &Path) -> Option<Self> {
+			#[cfg(windows)]
+			let held = {
+				use std::os::windows::fs::OpenOptionsExt;
+				// Others may rename or delete the file, so nothing but the code under test
+				// keeps it in place, and nobody can open it to read.
+				const FILE_SHARE_DELETE: u32 = 4;
+				Self {
+					_handle: std::fs::OpenOptions::new()
+						.read(true)
+						.share_mode(FILE_SHARE_DELETE)
+						.open(path)
+						.expect("open"),
+				}
+			};
+			#[cfg(not(windows))]
+			let held = {
+				set_mode(path, 0o000);
+				Self {
+					path: path.to_path_buf(),
+				}
+			};
+			std::fs::read(path).is_err().then_some(held)
+		}
+	}
+
+	#[cfg(not(windows))]
+	fn set_mode(path: &Path, mode: u32) {
+		use std::os::unix::fs::PermissionsExt;
+		let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode));
+	}
+
+	#[cfg(not(windows))]
+	impl Drop for Unreadable {
+		fn drop(&mut self) {
+			set_mode(&self.path, 0o600);
+		}
+	}
+}
+
 		Ok(value)
 	}
 

@@ -342,14 +342,7 @@ fn strip_terminal_sequences(chars: &[char]) -> Vec<char> {
 		if let Some(body) = csi_body {
 			if let Some(end) = csi_end(chars, body) {
 				out.push(' ');
-				let final_byte = chars[end];
-				let drive_like = final_byte.is_ascii_alphabetic()
-					&& chars.get(end + 1) == Some(&':')
-					&& chars.get(end + 2).copied().is_some_and(is_separator);
-				if drive_like {
-					out.push(final_byte);
-				}
-				i = end + 1;
+				i = csi_resume(chars, body, end);
 				continue;
 			}
 		} else if let Some(body) = osc_body
@@ -390,6 +383,21 @@ fn csi_end(chars: &[char], body: usize) -> Option<usize> {
 		.get(j)
 		.is_some_and(|c| ('\u{40}'..='\u{7e}').contains(c))
 		.then_some(j)
+}
+
+/// Where the text goes on after the complete CSI that ends at `end`: after it, or at its first
+/// character that can start a path. `/` and `.` are intermediate bytes; a separator, `~` and a
+/// drive letter are final bytes. They stay in the text, so that the path scan sees them.
+fn csi_resume(chars: &[char], body: usize, end: usize) -> usize {
+	let separator = |k: usize| chars.get(k).copied().is_some_and(is_separator);
+	let starts = match chars[end] {
+		'~' => separator(end + 1),
+		c if c.is_ascii_alphabetic() => chars.get(end + 1) == Some(&':') && separator(end + 2),
+		c => is_separator(c),
+	};
+	(body..end)
+		.find(|k| matches!(chars[*k], '/' | '.'))
+		.unwrap_or(if starts { end } else { end + 1 })
 }
 
 /// The index of the last character of the terminator of the OSC whose body starts at `body`.

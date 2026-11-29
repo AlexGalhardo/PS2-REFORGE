@@ -19,11 +19,11 @@ import helpers  # noqa: E402
 
 imp = helpers.load("import_engine")
 
-AUTHORS_TEXT = "# Authors\n\n- Alice Example\n- Bob Example\n- Carol Example\n- exoteric33\n- Samir Example (copyright holder)\n"
+AUTHORS_TEXT = "# Authors\n\n- Alice Example\n- Bob Example\n- Carol Example\n- handle33\n- Samir Example (copyright holder)\n"
 NOTICES = "# Third-party notices\n\n| Component | Licence | Holder | What | Where |\n| --- | --- | --- | --- | --- |\n"
 BSD = "// Redistribution and use in source and binary forms, with or without\n"
 SOURCE_COMMITS = 6
-SOURCE_AUTHORS = 4  # Alice, Bob and exoteric33 wrote commits, Carol is named in a trailer
+SOURCE_AUTHORS = 4  # Alice, Bob and handle33 wrote commits, Carol is named in a trailer
 WORDS_THAT_DECIDE = ("approv", "safe", "clear", "legal", "allowed", "passed", "ok to")
 
 ROOT = None
@@ -63,7 +63,7 @@ def setUpModule():
 	SOURCE.remove("old/game.pnach")
 	SOURCE.write("src/b.cpp", "int b;\n")
 	SOURCE.commit("drop", author="Alice Example")
-	SOURCE.commit("empty", author="exoteric33", date="2020-01-04T10:00:00-1200")
+	SOURCE.commit("empty", author="handle33", date="2020-01-04T10:00:00-1200")
 	SOURCE.git("merge", "-q", "--no-ff", "-m", "merge", "side",
 		env=dict(os.environ, GIT_AUTHOR_NAME="Alice Example", GIT_COMMITTER_NAME="Alice Example"))
 	FORK = ROOT / "fork.git"
@@ -1042,12 +1042,12 @@ class Authors(TargetCase):
 
 	def test_every_name_of_the_source_must_be_in_the_list(self):
 		for name, text, missing in (
-			("an author", "- Alice Example\n- Carol Example\n- exoteric33\n", "Bob Example"),
-			("a name that is only in a trailer", "- Alice Example\n- Bob Example\n- exoteric33\n", "Carol Example"),
-			("a different case", "- alice example\n- Bob Example\n- Carol Example\n- exoteric33\n", "Alice Example"),
-			("only a longer name", "- Alice Example\n- Bob Example\n- Carol Example\n- exoteric3333\n", "exoteric33"),
-			("only inside a sentence", "Alice Example and Bob Example wrote it with Carol Example and exoteric33.\n", "Alice Example"),
-			("a heading is not an entry", "# Alice Example\n- Bob Example\n- Carol Example\n- exoteric33\n", "Alice Example"),
+			("an author", "- Alice Example\n- Carol Example\n- handle33\n", "Bob Example"),
+			("a name that is only in a trailer", "- Alice Example\n- Bob Example\n- handle33\n", "Carol Example"),
+			("a different case", "- alice example\n- Bob Example\n- Carol Example\n- handle33\n", "Alice Example"),
+			("only a longer name", "- Alice Example\n- Bob Example\n- Carol Example\n- handle3333\n", "handle33"),
+			("only inside a sentence", "Alice Example and Bob Example wrote it with Carol Example and handle33.\n", "Alice Example"),
+			("a heading is not an entry", "# Alice Example\n- Bob Example\n- Carol Example\n- handle33\n", "Alice Example"),
 		):
 			with self.subTest(name):
 				target, _ = self.make_target(authors=text)
@@ -1057,10 +1057,10 @@ class Authors(TargetCase):
 	def test_the_accepted_forms_of_an_entry(self):
 		for text in (
 			AUTHORS_TEXT,
-			"| Name |\n| --- |\n| Alice Example |\n| Bob Example |\n| Carol Example |\n| exoteric33 |\n",
-			"* Alice Example\n+ Bob Example\n1. Carol Example\n- exoteric33 (22 commits)\n",
-			"- Alice Example | 3\n- Bob Example | 1\n- Carol Example | 1\n- exoteric33 | 1\n",
-			"- Alice Example\r\n- Bob Example\r\n- Carol Example\r\n- exoteric33\r\n",
+			"| Name |\n| --- |\n| Alice Example |\n| Bob Example |\n| Carol Example |\n| handle33 |\n",
+			"* Alice Example\n+ Bob Example\n1. Carol Example\n- handle33 (22 commits)\n",
+			"- Alice Example | 3\n- Bob Example | 1\n- Carol Example | 1\n- handle33 | 1\n",
+			"- Alice Example\r\n- Bob Example\r\n- Carol Example\r\n- handle33\r\n",
 		):
 			target, _ = self.make_target(authors=text)
 			self.passes(target)

@@ -188,16 +188,24 @@ fn exit_10_11_12_unreadable_images_binary() {
 
 #[test]
 fn exit_20_engine_not_prepared_binary_and_in_process() {
-	// The real binary has no engine pin: RF-ENGINE-008.
-	let rig = Rig::new(false, false);
+	// The real binary with a commit that no pin holds: RF-ENGINE-008.
+	let unpinned_rig = Rig::new(false, false);
+	let unpinned = "0".repeat(40);
+	assert_eq!(
+		unpinned_rig
+			.binary(&["config", "set", "engine.commit", &unpinned])
+			.code,
+		0
+	);
 	expect(
-		&rig,
+		&unpinned_rig,
 		Via::Binary,
 		&["engine", "status"],
 		20,
 		Some("RF-ENGINE-008"),
 	);
 	// With an injected engine that is not prepared, a build asks for the preparation.
+	let rig = Rig::new(false, false);
 	let image = rig.game_image();
 	assert_eq!(rig.cli(&["library", "add", &image]).code, 0);
 	expect(

@@ -574,7 +574,10 @@ fn an_unpinned_engine_is_reported_as_unknown() {
 		offline: false,
 	})
 	.expect("open");
-	let err = core.engine_status().expect_err("no pin exists yet");
+	core.settings()
+		.set("engine.commit", &"0".repeat(40), None)
+		.expect("a well-formed commit is accepted");
+	let err = core.engine_status().expect_err("no pin holds that commit");
 	assert_eq!(err.code(), Some("RF-ENGINE-008"));
 	assert_eq!(err.exit_code(), 20);
 }

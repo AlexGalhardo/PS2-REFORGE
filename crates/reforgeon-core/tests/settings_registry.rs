@@ -198,7 +198,7 @@ fn a_changed_default_range_or_choice_is_detected() {
 }
 
 #[test]
-fn a_prose_default_requires_no_code_default() {
+fn a_commit_default_that_differs_from_the_document_is_detected() {
 	let doc = read_doc().unwrap_or_else(|e| panic!("{e}"));
 	let mut keys = registry();
 	let commit = keys

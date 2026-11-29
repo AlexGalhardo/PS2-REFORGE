@@ -21,6 +21,7 @@ use crate::events::{EventBody, LogLevel, LogSource, StageStatus};
 use crate::locks::{LockManager, LockName};
 use crate::overlay_events::{OverlayHandler, OverlayReport};
 use crate::scheduler::{JobCtx, JobHandle};
+use crate::settings::Source;
 use crate::state::JobKind;
 
 impl Services {
@@ -47,8 +48,11 @@ impl Services {
 		engine: &EngineRef,
 		game: Option<&GameId>,
 	) -> Result<EngineDirs, CoreError> {
-		let configured = self.settings.get("engine.commit", None)?.value;
-		if let Some(commit) = configured.as_str()
+		let configured = self.settings.get("engine.commit", None)?;
+		// The default is the release pin; only a commit the user chose can disagree with an
+		// engine that a caller supplied.
+		if configured.source != Source::Default
+			&& let Some(commit) = configured.value.as_str()
 			&& commit != engine.commit
 		{
 			return Err(from_engine(&EngineError::UnknownEngine(

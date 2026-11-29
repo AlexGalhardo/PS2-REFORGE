@@ -157,7 +157,7 @@ Real `prepare`, `verify` and an offline repeat (`TASK-306`), and the synthetic b
 
 | Step | Exit code | Duration | Result |
 | --- | --- | --- | --- |
-| `reforgeon config set engine.commit 955a125621343c5dfbb08d3e9724fea4d6bfb299` | 0 | 7 s | Needed once: the core has no default for `engine.commit` yet |
+| `reforgeon config set engine.commit 955a125621343c5dfbb08d3e9724fea4d6bfb299` | 0 | 7 s | Needed once at the time of this run; since EPIC-025 TASK-471 the default of `engine.commit` is this commit |
 | `reforgeon engine status` before | 0 | under 1 s | `not-prepared` |
 | `reforgeon engine prepare` | 0 | 379 s | `prepared`, `tools_ok true`; 10 verified downloads (snapshot 1,576,484 bytes and the nine archives); the portable script log is 2,898 bytes and the set-up script log 3,778 bytes |
 | `reforgeon --json engine verify` | 0 | 19 s of job time (36 s with start-up) | 336 items, 0 mismatches; 9 `archive:` and 9 `marker:` items among them, each `ok` |

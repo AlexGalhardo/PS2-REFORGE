@@ -152,7 +152,6 @@ const CHORD_MAX_BUTTONS: usize = 3;
 #[derive(Clone, Copy)]
 enum Default {
 	EmptyList,
-	Null,
 	Text(&'static str),
 	Int(i64),
 	Bool(bool),
@@ -178,6 +177,11 @@ const fn key(name: &'static str, kind: Kind, default: Default, per_game: bool) -
 	}
 }
 
+/// The engine commit pinned by this release. `reforgeon-engine` offers no list of its pins, so
+/// the value is repeated here and `tests/engine_default.rs` keeps it equal to the last
+/// `native-recomp` entry of `builtin_pin.toml`.
+const PINNED_ENGINE_COMMIT: &str = "955a125621343c5dfbb08d3e9724fea4d6bfb299";
+
 const KEYS: &[KeyDef] = &[
 	KeyDef {
 		name: "paths.library_dirs",
@@ -196,8 +200,7 @@ const KEYS: &[KeyDef] = &[
 	KeyDef {
 		name: "engine.commit",
 		kind: Kind::Commit,
-		// The release pin is wired in with the engine service; until then there is none.
-		default: Default::Null,
+		default: Default::Text(PINNED_ENGINE_COMMIT),
 		per_game: false,
 		not_applied: false,
 	},
@@ -494,7 +497,6 @@ pub struct KeyInfo {
 	pub minimum: Option<i64>,
 	pub maximum: Option<i64>,
 	pub choices: &'static [&'static str],
-	/// `Null` for `engine.commit`: the release pin is not a code default.
 	pub default: Value,
 	pub per_game: bool,
 	/// False while the engine has no option for the key (`not_applied`).
@@ -545,7 +547,6 @@ impl KeyDef {
 	pub(crate) fn default_value(&self) -> Value {
 		match self.default {
 			Default::EmptyList => json!([]),
-			Default::Null => Value::Null,
 			Default::Text(t) => json!(t),
 			Default::Int(i) => json!(i),
 			Default::Bool(b) => json!(b),
@@ -1314,7 +1315,7 @@ impl SettingsStore {
 
 #[cfg(test)]
 mod registry {
-	use serde_json::{Value, json};
+	use serde_json::json;
 
 	use super::*;
 
@@ -1432,7 +1433,7 @@ mod registry {
 
 	#[test]
 	fn defaults_and_scope() {
-		assert_eq!(info("engine.commit").default, Value::Null);
+		assert_eq!(info("engine.commit").default, json!(PINNED_ENGINE_COMMIT));
 		assert_eq!(info("paths.library_dirs").default, json!([]));
 		assert_eq!(info("engine.jobs").default, json!(0));
 		assert_eq!(info("ui.language").default, json!("en"));
@@ -1916,7 +1917,7 @@ mod tests {
 		assert!(rig.layout.config_path().with_extension("toml.bak").exists());
 		assert_eq!(
 			fresh.get("engine.commit", None).expect("get").value,
-			Value::Null
+			json!(PINNED_ENGINE_COMMIT)
 		);
 	}
 

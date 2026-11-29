@@ -265,8 +265,20 @@ fn doctor_exits_0_on_a_fresh_directory() {
 }
 
 #[test]
-fn the_real_binary_without_a_pinned_engine_reports_the_core_error() {
+fn the_real_binary_with_an_unpinned_commit_reports_the_core_error() {
 	let dir = tempfile::tempdir().expect("temp dir");
+	let unpinned = "0".repeat(40);
+	let set = std::process::Command::new(env!("CARGO_BIN_EXE_reforgeon"))
+		.args(["--data-dir"])
+		.arg(dir.path().join("data"))
+		.args(["config", "set", "engine.commit", &unpinned])
+		.env_remove("REFORGEON_DATA_DIR")
+		.env_remove("REFORGE_DATA_DIR")
+		.env_remove("REFORGEON_OFFLINE")
+		.env_remove("REFORGE_OFFLINE")
+		.output()
+		.expect("spawn reforgeon");
+	assert_eq!(set.status.code(), Some(0));
 	for sub in ["status", "prepare"] {
 		let out = std::process::Command::new(env!("CARGO_BIN_EXE_reforgeon"))
 			.args(["--json", "--data-dir"])

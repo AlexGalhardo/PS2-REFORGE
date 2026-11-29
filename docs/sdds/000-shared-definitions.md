@@ -399,7 +399,7 @@ File `config.toml` in the data directory (global) and `games/<GameId>/settings.t
 | --- | --- | --- | --- | --- |
 | `paths.library_dirs` | array of strings | `[]` | global | Directories scanned for disc images when the user asks for a scan. Read-only use; the project never writes there |
 | `engine.kind` | string | `"native-recomp"` | global | Engine used for new builds. Only `native-recomp` exists at first |
-| `engine.commit` | string (40 hex) | the commit pinned by the release | global | Engine commit to prepare and use. Changing it makes games `update-available` |
+| `engine.commit` | string (40 hex) | `"955a125621343c5dfbb08d3e9724fea4d6bfb299"` | global | Engine commit to prepare and use. The default is the commit pinned by the release, and a test keeps it equal to the last `native-recomp` pin. Changing it makes games `update-available` |
 | `engine.jobs` | integer, 0 to 256 | `0` | global | Parallel jobs given to the engine build. `0` means automatic (number of cores). A larger value is `RF-CFG-002` |
 | `network.allow_toolchain_download` | boolean | `true` | global | Allow `engine prepare` to download the pinned toolchain. Default true until an offline installer exists |
 | `network.allow_patch_lookup` | boolean | `false` | global and per game | Allow an online patch lookup, which sends the game serial and executable CRC to a third-party server. Off by default; an opt-in is also required per game |

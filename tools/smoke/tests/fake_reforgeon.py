@@ -1,6 +1,6 @@
 """A fake `reforgeon` program for the tests of run_test_set.py. It prints synthetic JSON only.
 
-The structure of every document comes from the real program at eb92756:
+The structure of every document comes from the real program at 155c839:
 - job commands print JSON Lines: `job.started`, `job.progress`, `build.stage`, `run.started`,
   `run.exited`, and one terminal `job.finished` (`state`, `duration_ms`, `result`) or
   `job.failed` (`code`, `message`, `exit_code`, `duration_ms`, `detail`). Sources:
@@ -14,16 +14,20 @@ where <behaviour> is a dict, or a list indexed by the number of earlier calls of
 file that receives one JSON line with the argument list of every call.
 
 Behaviour keys: mode (ok, fail, raw, sleep, flood, longline), exit, code, message, fields (merged
-into the result or the data), lines (raw lines), sleep, pidfile, stage, bytes.
+into the result or the data), lines (raw lines), sleep, pidfile, stage, bytes, grandchild (a file that
+receives the pid of a sleeping process started in a process group of its own, like the game),
+hold_stdout (that process keeps the program's output pipe open), exit_early (exit 0 right after it).
 """
 
 import json
 import os
+import subprocess
 import sys
 import time
 
 KEYS = {"identify", "library-add", "build", "run", "report", "engine-status", "version"}
 GAME = "SLUS-21672"
+BUILD = "bld-20261128T120000Z-a1b2c3d4"
 COMMIT = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
 STAGES = ["disc", "executable", "translate", "explore", "vector-units", "build"]
 
@@ -101,7 +105,8 @@ def ok_output(key, fields):
 		data.update(fields)
 		emit({"data": data, "ok": True, "schema_version": 1})
 		return
-	emit(common("job.started", key.replace("library-add", "identify"), {"args": {}}))
+	args = {"build_id": fields.get("started_build_id", BUILD)} if key in ("build", "report", "run") else {}
+	emit(common("job.started", key.replace("library-add", "identify"), {"args": args}))
 	if key in ("identify", "build"):
 		emit(common("job.progress", None, {"current": 1, "message": "working", "percent": 100.0, "total": 1}))
 	if key == "identify":
@@ -118,18 +123,18 @@ def ok_output(key, fields):
 			for status in ("started", "ok"):
 				emit(common("build.stage", None, {"duration_ms": None if status == "started" else 3,
 					"engine_line": "== [%d/6] %s" % (number, name), "name": name, "stage": number, "status": status}))
-		result = {"build_id": "bld-20261128T120000Z-a1b2c3d4", "cancelled": False, "engine": {"commit": COMMIT,
+		result = {"build_id": BUILD, "cancelled": False, "engine": {"commit": COMMIT,
 			"kind": "native-recomp"}, "failed_stage": None, "outcome": "succeeded", "stages": []}
 	elif key == "run":
-		emit(common("run.started", None, {"build_id": "bld-x", "command_id": "scale2-auto-windowed", "pid": 4242}))
-		emit(common("run.exited", None, {"build_id": "bld-x", "duration_ms": 3, "exit_status": 0, "signal": None}))
-		result = {"build_id": "bld-x", "duration_ms": 3, "exit_code": 0}
+		emit(common("run.started", None, {"build_id": BUILD, "command_id": "scale2-auto-windowed", "pid": 4242}))
+		emit(common("run.exited", None, {"build_id": BUILD, "duration_ms": 3, "exit_status": 0, "signal": None}))
+		result = {"build_id": BUILD, "duration_ms": 3, "exit_code": 0}
 	elif key == "report":
 		result = {"first_failing": {"level": "C4", "reason": "no valid evidence record for C4"}, "level": "C3",
 			"paths": {"json": "games/x/reports/y.json", "markdown": "games/x/reports/y.md"}}
 	else:
 		result = {}
-	result.update(fields)
+	result.update({k: v for k, v in fields.items() if k != "started_build_id"})
 	emit(finished(result))
 
 
@@ -151,16 +156,44 @@ def fail_output(key, spec):
 	return exit_code
 
 
+def start_grandchild(pidfile, seconds, hold_stdout):
+	"""Starts a sleeping process the way the real engine starts the game: in a process group of its own,
+	so that ending the program's own group does not reach it. Its output is not the program's pipe."""
+	options = {"stdin": subprocess.DEVNULL, "stdout": None if hold_stdout else subprocess.DEVNULL,
+		"stderr": subprocess.DEVNULL, "close_fds": True}
+	if os.name == "nt":
+		options["creationflags"] = 0x00000200 | 0x08000000  # CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
+	else:
+		options["preexec_fn"] = os.setpgrp
+	subprocess.Popen([sys.executable, "-I", "-S", os.path.abspath(__file__), "--sleeper", pidfile, str(seconds)], **options)
+	deadline = time.monotonic() + 20
+	while not os.path.exists(pidfile) and time.monotonic() < deadline:
+		time.sleep(0.02)
+
+
 def main(argv):
+	if argv[:1] == ["--sleeper"]:
+		with open(argv[1], "w", encoding="utf-8") as handle:
+			handle.write(str(os.getpid()))
+		time.sleep(float(argv[2]))
+		return 0
 	key = command_key(argv)
 	log = os.environ.get("SMOKE_FAKE_LOG")
 	if log:
 		with open(log, "a", encoding="utf-8") as handle:
 			handle.write(json.dumps(argv) + "\n")
+		# The names of the program's own variables that reached it (the script must have removed them).
+		names = sorted(k for k in os.environ if k.upper().startswith(("REFORGEON_", "REFOR" + "GE_")))
+		with open(log + ".env", "a", encoding="utf-8") as handle:
+			handle.write(json.dumps(names) + "\n")
 	spec = behaviour(key)
 	if spec.get("pidfile"):
 		with open(spec["pidfile"], "w", encoding="utf-8") as handle:
 			handle.write(str(os.getpid()))
+	if spec.get("grandchild"):
+		start_grandchild(spec["grandchild"], spec.get("grandchild_seconds", 120), spec.get("hold_stdout", False))
+	if spec.get("exit_early"):
+		return 0
 	if spec.get("sleep"):
 		time.sleep(spec["sleep"])
 	mode = spec.get("mode", "ok")

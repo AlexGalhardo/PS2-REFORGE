@@ -1,6 +1,6 @@
 """Smoke run of the test set (EPIC-029 TASK-573). Metadata only; Python standard library only.
 
-run_test_set.py --data-dir DIR --out DIR [--list FILE] [--reforgeon PATH] [limits] [IMAGE ...]
+run_test_set.py --data-dir DIR --out DIR --reforgeon PATH [--list FILE] [limits] [IMAGE ...]
 
 For each image named by the maintainer it runs the `reforgeon` program: identify, library add,
 build, run with a time limit, report. It writes ONE record per title, `title-NNN.json`, in --out.
@@ -9,8 +9,11 @@ downloads (every command gets --offline) and never uses the default data directo
 
 The level in a record comes from the program's own `report` and from nothing else. A record is built
 from an allow-list of fields with checked types, patterns and lengths; text from the program is never
-copied. Exit codes: 0 every title was processed (whatever its level), 2 refused or usage error,
-3 the engine is not prepared or not configured, 130 interrupted.
+copied. Exit codes: 0 every title was processed (whatever its level), 1 an unexpected error of the script,
+2 refused or usage error, 3 the engine is not prepared or not configured, 130 interrupted.
+
+When a step ends (time limit, failure, Ctrl+C, hang-up) the whole process tree of the program ends with it,
+the game included: a job object on Windows, a stop-then-kill of every descendant on POSIX.
 """
 
 import argparse
@@ -18,7 +21,6 @@ import datetime
 import json
 import os
 import re
-import shutil
 import signal
 import subprocess
 import sys
@@ -47,6 +49,7 @@ LEVEL_RE = re.compile(r"C[0-9]")
 CODE_RE = re.compile(r"RF-[A-Z]{2,8}-[0-9]{3}")
 COMMIT_RE = re.compile(r"[0-9a-f]{40}")
 VERSION_RE = re.compile(r"reforgeon ([0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4})")
+BUILD_ID_RE = re.compile(r"bld-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}")
 CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 
 ENGINE_MESSAGE = ("the engine is not prepared or not configured. This script never prepares or downloads anything: "
@@ -105,6 +108,8 @@ class Collector:
 		self.terminal = None
 		self.document = None
 		self.failed_stages = []
+		self.build_id = None
+		self.started_seen = False
 		self.invalid_lines = 0
 		self.total_bytes = 0
 		self.limit_hit = False
@@ -116,7 +121,14 @@ class Collector:
 			self.invalid_lines += 1
 			return
 		name = obj.get("event")
-		if name in ("job.finished", "job.failed"):
+		if name == "job.started":
+			# Kept in memory only, to tell whether a report is about the build of this run. It never reaches a record.
+			args = obj.get("args")
+			found = args.get("build_id") if isinstance(args, dict) else None
+			if not self.started_seen and isinstance(found, str) and BUILD_ID_RE.fullmatch(found):
+				self.build_id = found
+			self.started_seen = True
+		elif name in ("job.finished", "job.failed"):
 			if self.terminal is None:
 				self.terminal = obj
 			else:
@@ -187,28 +199,183 @@ def _wait(proc, timeout):
 		return False
 
 
-def _terminate(proc):
-	if proc.poll() is None:
-		if os.name == "nt":
-			taskkill = os.path.join(os.environ.get("SystemRoot", "C:\\Windows"), "System32", "taskkill.exe")
+def open_job(pid):
+	"""Windows: puts the process in a job object that kills every process in it when the handle closes.
+
+	The engine starts the game in a new process group of its own and keeps no job object, so ending
+	only the program would leave the game running. A job also ends the tree when this script itself is
+	killed. Returns the job handle, or None when no job could be made (the caller falls back to taskkill).
+	"""
+	if os.name != "nt":
+		return None
+	try:
+		import ctypes
+		from ctypes import wintypes
+
+		class Basic(ctypes.Structure):
+			_fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+				("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+				("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+				("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD), ("SchedulingClass", wintypes.DWORD)]
+
+		class Counters(ctypes.Structure):
+			_fields_ = [(name, ctypes.c_uint64) for name in ("ReadOperationCount", "WriteOperationCount",
+				"OtherOperationCount", "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
+
+		class Extended(ctypes.Structure):
+			_fields_ = [("Basic", Basic), ("Io", Counters), ("ProcessMemoryLimit", ctypes.c_size_t),
+				("JobMemoryLimit", ctypes.c_size_t), ("PeakProcessMemoryUsed", ctypes.c_size_t),
+				("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+		kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+		kernel.CreateJobObjectW.restype = ctypes.c_void_p
+		kernel.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+		kernel.SetInformationJobObject.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+		kernel.OpenProcess.restype = ctypes.c_void_p
+		kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+		kernel.AssignProcessToJobObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+		kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+		job = kernel.CreateJobObjectW(None, None)
+		if not job:
+			return None
+		info = Extended()
+		info.Basic.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+		ok = kernel.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info))
+		handle = kernel.OpenProcess(0x0100 | 0x0001, False, pid) if ok else None  # SET_QUOTA | TERMINATE
+		assigned = bool(handle) and kernel.AssignProcessToJobObject(job, handle)
+		if handle:
+			kernel.CloseHandle(handle)
+		if not assigned:
+			kernel.CloseHandle(job)
+			return None
+		return Job(job)
+	except (OSError, AttributeError, ValueError, ImportError):
+		return None
+
+
+class Job:
+	"""A Windows job object handle that is closed at most once."""
+
+	def __init__(self, handle):
+		self.handle = handle
+
+	def close(self):
+		"""Ends every process still in the job, then releases the handle."""
+		handle, self.handle = self.handle, None
+		if not handle or os.name != "nt":
+			return
+		import ctypes
+
+		kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+		kernel.TerminateJobObject.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+		kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+		kernel.TerminateJobObject(handle, 1)
+		kernel.CloseHandle(handle)
+
+
+def parse_process_table(text):
+	"""`ps -A -o pid= -o ppid=` output as {pid: ppid}. Lines that do not parse are ignored."""
+	table = {}
+	for line in text.splitlines():
+		parts = line.split()
+		if len(parts) == 2 and all(p.isascii() and p.isdigit() and len(p) <= 10 for p in parts):
+			table[int(parts[0])] = int(parts[1])
+	return table
+
+
+def descendants_of(table, root):
+	"""Every pid that has `root` as an ancestor in the table (the root itself is not included)."""
+	children = {}
+	for pid, parent in table.items():
+		children.setdefault(parent, []).append(pid)
+	found, queue = set(), [root]
+	while queue:
+		for child in children.get(queue.pop(), []):
+			if child not in found and child != root:
+				found.add(child)
+				queue.append(child)
+	return found
+
+
+def _process_table():
+	for ps in ("/bin/ps", "/usr/bin/ps"):
+		if os.path.isfile(ps):
 			try:
-				subprocess.run([taskkill, "/PID", str(proc.pid), "/T", "/F"], stdin=subprocess.DEVNULL,
-					stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15, check=False)
+				done = subprocess.run([ps, "-A", "-o", "pid=", "-o", "ppid="], stdin=subprocess.DEVNULL,
+					stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env={"LC_ALL": "C"}, timeout=15, check=False)
 			except (OSError, subprocess.TimeoutExpired):
-				pass
-		else:
+				return {}
+			return parse_process_table(done.stdout.decode("ascii", "replace"))
+	return {}
+
+
+def _kill_posix_tree(root):
+	"""Stops, then kills, the program and everything below it, wherever it put its process group.
+
+	The engine starts the game with `process_group(0)`, so the game is not in the program's group and
+	`killpg` alone would leave it running. Processes are stopped first (a stopped process cannot fork) and
+	the table is read again until no new descendant shows up; then all are killed.
+	"""
+	own = os.getpid()
+	seen = set()
+	for _ in range(10):
+		found = (descendants_of(_process_table(), root) | {root}) - {own}
+		fresh = found - seen
+		if not fresh:
+			break
+		for pid in fresh:
 			try:
-				os.killpg(proc.pid, signal.SIGKILL)
+				os.kill(pid, signal.SIGSTOP)
 			except OSError:
 				pass
+		seen |= fresh
+	try:
+		os.killpg(root, signal.SIGKILL)
+	except OSError:
+		pass
+	for pid in seen:
+		try:
+			os.kill(pid, signal.SIGKILL)
+		except OSError:
+			pass
+
+
+def _terminate(proc, job=None):
+	if proc.poll() is None:
+		if os.name == "nt":
+			if job:
+				job.close()
+			if proc.poll() is None:
+				taskkill = os.path.join(os.environ.get("SystemRoot", "C:\\Windows"), "System32", "taskkill.exe")
+				try:
+					subprocess.run([taskkill, "/PID", str(proc.pid), "/T", "/F"], stdin=subprocess.DEVNULL,
+						stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15, check=False)
+				except (OSError, subprocess.TimeoutExpired):
+					pass
+		else:
+			_kill_posix_tree(proc.pid)
 		try:
 			proc.kill()
 		except OSError:
 			pass
+	elif job:
+		job.close()
 	try:
 		proc.wait(10)
 	except subprocess.TimeoutExpired:
 		pass
+
+
+def end_tree(proc, job):
+	"""Ends the process tree even when Ctrl+C arrives again meanwhile. True when it did."""
+	again = False
+	for _ in range(3):
+		try:
+			_terminate(proc, job)
+			break
+		except KeyboardInterrupt:
+			again = True
+	return again
 
 
 class StepResult:
@@ -265,6 +432,8 @@ class Runner:
 		self.env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("REFORGEON_", OLD_PREFIX))}
 
 	def run(self, name, args, timeout, kind="job", is_run=False, global_flags=True, keep_head=False):
+		# Checked again before every command: a folder can be swapped for a link while the run goes on.
+		check_data_dir(self.data_dir)
 		argv = list(self.program)
 		if global_flags:
 			argv += ["--json", "--offline", "--data-dir", self.data_dir]
@@ -278,6 +447,7 @@ class Runner:
 			proc = subprocess.Popen(argv, **options)
 		except (OSError, ValueError):
 			return StepResult(name, "not-started")
+		job = open_job(proc.pid)
 		collector = Collector(self.limits, keep_head)
 		threads = [threading.Thread(target=_read_stdout, args=(proc.stdout, collector), daemon=True),
 			threading.Thread(target=_drain, args=(proc.stderr,), daemon=True)]
@@ -299,15 +469,18 @@ class Runner:
 			interrupted = True
 		finally:
 			killed = proc.poll() is None
-			if killed:
-				_terminate(proc)
+			# Also after a normal exit: the job ends a game that the program left behind.
+			if end_tree(proc, job):
+				interrupted = True
 			for thread in threads:
 				thread.join(5)
-			for stream in (proc.stdout, proc.stderr):
-				try:
-					stream.close()
-				except (OSError, ValueError):
-					pass
+			for stream, thread in zip((proc.stdout, proc.stderr), threads):
+				# Closing a stream that a reader is still blocked on would block here too.
+				if not thread.is_alive():
+					try:
+						stream.close()
+					except (OSError, ValueError):
+						pass
 		duration = int((time.monotonic() - started) * 1000)
 		exit_status = None if killed else proc.returncode
 		if interrupted:
@@ -361,10 +534,16 @@ def process_title(index, image, runner, config):
 		if added is not None and added.outcome == "ok":
 			built = do("build", ["build", game_id], config["build_seconds"])
 			build_stage = build_stage_of(built) if built.outcome != "ok" else None
+			report = None
 			if built.outcome == "ok":
 				do("run", ["run", game_id], config["run_seconds"], is_run=True)
-			report = do("report", ["report", game_id], config["step_seconds"])
-			if report.outcome == "ok":
+				# The program reports on the latest successful build. After a failed build that is an older
+				# one, so no report is asked for: its level would belong to another run.
+				report = do("report", ["report", game_id], config["step_seconds"])
+				same = built.collector.build_id is not None and report.collector.build_id == built.collector.build_id
+				if report.outcome == "ok" and not same:
+					report.outcome = "invalid-output"
+			if report is not None and report.outcome == "ok":
 				body = report.result()
 				level = clean_level(body.get("level"))
 				failing = body.get("first_failing")
@@ -404,15 +583,16 @@ def write_record(out_dir, index, record):
 	if len(data) > MAX_RECORD_BYTES:
 		raise ValueError("record too large")
 	final = os.path.join(out_dir, "title-%03d.json" % index)
-	temp = os.path.join(out_dir, ".title-%03d.tmp" % index)
-	with open(temp, "xb") as handle:
-		handle.write(data)
-		handle.flush()
-		os.fsync(handle.fileno())
-	if os.path.exists(final):
-		os.unlink(temp)
-		raise FileExistsError("a record already exists")
-	os.replace(temp, final)
+	# Created exclusively: a file that appeared meanwhile (or a link in its place) is never overwritten or followed.
+	with open(final, "xb") as handle:
+		try:
+			handle.write(data)
+			handle.flush()
+			os.fsync(handle.fileno())
+		except BaseException:
+			handle.close()
+			os.unlink(final)
+			raise
 
 
 class Refusal(Exception):
@@ -433,7 +613,7 @@ def build_parser():
 	parser.add_argument("--data-dir", help="explicit data directory (required)")
 	parser.add_argument("--out", help="new or empty folder for the records (required)")
 	parser.add_argument("--list", dest="list_file", help="local text file with one image per line")
-	parser.add_argument("--reforgeon", default="reforgeon", help="the reforgeon program (default: found on PATH)")
+	parser.add_argument("--reforgeon", help="the reforgeon program (required: its full path; PATH and the current folder are never searched)")
 	parser.add_argument("--step-seconds", type=float, default=600.0)
 	parser.add_argument("--build-seconds", type=float, default=10800.0)
 	parser.add_argument("--run-seconds", type=float, default=120.0)
@@ -448,19 +628,91 @@ def check_text_arg(text):
 	return text
 
 
+def _forms(path):
+	"""The ways one folder can be named: as written (made absolute) and with links and short names resolved."""
+	try:
+		return {os.path.normcase(os.path.abspath(path)), os.path.normcase(os.path.realpath(path))}
+	except (OSError, ValueError):
+		raise Refusal("a folder name cannot be resolved")
+
+
+def _related(first, second):
+	"""True when two absolute paths are the same folder or one is inside the other."""
+	try:
+		return os.path.commonpath([first, second]) in (first, second)
+	except ValueError:
+		return False
+
+
+def _ancestors(path):
+	"""The path and every parent of it, up to the root."""
+	while True:
+		yield path
+		parent = os.path.dirname(path)
+		if parent == path:
+			return
+		path = parent
+
+
+def _same_folder(first, second):
+	try:
+		return os.path.isdir(first) and os.path.isdir(second) and os.path.samefile(first, second)
+	except (OSError, ValueError):
+		return False
+
+
 def default_data_dirs():
 	bases = [os.environ.get("LOCALAPPDATA"), os.environ.get("XDG_DATA_HOME")]
-	for home in {os.environ.get("HOME"), os.path.expanduser("~")}:
+	for home in {os.environ.get("HOME"), os.environ.get("USERPROFILE"), os.path.expanduser("~")}:
 		if home:
-			bases += [os.path.join(home, ".local", "share"), os.path.join(home, "Library", "Application Support")]
-	return {os.path.normcase(os.path.abspath(os.path.join(base, name))) for base in bases if base for name in DEFAULT_DIRS}
+			bases += [os.path.join(home, ".local", "share"), os.path.join(home, "Library", "Application Support"),
+				os.path.join(home, "AppData", "Local")]
+	found = set()
+	for base in bases:
+		if base:
+			for name in DEFAULT_DIRS:
+				found |= _forms(os.path.join(base, name))
+	return found
+
+
+def check_data_dir(path):
+	"""Refuses the program's default data folders, a folder inside one, and a folder that contains one.
+
+	Every form of the path is compared (as written, and resolved through links, junctions and short
+	names), so a link to the real folder is refused too.
+	"""
+	message = "--data-dir is, is inside, or contains a default data directory; give a separate one for the smoke run"
+	forms = _forms(path)
+	for default in default_data_dirs():
+		for form in forms:
+			if _related(form, default):
+				raise Refusal(message)
+		# The same folder under another spelling (letter case on a case-insensitive disk, a bind mount, a hard-linked folder).
+		for inside, outer in ((forms, [default]), ([default], forms)):
+			for name in inside:
+				for ancestor in _ancestors(name):
+					for target in outer:
+						if _same_folder(ancestor, target):
+							raise Refusal(message)
+
+
+def check_out_dir(out, data_dir):
+	"""The records folder: new or empty, with an existing parent, and not tied to the data folder."""
+	if os.path.exists(out) and (not os.path.isdir(out) or os.listdir(out)):
+		raise Refusal("--out must be a new or empty folder; nothing is overwritten")
+	if not os.path.isdir(os.path.dirname(os.path.abspath(out))):
+		raise Refusal("the parent of --out must exist; the script creates one folder only")
+	for form in _forms(out):
+		for data in _forms(data_dir):
+			if _related(form, data):
+				raise Refusal("--out and --data-dir must be separate folders")
 
 
 def read_list(path):
 	try:
 		with open(path, "rb") as handle:
 			raw = handle.read(MAX_LIST_BYTES + 1)
-	except OSError:
+	except (OSError, ValueError):
 		raise Refusal("the list file cannot be read")
 	if len(raw) > MAX_LIST_BYTES:
 		raise Refusal("the list file is too large")
@@ -483,13 +735,11 @@ def prepare(args, program_argv):
 	if not args.data_dir:
 		raise Refusal("--data-dir is required: this script never uses the default data directory")
 	check_text_arg(args.data_dir)
-	if os.path.normcase(os.path.abspath(args.data_dir)) in default_data_dirs():
-		raise Refusal("--data-dir names a default data directory; give a separate one for the smoke run")
+	check_data_dir(args.data_dir)
 	if not args.out:
 		raise Refusal("--out is required")
 	check_text_arg(args.out)
-	if os.path.exists(args.out) and (not os.path.isdir(args.out) or os.listdir(args.out)):
-		raise Refusal("--out must be a new or empty folder; nothing is overwritten")
+	check_out_dir(args.out, args.data_dir)
 	for value, low, high in ((args.step_seconds, 0.5, 86400), (args.build_seconds, 0.5, 86400), (args.run_seconds, 0.5, 86400)):
 		if not low <= value <= high:
 			raise Refusal("a time limit is outside 0.5 to 86400 seconds")
@@ -502,7 +752,16 @@ def prepare(args, program_argv):
 		raise Refusal("no image was named")
 	if len(images) > MAX_TITLES:
 		raise Refusal("too many titles (at most %d)" % MAX_TITLES)
-	program = program_argv if program_argv is not None else [shutil.which(args.reforgeon) or args.reforgeon]
+	if program_argv is not None:
+		program = program_argv
+	else:
+		# The program that runs is the file the user named: no search of PATH, and none of the current folder.
+		if not args.reforgeon:
+			raise Refusal("--reforgeon is required: give the full path of the program")
+		check_text_arg(args.reforgeon)
+		program = [os.path.abspath(args.reforgeon)]
+		if not os.path.isfile(program[0]):
+			raise Refusal("--reforgeon is not a file")
 	return [os.path.abspath(i) for i in images], program
 
 
@@ -525,11 +784,17 @@ def main(argv=None, program_argv=None):
 	except Interrupted:
 		say("interrupted before the first title: no record was written")
 		return 130
+	except Refusal:
+		sys.stderr.write("stopped: the data folder is not allowed any more; records already written are valid\n")
+		return 2
+	except KeyboardInterrupt:
+		say("interrupted: the records of the finished titles are kept")
+		return 130
 
 
 def run_all(args, images, program):
 	limits = Limits(max_output=args.max_output_mib << 20)
-	runner = Runner(program, args.data_dir, limits)
+	runner = Runner(program, os.path.abspath(args.data_dir), limits)
 	version = runner.run("version", ["--version"], 60, global_flags=False, keep_head=True)
 	if version.outcome == "not-started":
 		sys.stderr.write("the reforgeon program cannot be started (check --reforgeon)\n")
@@ -546,7 +811,9 @@ def run_all(args, images, program):
 		return 3
 	config = {"step_seconds": args.step_seconds, "build_seconds": args.build_seconds, "run_seconds": args.run_seconds,
 		"version": clean_version(text), "engine_commit": clean_commit(engine.get("commit") if isinstance(engine, dict) else None)}
-	os.makedirs(args.out, exist_ok=True)
+	# One folder only, never its parents; "x" in write_record refuses to overwrite anything that appears meanwhile.
+	if not os.path.isdir(args.out):
+		os.mkdir(args.out)
 	for index, image in enumerate(images, start=1):
 		interrupted = False
 		try:
@@ -563,10 +830,30 @@ def run_all(args, images, program):
 	return 0
 
 
-if __name__ == "__main__":
+def install_signal_handlers():
+	"""POSIX: a terminal hang-up or a kill ends the run like Ctrl+C, so the process tree is ended too."""
+	if os.name == "nt":
+		return
+
+	def stop(signum, frame):
+		raise KeyboardInterrupt
+
+	for name in ("SIGTERM", "SIGHUP"):
+		signal.signal(getattr(signal, name), stop)
+
+
+def cli():
+	install_signal_handlers()
 	try:
-		sys.exit(main())
+		return main()
+	except KeyboardInterrupt:
+		sys.stderr.write("interrupted: records already written are valid\n")
+		return 130
 	except Exception:
 		# A traceback could carry text from the program or a path; print a fixed line instead.
 		sys.stderr.write("internal error: the run stopped; records already written are valid\n")
-		sys.exit(1)
+		return 1
+
+
+if __name__ == "__main__":
+	sys.exit(cli())

@@ -3,7 +3,7 @@
 ## Summary
 
 - `tools/smoke/run_test_set.py` drives the `reforgeon` program over the disc images the maintainer names and writes one metadata record per title: the level the program reports, the first stage that failed, the durations, the exit statuses and the engine reference.
-- It is a tool of the compatibility lab (layer 6 of the [test strategy](strategy.md)) and of EPIC-029 `TASK-573`. It runs only on the maintainer's machine, never in CI. Its unit tests run in CI with a fake program and no disc.
+- It is a tool of the compatibility lab (layer 6 of the [test strategy](strategy.md)) and of EPIC-029 `TASK-573`. It runs only on the maintainer's machine, never in CI. Its unit tests run in CI (`smoke-script` in `ci.yml`, and `task smoke-script`) with a fake program and no disc, on Linux, macOS and Windows.
 - The script never claims a level, never attests one and never calls a title playable. The level in a record is copied from the program's own `report`; a person attests levels C5 and C6.
 - Records hold no path, hash, file name, disc text or machine name. They stay in a local folder; a row goes into the [compatibility matrix](../compatibility/matrix.md) only when the maintainer copies it there.
 - The run limit is a time limit. The command line has no frame limit (section 6).
@@ -21,45 +21,48 @@ For each image, in the order given:
 | report | `reforgeon report <GameId>` | writes the compatibility report; the level comes from here |
 
 - Before the first title it runs `reforgeon --version` and `reforgeon engine status`. If the engine is not prepared or not configured it stops with exit status 3, before any record or folder is created.
-- A failed step is recorded as the first failing stage and the titles that follow still run. After a failed identify or add, the later steps are `skipped`; after a failed build the run is `skipped` and the report is still asked for, because the report states what evidence exists.
+- A failed step is recorded as the first failing stage and the titles that follow still run. After a failed identify or add, the later steps are `skipped`. After a failed build the run **and the report** are `skipped`: `run` and `report` act on the latest *successful* build, which after a failed build is an older one (`crates/reforgeon-core/src/core_report.rs`, `run.rs`), so a level read then would belong to another run. The `level` of a record is also set only when the report is about the build this run made: the build id in the `job.started` event of the `report` must equal the one of the `build` (checked in memory, never written to a record). Otherwise the report step is `invalid-output` and the level is `null`.
 - Every command gets `--offline`, so the script cannot download. It never prepares the engine and never changes a setting.
 - The images are given to `reforgeon` as plain arguments, never through a shell. The script does not open, list, search or check an image: only `reforgeon` reads it. Everything the program prints is treated as untrusted text and is parsed, not copied.
-- Ctrl+C ends the running child process tree and writes the record of the interrupted title with `completed` false and the step `interrupted`. Records of finished titles are already on disk. The exit status is 130.
+- The program that runs is the file named by `--reforgeon`, which is required. `PATH` and the current folder are never searched.
+- When a step ends for any reason (time limit, failure, output limit, Ctrl+C, hang-up) the whole process tree of the program ends with it, **the game included** (section 8 says how). Ctrl+C also writes the record of the interrupted title with `completed` false and the step `interrupted`. Records of finished titles are already on disk. The exit status is 130.
 
 ## 2. What it needs
 
 - Windows x64 with the project's `reforgeon` program built (or a release archive extracted), and Python 3. Nothing is installed; the script uses the standard library only.
-- A **separate data folder** for the smoke run, given with `--data-dir`. The script refuses to run without one and refuses the default folders of the program, so a smoke run never touches the data of the launcher.
+- A **separate data folder** for the smoke run, given with `--data-dir`. The script refuses to run without one. It refuses a folder that is, is inside or contains a default data folder of the program (`reforgeon` and the older name, under `LOCALAPPDATA`, `XDG_DATA_HOME`, the home folder and `AppData\Local` of the home folder), however the path is written (`..`, a trailing separator, another letter case), and also when it reaches one through a link, a junction or a short name. The check runs again before every command, in case a folder is swapped for a link during the run. Variables of the program that name a data folder (`REFORGEON_*` and the older prefix) are removed from its environment, and the folder is always given with `--data-dir`, which the program never migrates. The smoke folder and the records folder must not be inside each other.
 - An engine prepared in that folder (section 3). The script stops early if it is not.
 - Free space on the drive of the data folder: the prepared engine folder held about 1.75 GB and the download cache about 0.4 GB in the first real run recorded in [the pin record](../engine/pin-record.md). The program also keeps a private copy of each image it builds (SDD-030), and every build writes its own folder; the size of a build is not measured yet. Check the free space with `reforgeon --data-dir <folder> doctor` before a six-title run and leave a margin.
 - The six disc images of the test set, owned by the maintainer, on a local disk. They are named on the command line or in a local list file.
-- A free output folder for the records: it must be new or empty. The script never overwrites.
+- A free output folder for the records: it must be new or empty, and its parent must exist (the script creates one folder, never its parents). The script never overwrites: each record is created exclusively.
 
 ## 3. Before you start: prepare the engine (a separate, manual step)
 
 The script never downloads. Do this once, yourself, with a network connection:
 
 1. Pick an empty data folder for the smoke run, for example one next to your other project folders. It is not the folder the launcher uses.
-2. Set the engine commit of the pin: `reforgeon --data-dir <folder> config set engine.commit <the commit of the pin>`. The commit is in `crates/reforgeon-engine/src/builtin_pin.toml` and in [the pin record](../engine/pin-record.md). At the commit these instructions were written for, no default exists yet (EPIC-029 `TASK-570`), so an unset commit makes `engine status` fail and the script stops with exit status 3.
-3. Run `reforgeon --data-dir <folder> engine prepare`, then `reforgeon --data-dir <folder> engine status`. The state shall read `prepared`.
+2. Run `reforgeon --data-dir <folder> engine status`. If it prints an engine reference and a state (`not-prepared` or `prepared`), go to step 3: nothing is to be set. If it fails because no engine commit is set (`RF-ENGINE-008`), set it with `reforgeon --data-dir <folder> config set engine.commit <the commit of the pin>` and run `engine status` again. The commit is the `native-recomp` one in `crates/reforgeon-engine/src/builtin_pin.toml` and in [the pin record](../engine/pin-record.md). Until EPIC-025 `TASK-471` is integrated the commit has no default, so this setting is needed; after it, `engine status` works on a new folder and the setting is not needed (setting the same commit again does no harm).
+3. Run `reforgeon --data-dir <folder> engine prepare` (this one needs the network and is the only command of this document that downloads), then `reforgeon --data-dir <folder> engine status`. The state shall read `prepared` and the tools shall be ok. The script stops with exit status 3 otherwise.
 
 ## 4. Running it: the steps for `TASK-574` (maintainer only)
 
 This part is manual and is not done by an agent: it needs the real discs, a prepared engine and a person to read the result.
 
-1. Close the launcher and any running game. Check the free space (section 2).
+1. Close the launcher and any running game. Check the free space (section 2). Run the unit tests of the script once, which need no disc: `python -I -m unittest discover -s tools/smoke/tests`.
 2. Write a local list file with one image per line (blank lines and lines that start with `#` are ignored). Keep it outside the repository; it is never committed.
 3. Run, from the repository root, with the placeholders replaced:
 
    ```text
-   python -I tools/smoke/run_test_set.py --data-dir <smoke data folder> --out <new records folder> --list <local list file> --reforgeon <path to reforgeon.exe>
+   python -I tools/smoke/run_test_set.py --data-dir <smoke data folder> --out <new records folder> --list <local list file> --reforgeon <full path to reforgeon.exe>
    ```
 
+   `--reforgeon` is required and is the only program that runs. The records folder must not exist yet (or be empty), its parent must exist, and it must not be inside the smoke data folder. To see the whole flow before the long run, name one image on the command line instead of `--list`. The script prints one line per title and never an image name or path.
+
    Useful limits: `--run-seconds` (default 120), `--build-seconds` (default 10800), `--step-seconds` (default 600, for identify, add, report and the checks) and `--max-output-mib` (default 64). A build can take long; do not interrupt it unless you mean to.
-4. Watch the screen: one line per title with the game id, the level and the first failing stage. When a run starts, a game window opens and is closed when the time limit ends; check that no game window or `ps2run` process is left behind afterwards and close it by hand if one is.
+4. Watch the screen: one line per title with the game id, the level and the first failing stage. When a run starts, a game window opens. The script ends the game, with the program, when the time limit ends, when a step fails, and when you press Ctrl+C (exit status 130; a hang-up or a kill on Linux and macOS does the same). Check anyway, once, that no game window or `ps2run` process is left behind (Task Manager on Windows) and end it by hand if one is. If one is, that is a bug of the script: write it down as a `BUG-NNN` with the step that was running, and do not repeat the run until it is fixed.
 5. For each title, read its `title-NNN.json` (section 5). For the titles that reached a level, also run `reforgeon --data-dir <smoke data folder> report <GameId>` yourself and read the report, as the plan's verify step says.
 6. Update [the compatibility matrix](../compatibility/matrix.md) and the title pages by hand, in one change per title, using the rules in "Updating the matrix": level, evidence, first failure and next step together, with the engine reference. Copy only the allow-listed fields. Add the changelog entry the matrix asks for.
-7. Keep the records folder local. Delete it when you no longer need it.
+7. Keep the records folder local. Delete it when you no longer need it. The smoke data folder holds a private copy of every image that was built (SDD-030) and the builds: delete it too when the work is done. Neither folder is ever committed. The images themselves are only read, by `reforgeon`.
 
 ## 5. How to read a record
 
@@ -73,7 +76,7 @@ A record is one JSON file with only these fields. Each comes from one place; non
 | `reforgeon_version` | `X.Y.Z` or `null` | `reforgeon --version`, only if it matches `reforgeon X.Y.Z` |
 | `engine_commit` | first 12 hex digits of the engine commit, or `null` | `engine status`, `data.engine.commit`, only if it is 40 hex digits |
 | `game_id` | the serial, for example `SLUS-21672`, or `null` | `identify`, `result.game_id`, only if it matches four capitals, a hyphen and five digits |
-| `level` | `C0` to `C9`, or `null` | `report`, `result.level`. `null` when the report step did not succeed |
+| `level` | `C0` to `C9`, or `null` | `report`, `result.level`. `null` when the report step did not succeed, was not asked for (after a failed build), or was not about the build of this run |
 | `first_failing_level` | `C0` to `C9`, or `null` | `report`, `result.first_failing.level`. The reason text is never copied |
 | `first_failing_stage` | `identify`, `add`, `build`, `run`, `report`, or `null` | the script's own order of steps: the first step whose outcome is a failure |
 | `build_stage` | `disc`, `executable`, `translate`, `explore`, `vector-units`, `build`, or `null` | the last `build.stage` event with status `failed` of the build step |
@@ -113,11 +116,30 @@ The plan asks for a run "for a fixed number of frames". At the commit this was w
 
 - Messages on the screen are fixed sentences plus the serial, the level and the stage name. No argument and no text from the program is repeated, including in usage errors.
 - Output of the program on its error stream is read and discarded.
-- If the script itself fails unexpectedly it prints one fixed line and no traceback.
+- If the script itself fails unexpectedly (or is interrupted outside a step) it prints one fixed line and no traceback, so no path of the script's folder, no user name and no text from the program can appear in an error. An argument that is not valid text is refused or passed on without being printed.
+- A record is created exclusively (`x` mode): a record, or a link in its place, that appeared meanwhile is never overwritten or followed, and a failed write removes its partial file.
+
+### 8.1 How the game is ended
+
+The program starts the game as its own child, in a process group of its own (`creation_flags` `CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW` on Windows in `crates/reforgeon-engine/src/process.rs`, `process_group(0)` on POSIX), and keeps no job object. The program installs no signal handler (none was found in `crates/reforgeon-cli`, the core or the engine crate): when it is killed it cannot end its game, and `crates/reforgeon-engine/src/lib.rs` records that a crash of the host can leave children running. So the script ends the tree itself:
+
+| Host | What the script does at a time limit, a failure, the output limit, Ctrl+C or a hang-up |
+| --- | --- |
+| Windows | Puts the program in a job object that kills its processes when closed (`open_job`), starting right after it is created. Closing the job ends the program, the game and anything below them, also when the script is killed. If no job can be made it falls back to `taskkill /T /F` on the program. The job is also closed after a step that ended normally, which ends a game the program left behind |
+| Linux and macOS | The program runs in its own session. Because the game is **not** in the program's group, `killpg` alone would leave it running; the script reads the process table with `ps`, stops every descendant (a stopped process cannot start another), reads again until no new one shows up, then kills them all and the group. `SIGTERM` and `SIGHUP` to the script are handled like Ctrl+C |
+
+Limits of this: a descendant that leaves the tree before the script looks (an intermediate process that exits, so the game is re-parented) is not found on POSIX; a game left behind by a program that exited by itself is ended on Windows only; the unit tests prove it with a synthetic process tree on Windows and Linux, not with the real game. The real program's cleanup (its lock and pid files in the smoke data folder) does not run when it is killed; the next start of the program repairs stale ones, and this was not run for this document.
 
 ## 9. Tests
 
-`python -I -m unittest discover -s tools/smoke/tests` runs the tests with `tools/smoke/tests/fake_reforgeon.py`, a fake program that prints synthetic JSON and is started in the same way as the real one (a list of arguments, no shell). The structure of its documents is taken from `crates/reforgeon-core/src/events.rs` and the golden files `crates/reforgeon-cli/tests/golden/*.json.txt` at the commit of this work, and a test compares the fake's event names and keys with those goldens. The tests cover every step failing, a timeout, invalid and oversized output, hostile strings in every field, an interruption, two titles where the first fails, a missing engine, the refusals, and a scan of the whole output against a list of forbidden content.
+`python -I -m unittest discover -s tools/smoke/tests` runs the tests with `tools/smoke/tests/fake_reforgeon.py`, a fake program that prints synthetic JSON and is started in the same way as the real one (a list of arguments, no shell). The structure of its documents is taken from `crates/reforgeon-core/src/events.rs` and the golden files `crates/reforgeon-cli/tests/golden/*.json.txt` at the commit of this work, and a test compares the fake's event names and keys with those goldens. The tests cover every step failing, a timeout, invalid and oversized output, hostile strings in every field, an interruption, two titles where the first fails, a missing engine, the refusals, and a scan of the whole output against a list of forbidden content. They also cover:
+
+- the default data folders reached through a link or junction, inside, above and under other spellings, and the check before every command;
+- a report that is about another build, or names none, or follows a failed build;
+- a synthetic process tree whose last member is in a group of its own, like the game, ended at a time limit, at a build timeout, at Ctrl+C (also a second Ctrl+C while the tree is being ended) and when it holds the output pipe open, on Windows and on Linux (CI runs them on both and on macOS);
+- failures of the script itself and Ctrl+C anywhere, with no traceback, and arguments that are not valid text.
+
+The time limit in those tests is reached by a clock that jumps ahead once the tree exists, so no test depends on the speed of the machine. Tests that only make sense on one family of hosts (Windows job objects, POSIX signals, a disk that ignores letter case) say so and are the only ones that are skipped there.
 
 ## References
 

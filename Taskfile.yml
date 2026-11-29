@@ -26,12 +26,18 @@ tasks:
     cmds:
       - python -I tools/release/check_old_names.py
 
+  smoke-script:
+    desc: Unit tests of the smoke script (EPIC-029 TASK-573), with a fake program and no disc; needs Python 3
+    cmds:
+      - python -I -m unittest discover -s tools/smoke/tests
+
   check:
-    desc: Formatting, lint, tests and the old-names check
+    desc: Formatting, lint, tests, the smoke script tests and the old-names check
     cmds:
       - task: fmt-check
       - task: lint
       - task: test
+      - task: smoke-script
       - task: old-names
 
   release-check:

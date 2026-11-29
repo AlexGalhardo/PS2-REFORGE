@@ -100,6 +100,29 @@ jobs:
           persist-credentials: false
       - run: python3 -I tools/release/check_old_names.py
 
+  # EPIC-029 TASK-573: the unit tests of the smoke script, with a fake program and no disc. They end process
+  # trees, so they run on each family of host the script supports (Windows job objects, POSIX process groups).
+  smoke-script:
+    name: smoke script (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Unit tests of the smoke script
+        if: runner.os != 'Windows'
+        run: python3 -I -m unittest discover -s tools/smoke/tests
+      - name: Unit tests of the smoke script
+        if: runner.os == 'Windows'
+        run: python -I -m unittest discover -s tools/smoke/tests
+
   # EPIC-020: the extension has its own workspace and lock file under extensions/gh3.
   extension:
     name: extension (${{ matrix.os }})

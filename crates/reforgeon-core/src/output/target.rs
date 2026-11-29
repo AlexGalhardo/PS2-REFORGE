@@ -212,6 +212,15 @@ pub(crate) fn screen_folder(raw: &Path) -> Result<PathBuf, ()> {
 	Ok(screened)
 }
 
+/// Whether anything is at `path`, a broken link included. Only "not found" means that nothing is.
+pub(crate) fn entry_exists(path: &Path) -> Result<bool, CoreError> {
+	match fs::symlink_metadata(path) {
+		Ok(_) => Ok(true),
+		Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+		Err(e) => Err(CoreError::from_io(&e, "look at the output name")),
+	}
+}
+
 /// The first free name for the serial in `folder`: `SERIAL`, `SERIAL (2)` up to `SERIAL (99)`.
 /// A name that exists as a file, a folder or a link is skipped, and names are compared without
 /// case.
@@ -236,8 +245,7 @@ pub fn choose_name(folder: &Path, id: &GameId) -> Result<String, CoreError> {
 		};
 		// The exact path too: a file system may treat two different spellings as one name
 		// (two Unicode forms on macOS), which a comparison of the listed names cannot see.
-		let exists = taken.contains(&name.to_lowercase())
-			|| fs::symlink_metadata(folder.join(&name)).is_ok();
+		let exists = taken.contains(&name.to_lowercase()) || entry_exists(&folder.join(&name))?;
 		if !exists {
 			return Ok(name);
 		}

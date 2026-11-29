@@ -3,8 +3,8 @@
 //! `target` decides where the new game folder may be made: it screens and resolves the folder
 //! the user chose, refuses what the runner cannot live in, and picks a name that is not taken.
 //! `select` chooses the files to export and `copy` writes them through a staging folder.
-//! `target` and `space` create nothing; `copy` creates, renames and removes only its own
-//! staging folder.
+//! `target` and `space` create nothing; `copy` creates and renames its own staging folder and
+//! removes only what it made there. What it cannot prevent is listed in `copy`.
 
 pub mod copy;
 pub mod select;

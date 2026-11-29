@@ -92,22 +92,32 @@ pub struct FileFacts {
 	/// Device and inode where the system gives them (not on Windows, where the standard library
 	/// offers no stable file index).
 	pub identity: Option<(u64, u64)>,
+	/// When the file last changed in any way, where the system gives it (not on Windows). A
+	/// program can put the modification time back, but not this one.
+	pub changed: Option<(i64, i64)>,
+	/// A regular file that is not a link.
+	pub plain: bool,
 }
 
 impl FileFacts {
 	#[must_use]
 	pub fn of(meta: &fs::Metadata) -> Self {
 		#[cfg(unix)]
-		let identity = {
+		let (identity, changed) = {
 			use std::os::unix::fs::MetadataExt;
-			Some((meta.dev(), meta.ino()))
+			(
+				Some((meta.dev(), meta.ino())),
+				Some((meta.ctime(), meta.ctime_nsec())),
+			)
 		};
 		#[cfg(not(unix))]
-		let identity = None;
+		let (identity, changed) = (None, None);
 		Self {
 			len: meta.len(),
 			modified: meta.modified().ok(),
 			identity,
+			changed,
+			plain: meta.is_file() && !is_link_like(meta),
 		}
 	}
 }
@@ -127,11 +137,19 @@ pub enum EntryKind {
 }
 
 /// One entry of the selection: a path inside the exported folder and what it is. Parents come
-/// before their children.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// before their children. Its debug text has no name.
+#[derive(Clone, PartialEq, Eq)]
 pub struct Entry {
 	pub rel: PathBuf,
 	pub kind: EntryKind,
+}
+
+impl std::fmt::Debug for Entry {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		f.debug_struct("Entry")
+			.field("kind", &self.kind)
+			.finish_non_exhaustive()
+	}
 }
 
 /// The chosen files and folders with their counts. Its debug text has no path.

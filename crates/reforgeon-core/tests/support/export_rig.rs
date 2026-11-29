@@ -194,7 +194,7 @@ pub struct Counts {
 	pub finish: u32,
 	pub read: u32,
 	pub rename: u32,
-	pub remove_tree: u32,
+	pub remove_dir: u32,
 	pub remove_file: u32,
 	pub pauses: Vec<Duration>,
 	/// Every file created, in order.
@@ -205,19 +205,29 @@ pub struct Counts {
 
 type ReadHook = Rc<dyn Fn(u32, &Path)>;
 type RenameHook = Rc<dyn Fn(u32, &Path, &Path)>;
+type PathHook = Rc<dyn Fn(u32, &Path)>;
+type PauseHook = Rc<dyn Fn(usize)>;
 
 /// The real file system with counters, one injected failure and hooks.
 pub struct Faulty {
 	pub counts: Rc<RefCell<Counts>>,
 	pub fault: Option<(At, io::ErrorKind)>,
-	/// Every removal of a tree fails with this kind.
-	pub remove_tree_fails: Option<io::ErrorKind>,
+	/// Every removal of a folder fails with this kind.
+	pub remove_dir_fails: Option<io::ErrorKind>,
 	/// Every removal of a file fails with this kind.
 	pub remove_file_fails: Option<io::ErrorKind>,
 	/// Runs when the `n`th read starts (a source file can be changed here).
 	pub on_read: Option<ReadHook>,
 	/// Runs before the `n`th rename (a name can be taken here).
 	pub on_rename: Option<RenameHook>,
+	/// Runs right after a rename that worked.
+	pub after_rename: Option<RenameHook>,
+	/// Runs before the `n`th file is created.
+	pub on_create_file: Option<PathHook>,
+	/// Runs in the `n`th wait between two tries of the rename.
+	pub on_pause: Option<PauseHook>,
+	/// The `n`th read says that the file has ended, and nothing else about the file changes.
+	pub end_at_read: Option<u32>,
 }
 
 impl Faulty {
@@ -225,10 +235,14 @@ impl Faulty {
 		Self {
 			counts: Rc::new(RefCell::new(Counts::default())),
 			fault: None,
-			remove_tree_fails: None,
+			remove_dir_fails: None,
 			remove_file_fails: None,
 			on_read: None,
 			on_rename: None,
+			after_rename: None,
+			on_create_file: None,
+			on_pause: None,
+			end_at_read: None,
 		}
 	}
 
@@ -248,7 +262,7 @@ impl Faulty {
 }
 
 struct FaultySink {
-	file: fs::File,
+	file: Box<dyn Sink>,
 	counts: Rc<RefCell<Counts>>,
 	fault: Option<(At, io::ErrorKind)>,
 }
@@ -285,7 +299,11 @@ impl Sink for FaultySink {
 		{
 			return Err(io::Error::from(kind));
 		}
-		self.file.sync_all()
+		self.file.finish()
+	}
+
+	fn facts(&self) -> io::Result<reforgeon_core::output::FileFacts> {
+		self.file.facts()
 	}
 }
 
@@ -295,6 +313,7 @@ struct FaultySource {
 	counts: Rc<RefCell<Counts>>,
 	fault: Option<(At, io::ErrorKind)>,
 	hook: Option<ReadHook>,
+	end_at: Option<u32>,
 }
 
 impl Read for FaultySource {
@@ -312,6 +331,9 @@ impl Read for FaultySource {
 			&& at == n
 		{
 			return Err(io::Error::from(kind));
+		}
+		if self.end_at == Some(n) {
+			return Ok(0);
 		}
 		self.file.read(buf)
 	}
@@ -343,15 +365,14 @@ impl ExportOps for Faulty {
 			c.created.push(path.to_path_buf());
 			c.create_file
 		};
+		if let Some(hook) = &self.on_create_file {
+			hook(n, path);
+		}
 		if let Some(e) = self.hits(At::CreateFile(n)) {
 			return Err(e);
 		}
-		let file = fs::OpenOptions::new()
-			.write(true)
-			.create_new(true)
-			.open(path)?;
 		Ok(Box::new(FaultySink {
-			file,
+			file: RealOps.create_file(path)?,
 			counts: Rc::clone(&self.counts),
 			fault: self.fault,
 		}))
@@ -359,11 +380,14 @@ impl ExportOps for Faulty {
 
 	fn open_source(&self, path: &Path) -> io::Result<Box<dyn reforgeon_core::output::Source>> {
 		Ok(Box::new(FaultySource {
+			// Not the real open: on Windows that one keeps others from changing the file, and
+			// the tests of a file that grows or shrinks need to change it.
 			file: fs::File::open(path)?,
 			path: path.to_path_buf(),
 			counts: Rc::clone(&self.counts),
 			fault: self.fault,
 			hook: self.on_read.clone(),
+			end_at: self.end_at_read,
 		}))
 	}
 
@@ -383,7 +407,11 @@ impl ExportOps for Faulty {
 			}
 			_ => {}
 		}
-		RealOps.rename(from, to)
+		RealOps.rename(from, to)?;
+		if let Some(hook) = &self.after_rename {
+			hook(n, from, to);
+		}
+		Ok(())
 	}
 
 	fn remove_file(&self, path: &Path) -> io::Result<()> {
@@ -394,16 +422,23 @@ impl ExportOps for Faulty {
 		RealOps.remove_file(path)
 	}
 
-	fn remove_tree(&self, path: &Path) -> io::Result<()> {
-		self.counts.borrow_mut().remove_tree += 1;
-		if let Some(kind) = self.remove_tree_fails {
+	fn remove_dir(&self, path: &Path) -> io::Result<()> {
+		self.counts.borrow_mut().remove_dir += 1;
+		if let Some(kind) = self.remove_dir_fails {
 			return Err(io::Error::from(kind));
 		}
-		RealOps.remove_tree(path)
+		RealOps.remove_dir(path)
 	}
 
 	fn pause(&self, how_long: Duration) {
-		self.counts.borrow_mut().pauses.push(how_long);
+		let n = {
+			let mut c = self.counts.borrow_mut();
+			c.pauses.push(how_long);
+			c.pauses.len()
+		};
+		if let Some(hook) = &self.on_pause {
+			hook(n);
+		}
 	}
 }
 

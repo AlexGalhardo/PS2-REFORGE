@@ -545,6 +545,39 @@ fn a_marker_that_is_a_link_or_a_folder_is_not_a_leftover() {
 	assert_eq!(done.leftovers, Vec::<String>::new());
 }
 
+#[test]
+fn a_leftover_is_reported_only_when_its_marker_names_the_job_of_its_name() {
+	let rig = Rig::new();
+	let (one, two) = (JobId::new(), JobId::new());
+	put(
+		&staging_of(&rig, &one).join(MARKER_NAME),
+		two.as_str().as_bytes(),
+	);
+	put(&staging_of(&rig, &two).join(MARKER_NAME), b"");
+	for name in ["my private text", "job-123", ""] {
+		put(
+			&rig.parent
+				.join(format!("reforgeon-part-{name}"))
+				.join(MARKER_NAME),
+			name.as_bytes(),
+		);
+	}
+	let done = rig.export().expect("exports");
+	assert_eq!(done.leftovers, Vec::<String>::new());
+}
+
+#[test]
+fn the_debug_text_of_a_chosen_entry_holds_no_name() {
+	let rig = Rig::new();
+	put(&rig.build.join("game").join("secret-title.bin"), b"x");
+	let selection = select(&rig.build).expect("selects");
+	let text = format!("{:?}", selection.entries);
+	assert!(
+		!text.contains("secret") && !text.contains("tables"),
+		"{text}"
+	);
+}
+
 // Planning is separate from copying and creates nothing.
 
 #[test]

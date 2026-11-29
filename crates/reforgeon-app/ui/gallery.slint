@@ -30,6 +30,7 @@ export component Gallery inherits Window {
 	preferred-height: Metrics.window-height;
 	in-out property <int> clicks;
 	in-out property <bool> dialog-open;
+	in property <bool> dialog-v2;
 	in-out property <int> target: 1;
 	in property <GameRow> sample: {
 		id: "SLUS-00000",
@@ -123,12 +124,17 @@ export component Gallery inherits Window {
 			GameTile { game: root.sample; focused: true; }
 			GameTile { game: root.sample-missing; }
 			GameTile { game: root.sample; enabled: false; }
+			GameTile { game: root.sample; v2: true; focused: true; console: @tr("PS2"); status: @tr("Ready"); clicked => { root.clicks += 1; } }
+			GameTile { game: root.sample-missing; v2: true; console: @tr("Gallery long console name that cannot fit in one badge"); status: @tr("Gallery long status that cannot fit beside the badge"); }
 		}
 		ListRow { game: root.sample; }
+		ListRow { game: root.sample; v2: true; console: @tr("PS2"); status: @tr("Ready"); clicked => { root.clicks += 1; } }
+		ListRow { game: root.sample-missing; v2: true; console: @tr("Gallery long console name that cannot fit in one badge"); status: @tr("Gallery long status that cannot fit beside the badge"); }
 		ListRow { game: root.sample-missing; focused: true; }
 		Toast { kind: ToastKind.info; title: @tr("Gallery toast info"); message: @tr("Message"); dismiss-text: @tr("Dismiss"); }
 		Toast { kind: ToastKind.danger; title: @tr("Gallery toast danger"); message: @tr("Message"); dismiss-text: @tr("Dismiss"); }
 		StageList { stages: root.stages; }
+		StageList { stages: root.stages; v2: true; }
 		LogView { lines: root.lines; empty-text: @tr("No log lines yet"); height: Metrics.size-tile-width; }
 		ButtonPrompt { glyph: @tr("Esc"); text: @tr("Back"); }
 		Button { text: @tr("Gallery large"); variant: ButtonVariant.primary; size: ButtonSize.lg; clicked => { root.clicks += 1; } }
@@ -162,6 +168,7 @@ export component Gallery inherits Window {
 		}
 	}	if root.dialog-open: Dialog {
 		title: @tr("Gallery dialog");
+		v2: root.dialog-v2;
 		property <int> focus-index: 1;
 		dismissed => {
 			root.close-dialog();

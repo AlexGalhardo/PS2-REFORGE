@@ -1,4 +1,4 @@
-import { Palette, Metrics, Type, Motion } from "../theme.slint";
+import { Palette, Metrics, Type, Motion, Elevation } from "../theme.slint";
 
 // A modal layer: a scrim that swallows pointer input, a panel with a title and the content,
 // Escape to dismiss and Tab and Shift+Tab reported to the host through `tab(forward)` so the
@@ -7,6 +7,8 @@ import { Palette, Metrics, Type, Motion } from "../theme.slint";
 export component Dialog inherits Rectangle {
 	in property <string> title;
 	in property <length> panel-width: Metrics.size-tile-width * 3;
+	// The version 2 look: the design's `scrim` and its third shadow. The scrim still swallows clicks.
+	in property <bool> v2;
 	callback dismissed();
 	callback tab(bool);
 	// Fired once, right after the dialog exists in the window; an item cannot take focus
@@ -20,7 +22,7 @@ export component Dialog inherits Rectangle {
 			root.ready();
 		}
 	}
-	background: Palette.overlay-scrim;
+	background: root.v2 ? Palette.scrim : Palette.overlay-scrim;
 	accessible-role: AccessibleRole.groupbox;
 	accessible-label: root.title;
 	TouchArea {
@@ -61,9 +63,10 @@ export component Dialog inherits Rectangle {
 			border-radius: Metrics.radius-lg;
 			border-width: Metrics.border-width;
 			border-color: Palette.border-strong;
-			drop-shadow-blur: Metrics.space-6;
-			drop-shadow-color: Palette.scrim;
-			drop-shadow-offset-y: Metrics.space-2;
+			drop-shadow-blur: root.v2 ? Elevation.shadow-3-blur : Metrics.space-6;
+			drop-shadow-color: root.v2 ? Elevation.shadow-3-color : Palette.scrim;
+			drop-shadow-offset-x: root.v2 ? Elevation.shadow-3-offset-x : Metrics.space-0;
+			drop-shadow-offset-y: root.v2 ? Elevation.shadow-3-offset-y : Metrics.space-2;
 			content := VerticalLayout {
 				padding: Metrics.space-6;
 				spacing: Metrics.space-4;

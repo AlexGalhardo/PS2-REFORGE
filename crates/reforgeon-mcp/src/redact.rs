@@ -180,7 +180,7 @@ impl Prepared {
 
 /// The name cleaned like the text (rule 7), trimmed and case-folded; none when nothing is left.
 fn name_of(name: Option<&str>, marker: &'static str) -> Option<Name> {
-	let cleaned = clean_chars(name?);
+	let cleaned = clean_chars(name?).text;
 	let chars: Vec<char> = cleaned.trim().chars().collect();
 	let (folded, _) = fold_with_origin(&chars);
 	(!folded.is_empty()).then_some(Name { folded, marker })
@@ -203,10 +203,12 @@ fn walk(value: Value, depth: usize, prepared: &Prepared) -> Value {
 			let mut repeats: HashMap<String, usize> = HashMap::new();
 			for (key, v) in map {
 				let key = clean_chars(&key);
-				if DENIED_KEYS.iter().any(|d| key.eq_ignore_ascii_case(d)) {
+				if DENIED_KEYS.iter().any(|d| key.text.eq_ignore_ascii_case(d)) {
 					continue;
 				}
-				let engine_text = ENGINE_TEXT_KEYS.iter().any(|d| key.eq_ignore_ascii_case(d));
+				let engine_text = ENGINE_TEXT_KEYS
+					.iter()
+					.any(|d| key.text.eq_ignore_ascii_case(d));
 				let value = match v {
 					Value::String(s) if engine_text => {
 						Value::String(filter_text(&s, MAX_ENGINE_TEXT_CHARS, prepared))
@@ -253,7 +255,7 @@ fn filter_text(text: &str, cap: usize, prepared: &Prepared) -> String {
 }
 
 /// Rules 3, 4 and 5 for a string that rule 7 has already cleaned.
-fn filter_cleaned(cleaned: &str, cap: usize, prepared: &Prepared) -> String {
+fn filter_cleaned(cleaned: &Cleaned, cap: usize, prepared: &Prepared) -> String {
 	let no_paths = scan_paths(cleaned, &prepared.data_dir);
 	let no_names = replace_names(&no_paths, &prepared.names);
 	cut(&no_names, cap)
@@ -299,12 +301,24 @@ fn is_hidden(c: char) -> bool {
 /// characters are removed; complete terminal sequences are replaced by one space (see
 /// [`strip_terminal_sequences`]); every control character that is left (category `Cc`) becomes one
 /// space.
-fn clean_chars(text: &str) -> String {
+fn clean_chars(text: &str) -> Cleaned {
 	let visible: Vec<char> = text.chars().filter(|c| !is_hidden(*c)).collect();
-	strip_terminal_sequences(&visible)
+	let terminal = visible
+		.iter()
+		.any(|c| *c == ESC || ('\u{80}'..='\u{9f}').contains(c));
+	let text = strip_terminal_sequences(&visible)
 		.into_iter()
 		.map(|c| if c.is_control() { ' ' } else { c })
-		.collect()
+		.collect();
+	Cleaned { text, terminal }
+}
+
+/// A text after rule 7.
+struct Cleaned {
+	text: String,
+	/// The text had ESC or a C1 control. A part of a sequence that was not removed (the `B` of
+	/// `ESC ( B`) can touch a path, so any character may stand before a path in this text.
+	terminal: bool,
 }
 
 const ESC: char = '\u{1b}';
@@ -430,7 +444,7 @@ fn same_char(a: char, b: char) -> bool {
 /// component, an empty component, a relative folder and any form that is not known make it
 /// unusable, and then no path is ever made relative, so all of them are hidden.
 fn usable_data_dir(dir: &str) -> Vec<char> {
-	let cleaned = clean_chars(dir);
+	let cleaned = clean_chars(dir).text;
 	let chars: Vec<char> = cleaned.trim_end_matches(['/', '\\']).chars().collect();
 	if is_normal_folder_below_a_root(&chars) {
 		chars
@@ -513,19 +527,26 @@ fn data_dir_at(chars: &[char], start: usize, dir: &[char], path_end: usize) -> O
 
 /// The relative form of the path `chars[start..end]`, when the data folder starts exactly where the
 /// path starts and what follows it is a plain relative path up to the end of the path.
-fn relative_form(chars: &[char], start: usize, end: usize, dir: &[char]) -> Option<String> {
+fn relative_form(
+	chars: &[char],
+	start: usize,
+	end: usize,
+	dir: &[char],
+	terminal: bool,
+) -> Option<String> {
 	let matched = data_dir_at(chars, start, dir, end)?;
 	let rest_start = if matched < end { matched + 1 } else { matched };
 	if rest_start >= end {
 		return Some(".".to_owned());
 	}
-	plain_relative(chars, rest_start, end).then(|| chars[rest_start..end].iter().collect())
+	plain_relative(chars, rest_start, end, terminal)
+		.then(|| chars[rest_start..end].iter().collect())
 }
 
 /// Whether `chars[start..end]` is a plain relative path: no separator first, no empty, `.` or `..`
 /// component, no colon or quote, and no place where any path form starts. When it is not plain, it
 /// is not clear where the path ends, and all of it is hidden.
-fn plain_relative(chars: &[char], start: usize, end: usize) -> bool {
+fn plain_relative(chars: &[char], start: usize, end: usize, terminal: bool) -> bool {
 	let rest = &chars[start..end];
 	if rest.first().is_none_or(|c| is_separator(*c)) {
 		return false;
@@ -542,7 +563,7 @@ fn plain_relative(chars: &[char], start: usize, end: usize) -> bool {
 	{
 		return false;
 	}
-	(start..end).all(|k| !starts_path(chars, k))
+	(start..end).all(|k| !starts_path(chars, k, terminal))
 }
 
 fn is_quote(c: char) -> bool {
@@ -590,8 +611,9 @@ fn follows_flag(chars: &[char], i: usize) -> bool {
 /// A drive form (`C:\`), a UNC or device form (`\\`, `//`, `\??\`) is recognised after any
 /// character, a letter included: `-IC:\x` is a path. A home form (`~/`) and a rooted form
 /// (`/seg/seg`) need a boundary before them (anything but a letter, a digit or `_`) or a flag
-/// before them (`-L/home/x/y`), so that `and/or/maybe` is kept.
-fn starts_path(chars: &[char], i: usize) -> bool {
+/// before them (`-L/home/x/y`), so that `and/or/maybe` is kept. In a text that had a terminal
+/// control, any character may stand before them (see [`Cleaned`]).
+fn starts_path(chars: &[char], i: usize, terminal: bool) -> bool {
 	let at = |k: usize| chars.get(i + k).copied();
 	let first = chars[i];
 	if first.is_ascii_alphabetic() {
@@ -612,7 +634,7 @@ fn starts_path(chars: &[char], i: usize) -> bool {
 		c => is_separator(c),
 	};
 	let previous = i.checked_sub(1).map(|p| chars[p]);
-	if !shape || !(is_boundary(previous) || follows_flag(chars, i)) {
+	if !shape || !(terminal || is_boundary(previous) || follows_flag(chars, i)) {
 		return false;
 	}
 	// A home form and `..` are complete; a rooted form needs its second separator.
@@ -659,15 +681,16 @@ fn token_end(chars: &[char], start: usize) -> usize {
 /// it is a plain relative path up to the end of the path, the path is written in its relative form.
 /// In every other case the path is replaced by `<path>` up to its end (see [`token_end`]). The path
 /// that starts first decides, so a data folder inside another path is never replaced.
-fn scan_paths(text: &str, dir: &[char]) -> String {
+fn scan_paths(cleaned: &Cleaned, dir: &[char]) -> String {
+	let Cleaned { text, terminal } = cleaned;
 	let chars: Vec<char> = text.chars().collect();
 	let mut out = String::with_capacity(text.len());
 	let mut i = 0;
 	while i < chars.len() {
 		step();
-		if starts_path(&chars, i) {
+		if starts_path(&chars, i, *terminal) {
 			let end = token_end(&chars, i).max(i + 1);
-			match relative_form(&chars, i, end, dir) {
+			match relative_form(&chars, i, end, dir, *terminal) {
 				Some(relative) => out.push_str(&relative),
 				None => out.push_str(PATH_MARK),
 			}

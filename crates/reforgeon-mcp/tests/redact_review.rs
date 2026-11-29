@@ -50,3 +50,23 @@ fn a_terminal_sequence_never_takes_the_start_of_a_path() {
 		[]
 	);
 }
+
+#[test]
+fn the_rest_of_a_terminal_sequence_before_a_path_does_not_hide_it() {
+	// `ESC ( B` is what `tput sgr0` prints. Its last letter stays in the text.
+	assert_eq!(
+		shown(&[
+			"\x1b(B/home/Qsecret/x",
+			"\x1b(B~/Qsecret",
+			"\x1b(B../Qsecret",
+			"\x1b7/home/Qsecret/x",
+			"\x1bM\\Users\\Qsecret",
+			"\x1bOP/home/Qsecret/x",
+			"\x1b[31/\u{e9}/Qsecret/x",
+			"\u{8f}P/home/Qsecret/x",
+		]),
+		[]
+	);
+	// Text without a terminal sequence keeps its words.
+	assert_eq!(text("and/or/maybe"), "and/or/maybe");
+}

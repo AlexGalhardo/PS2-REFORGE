@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use reforgeon_analysis::test_support::ElfBuilder;
-use reforgeon_core::{Core, CoreDeps, CoreOptions, GameId, GameRef};
+use reforgeon_core::{Core, CoreDeps, CoreOptions, GameId, GameRef, WordCountProblem};
 use reforgeon_disc::test_support::IsoBuilder;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -147,18 +147,20 @@ fn the_report_shows_the_exact_word_count_of_a_real_analysis() {
 	assert!(!markdown.contains("0 instruction words"), "{markdown}");
 }
 
-/// A count that must not be taken for a number of words, with what the stored file holds.
-fn bad_counts() -> Vec<(&'static str, Option<Value>)> {
+/// A count that must not be taken for a number of words: what the stored file holds and why.
+fn bad_counts() -> Vec<(&'static str, Option<Value>, WordCountProblem)> {
+	use WordCountProblem::{Missing, NotACount};
 	vec![
-		("missing", None),
-		("null", Some(Value::Null)),
-		("negative", Some(json!(-12))),
-		("text", Some(json!("12"))),
-		("fraction", Some(json!(12.5))),
-		("object", Some(json!({"n": 12}))),
+		("missing", None, Missing),
+		("null", Some(Value::Null), NotACount),
+		("negative", Some(json!(-12)), NotACount),
+		("text", Some(json!("12")), NotACount),
+		("fraction", Some(json!(12.5)), NotACount),
+		("object", Some(json!({"n": 12})), NotACount),
 		(
 			"above the largest u64",
 			Some(json!(18_446_744_073_709_551_616.0)),
+			NotACount,
 		),
 	]
 }
@@ -174,7 +176,13 @@ fn set_count(doc: &mut Value, count: Option<&Value>) {
 	};
 }
 
-fn assert_no_count_shown(case: &str, result: &Value, json: &Value, markdown: &str) {
+fn assert_no_count_shown(
+	case: &str,
+	problem: WordCountProblem,
+	result: &Value,
+	json: &Value,
+	markdown: &str,
+) {
 	assert_eq!(result["level"], "C1", "{case}: no C2 without a count");
 	assert_eq!(result["first_failing"]["level"], "C2", "{case}");
 	let reason = result["first_failing"]["reason"].as_str().expect("reason");
@@ -182,10 +190,7 @@ fn assert_no_count_shown(case: &str, result: &Value, json: &Value, markdown: &st
 		!reason.contains("is missing"),
 		"{case}: the reason must not say the file is missing: {reason}"
 	);
-	assert!(
-		reason.contains("instruction word count"),
-		"{case}: {reason}"
-	);
+	assert_eq!(reason, problem.reason(), "{case}");
 	assert!(
 		json.get("analysis_summary").is_none_or(Value::is_null),
 		"{case}: a bad count is not shown: {json}"
@@ -199,9 +204,9 @@ fn assert_no_count_shown(case: &str, result: &Value, json: &Value, markdown: &st
 
 #[test]
 fn a_missing_or_invalid_count_is_not_shown_as_zero_and_gives_no_c2() {
-	for (case, count) in bad_counts() {
+	for (case, count, problem) in bad_counts() {
 		let (result, json, markdown) = report_after(|doc| set_count(doc, count.as_ref()));
-		assert_no_count_shown(case, &result, &json, &markdown);
+		assert_no_count_shown(case, problem, &result, &json, &markdown);
 	}
 }
 
@@ -212,7 +217,13 @@ fn a_missing_instruction_stats_block_is_not_shown_as_zero_and_gives_no_c2() {
 			.expect("object")
 			.remove("instruction_stats");
 	});
-	assert_no_count_shown("no block", &result, &json, &markdown);
+	assert_no_count_shown(
+		"no block",
+		WordCountProblem::Missing,
+		&result,
+		&json,
+		&markdown,
+	);
 }
 
 #[test]
@@ -221,13 +232,25 @@ fn the_old_name_total_words_is_not_read() {
 		set_count(doc, None);
 		doc["instruction_stats"]["total_words"] = json!(WORDS);
 	});
-	assert_no_count_shown("old name", &result, &json, &markdown);
+	assert_no_count_shown(
+		"old name",
+		WordCountProblem::Missing,
+		&result,
+		&json,
+		&markdown,
+	);
 }
 
 #[test]
 fn a_zero_count_with_satisfied_criteria_gives_no_c2() {
 	let (result, json, markdown) = report_after(|doc| set_count(doc, Some(&json!(0))));
-	assert_no_count_shown("zero and satisfied", &result, &json, &markdown);
+	assert_no_count_shown(
+		"zero and satisfied",
+		WordCountProblem::ZeroButSatisfied,
+		&result,
+		&json,
+		&markdown,
+	);
 }
 
 #[test]
@@ -270,4 +293,57 @@ fn a_stale_image_hash_still_says_stale_and_a_missing_file_still_says_missing() {
 		result["first_failing"]["reason"],
 		"analysis.json is missing"
 	);
+}
+
+/// The core's `analyze` job sets C2 itself, from the result in memory. The analysis sets
+/// `satisfied` only when the sweep read words, so the count and the level cannot disagree there.
+fn env_with_program(words: &[u32]) -> Env {
+	let dir = tempfile::tempdir().expect("temp dir");
+	let user = dir.path().join("user files");
+	fs::create_dir_all(&user).expect("user dir");
+	let image = user.join("my game.iso");
+	let iso = IsoBuilder::new()
+		.boot_bytes(ElfBuilder::new().exec_segment(0x0010_0000, words).build())
+		.build();
+	fs::write(&image, iso).expect("image");
+	let core = Core::open_with(
+		CoreOptions {
+			data_dir: dir.path().join("data"),
+			offline: false,
+		},
+		CoreDeps::default().with_engine(Arc::new(FakeEngine::new(true))),
+	)
+	.expect("open");
+	core.library_add(&image)
+		.expect("submit")
+		.wait_bounded()
+		.expect("added");
+	Env {
+		_dir: dir,
+		core,
+		id: GameId::new(GAME).expect("id"),
+	}
+}
+
+fn level_after_analyze(env: &Env) -> (u8, Value) {
+	env.core
+		.analyze(&GameRef::Id(env.id.clone()))
+		.expect("submit")
+		.wait_bounded()
+		.expect("analysis");
+	let level = env.core.library().get(&env.id).expect("entry").compat_level;
+	(level.number(), stored_analysis(env))
+}
+
+#[test]
+fn the_analyze_job_gives_c2_only_for_a_program_with_words() {
+	let (level, doc) = level_after_analyze(&env_with_program(&[0_u32; WORDS]));
+	assert_eq!(doc["instruction_stats"]["words_swept"], WORDS);
+	assert_eq!(doc["evidence"]["satisfied"], true);
+	assert_eq!(level, 2);
+
+	let (level, doc) = level_after_analyze(&env_with_program(&[]));
+	assert_eq!(doc["instruction_stats"]["words_swept"], 0);
+	assert_eq!(doc["evidence"]["satisfied"], false);
+	assert_eq!(level, 1, "no C2 from a count of zero");
 }

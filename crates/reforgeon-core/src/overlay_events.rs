@@ -699,6 +699,10 @@ impl OverlayHandler {
 			if writer.thread.join().is_err() {
 				lost = lost.max(1);
 			}
+			// The thread has ended. One that failed on its last batch left the flag set, and
+			// `wait_idle` has no writer to look at any more.
+			lock_out(&self.out).busy = false;
+			self.out.1.notify_all();
 		}
 		if lost > 0 {
 			self.state().count("io-error", lost);
@@ -792,7 +796,10 @@ mod tests {
 		let out = handler.out.clone();
 		let thread = thread::spawn(move || {
 			for batch in incoming {
-				let _ = wait_for.recv();
+				if wait_for.recv().is_err() {
+					// Ends like a panic does: with the batch lost and the flag still set.
+					return;
+				}
 				let mut shared = lock_out(&out);
 				shared.fresh.extend(batch.into_iter().map(|(k, _)| k));
 				shared.busy = false;
@@ -848,5 +855,19 @@ mod tests {
 		seen.recv_timeout(Duration::from_secs(60))
 			.expect("a writer that is gone counts as idle");
 		waiter.join().expect("waiter");
+	}
+
+	#[test]
+	fn wait_idle_after_the_end_of_a_run_does_not_wait_for_a_writer_that_was_gone() {
+		let (handler, unblock, _dir) = gated();
+		drop(unblock);
+		let _ = handler.finish(None);
+		let (returned, seen) = mpsc::channel::<()>();
+		thread::spawn(move || {
+			handler.wait_idle();
+			let _ = returned.send(());
+		});
+		seen.recv_timeout(Duration::from_secs(20))
+			.expect("a run that has ended has nothing in flight");
 	}
 }

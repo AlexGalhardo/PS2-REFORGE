@@ -292,6 +292,15 @@ fn a_key_that_spells_the_limit_message_is_a_format_error_not_a_limit() {
 }
 
 #[test]
+fn the_two_kinds_of_format_error_say_different_things() {
+	let syntax = TraceSummary::parse(b"{\"schema\":1,").expect_err("cut off");
+	assert!(syntax.to_string().contains("not valid JSON"), "{syntax}");
+	let data = TraceSummary::parse(br#"{"schema":1,"frames":1,"nope":1}"#).expect_err("unknown");
+	assert!(!data.to_string().contains("not valid JSON"), "{data}");
+	assert!(data.to_string().contains("unknown key"), "{data}");
+}
+
+#[test]
 fn a_flood_of_pending_records_is_stopped_at_the_cap_not_collected() {
 	// 6000 small records fit in 64 KiB; the parser must give up at the 33rd.
 	let record = r#"{"kind":"cdvd_read","server_or_object":1,"function":1,"age_frames":1},"#;
@@ -549,6 +558,17 @@ fn h4_sound_stream_is_supported_by_unfinished_dma_or_no_interrupt_after_a_start(
 		WAIT,
 	);
 	assert_eq!(verdict_of(&c, Hypothesis::SoundStream), Verdict::Supported);
+}
+
+#[test]
+fn h4_no_dma_start_is_no_data_even_with_no_interrupts() {
+	for counters in [
+		json!({ "spu2_dma_start": 0, "spu2_irq": 0 }),
+		json!({ "spu2_dma_start": 0, "spu2_dma_done": 0, "spu2_irq": 0 }),
+	] {
+		let c = classified(&counters, &json!([]), WAIT);
+		assert_eq!(verdict_of(&c, Hypothesis::SoundStream), Verdict::NoData);
+	}
 }
 
 #[test]

@@ -13,6 +13,8 @@
 
 **Accepted** on 2026-11-28. The maintainer chose the order, the first milestone and the two-console scope in the planning interview of that date. The contract details of section 3 are a direction; EPIC-031 fixes them in the shared definitions before any code depends on them.
 
+**Status note, 2026-11-29:** the maintainer released the technical parts of epics 012, 015, 018, 019 and 020 before M-A is done. This replaces rule 4 of section 1, except that their integrated code stays. For these five epics, it also replaces the limits of rule 1 on when work may start. Work towards M-A still goes first when both need the same files or the same engineer. The order of the consoles and the evidence that closes M-A do not change. Manual sessions, work on real games, new dependencies, `unsafe` and open decisions still need what each plan and the rules ask for.
+
 **Deciders:** the maintainers.
 
 This ADR supersedes the phase list of `docs/prds/000-vision.md` and the phases of the previous roadmap. It changes no accepted decision of ADR-0002 (the engine is a child process) or ADR-0009 (CLI first).

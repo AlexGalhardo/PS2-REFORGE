@@ -74,6 +74,21 @@ class FigCraft:
         return res
 
 
+def export_png(figfile, page, out_dir, scale=1, roots=(ROOT, UI_ROOT)):
+    """Export every top-level frame of a page as PNG with the FigCraft command line (headless).
+
+    The built-in fonts are used, so the images are the same on every machine. Returns the files written."""
+    os.makedirs(out_dir, exist_ok=True)
+    args = [CLI, "--no-system-fonts", "export", figfile, "--page", page, "--out", out_dir, "--format", "png",
+            "--scale", str(scale)]
+    for r in roots:
+        args += ["--automation-read-root", r, "--automation-write-root", r]
+    res = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", timeout=600)
+    if res.returncode != 0:
+        raise RuntimeError("figcraft-cli export failed: " + res.stderr[-800:])
+    return sorted(os.listdir(out_dir))
+
+
 if __name__ == "__main__":
     with FigCraft() as fc:
         tools = fc.request("tools/list", {})

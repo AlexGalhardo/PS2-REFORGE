@@ -158,8 +158,8 @@ Names are the Slint component names to use. Each is a FigCraft component set who
 | --- | --- | --- |
 | Button | Variant (Primary, Secondary, Ghost, Danger) × State (Default, Hover, Focus, Pressed, Disabled) | `Label` (text), optional `Glyph` |
 | Focus ring | Effect style `Focus/ring`, applied by every focusable component | n/a |
-| GameTile | State (Default, Hover, Focus, Pressed, Disabled) | `Cover` (fills or user image), `Monogram`, `Title`, `Serial`, nested `Badge` (CBadge sm) |
-| ListRow | State (Default, Hover, Focus, Pressed, Disabled, Selected) | `Title`, `Serial`, `Region`, `State`, `LastPlayed`, nested `Badge` (CBadge md) |
+| GameTile | State (Default, Hover, Focus, Pressed, Disabled) | `Cover` (fills or user image), `Monogram`, `Title`, nested `Console` (ConsoleBadge sm), nested `Status` (Tag). Version 2: no level badge and no identifier on the tile |
+| ListRow | State (Default, Hover, Focus, Pressed, Disabled, Selected) | `Title`, `LastPlayed`, nested `Console` (ConsoleBadge md), nested `Status` (Tag). Version 2: no level, identifier or region column |
 | Tab | State (Default, Hover, Focus, Selected, Disabled) | `Label` |
 | ProgressBar | Kind (Determinate, Indeterminate) | `Fill` width = percent |
 | CBadge | Level (C0–C9) × Size (md, sm) | `Glyph`, `Code`, `Name` (md), `Meter` (system C, md) |
@@ -172,6 +172,16 @@ Names are the Slint component names to use. Each is a FigCraft component set who
 | ButtonPrompt | Device (Gamepad, Keyboard) | `Glyph`, `Label` |
 | Slider | State (Default, Focus, Disabled) | `Fill` width and `Knob` x = value, `Value` text |
 | Select | State (Default, Hover, Focus, Open, Disabled) | `Value`, `Chevron` |
+| ConsoleBadge | Guest (PlayStation 2, PlayStation Portable) × Size (md, sm) | `Glyph`, `Name` |
+| ButtonLarge | Variant (Primary, Secondary) × State (Default, Hover, Focus, Pressed, Disabled) | `Label`, optional `Glyph` |
+| DropZone | State (Default, Hover, Focus, DragOver, WrongType, Disabled) | `Glyph`, `Title`, `Subtitle`, `Hint` |
+| PathField | State (Empty, Filled, Hover, Focus, Error, Disabled) | `Path`, nested `Button`, `Message` (Error) |
+| TargetOption | State (Selected, Default, Hover, Focus, Disabled) | `Radio`, `Label`, `Detail` |
+| Notice | Kind (Info, Success, Warning, Danger) | `Glyph`, `Title`, `Message` |
+| Disclosure | State (Default, Hover, Focus) × Shown (No, Yes) | `Chevron`, `Label` |
+| StepRow | State (Done, Running, Waiting, Failed) | `Marker`, `Name`, `Time` |
+
+The Dialog is one component with its content as children in Slint: the download consent, the stop confirmation and the key-file prompt of `launcher-reforgeon.md` are dialogs with other content. The compatibility-level badge (CBadge) is kept, but only behind "Details".
 
 ## Contrast
 

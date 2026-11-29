@@ -71,6 +71,25 @@ COMPONENTS = [
 ]
 
 
+# Design system B, version 2 (EPIC-030): rows that replace or follow the shared ones above.
+COMPONENTS_B2_CHANGED = {
+    "GameTile": ("GameTile", "State (Default, Hover, Focus, Pressed, Disabled)",
+                 "`Cover` (fills or user image), `Monogram`, `Title`, nested `Console` (ConsoleBadge sm), nested `Status` (Tag). Version 2: no level badge and no identifier on the tile"),
+    "ListRow": ("ListRow", "State (Default, Hover, Focus, Pressed, Disabled, Selected)",
+                "`Title`, `LastPlayed`, nested `Console` (ConsoleBadge md), nested `Status` (Tag). Version 2: no level, identifier or region column"),
+}
+COMPONENTS_B2_ADDED = [
+    ("ConsoleBadge", "Guest (PlayStation 2, PlayStation Portable) × Size (md, sm)", "`Glyph`, `Name`"),
+    ("ButtonLarge", "Variant (Primary, Secondary) × State (Default, Hover, Focus, Pressed, Disabled)", "`Label`, optional `Glyph`"),
+    ("DropZone", "State (Default, Hover, Focus, DragOver, WrongType, Disabled)", "`Glyph`, `Title`, `Subtitle`, `Hint`"),
+    ("PathField", "State (Empty, Filled, Hover, Focus, Error, Disabled)", "`Path`, nested `Button`, `Message` (Error)"),
+    ("TargetOption", "State (Selected, Default, Hover, Focus, Disabled)", "`Radio`, `Label`, `Detail`"),
+    ("Notice", "Kind (Info, Success, Warning, Danger)", "`Glyph`, `Title`, `Message`"),
+    ("Disclosure", "State (Default, Hover, Focus) × Shown (No, Yes)", "`Chevron`, `Label`"),
+    ("StepRow", "State (Done, Running, Waiting, Failed)", "`Marker`, `Name`, `Time`"),
+]
+
+
 def table(headers, rows):
     out = ["| " + " | ".join(headers) + " |", "| " + " | ".join("---" for _ in headers) + " |"]
     out += ["| " + " | ".join(str(c) for c in r) + " |" for r in rows]
@@ -127,7 +146,12 @@ def doc(key):
     L += [table(["State", "Treatment"], n["states"]), ""]
     L += ["## Components", "",
           "Names are the Slint component names to use. Each is a FigCraft component set whose variant properties map to Slint `in` properties (for example `Button { variant: primary; state: focus; }` becomes `variant` and the focus state comes from `has-focus`).", ""]
-    L += [table(["Component", "Variants", "Overridable parts"], COMPONENTS), ""]
+    comps = COMPONENTS
+    if key == "b":
+        comps = [COMPONENTS_B2_CHANGED.get(c[0], c) for c in COMPONENTS] + COMPONENTS_B2_ADDED
+    L += [table(["Component", "Variants", "Overridable parts"], comps), ""]
+    if key == "b":
+        L += ["The Dialog is one component with its content as children in Slint: the download consent, the stop confirmation and the key-file prompt of `launcher-reforgeon.md` are dialogs with other content. The compatibility-level badge (CBadge) is kept, but only behind \"Details\".", ""]
     L += ["## Contrast", "", "Computed by `tools/tokens.py` with the WCAG 2.x relative-luminance formula. Alpha tokens (`scrim`, `scanline`, `overlay/*`) are not text and are excluded here; the worst case of text over the translucent F1-menu layers is checked in `f1-menu.md`.", ""]
     rows = contrast_report(key)
     byp = {}

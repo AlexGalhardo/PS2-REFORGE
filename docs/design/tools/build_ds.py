@@ -9,7 +9,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from fcbuild import Builder
-from fcmcp import UI_ROOT, FigCraft
+from fcbuild_b2 import BuilderB2
+from fcmcp import UI_ROOT, FigCraft, export_png
 from tokens import DS, LEVEL_NAMES, SPACE, contrast
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -79,7 +80,7 @@ def main(key: str) -> None:
     out = os.path.join(UI_ROOT, f"ds-{key}", f"ds-{key}.figcraft")
     os.makedirs(os.path.dirname(out), exist_ok=True)
     with FigCraft() as fc:
-        b = Builder(fc, key)
+        b = BuilderB2(fc, key) if key == "b" else Builder(fc, key)
         b.setup_tokens()
         b.rc("page.rename", {"name": "Components"})
         holder = b.frame(None, "Components", layout="vertical", gap=40, pad=64, fill="bg/base", w=2400, sh="fixed")
@@ -90,6 +91,10 @@ def main(key: str) -> None:
         tokens_page(b)
         fc.call_tool("save_file", {"path": out})
         print("saved", out)
+    if key == "b":
+        for page in ("Components", "Tokens"):
+            export_png(out, page, os.path.dirname(out))
+        print("exported", ", ".join(f for f in sorted(os.listdir(os.path.dirname(out))) if f.endswith(".png")))
 
 
 if __name__ == "__main__":

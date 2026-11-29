@@ -8,8 +8,9 @@ had before REFORGEON: any `reforge` that is not followed by `on` (this covers
 `reforgeonon` that a mechanical rename run twice leaves behind. An occurrence passes only
 when an entry of the allow-list (tools/release/old_names_allowlist.toml) covers it.
 
-Entry fields: `path` (glob; `*` also matches `/`), `line` (optional regular expression that
-must match the line, or the path for a path occurrence) and `reason` (required). An entry
+Entry fields: `path` (glob; `*` also matches `/`), `line` (optional regular expression; each
+old name on the line, or in the path for a path occurrence, must lie inside one of its matches)
+and `reason` (required). An entry
 that covers nothing is reported too, so the list cannot go stale.
 
 Files that are not valid UTF-8 text (a NUL byte in the first 8 KiB) are skipped.
@@ -89,17 +90,39 @@ def find_occurrences(root, names):
 	return found
 
 
+def old_name_spans(text):
+	"""The (start, end) of every old name in `text`."""
+	return [m.span() for pattern in (OLD_NAME, DOUBLED_NAME) for m in pattern.finditer(text)]
+
+
+def covering_entry(path, text, span, entries):
+	"""The first entry for `path` whose pattern matches around the old name at `span`."""
+	for entry in entries:
+		if not fnmatch.fnmatchcase(path, entry["path"]):
+			continue
+		if entry["line"] is None:
+			return entry
+		for found in entry["line"].finditer(text):
+			if found.start() <= span[0] and span[1] <= found.end():
+				return entry
+	return None
+
+
 def classify(occurrences, entries):
-	"""Splits occurrences into (rejected, allowed); counts hits on the entries."""
+	"""Splits occurrences into (rejected, allowed); counts hits on the entries.
+
+	A line passes only when every old name on it lies inside a match of an entry's `line` pattern,
+	so an allowed name cannot hide another one on the same line.
+	"""
 	rejected, allowed = [], []
 	for path, number, text in occurrences:
-		covering = [
-			entry for entry in entries
-			if fnmatch.fnmatchcase(path, entry["path"]) and (entry["line"] is None or entry["line"].search(text))
-		]
-		if covering:
+		covering = [covering_entry(path, text, span, entries) for span in old_name_spans(text)]
+		if covering and all(covering):
 			covering[0]["hits"] += 1
 			allowed.append((path, number, covering[0]))
+			for entry in covering[1:]:
+				if entry is not covering[0]:
+					entry["hits"] += 1
 		else:
 			rejected.append((path, number, text))
 	return rejected, allowed

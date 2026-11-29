@@ -83,6 +83,31 @@ class OldNames(unittest.TestCase):
 		self.assertIn("a.toml:2", out)
 		self.assertNotIn("a.toml:1", out)
 
+	def test_an_allowed_name_cannot_hide_another_one_on_the_same_line(self):
+		self.add("a.toml", f"url = 'x/{OLD}-engine' and {OLD}-core\n")
+		self.allow.write_text(
+			f'[[allow]]\npath = "a.toml"\nline = "{OLD}-engine"\nreason = "fork"\n', encoding="utf-8")
+		code, out, _ = self.run_main()
+		self.assertEqual(code, 1, out)
+		self.assertIn("a.toml:1", out)
+
+	def test_two_allowed_names_on_one_line_pass_and_count_both_entries(self):
+		self.add("a.toml", f"url = 'x/{OLD}-engine' and {OLD}_version\n")
+		self.allow.write_text(
+			f'[[allow]]\npath = "a.toml"\nline = "{OLD}-engine"\nreason = "fork"\n'
+			f'[[allow]]\npath = "a.toml"\nline = "{OLD}_version"\nreason = "field"\n', encoding="utf-8")
+		code, out, _ = self.run_main()
+		self.assertEqual(code, 0, out)
+		self.assertIn("0 unused entries", out)
+
+	def test_a_path_name_is_covered_per_name_too(self):
+		self.add(f"{OLD}-engine/{OLD}-core.txt", "clean\n")
+		self.allow.write_text(
+			f'[[allow]]\npath = "*"\nline = "{OLD}-engine"\nreason = "fork"\n', encoding="utf-8")
+		code, out, _ = self.run_main()
+		self.assertEqual(code, 1, out)
+		self.assertIn("(path)", out)
+
 	def test_unused_entry_fails(self):
 		self.add("a.md", "clean\n")
 		self.allow.write_text('[[allow]]\npath = "gone.md"\nreason = "stale"\n', encoding="utf-8")

@@ -8,14 +8,34 @@
 //!    files, bad names, name collisions, unknown extensions, too many entries and too deep
 //!    folders are refused. Sizes come from the metadata and are summed with checked
 //!    arithmetic before any file is opened.
-//! 3. Every file is opened (never following a link), checked to be the file that was listed,
-//!    and must carry the signature of its kind. Text files are read and parsed. Nothing is
-//!    hashed before every file has passed.
-//! 4. Every file is hashed in small blocks, again checked to be unchanged, and the pack
-//!    fingerprint is made from the sorted names, sizes and hashes.
+//! 3. Every file is opened and compared with what the listing saw (kind, size, modification
+//!    time, and on Unix the device and inode), and must carry the signature of its kind.
+//!    Text files are read once, parsed, and kept. Nothing is hashed before every file has
+//!    passed.
+//! 4. Every file is hashed in small blocks and compared with the listing again. The signature
+//!    is checked a second time on the first bytes of the very stream that is hashed. Text
+//!    files are hashed from the bytes that were parsed. The pack fingerprint is made from
+//!    the sorted names, sizes and hashes.
 //!
 //! Audio and images are never decoded. No name found inside a file is joined to a path.
 //! A rejection carries a fixed reason, never a name or file content.
+//!
+//! # What this does not cover (open owner decision D-092)
+//!
+//! The comparisons above detect a file that was replaced or edited between the look and the
+//! open when its size, modification time or (on Unix) identity differ. They are not a
+//! guarantee against a concurrent writer, and two gaps are open:
+//!
+//! - **Windows file identity.** The check that the opened handle is the file that was listed
+//!   uses size and modification time only. Windows has no identity comparison here: the
+//!   volume serial and file index are an unstable std API (`windows_by_handle`).
+//! - **Folders swapped for links during the walk.** A folder can be replaced by a link
+//!   between its look and its `read_dir`, and a folder above a file can be replaced before
+//!   the file is opened. std offers no way to open relative to an already-opened folder
+//!   (`Dir`, `dirfd`, is unstable), so nothing here confines the walk.
+//!
+//! The pack folder belongs to the user who runs the program; an attacker who can rewrite it
+//! at that moment already acts as that user. The validator does not claim more than that.
 
 use std::collections::HashSet;
 use std::fs::{self, File, Metadata, OpenOptions};
@@ -287,7 +307,10 @@ fn check_plan(files: &[Planned]) -> Result<(), PackRejection> {
 	Ok(())
 }
 
-/// Opens a listed file as itself and proves that it is still the file that was listed.
+/// Opens a listed file and compares the handle with the listing (see the module notes on what
+/// that comparison cannot show). On Windows a link is opened as itself, not followed; on Unix
+/// the open follows a link that was swapped in, and the device and inode comparison is what
+/// refuses it.
 fn open_listed(file: &Planned) -> Result<File, PackRejection> {
 	let mut options = OpenOptions::new();
 	options.read(true);
@@ -317,6 +340,8 @@ fn open_listed(file: &Planned) -> Result<File, PackRejection> {
 	Ok(handle)
 }
 
+/// Compares an open handle with the listing: not a link, a regular file, the listed size and
+/// modification time (a missing time is a change), and on Unix the listed device and inode.
 fn still_listed(handle: &File, file: &Planned) -> Result<(), PackRejection> {
 	let meta = handle.metadata().map_err(|_| reject(Reason::ReadFailed))?;
 	if is_link(&meta) {
@@ -328,7 +353,7 @@ fn still_listed(handle: &File, file: &Planned) -> Result<(), PackRejection> {
 	let same_file = true;
 	let same = meta.is_file()
 		&& meta.len() == file.size
-		&& meta.modified().ok() == file.modified
+		&& same_time(file.modified, meta.modified().ok())
 		&& same_file;
 	if same {
 		Ok(())
@@ -354,6 +379,39 @@ fn read_exact_size(
 	} else {
 		Err(reject(Reason::Changed))
 	}
+}
+
+/// The first bytes of a stream, collected from the reads that are hashed, however short.
+struct Head {
+	bytes: [u8; PROBE_BYTES],
+	len: usize,
+}
+
+impl Head {
+	fn new() -> Self {
+		Self {
+			bytes: [0; PROBE_BYTES],
+			len: 0,
+		}
+	}
+
+	fn push(&mut self, chunk: &[u8]) {
+		let room = PROBE_BYTES - self.len;
+		let take = room.min(chunk.len());
+		self.bytes[self.len..self.len + take].copy_from_slice(&chunk[..take]);
+		self.len += take;
+	}
+
+	fn bytes(&self) -> &[u8] {
+		&self.bytes[..self.len]
+	}
+}
+
+/// True when the modification time seen now is the one that was listed.
+///
+/// A time that is missing on either side is a change: two missing times prove nothing.
+fn same_time(listed: Option<SystemTime>, now: Option<SystemTime>) -> bool {
+	matches!((listed, now), (Some(a), Some(b)) if a == b)
 }
 
 fn has_signature(kind: Kind, head: &[u8]) -> bool {
@@ -417,8 +475,11 @@ pub fn validate_pack_staged(
 	on_stage: &mut dyn FnMut(PackStage),
 ) -> Result<PackReport, PackRejection> {
 	cancelled(cancel)?;
-	let root =
+	let screened =
 		screen_user_path(folder, PathUse::Read).map_err(|_| reject(Reason::FolderRefused))?;
+	// The screening keeps a trailing separator and a trailing `.`; on Unix `link/` would make
+	// the look at the folder follow the link. Only the rebuilt path is used from here on.
+	let root: PathBuf = screened.components().collect();
 	let meta = lookup(&root)?;
 	if is_link(&meta) {
 		return Err(reject(Reason::Link));
@@ -584,6 +645,7 @@ fn hash_file(
 ) -> Result<sha2::digest::Output<Sha256>, PackRejection> {
 	let mut handle = open_listed(file)?;
 	let mut hasher = Sha256::new();
+	let mut head = Head::new();
 	let mut block = vec![0u8; PACK_HASH_BLOCK];
 	let mut done: u64 = 0;
 	loop {
@@ -602,12 +664,17 @@ fn hash_file(
 		if done > file.size {
 			return Err(reject(Reason::Changed));
 		}
+		head.push(&block[..n]);
 		hasher.update(&block[..n]);
 	}
 	if done != file.size {
 		return Err(reject(Reason::Changed));
 	}
 	still_listed(&handle, file)?;
+	// The signature is judged on the bytes that were hashed, not only on the first look.
+	if !has_signature(file.kind, head.bytes()) {
+		return Err(reject(Reason::BadSignature));
+	}
 	Ok(hasher.finalize())
 }
 
@@ -660,5 +727,34 @@ mod tests {
 			check_plan(&files).expect_err("over").reason,
 			Reason::PackTooLarge
 		);
+	}
+
+	#[test]
+	fn the_head_is_collected_from_reads_of_any_size() {
+		let stream = b"OggS\x00\x02synthetic-bytes";
+		for step in [1usize, 2, 3, 5, 11, 12, 64] {
+			let mut head = Head::new();
+			for chunk in stream.chunks(step) {
+				head.push(chunk);
+			}
+			assert_eq!(head.bytes(), &stream[..PROBE_BYTES], "reads of {step}");
+		}
+		let mut head = Head::new();
+		head.push(b"Ogg");
+		assert_eq!(head.bytes(), b"Ogg");
+		assert!(!has_signature(Kind::Audio(AudioKind::Ogg), head.bytes()));
+	}
+
+	#[test]
+	fn a_missing_modification_time_on_either_side_is_a_change() {
+		let now = SystemTime::now();
+		assert!(!same_time(None, None));
+		assert!(!same_time(Some(now), None));
+		assert!(!same_time(None, Some(now)));
+		assert!(same_time(Some(now), Some(now)));
+		assert!(!same_time(
+			Some(now),
+			Some(now + std::time::Duration::from_secs(1))
+		));
 	}
 }

@@ -272,6 +272,11 @@ fn ninety_nine_taken_names_end_in_name_taken() {
 		fs::create_dir(dir.path().join(format!("SLUS-00000 ({n})"))).expect("create");
 	}
 	assert_refused(choose_name(dir.path(), &id()), Reason::NameTaken);
+	fs::remove_dir(dir.path().join("SLUS-00000 (99)")).expect("free the last one");
+	assert_eq!(
+		choose_name(dir.path(), &id()).expect("name"),
+		"SLUS-00000 (99)"
+	);
 	fs::remove_dir(dir.path().join("SLUS-00000 (50)")).expect("free one");
 	assert_eq!(
 		choose_name(dir.path(), &id()).expect("name"),

@@ -4,6 +4,7 @@
 pub mod args;
 pub mod backend;
 pub mod bridge;
+pub mod browser;
 pub mod controller;
 pub mod input;
 pub mod router;

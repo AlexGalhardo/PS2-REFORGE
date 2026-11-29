@@ -1,6 +1,6 @@
 """Per-user installer build (EPIC-017 TASK-324, ADR-0011, D-15).
 
-build_installer.py plan  --zip dist/ps2-reforge-X.Y.Z-windows-x64-portable.zip --work DIR
+build_installer.py plan  --zip dist/reforgeon-X.Y.Z-windows-x64-portable.zip --work DIR
                          [--inno-installer FILE]
 build_installer.py build --zip ... --work DIR --out dist-installer/ [--inno-installer FILE]
 
@@ -10,7 +10,7 @@ verifies a given Inno Setup download against the pinned size and SHA-256 and
 prints the commands that `build` would run. `build` additionally downloads the
 pinned Inno Setup installer (verified before use, never a floating URL),
 installs the compiler per user into DIR and compiles
-installer/ps2-reforge.iss. Because it runs a downloaded installer and a
+installer/reforgeon.iss. Because it runs a downloaded installer and a
 compiler, `build` refuses to run unless GITHUB_ACTIONS=true (the disposable
 GitHub runner); it has never been run by the author of this file.
 
@@ -36,9 +36,9 @@ import zipfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 INSTALLER_DIR = HERE / "installer"
-SCRIPT = INSTALLER_DIR / "ps2-reforge.iss"
+SCRIPT = INSTALLER_DIR / "reforgeon.iss"
 PIN_FILE = INSTALLER_DIR / "inno-pin.toml"
-ZIP_RE = re.compile(r"^ps2-reforge-([0-9]+\.[0-9]+\.[0-9]+)-windows-x64-portable\.zip\Z")
+ZIP_RE = re.compile(r"^reforgeon-([0-9]+\.[0-9]+\.[0-9]+)-windows-x64-portable\.zip\Z")
 CHUNK = 1 << 16
 MAX_FILE_BYTES = 536870912
 # Flags for an unattended per-user install, also used by the manual test (TASK-326).
@@ -87,7 +87,7 @@ def verify_inno_file(path, pin):
 
 def default_opener(url):
 	"""Streams the response of an https URL; the redirect target host is checked by the caller."""
-	req = urllib.request.Request(url, headers={"User-Agent": "ps2-reforge-release-tools"})
+	req = urllib.request.Request(url, headers={"User-Agent": "reforgeon-release-tools"})
 	resp = urllib.request.urlopen(req, timeout=120)  # noqa: S310 - https only, host checked below
 	return resp.geturl(), resp
 
@@ -145,7 +145,7 @@ def portable_files():
 
 
 def extract_payload(zip_path, work):
-	"""Check the portable zip, then write exactly its layout to work/payload/ps2-reforge-X.Y.Z/.
+	"""Check the portable zip, then write exactly its layout to work/payload/reforgeon-X.Y.Z/.
 
 	Members are validated names written one by one; nothing is extracted by name from the zip
 	beyond the fixed allow-list, and the payload tree is checked again afterwards.
@@ -153,10 +153,10 @@ def extract_payload(zip_path, work):
 	zip_path = pathlib.Path(zip_path)
 	m = ZIP_RE.match(zip_path.name)
 	if not m:
-		raise InstallerError(f"{zip_path.name} is not ps2-reforge-X.Y.Z-windows-x64-portable.zip")
+		raise InstallerError(f"{zip_path.name} is not reforgeon-X.Y.Z-windows-x64-portable.zip")
 	version = m.group(1)
 	run_check_content(zip_path)
-	root = f"ps2-reforge-{version}"
+	root = f"reforgeon-{version}"
 	wanted = set(portable_files())
 	payload_parent = pathlib.Path(work) / "payload"
 	if payload_parent.exists():
@@ -268,7 +268,7 @@ def build(zip_path, work, out_dir, inno_installer=None, run=subprocess.run, open
 	res = run(iscc_command(iscc, version, top, out_dir), check=False, timeout=900)
 	if res.returncode != 0:
 		raise InstallerError(f"the compiler failed with exit code {res.returncode}")
-	setup = out_dir / f"ps2-reforge-{version}-windows-x64-setup.exe"
+	setup = out_dir / f"reforgeon-{version}-windows-x64-setup.exe"
 	if not setup.is_file() or setup.stat().st_size == 0:
 		raise InstallerError("the compiler did not produce the installer")
 	return setup, version

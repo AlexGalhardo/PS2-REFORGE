@@ -25,28 +25,28 @@ AppVersion={#AppVersion}
 AppVerName=REFORGEON {#AppVersion}
 AppPublisher=REFORGEON contributors
 AppPublisherURL=https://github.com/AlexGalhardo/reforgeon
-DefaultDirName={localappdata}\Programs\ps2-reforge
+DefaultDirName={localappdata}\Programs\reforgeon
 DefaultGroupName=REFORGEON
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir={#OutputDir}
-OutputBaseFilename=ps2-reforge-{#AppVersion}-windows-x64-setup
+OutputBaseFilename=reforgeon-{#AppVersion}-windows-x64-setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 InfoBeforeFile=INFO-BEFORE.txt
 UninstallDisplayName=REFORGEON {#AppVersion}
-UninstallDisplayIcon={app}\reforge-app.exe
+UninstallDisplayIcon={app}\reforgeon-app.exe
 VersionInfoVersion={#AppVersion}
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]
-Source: "{#PayloadDir}\reforge.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#PayloadDir}\reforge-app.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#PayloadDir}\reforgeon.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#PayloadDir}\reforgeon-app.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PayloadDir}\README-PORTABLE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PayloadDir}\LICENSE.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PayloadDir}\LICENSE-MIT"; DestDir: "{app}"; Flags: ignoreversion
@@ -58,4 +58,4 @@ Source: "{#PayloadDir}\SBOM.cdx.json"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PayloadDir}\MANIFEST.json"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\REFORGEON"; Filename: "{app}\reforge-app.exe"
+Name: "{autoprograms}\REFORGEON"; Filename: "{app}\reforgeon-app.exe"

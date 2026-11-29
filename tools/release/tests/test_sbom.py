@@ -25,21 +25,21 @@ def pkg(name, version, lic="MIT", source=REG):
 
 def meta():
 	packages = [
-		pkg("reforge-cli", "1.0.0", "MIT OR Apache-2.0", source=None),
-		pkg("reforge-core", "1.0.0", "MIT OR Apache-2.0", source=None),
+		pkg("reforgeon-cli", "1.0.0", "MIT OR Apache-2.0", source=None),
+		pkg("reforgeon-core", "1.0.0", "MIT OR Apache-2.0", source=None),
 		pkg("alpha", "2.0.0"),
 		pkg("beta", "3.0.0", None),
 		pkg("devonly", "9.9.9"),
 	]
 	edge = lambda d, k=None: {"pkg": d, "dep_kinds": [{"kind": k, "target": None}]}  # noqa: E731
 	nodes = [
-		{"id": "reforge-cli 1.0.0", "deps": [edge("reforge-core 1.0.0"), edge("devonly 9.9.9", "dev")]},
-		{"id": "reforge-core 1.0.0", "deps": [edge("alpha 2.0.0"), edge("beta 3.0.0")]},
+		{"id": "reforgeon-cli 1.0.0", "deps": [edge("reforgeon-core 1.0.0"), edge("devonly 9.9.9", "dev")]},
+		{"id": "reforgeon-core 1.0.0", "deps": [edge("alpha 2.0.0"), edge("beta 3.0.0")]},
 		{"id": "alpha 2.0.0", "deps": [edge("beta 3.0.0")]},
 		{"id": "beta 3.0.0", "deps": []},
 		{"id": "devonly 9.9.9", "deps": []},
 	]
-	return {"packages": packages, "workspace_members": ["reforge-cli 1.0.0", "reforge-core 1.0.0"], "resolve": {"nodes": nodes}}
+	return {"packages": packages, "workspace_members": ["reforgeon-cli 1.0.0", "reforgeon-core 1.0.0"], "resolve": {"nodes": nodes}}
 
 
 CHECKSUMS = {("alpha", "2.0.0"): HASH_A}
@@ -62,7 +62,7 @@ class SbomShape(unittest.TestCase):
 	def test_components_cover_the_release_graph_only(self):
 		refs = [c["bom-ref"] for c in self.bom["components"]]
 		self.assertEqual(refs, sorted(refs))
-		self.assertEqual(refs, ["pkg:cargo/alpha@2.0.0", "pkg:cargo/beta@3.0.0", "pkg:cargo/reforge-cli@1.0.0", "pkg:cargo/reforge-core@1.0.0"])
+		self.assertEqual(refs, ["pkg:cargo/alpha@2.0.0", "pkg:cargo/beta@3.0.0", "pkg:cargo/reforgeon-cli@1.0.0", "pkg:cargo/reforgeon-core@1.0.0"])
 		self.assertEqual(len(refs), len(set(refs)))
 
 	def test_licence_hash_purl_and_source(self):
@@ -72,17 +72,17 @@ class SbomShape(unittest.TestCase):
 		self.assertEqual(by["alpha"]["purl"], "pkg:cargo/alpha@2.0.0")
 		self.assertNotIn("licenses", by["beta"])
 		self.assertNotIn("hashes", by["beta"])
-		self.assertEqual(by["reforge-core"]["properties"], [{"name": "cargo:source", "value": "workspace"}])
+		self.assertEqual(by["reforgeon-core"]["properties"], [{"name": "cargo:source", "value": "workspace"}])
 		self.assertEqual(by["alpha"]["properties"], [{"name": "cargo:source", "value": "registry"}])
 
 	def test_dependencies_follow_normal_edges(self):
 		deps = {d["ref"]: d["dependsOn"] for d in self.bom["dependencies"]}
-		self.assertEqual(deps["pkg:cargo/reforge-cli@1.0.0"], ["pkg:cargo/reforge-core@1.0.0"])
+		self.assertEqual(deps["pkg:cargo/reforgeon-cli@1.0.0"], ["pkg:cargo/reforgeon-core@1.0.0"])
 		self.assertEqual(deps["pkg:cargo/alpha@2.0.0"], ["pkg:cargo/beta@3.0.0"])
 
 	def test_every_crate_of_the_notices_graph_is_present(self):
 		sbom_refs = {c["bom-ref"] for c in self.bom["components"]}
-		for name, version, _ in cn.release_graph(meta(), {"reforge-cli"}):
+		for name, version, _ in cn.release_graph(meta(), {"reforgeon-cli"}):
 			self.assertIn(f"pkg:cargo/{name}@{version}", sbom_refs)
 
 	def test_stable_between_runs(self):
@@ -158,7 +158,7 @@ class Cli(unittest.TestCase):
 			bom = json.loads(out.read_text(encoding="utf-8"))
 			self.assertEqual(gs.validate_structure(bom), [])
 			names = {c["name"] for c in bom["components"]}
-			self.assertIn("reforge-cli", names)
+			self.assertIn("reforgeon-cli", names)
 			self.assertTrue(REPO_ROOT.joinpath("Cargo.lock").is_file())
 
 

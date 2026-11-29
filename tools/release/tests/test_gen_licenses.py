@@ -27,7 +27,7 @@ class Licenses(unittest.TestCase):
 		return {"id": name, "name": name, "version": "1.0.0", "license": lic, "source": source, "manifest_path": str(d / "Cargo.toml")}
 
 	def meta(self, *crates):
-		root = {"id": "root", "name": "reforge-cli", "version": "1.0.0", "license": "MIT", "source": None, "manifest_path": str(self.dir / "x")}
+		root = {"id": "root", "name": "reforgeon-cli", "version": "1.0.0", "license": "MIT", "source": None, "manifest_path": str(self.dir / "x")}
 		edge = lambda i: {"pkg": i, "dep_kinds": [{"kind": None, "target": None}]}  # noqa: E731
 		return {
 			"packages": [root, *crates],
@@ -40,7 +40,7 @@ class Licenses(unittest.TestCase):
 		b = self.crate("beta", {"LICENSE-MIT": b"Copyright A\nMIT text\n"})
 		c = self.crate("gamma", {"COPYING": b"other text\n"})
 		d = self.crate("delta", {}, lic="MIT OR Apache-2.0")
-		groups, missing = gl.collect(self.meta(a, b, c, d), ("reforge-cli",), {("delta", "1.0.0")})
+		groups, missing = gl.collect(self.meta(a, b, c, d), ("reforgeon-cli",), {("delta", "1.0.0")})
 		self.assertEqual(len(groups), 2)
 		self.assertEqual(missing, [("delta", "1.0.0", "MIT OR Apache-2.0")])
 		text = gl.render(groups, missing)
@@ -52,7 +52,7 @@ class Licenses(unittest.TestCase):
 	def test_crate_without_a_file_and_not_a_listed_gap_fails(self):
 		d = self.crate("delta", {})
 		with self.assertRaises(RuntimeError) as cm:
-			gl.collect(self.meta(d), ("reforge-cli",))
+			gl.collect(self.meta(d), ("reforgeon-cli",))
 		self.assertIn("licence_gaps.toml", str(cm.exception))
 
 	def test_listed_gaps_match_the_repository_file(self):
@@ -61,14 +61,14 @@ class Licenses(unittest.TestCase):
 	def test_output_is_deterministic(self):
 		a = self.crate("alpha", {"LICENSE": b"x\n"})
 		b = self.crate("beta", {"LICENSE": b"y\n"})
-		first = gl.render(*gl.collect(self.meta(a, b), ("reforge-cli",)))
-		second = gl.render(*gl.collect(self.meta(b, a), ("reforge-cli",)))
+		first = gl.render(*gl.collect(self.meta(a, b), ("reforgeon-cli",)))
+		second = gl.render(*gl.collect(self.meta(b, a), ("reforgeon-cli",)))
 		self.assertEqual(first, second)
 
 	def test_oversized_file_fails(self):
 		a = self.crate("alpha", {"LICENSE": b"x" * (gl.MAX_FILE_BYTES + 1)})
 		with self.assertRaises(RuntimeError):
-			gl.collect(self.meta(a), ("reforge-cli",))
+			gl.collect(self.meta(a), ("reforgeon-cli",))
 
 	def test_cli_fails_when_nothing_is_found(self):
 		a = self.crate("alpha", {})

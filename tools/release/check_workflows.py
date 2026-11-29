@@ -360,7 +360,7 @@ def check_uses(uses, step, job, add):
 			add(f"upload-artifact needs retention-days between 1 and {MAX_RETENTION_DAYS}", job)
 
 
-UNVERIFIED_INSTALLER_WORDS = ("setup.exe", "build_installer", "verify_installer", "ps2-reforge.iss", "innosetup", "ISCC")
+UNVERIFIED_INSTALLER_WORDS = ("setup.exe", "build_installer", "verify_installer", "reforgeon.iss", "innosetup", "ISCC")
 
 
 def lint_release(wf, jobs, text, add):

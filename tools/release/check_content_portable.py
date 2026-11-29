@@ -160,9 +160,9 @@ def check_items(items, allow, spec, target, name, extra_findings=()):
 		parts = label.rstrip("/").split("/")
 		roots.add(parts[0].lower())
 		if not root_re.match(parts[0]):
-			findings.append(f"{label!r}: top-level folder is not ps2-reforge-X.Y.Z")
+			findings.append(f"{label!r}: top-level folder is not reforgeon-X.Y.Z")
 			continue
-		version = parts[0][len("ps2-reforge-"):]
+		version = parts[0][len("reforgeon-"):]
 		if len(parts) == 1:
 			if not it.is_dir:
 				findings.append(f"{label!r}: the top level must be a folder")
@@ -186,7 +186,7 @@ def check_items(items, allow, spec, target, name, extra_findings=()):
 	if len(roots) > 1:
 		findings.append(f"<archive>: more than one top-level folder {sorted(roots)}")
 	if version is None:
-		findings.append("<archive>: no ps2-reforge-X.Y.Z folder")
+		findings.append("<archive>: no reforgeon-X.Y.Z folder")
 		return findings
 	for f in sorted(files - set(present)):
 		findings.append(f"{f!r}: required entry is missing")

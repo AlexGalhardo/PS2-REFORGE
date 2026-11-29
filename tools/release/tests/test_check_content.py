@@ -14,13 +14,13 @@ from helpers import RELEASE_DIR, git, load
 
 cc = load("check_content")
 ALLOW = cc.load_allowlist(RELEASE_DIR / "allowlist.toml")
-ROOT = "ps2-reforge-1.2.3"
+ROOT = "reforgeon-1.2.3"
 PE = b"MZ" + b"\x90\x00" * 20
 TEXT = b"plain text\n"
 
 GOOD = {
-	"reforge.exe": PE,
-	"reforge-app.exe": PE,
+	"reforgeon.exe": PE,
+	"reforgeon-app.exe": PE,
 	"README-PORTABLE.txt": TEXT,
 	"LICENSE.md": TEXT,
 	"LICENSE-MIT": TEXT,
@@ -76,7 +76,7 @@ class ValidArtefact(ContentCase):
 		self.assertEqual(self.run_zip(build_zip(GOOD)), [])
 
 	def test_cli_only_subset_passes(self):
-		members = {k: v for k, v in GOOD.items() if k != "reforge-app.exe"}
+		members = {k: v for k, v in GOOD.items() if k != "reforgeon-app.exe"}
 		self.assertEqual(self.run_zip(build_zip(members)), [])
 
 	def test_main_exit_codes(self):
@@ -112,8 +112,8 @@ class Forbidden(ContentCase):
 		self.assertFails(self.run_zip(build_zip(members)), "LICENSE-MIT", "ELF")
 
 	def test_elf_header_in_listed_executable(self):
-		members = self.good_plus(**{"reforge.exe": b"\x7fELF" + b"\0" * 12})
-		self.assertFails(self.run_zip(build_zip(members)), "reforge.exe")
+		members = self.good_plus(**{"reforgeon.exe": b"\x7fELF" + b"\0" * 12})
+		self.assertFails(self.run_zip(build_zip(members)), "reforgeon.exe")
 
 	def test_chd_tag(self):
 		members = self.good_plus(**{"README-PORTABLE.txt": b"MComprHD" + b"\0" * 8})
@@ -138,7 +138,7 @@ class Forbidden(ContentCase):
 		self.assertFails(self.run_zip(build_zip(members)), "PE content")
 
 	def test_listed_executable_not_pe(self):
-		members = self.good_plus(**{"reforge.exe": TEXT})
+		members = self.good_plus(**{"reforgeon.exe": TEXT})
 		self.assertFails(self.run_zip(build_zip(members)), "not a PE file")
 
 	def test_extension_case_insensitive(self):
@@ -157,11 +157,11 @@ class Forbidden(ContentCase):
 		self.assertFails(self.run_zip(build_zip(GOOD, root="other")), "top-level directory")
 
 	def test_two_roots(self):
-		data = build_zip(GOOD, extra=[("ps2-reforge-9.9.9/LICENSE.md", TEXT)])
+		data = build_zip(GOOD, extra=[("reforgeon-9.9.9/LICENSE.md", TEXT)])
 		self.assertFails(self.run_zip(data), "more than one top-level")
 
 	def test_files_at_zip_root(self):
-		self.assertFails(self.run_zip(build_zip({}, extra=[("reforge.exe", PE)])), "top-level directory")
+		self.assertFails(self.run_zip(build_zip({}, extra=[("reforgeon.exe", PE)])), "top-level directory")
 
 
 class NamesAndStructure(ContentCase):
@@ -179,7 +179,7 @@ class NamesAndStructure(ContentCase):
 		self.assertFails(self.run_zip(data), "backslash")
 
 	def test_colon_stream(self):
-		self.assertFails(self.run_zip(build_zip(self.good_plus(**{"reforge.exe:evil": TEXT}))), "colon")
+		self.assertFails(self.run_zip(build_zip(self.good_plus(**{"reforgeon.exe:evil": TEXT}))), "colon")
 
 	def test_reserved_device_names(self):
 		for name in ("NUL", "con.txt", "COM1", "lpt9.log", "AUX"):

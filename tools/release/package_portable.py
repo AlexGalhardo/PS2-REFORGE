@@ -4,7 +4,7 @@ package_portable.py --target windows-arm64|linux-x64|linux-arm64 --version X.Y.Z
                     --target-dir target/release --out dist/
                     [--sbom FILE] [--licenses FILE] [--commit HASH]
 
-Stages ps2-reforge-X.Y.Z/ (a flat folder: the two programs, the licences, the
+Stages reforgeon-X.Y.Z/ (a flat folder: the two programs, the licences, the
 notices, the SBOM, a README and MANIFEST.json) in a private temporary
 directory and writes a deterministic archive named by tools/release/targets.toml
 (a zip for Windows, a tar.gz for Linux), then checks the staged folder and the
@@ -118,8 +118,8 @@ def readme(target, version, commit, statement):
 
 
 def stage(root, name, target, version, target_dir, sbom, licenses, commit, repo, rustc, epoch, statement):
-	"""Create ps2-reforge-X.Y.Z under root; return (path, {relative name: intended mode})."""
-	top = pathlib.Path(root) / f"ps2-reforge-{version}"
+	"""Create reforgeon-X.Y.Z under root; return (path, {relative name: intended mode})."""
+	top = pathlib.Path(root) / f"reforgeon-{version}"
 	top.mkdir()
 	modes = {}
 	files = {}
@@ -224,7 +224,7 @@ def package(name, version, target_dir, out, sbom, licenses, commit, epoch, rustc
 	out = pathlib.Path(out)
 	out.mkdir(parents=True, exist_ok=True)
 	archive = out / target["asset"].format(version=version)
-	with tempfile.TemporaryDirectory(prefix="reforge-stage-") as tmp:
+	with tempfile.TemporaryDirectory(prefix="reforgeon-stage-") as tmp:
 		top, modes = stage(tmp, name, target, version, target_dir, sbom, licenses, commit, repo, rustc, epoch, statement)
 		run_check(name, top)
 		tmp_archive = pathlib.Path(tmp) / "out.archive"

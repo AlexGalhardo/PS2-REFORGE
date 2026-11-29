@@ -17,8 +17,8 @@ class TargetsCase(unittest.TestCase):
 	def test_asset_names_follow_the_existing_pattern(self):
 		for name, t in TARGETS.items():
 			ext = "tar.gz" if t["format"] == "tar.gz" else "zip"
-			self.assertEqual(t["asset"], f"ps2-reforge-{{version}}-{name}-portable.{ext}", name)
-		self.assertEqual(TARGETS["windows-x64"]["asset"], "ps2-reforge-{version}-windows-x64-portable.zip")
+			self.assertEqual(t["asset"], f"reforgeon-{{version}}-{name}-portable.{ext}", name)
+		self.assertEqual(TARGETS["windows-x64"]["asset"], "reforgeon-{version}-windows-x64-portable.zip")
 
 	def test_every_runner_is_a_fixed_label_that_ci_uses(self):
 		for name, t in TARGETS.items():

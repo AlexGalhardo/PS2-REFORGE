@@ -6,7 +6,7 @@ the folder shown on the next page and a Start menu entry is added. Uninstalling
 removes only the files this installer wrote.
 
 Your data (settings, library, saves and caches) lives in a separate folder,
-%LOCALAPPDATA%\ps2-reforge by default. This installer never creates, changes or
+%LOCALAPPDATA%\reforgeon by default. This installer never creates, changes or
 removes it, and neither does the uninstaller. Delete that folder yourself if
 you want the data gone.
 

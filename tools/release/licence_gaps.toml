@@ -28,7 +28,7 @@ version = "0.8.23"
 name = "zrip-encode"
 version = "0.10.7"
 
-# Added with reforge-app (EPIC-008, 2026-11-28): crates of the Slint window, font, rendering and
+# Added with reforgeon-app (EPIC-008, 2026-11-28): crates of the Slint window, font, rendering and
 # accessibility stack whose published package has no licence file. Their licence expressions are
 # in THIRD_PARTY_NOTICES.md and the SBOM; Slint itself is used under GPL-3.0-only, whose text
 # (LICENSE-GPL-3.0) is in every archive. Several are platform-specific (Apple, Android, Linux KMS)

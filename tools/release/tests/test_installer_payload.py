@@ -23,7 +23,7 @@ VERSION = "1.2.3"
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 EPOCH = "1795887025"
 PE = b"MZ" + b"\x90\x00" * 64
-ZIP_NAME = f"ps2-reforge-{VERSION}-windows-x64-portable.zip"
+ZIP_NAME = f"reforgeon-{VERSION}-windows-x64-portable.zip"
 GITHUB = {"GITHUB_ACTIONS": "true"}
 
 
@@ -38,8 +38,8 @@ class Base(unittest.TestCase):
 		base = pathlib.Path(cls.base.name)
 		target = base / "target"
 		target.mkdir()
-		(target / "reforge.exe").write_bytes(PE + b"cli")
-		(target / "reforge-app.exe").write_bytes(PE + b"app")
+		(target / "reforgeon.exe").write_bytes(PE + b"cli")
+		(target / "reforgeon-app.exe").write_bytes(PE + b"app")
 		(base / "SBOM.cdx.json").write_text("{}\n", encoding="utf-8")
 		(base / "THIRD_PARTY_LICENSES.txt").write_text("licences\n", encoding="utf-8")
 		cls.zip = pw.package(VERSION, target, base / "built", base / "SBOM.cdx.json", base / "THIRD_PARTY_LICENSES.txt", COMMIT, EPOCH, "rustc test", "", REPO_ROOT)
@@ -58,7 +58,7 @@ class Base(unittest.TestCase):
 	def tearDown(self):
 		self.tmp.cleanup()
 
-	def zip_with(self, layout, name=ZIP_NAME, root=f"ps2-reforge-{VERSION}"):
+	def zip_with(self, layout, name=ZIP_NAME, root=f"reforgeon-{VERSION}"):
 		path = self.dir / name
 		with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
 			zf.writestr(zipfile.ZipInfo(root + "/", (2026, 11, 28, 0, 0, 0)), b"")
@@ -212,13 +212,13 @@ class Payload(Base):
 		self.assertFalse((self.work / "payload").exists())
 
 	def test_cli_only_archive_is_not_enough(self):
-		layout = {k: v for k, v in self.layout.items() if k != "reforge-app.exe"}
+		layout = {k: v for k, v in self.layout.items() if k != "reforgeon-app.exe"}
 		with self.assertRaises(bi.InstallerError) as cm:
 			bi.extract_payload(self.zip_with(layout), self.work)
-		self.assertIn("reforge-app.exe", str(cm.exception))
+		self.assertIn("reforgeon-app.exe", str(cm.exception))
 
 	def test_wrong_archive_name(self):
-		for name in ("ps2-reforge-1.2.3-windows-x64.zip", "x.zip", "ps2-reforge-1.2-windows-x64-portable.zip"):
+		for name in ("reforgeon-1.2.3-windows-x64.zip", "x.zip", "reforgeon-1.2-windows-x64-portable.zip"):
 			with self.assertRaises(bi.InstallerError, msg=name):
 				bi.extract_payload(self.zip_with(self.layout, name=name), self.work)
 
@@ -253,7 +253,7 @@ class Commands(Base):
 		self.assertEqual(cmd[1], "/Q")
 		self.assertIn("/DPayloadDir=payload dir", cmd)
 		self.assertIn("/DOutputDir=out dir", cmd)
-		self.assertTrue(cmd[-1].endswith("ps2-reforge.iss"))
+		self.assertTrue(cmd[-1].endswith("reforgeon.iss"))
 		for bad in ("1.2", "1.2.3; calc", "v1.2.3", ""):
 			with self.assertRaises(bi.InstallerError):
 				bi.iscc_command("x", bad, "p", "o")
@@ -287,7 +287,7 @@ class Build(Base):
 				return subprocess.CompletedProcess(cmd, install_code)
 			if produce_setup:
 				self.out.mkdir(parents=True, exist_ok=True)
-				(self.out / f"ps2-reforge-{VERSION}-windows-x64-setup.exe").write_bytes(b"setup")
+				(self.out / f"reforgeon-{VERSION}-windows-x64-setup.exe").write_bytes(b"setup")
 			return subprocess.CompletedProcess(cmd, compile_code)
 
 		return run
@@ -305,7 +305,7 @@ class Build(Base):
 	def test_builds_with_fakes_and_runs_the_expected_commands(self):
 		record = []
 		setup, version = self.build(record=record)
-		self.assertEqual((setup.name, version), (f"ps2-reforge-{VERSION}-windows-x64-setup.exe", VERSION))
+		self.assertEqual((setup.name, version), (f"reforgeon-{VERSION}-windows-x64-setup.exe", VERSION))
 		self.assertEqual(len(record), 2)
 		self.assertEqual(record[0][0], str(self.inno))
 		self.assertTrue(record[1][0].endswith("ISCC.exe"))
@@ -390,7 +390,7 @@ class Script(unittest.TestCase):
 		code = "\n".join(self.lines)
 		self.assertEqual(self.setting("PrivilegesRequired"), "lowest")
 		self.assertIsNone(self.setting("PrivilegesRequiredOverridesAllowed"))
-		self.assertEqual(self.setting("DefaultDirName"), r"{localappdata}\Programs\ps2-reforge")
+		self.assertEqual(self.setting("DefaultDirName"), r"{localappdata}\Programs\reforgeon")
 		self.assertEqual(self.setting("ArchitecturesAllowed"), "x64compatible")
 		for forbidden in ("{pf}", "{autopf}", "{commonappdata}", "{commonpf", "{win}", "{sys}", "HKLM", "HKCR", "admin"):
 			self.assertNotIn(forbidden, code, forbidden)
@@ -400,7 +400,7 @@ class Script(unittest.TestCase):
 		for forbidden in ("{userappdata}", "[UninstallDelete]", "[InstallDelete]", "DelTree", "SignTool", "SignedUninstaller", "[Registry]", "[INI]"):
 			self.assertNotIn(forbidden, code, forbidden)
 		# the only localappdata use is the program folder under Programs
-		self.assertEqual([ln for ln in self.lines if "localappdata" in ln], [r"DefaultDirName={localappdata}\Programs\ps2-reforge"])
+		self.assertEqual([ln for ln in self.lines if "localappdata" in ln], [r"DefaultDirName={localappdata}\Programs\reforgeon"])
 
 	def test_files_are_exactly_the_portable_layout_one_by_one(self):
 		sources = re.findall(r'^Source: "\{#PayloadDir\}\\([^"\\]+)"; DestDir: "\{app\}"; Flags: ignoreversion$', self.text, re.M)
@@ -417,8 +417,8 @@ class Script(unittest.TestCase):
 		self.assertIn("AppId={{" + app_id + "}", self.text)
 
 	def test_start_menu_entry_and_uninstall_label(self):
-		self.assertIn(r'Name: "{autoprograms}\REFORGEON"; Filename: "{app}\reforge-app.exe"', self.text)
-		self.assertEqual(self.setting("OutputBaseFilename"), "ps2-reforge-{#AppVersion}-windows-x64-setup")
+		self.assertIn(r'Name: "{autoprograms}\REFORGEON"; Filename: "{app}\reforgeon-app.exe"', self.text)
+		self.assertEqual(self.setting("OutputBaseFilename"), "reforgeon-{#AppVersion}-windows-x64-setup")
 		self.assertEqual(self.setting("InfoBeforeFile"), "INFO-BEFORE.txt")
 
 	def test_info_text_says_unsigned_per_user_and_keeps_the_statement(self):
@@ -429,7 +429,7 @@ class Script(unittest.TestCase):
 
 	def test_script_is_not_used_by_the_release_workflow(self):
 		release = (REPO_ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-		for word in ("setup.exe", "build_installer", "verify_installer", "ps2-reforge.iss"):
+		for word in ("setup.exe", "build_installer", "verify_installer", "reforgeon.iss"):
 			self.assertNotIn(word, release)
 
 

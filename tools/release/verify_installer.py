@@ -1,6 +1,6 @@
 """Install, compare and uninstall a built installer (EPIC-017 TASK-324, runner only).
 
-verify_installer.py --setup ps2-reforge-X.Y.Z-windows-x64-setup.exe --payload DIR --work DIR
+verify_installer.py --setup reforgeon-X.Y.Z-windows-x64-setup.exe --payload DIR --work DIR
 
 Runs the installer silently per user into a scratch directory, then checks
 that the installed tree equals the payload (names, sizes, SHA-256) plus the
@@ -174,7 +174,7 @@ def main(argv=None):
 		return 2 if err.code else 0
 	try:
 		pin = tomllib.loads((HERE / "installer" / "inno-pin.toml").read_text(encoding="utf-8"))
-		data_dir = args.data_dir or pathlib.Path(os.environ["LOCALAPPDATA"]) / "ps2-reforge"
+		data_dir = args.data_dir or pathlib.Path(os.environ["LOCALAPPDATA"]) / "reforgeon"
 		findings = verify(args.setup, args.payload, args.work, data_dir, pin["app"]["app_id"])
 	except (OSError, RuntimeError, KeyError, ValueError, subprocess.SubprocessError) as err:
 		print(f"verify_installer: {err}", file=sys.stderr)

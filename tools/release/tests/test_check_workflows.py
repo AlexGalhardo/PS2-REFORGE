@@ -176,7 +176,7 @@ class ReleaseMutations(unittest.TestCase):
 		self.flagged(self.good.replace("gh attestation verify", "gh attestation show"), "must verify the attestation")
 
 	def test_unverified_installer_cannot_reach_the_release(self):
-		for word in ("ps2-reforge-1.2.3-windows-x64-setup.exe", "build_installer.py", "verify_installer.py", "ps2-reforge.iss", "ISCC.exe"):
+		for word in ("reforgeon-1.2.3-windows-x64-setup.exe", "build_installer.py", "verify_installer.py", "reforgeon.iss", "ISCC.exe"):
 			self.flagged(self.good + f"\n# {word}\n", "must not become a release asset")
 
 	def test_cache_is_refused(self):

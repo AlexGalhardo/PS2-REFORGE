@@ -187,8 +187,8 @@ class Cli(unittest.TestCase):
 	def test_cli_with_metadata_file(self):
 		with tempfile.TemporaryDirectory() as d:
 			d = pathlib.Path(d)
-			app = pkg("reforge-cli", "0.1.0", "MIT", source=None)
-			(d / "m.json").write_text(json.dumps(meta([app], [], members=("reforge-cli 0.1.0",))), encoding="utf-8")
+			app = pkg("reforgeon-cli", "0.1.0", "MIT", source=None)
+			(d / "m.json").write_text(json.dumps(meta([app], [], members=("reforgeon-cli 0.1.0",))), encoding="utf-8")
 			(d / "n.md").write_text(TABLE + SECTIONS, encoding="utf-8")
 			(d / "deny.toml").write_text(DENY, encoding="utf-8")
 			args = ["--metadata", str(d / "m.json"), "--notices", str(d / "n.md"), "--deny", str(d / "deny.toml")]

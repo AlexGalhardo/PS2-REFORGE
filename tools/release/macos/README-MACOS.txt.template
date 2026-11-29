@@ -8,7 +8,7 @@ Status: EXPERIMENTAL, UNTESTED ON REAL HARDWARE
 
 What is in this folder
   REFORGEON.app   the desktop launcher (an app bundle, GPL-3.0-only).
-  reforge           the command line. Run "./reforge --help" in a terminal
+  reforgeon           the command line. Run "./reforgeon --help" in a terminal
                     opened in this folder.
   Documents         LICENSE files, THIRD_PARTY_NOTICES.md,
                     THIRD_PARTY_LICENSES.txt, SBOM.cdx.json, MANIFEST.json.
@@ -22,7 +22,7 @@ Signed ad hoc, NOT notarised: macOS will block the first start
     2. Open Apple menu > System Settings > Privacy & Security.
     3. Scroll down to the message about REFORGEON and click "Open Anyway".
     4. Confirm with "Open" (and your password or Touch ID if asked).
-  The same applies once to the "reforge" program if you start it from the
+  The same applies once to the "reforgeon" program if you start it from the
   terminal and macOS blocks it. Source: Apple, "Safely open apps on your Mac"
   (https://support.apple.com/en-us/102445). Do not turn off Gatekeeper and do
   not change the "Allow apps from" setting for the whole Mac. Building the
@@ -34,12 +34,12 @@ Check the download first
 
 Data directory
   Settings, library, saves and caches live in
-  ~/Library/Application Support/ps2-reforge. Change it with --data-dir or
-  REFORGE_DATA_DIR. To uninstall, drag this folder to the Bin; the data
+  ~/Library/Application Support/reforgeon. Change it with --data-dir or
+  REFORGEON_DATA_DIR. To uninstall, drag this folder to the Bin; the data
   directory stays until you delete it yourself.
 
 The recompilation engine is not available on macOS
-  "reforge engine prepare", "build" and "run" work on Windows only for now.
+  "reforgeon engine prepare", "build" and "run" work on Windows only for now.
   This build does not recompile games on macOS and promises nothing about it.
 
 No game data

@@ -4,11 +4,11 @@ package_macos.py --version X.Y.Z --target-dir target/release --out dist/
                  [--arch arm64|x86_64] [--sbom FILE] [--licenses FILE]
                  [--commit HASH] [--icon PNG] [--adhoc-sign]
 
-Stages ps2-reforge-X.Y.Z/ in a private temporary directory:
-REFORGEON.app (launcher bundle), the `reforge` command line, the licences,
+Stages reforgeon-X.Y.Z/ in a private temporary directory:
+REFORGEON.app (launcher bundle), the `reforgeon` command line, the licences,
 the notices, the third-party licence texts, the SBOM, a README and a
 MANIFEST.json. Writes a deterministic zip
-`ps2-reforge-X.Y.Z-macos-arm64-portable.zip` (or `-macos-x64-portable.zip` for Intel) in --out
+`reforgeon-X.Y.Z-macos-arm64-portable.zip` (or `-macos-x64-portable.zip` for Intel) in --out
 and checks the staged tree and the zip with check_content_macos.py.
 
 The programs are signed AD HOC only, never with an identity, and the archive
@@ -43,7 +43,9 @@ REPO = HERE.parent.parent
 REPO_URL = "https://github.com/AlexGalhardo/reforgeon"
 VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+\Z")
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}\Z")
-BUNDLE_ID = "io.github.alexgalhardo.ps2-reforge"
+# Proposed, not final (ADR-0019, question Q-3 of EPIC-024): it cannot change after the first
+# macOS publication. allowlist_macos.toml holds the same value and a test compares the two.
+BUNDLE_ID = "io.github.alexgalhardo.reforgeon"
 APP_NAME = "REFORGEON.app"
 LICENCE_FILES = ["LICENSE.md", "LICENSE-MIT", "LICENSE-APACHE", "LICENSE-GPL-3.0", "THIRD_PARTY_NOTICES.md"]
 ZIP_MIN_EPOCH = 315532800  # 1980-01-01, the earliest time a zip can hold
@@ -184,21 +186,21 @@ def listing(top):
 
 
 def stage(root, version, target_dir, sbom, licenses, commit, repo, rustc, epoch, statement, icon_png, min_os, sign, arch):
-	"""Create the ps2-reforge-X.Y.Z tree under root; return its path."""
+	"""Create the reforgeon-X.Y.Z tree under root; return its path."""
 	min_os_tuple = macho.parse_version_text(min_os)
-	top = pathlib.Path(root) / f"ps2-reforge-{version}"
+	top = pathlib.Path(root) / f"reforgeon-{version}"
 	app = top / APP_NAME
-	cli = pathlib.Path(target_dir) / "reforge"
-	gui = pathlib.Path(target_dir) / "reforge-app"
-	for src, label in ((cli, "reforge"), (gui, "reforge-app")):
+	cli = pathlib.Path(target_dir) / "reforgeon"
+	gui = pathlib.Path(target_dir) / "reforgeon-app"
+	for src, label in ((cli, "reforgeon"), (gui, "reforgeon-app")):
 		if not src.is_file():
 			raise PackageError(f"{label} not found in the target directory")
 		# only the arm64 linker signs by itself; an Intel binary is signed below
 		check_binary(src, min_os_tuple, label, ARCHES[arch][0], signature=(arch == "arm64"))
 	(app / "Contents" / "MacOS").mkdir(parents=True)
 	(app / "Contents" / "Resources").mkdir(parents=True)
-	put(top / "reforge", cli.read_bytes(), EXEC_MODE)
-	put(app / "Contents" / "MacOS" / "reforge-app", gui.read_bytes(), EXEC_MODE)
+	put(top / "reforgeon", cli.read_bytes(), EXEC_MODE)
+	put(app / "Contents" / "MacOS" / "reforgeon-app", gui.read_bytes(), EXEC_MODE)
 	put(app / "Contents" / "Info.plist", info_plist(version, min_os), FILE_MODE)
 	put(app / "Contents" / "Resources" / "AppIcon.icns", make_icns(pathlib.Path(icon_png).read_bytes()), FILE_MODE)
 	for name in LICENCE_FILES:
@@ -215,9 +217,9 @@ def stage(root, version, target_dir, sbom, licenses, commit, repo, rustc, epoch,
 	put(top / "THIRD_PARTY_LICENSES.txt", pathlib.Path(licenses).read_bytes(), FILE_MODE)
 	put(top / "README-MACOS.txt", readme(version, commit, min_os, statement), FILE_MODE)
 	if sign:
-		adhoc_sign(app, top / "reforge")
+		adhoc_sign(app, top / "reforgeon")
 		# codesign rewrote the executables: the manifest below describes the signed bytes
-		for signed, label in ((app / "Contents" / "MacOS" / "reforge-app", "reforge-app"), (top / "reforge", "reforge")):
+		for signed, label in ((app / "Contents" / "MacOS" / "reforgeon-app", "reforgeon-app"), (top / "reforgeon", "reforgeon")):
 			check_binary(signed, min_os_tuple, label + " after signing", ARCHES[arch][0])
 	files = []
 	for rel, path in listing(top):
@@ -286,9 +288,9 @@ def package(version, target_dir, out, sbom, licenses, commit, epoch, rustc, icon
 	statement = (HERE / "non_affiliation.txt").read_text(encoding="utf-8").strip()
 	out = pathlib.Path(out)
 	out.mkdir(parents=True, exist_ok=True)
-	zip_path = out / f"ps2-reforge-{version}-{ARCHES[arch][1]}-portable.zip"
+	zip_path = out / f"reforgeon-{version}-{ARCHES[arch][1]}-portable.zip"
 	extra = ["--arch", arch] + (["--require-seal"] if sign else [])
-	with tempfile.TemporaryDirectory(prefix="reforge-stage-") as tmp:
+	with tempfile.TemporaryDirectory(prefix="reforgeon-stage-") as tmp:
 		top = stage(tmp, version, target_dir, sbom, licenses, commit, repo, rustc, epoch, statement, icon_png, min_os, sign, arch)
 		run_check(top, extra)
 		tmp_zip = pathlib.Path(tmp) / "out.zip"

@@ -20,9 +20,9 @@ VERSION = "1.2.3"
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 EPOCH = "1795887025"
 PE = b"MZ" + b"\x90\x00" * 64
-ROOT = f"ps2-reforge-{VERSION}"
+ROOT = f"reforgeon-{VERSION}"
 FULL = sorted(
-	["reforge.exe", "reforge-app.exe", "README-PORTABLE.txt", "LICENSE.md", "LICENSE-MIT", "LICENSE-APACHE",
+	["reforgeon.exe", "reforgeon-app.exe", "README-PORTABLE.txt", "LICENSE.md", "LICENSE-MIT", "LICENSE-APACHE",
 	 "LICENSE-GPL-3.0", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_LICENSES.txt", "SBOM.cdx.json", "MANIFEST.json"]
 )
 
@@ -51,8 +51,8 @@ class PackageCase(unittest.TestCase):
 		self.dir = pathlib.Path(self.tmp.name)
 		self.target = self.dir / "target"
 		self.target.mkdir()
-		(self.target / "reforge.exe").write_bytes(PE + b"cli")
-		(self.target / "reforge-app.exe").write_bytes(PE + b"app")
+		(self.target / "reforgeon.exe").write_bytes(PE + b"cli")
+		(self.target / "reforgeon-app.exe").write_bytes(PE + b"app")
 		self.out = self.dir / "dist"
 
 	def tearDown(self):
@@ -72,14 +72,14 @@ class PackageCase(unittest.TestCase):
 class Layout(PackageCase):
 	def test_layout_equals_the_documented_one(self):
 		z = self.build()
-		self.assertEqual(z.name, f"ps2-reforge-{VERSION}-windows-x64-portable.zip")
+		self.assertEqual(z.name, f"reforgeon-{VERSION}-windows-x64-portable.zip")
 		self.assertEqual(self.names(z), [ROOT + "/"] + [f"{ROOT}/{n}" for n in FULL])
 
 	def test_cli_only_when_no_gui(self):
-		(self.target / "reforge-app.exe").unlink()
+		(self.target / "reforgeon-app.exe").unlink()
 		z = self.build()
 		names = [n.split("/", 1)[1] for n in self.names(z)[1:]]
-		self.assertNotIn("reforge-app.exe", names)
+		self.assertNotIn("reforgeon-app.exe", names)
 		with zipfile.ZipFile(z) as zf:
 			readme = zf.read(f"{ROOT}/README-PORTABLE.txt").decode()
 			manifest = json.loads(zf.read(f"{ROOT}/MANIFEST.json"))
@@ -104,7 +104,7 @@ class Layout(PackageCase):
 		with zipfile.ZipFile(z) as zf:
 			readme = zf.read(f"{ROOT}/README-PORTABLE.txt").decode()
 		for needle in (
-			"no administrator rights", "%LOCALAPPDATA%\\ps2-reforge", "--data-dir", "REFORGE_DATA_DIR", "unsigned", "SmartScreen",
+			"no administrator rights", "%LOCALAPPDATA%\\reforgeon", "--data-dir", "REFORGEON_DATA_DIR", "unsigned", "SmartScreen",
 			f"tag v{VERSION}", COMMIT, "nine toolchain archives", "not part of this archive", "needs the network",
 		):
 			self.assertIn(needle.lower(), readme.lower().replace("\n  ", " "), needle)
@@ -141,7 +141,7 @@ class Layout(PackageCase):
 	def test_same_inputs_give_the_same_zip(self):
 		first = self.build()
 		h1 = hashlib.sha256(first.read_bytes()).hexdigest()
-		os.utime(self.target / "reforge.exe", (1, 1))
+		os.utime(self.target / "reforgeon.exe", (1, 1))
 		shutil.rmtree(self.out)
 		second = self.build()
 		self.assertEqual(h1, hashlib.sha256(second.read_bytes()).hexdigest())
@@ -162,7 +162,7 @@ class Layout(PackageCase):
 
 	def test_no_staging_left_behind(self):
 		self.build()
-		self.assertEqual([p.name for p in self.out.iterdir()], [f"ps2-reforge-{VERSION}-windows-x64-portable.zip"])
+		self.assertEqual([p.name for p in self.out.iterdir()], [f"reforgeon-{VERSION}-windows-x64-portable.zip"])
 
 
 class Failures(PackageCase):
@@ -172,7 +172,7 @@ class Failures(PackageCase):
 				self.build(version=v)
 
 	def test_missing_cli(self):
-		(self.target / "reforge.exe").unlink()
+		(self.target / "reforgeon.exe").unlink()
 		with self.assertRaises(pw.PackageError):
 			self.build()
 		self.assertFalse(list(self.out.glob("*.zip")))
@@ -183,7 +183,7 @@ class Failures(PackageCase):
 		self.assertIn("gen_sbom.py", str(cm.exception))
 
 	def test_fake_exe_that_is_not_pe_fails_the_content_check(self):
-		(self.target / "reforge.exe").write_bytes(b"#!/bin/sh\n")
+		(self.target / "reforgeon.exe").write_bytes(b"#!/bin/sh\n")
 		with self.assertRaises(pw.PackageError) as cm:
 			self.build()
 		self.assertIn("not a PE file", str(cm.exception))

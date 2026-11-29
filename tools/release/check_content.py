@@ -234,7 +234,7 @@ def check_entries(entries, allow):
 		parts = name.rstrip("/").split("/")
 		roots.add(parts[0].lower())
 		if not root_re.match(parts[0]):
-			findings.append(f"{name!r}: top-level directory is not ps2-reforge-X.Y.Z")
+			findings.append(f"{name!r}: top-level directory is not reforgeon-X.Y.Z")
 			continue
 		if e.is_dir:
 			if len(parts) != 1:

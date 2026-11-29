@@ -36,7 +36,7 @@ CHANGELOG = f"""# Changelog
 SECTION = CHANGELOG[CHANGELOG.index("## [1.2.3]"):CHANGELOG.index("## [1.2.2]")].rstrip("\n")
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 MANIFEST = "b" * 64
-ROOT = "ps2-reforge-1.2.3"
+ROOT = "reforgeon-1.2.3"
 PE = b"MZ" + b"\x90\x00" * 20
 
 
@@ -52,10 +52,10 @@ class NotesCase(unittest.TestCase):
 	def tearDown(self):
 		self.tmp.cleanup()
 
-	def make_zip(self, name="ps2-reforge-1.2.3-windows-x64-portable.zip"):
+	def make_zip(self, name="reforgeon-1.2.3-windows-x64-portable.zip"):
 		with zipfile.ZipFile(self.dist / name, "w", zipfile.ZIP_DEFLATED) as zf:
 			zf.writestr(ROOT + "/", b"")
-			for n, data in (("reforge.exe", PE), ("LICENSE.md", b"text\n"), ("MANIFEST.json", b"{}")):
+			for n, data in (("reforgeon.exe", PE), ("LICENSE.md", b"text\n"), ("MANIFEST.json", b"{}")):
 				zf.writestr(f"{ROOT}/{n}", data)
 
 	def notes(self, **kw):
@@ -159,7 +159,7 @@ class Tables(NotesCase):
 
 	def test_sizes_and_hashes_are_of_the_files(self):
 		out = self.notes()
-		z = self.dist / "ps2-reforge-1.2.3-windows-x64-portable.zip"
+		z = self.dist / "reforgeon-1.2.3-windows-x64-portable.zip"
 		self.assertIn(f"| `{z.name}` | {z.stat().st_size} | `{hashlib.sha256(z.read_bytes()).hexdigest()}` | unsigned |", out)
 
 	def test_signing_words(self):
@@ -201,18 +201,18 @@ class Tables(NotesCase):
 		self.assertIn(f"Passed. Allow-list SHA-256 `{allow}`. {nt.NO_GAME_DATA}", out)
 
 	def test_forbidden_content_stops_the_notes(self):
-		with zipfile.ZipFile(self.dist / "ps2-reforge-1.2.3-windows-x64-portable.zip", "a") as zf:
+		with zipfile.ZipFile(self.dist / "reforgeon-1.2.3-windows-x64-portable.zip", "a") as zf:
 			zf.writestr(f"{ROOT}/game.iso", b"x")
 		with self.assertRaises(nt.NotesError) as cm:
 			self.notes()
 		self.assertIn("content check failed", str(cm.exception))
 
 	def test_zip_count(self):
-		(self.dist / "ps2-reforge-1.2.3-windows-x64-portable.zip").unlink()
+		(self.dist / "reforgeon-1.2.3-windows-x64-portable.zip").unlink()
 		with self.assertRaises(nt.NotesError):
 			self.notes()
 		self.make_zip()
-		self.make_zip("ps2-reforge-1.2.4-windows-x64-portable.zip")
+		self.make_zip("reforgeon-1.2.4-windows-x64-portable.zip")
 		with self.assertRaises(nt.NotesError):
 			self.notes()
 

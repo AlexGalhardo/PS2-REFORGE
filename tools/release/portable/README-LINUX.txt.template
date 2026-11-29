@@ -7,9 +7,9 @@ Status: EXPERIMENTAL, UNTESTED ON REAL HARDWARE
   them.
 
 What this is
-  A folder you can extract anywhere and run. "reforge" is the command line,
-  "reforge-app" is the desktop launcher (GPL-3.0-only, see LICENSE-GPL-3.0).
-  Run "./reforge --help" in a terminal opened in this folder to start.
+  A folder you can extract anywhere and run. "reforgeon" is the command line,
+  "reforgeon-app" is the desktop launcher (GPL-3.0-only, see LICENSE-GPL-3.0).
+  Run "./reforgeon --help" in a terminal opened in this folder to start.
 
 What your system needs
   glibc ${glibc} or newer (Ubuntu 22.04, Debian 12 and newer). A graphical session
@@ -20,13 +20,13 @@ No installation and no root
   Nothing is installed. Run it as a normal user. Do not use sudo.
 
 Data directory
-  Settings, library, saves and caches live in $$XDG_DATA_HOME/ps2-reforge, or
-  ~/.local/share/ps2-reforge when that variable is not set. Change it with
-  --data-dir or REFORGE_DATA_DIR. Deleting this folder removes the program and
+  Settings, library, saves and caches live in $$XDG_DATA_HOME/reforgeon, or
+  ~/.local/share/reforgeon when that variable is not set. Change it with
+  --data-dir or REFORGEON_DATA_DIR. Deleting this folder removes the program and
   leaves the data directory in place.
 
 The recompilation engine is not available on Linux
-  "reforge engine prepare", "build" and "run" work on Windows only for now: no
+  "reforgeon engine prepare", "build" and "run" work on Windows only for now: no
   toolchain is pinned for Linux. A launcher that opens does not mean that
   games can be built.
 

@@ -18,7 +18,7 @@ pm = load("package_macos")
 ccm = load("check_content_macos")
 
 VERSION = pm.workspace_version()
-ROOT = f"ps2-reforge-{VERSION}"
+ROOT = f"reforgeon-{VERSION}"
 APP = f"{ROOT}/REFORGEON.app/Contents"
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 ICON = REPO_ROOT / "docs" / "assets" / "brand" / "icon-512.png"
@@ -70,8 +70,8 @@ class Case(unittest.TestCase):
 		base = pathlib.Path(cls.tmp.name)
 		target = base / "release"
 		target.mkdir()
-		(target / "reforge").write_bytes(make_macho())
-		(target / "reforge-app").write_bytes(make_macho(size=8192))
+		(target / "reforgeon").write_bytes(make_macho())
+		(target / "reforgeon-app").write_bytes(make_macho(size=8192))
 		sbom = base / "SBOM.cdx.json"
 		sbom.write_text(json.dumps({"bomFormat": "CycloneDX"}), encoding="utf-8")
 		lic = base / "THIRD_PARTY_LICENSES.txt"
@@ -130,16 +130,16 @@ class Case(unittest.TestCase):
 			return [x for x in e if not x["name"].endswith("/LICENSE-MIT")]
 
 		def two_roots(e):
-			e.append({"name": "ps2-reforge-9.9.9/", "data": b"", "mode": stat.S_IFDIR | 0o755})
+			e.append({"name": "reforgeon-9.9.9/", "data": b"", "mode": stat.S_IFDIR | 0o755})
 
 		def bad_root(e):
 			for x in e:
-				x["name"] = x["name"].replace(ROOT, "reforge", 1)
+				x["name"] = x["name"].replace(ROOT, "reforgeon", 1)
 
 		self.assertFinding(extra, "not on the allow-list")
 		self.assertFinding(missing, "required entry is missing")
 		self.assertFinding(two_roots, "more than one top-level folder")
-		self.assertFinding(bad_root, "top-level folder is not ps2-reforge-X.Y.Z", manifest=False)
+		self.assertFinding(bad_root, "top-level folder is not reforgeon-X.Y.Z", manifest=False)
 
 		def traversal(e):
 			e.append({"name": f"{ROOT}/../evil", "data": b"x", "mode": stat.S_IFREG | 0o644})
@@ -157,13 +157,13 @@ class Case(unittest.TestCase):
 
 	def test_modes_and_links(self):
 		def not_exec(e):
-			find(e, "/reforge")["mode"] = stat.S_IFREG | 0o644
+			find(e, "/reforgeon")["mode"] = stat.S_IFREG | 0o644
 
 		def exec_text(e):
 			find(e, "/LICENSE-MIT")["mode"] = stat.S_IFREG | 0o755
 
 		def setuid(e):
-			find(e, "/reforge")["mode"] = stat.S_IFREG | 0o4755
+			find(e, "/reforgeon")["mode"] = stat.S_IFREG | 0o4755
 
 		def link(e):
 			find(e, "/LICENSE-MIT")["mode"] = stat.S_IFLNK | 0o777
@@ -209,22 +209,22 @@ class Case(unittest.TestCase):
 
 	def test_executables(self):
 		def wrong_cpu(e):
-			find(e, "/MacOS/reforge-app")["data"] = make_macho(cpu=X86_64, size=8192)
+			find(e, "/MacOS/reforgeon-app")["data"] = make_macho(cpu=X86_64, size=8192)
 
 		def old_min(e):
-			find(e, "/reforge")["data"] = make_macho(minos=(10, 13, 0))
+			find(e, "/reforgeon")["data"] = make_macho(minos=(10, 13, 0))
 
 		def unsigned(e):
-			find(e, "/reforge")["data"] = make_macho(signature=None)
+			find(e, "/reforgeon")["data"] = make_macho(signature=None)
 
 		def cert(e):
-			find(e, "/reforge")["data"] = make_macho(signature="certificate")
+			find(e, "/reforgeon")["data"] = make_macho(signature="certificate")
 
 		def elf(e):
-			find(e, "/reforge")["data"] = b"\x7fELF" + b"\x00" * 100
+			find(e, "/reforgeon")["data"] = b"\x7fELF" + b"\x00" * 100
 
 		def pe(e):
-			find(e, "/MacOS/reforge-app")["data"] = b"MZ" + b"\x00" * 100
+			find(e, "/MacOS/reforgeon-app")["data"] = b"MZ" + b"\x00" * 100
 
 		self.assertFinding(wrong_cpu, "the CPU type is not arm64")
 		self.assertFinding(old_min, "the minimum macOS is 10.13.0")
@@ -235,8 +235,8 @@ class Case(unittest.TestCase):
 
 	def test_the_other_cpu_passes_with_its_flag(self):
 		entries = [dict(e) for e in self.entries]
-		find(entries, "/reforge")["data"] = make_macho(cpu=X86_64)
-		find(entries, "/MacOS/reforge-app")["data"] = make_macho(cpu=X86_64, size=8192)
+		find(entries, "/reforgeon")["data"] = make_macho(cpu=X86_64)
+		find(entries, "/MacOS/reforgeon-app")["data"] = make_macho(cpu=X86_64, size=8192)
 		rebuild_manifest(entries)
 		manifest = find(entries, "/MANIFEST.json")
 		doc = json.loads(manifest["data"])

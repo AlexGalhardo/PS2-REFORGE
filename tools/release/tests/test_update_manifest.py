@@ -19,8 +19,8 @@ TAG = "v1.2.3"
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 EPOCH = "1795887025"
 PE = b"MZ" + b"\x90\x00" * 64
-ROOT = f"ps2-reforge-{VERSION}"
-ZIP_NAME = f"ps2-reforge-{VERSION}-windows-x64-portable.zip"
+ROOT = f"reforgeon-{VERSION}"
+ZIP_NAME = f"reforgeon-{VERSION}-windows-x64-portable.zip"
 
 
 def sha(data):
@@ -47,8 +47,8 @@ class Base(unittest.TestCase):
 		base = pathlib.Path(cls.base.name)
 		target = base / "target"
 		target.mkdir()
-		(target / "reforge.exe").write_bytes(PE + b"cli")
-		(target / "reforge-app.exe").write_bytes(PE + b"app")
+		(target / "reforgeon.exe").write_bytes(PE + b"cli")
+		(target / "reforgeon-app.exe").write_bytes(PE + b"app")
 		(base / "SBOM.cdx.json").write_text("{}\n", encoding="utf-8")
 		(base / "THIRD_PARTY_LICENSES.txt").write_text("licences\n", encoding="utf-8")
 		out = base / "built"
@@ -94,7 +94,7 @@ class Base(unittest.TestCase):
 class Good(Base):
 	def test_fields(self):
 		m = self.build()
-		self.assertEqual((m["schema_version"], m["product"], m["platform"], m["version"], m["minimum_version"]), (1, "ps2-reforge", "windows-x64", VERSION, "1.0.0"))
+		self.assertEqual((m["schema_version"], m["product"], m["platform"], m["version"], m["minimum_version"]), (1, "reforgeon", "windows-x64", VERSION, "1.0.0"))
 		self.assertEqual(m["released_at"], "2026-11-28T17:30:25Z")
 		self.assertEqual(m["artefact"], {
 			"name": ZIP_NAME,
@@ -139,7 +139,7 @@ class Refusals(Base):
 			self.fails("is not vX.Y.Z", tag=tag)
 
 	def test_tag_disagrees_with_the_archive(self):
-		self.fails("is not ps2-reforge-1.2.4-windows-x64-portable.zip", tag="v1.2.4")
+		self.fails("is not reforgeon-1.2.4-windows-x64-portable.zip", tag="v1.2.4")
 
 	def test_minimum_version(self):
 		self.fails("above the release version", minimum_version="1.2.4")
@@ -154,9 +154,9 @@ class Refusals(Base):
 		self.fails("16 upper-case hex", revoked_ids=["aaaaaaaaaaaaaaaa"])
 
 	def test_wrong_archive_name(self):
-		wrong = self.dir / "ps2-reforge-1.2.3-windows-x64.zip"
+		wrong = self.dir / "reforgeon-1.2.3-windows-x64.zip"
 		shutil.copyfile(self.zip, wrong)
-		self.fails("is not ps2-reforge-1.2.3-windows-x64-portable.zip", zip_path=wrong)
+		self.fails("is not reforgeon-1.2.3-windows-x64-portable.zip", zip_path=wrong)
 
 	def test_changed_hash(self):
 		data = bytearray(self.zip.read_bytes())
@@ -200,7 +200,7 @@ class Refusals(Base):
 			gm.MAX_ARTEFACT_BYTES = orig
 
 	def test_missing_file_in_the_layout(self):
-		layout = {k: v for k, v in self.layout.items() if k != "reforge-app.exe"}
+		layout = {k: v for k, v in self.layout.items() if k != "reforgeon-app.exe"}
 		self.rewrite(layout)
 		self.fails("differ from the layout")
 
@@ -236,23 +236,23 @@ class Refusals(Base):
 
 	def test_inner_manifest_not_the_trust_source(self):
 		# a tampered executable with a matching inner manifest is still measured as it is
-		layout = dict(self.layout, **{"reforge.exe": PE + b"tampered"})
+		layout = dict(self.layout, **{"reforgeon.exe": PE + b"tampered"})
 		inner = json.loads(self.layout["MANIFEST.json"])
 		for f in inner["files"]:
-			if f["path"] == "reforge.exe":
-				f["size"], f["sha256"] = len(layout["reforge.exe"]), sha(layout["reforge.exe"])
+			if f["path"] == "reforgeon.exe":
+				f["size"], f["sha256"] = len(layout["reforgeon.exe"]), sha(layout["reforgeon.exe"])
 		layout["MANIFEST.json"] = json.dumps(inner).encode()
 		self.rewrite(layout)
 		m = self.build()
-		entry = next(f for f in m["files"] if f["name"] == "reforge.exe")
-		self.assertEqual(entry["sha256"], sha(layout["reforge.exe"]))
+		entry = next(f for f in m["files"] if f["name"] == "reforgeon.exe")
+		self.assertEqual(entry["sha256"], sha(layout["reforgeon.exe"]))
 
 	def test_empty_executable(self):
-		self.rewrite(dict(self.layout, **{"reforge.exe": b""}))
+		self.rewrite(dict(self.layout, **{"reforgeon.exe": b""}))
 		self.fails("not a PE file")
 
 	def test_wrong_root_directory(self):
-		write_zip(self.zip, self.layout, root="ps2-reforge-9.9.9")
+		write_zip(self.zip, self.layout, root="reforgeon-9.9.9")
 		self.resum()
 		self.fails("unexpected directory entry")
 
@@ -272,8 +272,8 @@ class Refusals(Base):
 
 class Comments(unittest.TestCase):
 	def test_distinct_comments(self):
-		self.assertEqual(gm.manifest_trusted_comment("windows-x64", "1.2.3"), "ps2-reforge update windows-x64 1.2.3")
-		self.assertEqual(gm.sums_trusted_comment("1.2.3"), "ps2-reforge sha256sums 1.2.3")
+		self.assertEqual(gm.manifest_trusted_comment("windows-x64", "1.2.3"), "reforgeon update windows-x64 1.2.3")
+		self.assertEqual(gm.sums_trusted_comment("1.2.3"), "reforgeon sha256sums 1.2.3")
 		self.assertNotEqual(gm.manifest_trusted_comment("windows-x64", "1.2.3"), gm.sums_trusted_comment("1.2.3"))
 
 	def test_cli_comment(self):
@@ -281,7 +281,7 @@ class Comments(unittest.TestCase):
 		with contextlib.redirect_stdout(out):
 			self.assertEqual(gm.main(["comment", "manifest", "--version", "1.2.3"]), 0)
 			self.assertEqual(gm.main(["comment", "sums", "--version", "1.2.3"]), 0)
-		self.assertEqual(out.getvalue().splitlines(), ["ps2-reforge update windows-x64 1.2.3", "ps2-reforge sha256sums 1.2.3"])
+		self.assertEqual(out.getvalue().splitlines(), ["reforgeon update windows-x64 1.2.3", "reforgeon sha256sums 1.2.3"])
 		with contextlib.redirect_stderr(io.StringIO()):
 			self.assertEqual(gm.main(["comment", "manifest", "--version", "1.2"]), 1)
 			self.assertEqual(gm.main(["comment", "bogus", "--version", "1.2.3"]), 2)

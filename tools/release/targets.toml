@@ -13,7 +13,7 @@ cpu = "x64"
 runner = "windows-2025"
 packager = "package_windows.py"
 format = "zip"
-asset = "ps2-reforge-{version}-windows-x64-portable.zip"
+asset = "reforgeon-{version}-windows-x64-portable.zip"
 
 [targets.windows-arm64]
 triple = "aarch64-pc-windows-msvc"
@@ -22,9 +22,9 @@ cpu = "arm64"
 runner = "windows-11-arm"
 packager = "package_portable.py"
 format = "zip"
-asset = "ps2-reforge-{version}-windows-arm64-portable.zip"
+asset = "reforgeon-{version}-windows-arm64-portable.zip"
 exe_kind = "pe"
-executables = ["reforge.exe", "reforge-app.exe"]
+executables = ["reforgeon.exe", "reforgeon-app.exe"]
 readme = "README-PORTABLE.txt"
 
 [targets.linux-x64]
@@ -34,9 +34,9 @@ cpu = "x64"
 runner = "ubuntu-22.04"
 packager = "package_portable.py"
 format = "tar.gz"
-asset = "ps2-reforge-{version}-linux-x64-portable.tar.gz"
+asset = "reforgeon-{version}-linux-x64-portable.tar.gz"
 exe_kind = "elf"
-executables = ["reforge", "reforge-app"]
+executables = ["reforgeon", "reforgeon-app"]
 readme = "README-LINUX.txt"
 
 [targets.linux-arm64]
@@ -46,9 +46,9 @@ cpu = "arm64"
 runner = "ubuntu-22.04-arm"
 packager = "package_portable.py"
 format = "tar.gz"
-asset = "ps2-reforge-{version}-linux-arm64-portable.tar.gz"
+asset = "reforgeon-{version}-linux-arm64-portable.tar.gz"
 exe_kind = "elf"
-executables = ["reforge", "reforge-app"]
+executables = ["reforgeon", "reforgeon-app"]
 readme = "README-LINUX.txt"
 
 [targets.macos-arm64]
@@ -58,7 +58,7 @@ cpu = "arm64"
 runner = "macos-15"
 packager = "package_macos.py"
 format = "zip"
-asset = "ps2-reforge-{version}-macos-arm64-portable.zip"
+asset = "reforgeon-{version}-macos-arm64-portable.zip"
 
 [targets.macos-x64]
 triple = "x86_64-apple-darwin"
@@ -67,11 +67,11 @@ cpu = "x64"
 runner = "macos-15-intel"
 packager = "package_macos.py"
 format = "zip"
-asset = "ps2-reforge-{version}-macos-x64-portable.zip"
+asset = "reforgeon-{version}-macos-x64-portable.zip"
 
 # Files every flat archive of package_portable.py holds besides the executables and the README.
 [portable]
-root_pattern = '^ps2-reforge-[0-9]+\.[0-9]+\.[0-9]+$'
+root_pattern = '^reforgeon-[0-9]+\.[0-9]+\.[0-9]+$'
 common_files = [
 	"LICENSE.md", "LICENSE-MIT", "LICENSE-APACHE", "LICENSE-GPL-3.0", "THIRD_PARTY_NOTICES.md",
 	"THIRD_PARTY_LICENSES.txt", "SBOM.cdx.json", "MANIFEST.json",

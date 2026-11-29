@@ -19,7 +19,7 @@ cc = load("check_content")
 VERSION = pp.workspace_version()
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 EPOCH = "1795887025"
-ROOT = f"ps2-reforge-{VERSION}"
+ROOT = f"reforgeon-{VERSION}"
 COMMON = ["LICENSE.md", "LICENSE-MIT", "LICENSE-APACHE", "LICENSE-GPL-3.0", "THIRD_PARTY_NOTICES.md",
 		  "THIRD_PARTY_LICENSES.txt", "SBOM.cdx.json", "MANIFEST.json"]
 TARGETS = pp.load_targets()["targets"]
@@ -29,7 +29,7 @@ def programs(name):
 	t = TARGETS[name]
 	cpu_code = {"x64": (0x8664, 62), "arm64": (0xAA64, 183)}[t["cpu"]]
 	if t["exe_kind"] == "pe":
-		return {exe: make_pe(machine=cpu_code[0], gui=exe == "reforge-app.exe") for exe in t["executables"]}
+		return {exe: make_pe(machine=cpu_code[0], gui=exe == "reforgeon-app.exe") for exe in t["executables"]}
 	return {exe: make_elf(machine=cpu_code[1]) for exe in t["executables"]}
 
 
@@ -125,14 +125,14 @@ class PackageCase(Base):
 
 	def test_refusals(self):
 		cases = {
-			("windows-arm64", "x64 program"): {"reforge.exe": make_pe(machine=0x8664)},
-			("windows-arm64", "elf program"): {"reforge-app.exe": make_elf(machine=183)},
-			("windows-arm64", "dll"): {"reforge.exe": make_pe(machine=0xAA64, dll=True)},
-			("linux-x64", "arm program"): {"reforge": make_elf(machine=183)},
-			("linux-x64", "pe program"): {"reforge-app": make_pe()},
-			("linux-arm64", "x64 program"): {"reforge-app": make_elf(machine=62)},
-			("linux-arm64", "32 bit"): {"reforge": make_elf(machine=183, cls=1)},
-			("linux-arm64", "not a program"): {"reforge": b"#!/bin/sh\necho hi\n"},
+			("windows-arm64", "x64 program"): {"reforgeon.exe": make_pe(machine=0x8664)},
+			("windows-arm64", "elf program"): {"reforgeon-app.exe": make_elf(machine=183)},
+			("windows-arm64", "dll"): {"reforgeon.exe": make_pe(machine=0xAA64, dll=True)},
+			("linux-x64", "arm program"): {"reforgeon": make_elf(machine=183)},
+			("linux-x64", "pe program"): {"reforgeon-app": make_pe()},
+			("linux-arm64", "x64 program"): {"reforgeon-app": make_elf(machine=62)},
+			("linux-arm64", "32 bit"): {"reforgeon": make_elf(machine=183, cls=1)},
+			("linux-arm64", "not a program"): {"reforgeon": b"#!/bin/sh\necho hi\n"},
 		}
 		for (name, label), override in cases.items():
 			with self.subTest(f"{name} {label}"):
@@ -149,7 +149,7 @@ class PackageCase(Base):
 			self.build("macos-arm64")
 		with self.assertRaises(pp.PackageError):
 			self.build("windows-x64")
-		(self.target_dir / "reforge-app").unlink()
+		(self.target_dir / "reforgeon-app").unlink()
 		with self.assertRaises(pp.PackageError):
 			self.build("linux-x64")
 		self.write_programs("linux-x64")
@@ -228,7 +228,7 @@ class CheckCase(Base):
 		cls.shared.cleanup()
 
 	def mutated(self, name, mutate):
-		dst = self.base / ("m" + TARGETS[name]["asset"].format(version=VERSION).replace(f"ps2-reforge-{VERSION}", "x"))
+		dst = self.base / ("m" + TARGETS[name]["asset"].format(version=VERSION).replace(f"reforgeon-{VERSION}", "x"))
 		(rewrite_zip if TARGETS[name]["format"] == "zip" else rewrite_tar)(self.good[name], dst, mutate)
 		return dst
 
@@ -319,10 +319,10 @@ class CheckCase(Base):
 
 	def test_modes_in_a_zip_and_an_executable_bit_in_a_tar(self):
 		self.assertFinding(
-			"windows-arm64", lambda e: next(x for x in e if x[0].endswith("reforge.exe")).__setitem__(2, stat.S_IFREG | 0o755),
+			"windows-arm64", lambda e: next(x for x in e if x[0].endswith("reforgeon.exe")).__setitem__(2, stat.S_IFREG | 0o755),
 			"expected 0o644")
 		self.assertFinding(
-			"linux-x64", lambda e: next(x for x in e if x[0].endswith("/reforge")).__setitem__(2, 0o644), "expected 0o755")
+			"linux-x64", lambda e: next(x for x in e if x[0].endswith("/reforgeon")).__setitem__(2, 0o644), "expected 0o755")
 		self.assertFinding(
 			"linux-x64", lambda e: next(x for x in e if x[0].endswith("LICENSE-MIT")).__setitem__(2, 0o755), "expected 0o644")
 
@@ -337,7 +337,7 @@ class CheckCase(Base):
 			e.append([f"{ROOT}/evil", b"", 0o777, tarfile.SYMTYPE, 0, 0, "", "", "/etc/passwd"])
 
 		def hard(e):
-			e.append([f"{ROOT}/evil2", b"", 0o644, tarfile.LNKTYPE, 0, 0, "", "", f"{ROOT}/reforge"])
+			e.append([f"{ROOT}/evil2", b"", 0o644, tarfile.LNKTYPE, 0, 0, "", "", f"{ROOT}/reforgeon"])
 
 		self.assertFinding("linux-x64", owner, "owner")
 		self.assertFinding("linux-x64", named, "owner")

@@ -99,9 +99,9 @@ def run_checks(root, tag, binary=None, app=None, git_checks=False, main_ref="ori
 		elif not COMMIT_LINK_RE.search(body):
 			findings.append(f"CHANGELOG.md section [{version}] lists no linked commit")
 	if binary:
-		findings += check_binary("reforge", binary, version)
+		findings += check_binary("reforgeon", binary, version)
 	if app:
-		findings += check_binary("reforge-app", app, version)
+		findings += check_binary("reforgeon-app", app, version)
 	if git_checks:
 		findings += check_git(root, tag, main_ref)
 	return findings

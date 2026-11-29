@@ -18,7 +18,7 @@ ccm = load("check_content_macos")
 VERSION = pm.workspace_version()
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 EPOCH = "1795887025"
-ROOT = f"ps2-reforge-{VERSION}"
+ROOT = f"reforgeon-{VERSION}"
 APP = "REFORGEON.app"
 ICON = REPO_ROOT / "docs" / "assets" / "brand" / "icon-512.png"
 EXPECTED = sorted([
@@ -26,12 +26,12 @@ EXPECTED = sorted([
 	f"{ROOT}/{APP}/",
 	f"{ROOT}/{APP}/Contents/",
 	f"{ROOT}/{APP}/Contents/MacOS/",
-	f"{ROOT}/{APP}/Contents/MacOS/reforge-app",
+	f"{ROOT}/{APP}/Contents/MacOS/reforgeon-app",
 	f"{ROOT}/{APP}/Contents/Resources/",
 	f"{ROOT}/{APP}/Contents/Resources/AppIcon.icns",
 	f"{ROOT}/{APP}/Contents/Resources/LICENSE-GPL-3.0",
 	f"{ROOT}/{APP}/Contents/Info.plist",
-	f"{ROOT}/reforge",
+	f"{ROOT}/reforgeon",
 	f"{ROOT}/README-MACOS.txt",
 	f"{ROOT}/LICENSE.md",
 	f"{ROOT}/LICENSE-MIT",
@@ -61,8 +61,8 @@ class Base(unittest.TestCase):
 		self.tmp.cleanup()
 
 	def write_binaries(self, cli=None, app=None):
-		(self.target / "reforge").write_bytes(cli if cli is not None else make_macho())
-		(self.target / "reforge-app").write_bytes(app if app is not None else make_macho(size=8192))
+		(self.target / "reforgeon").write_bytes(cli if cli is not None else make_macho())
+		(self.target / "reforgeon-app").write_bytes(app if app is not None else make_macho(size=8192))
 
 	def build(self, **kw):
 		args = dict(
@@ -76,7 +76,7 @@ class Base(unittest.TestCase):
 class PackageCase(Base):
 	def test_the_archive_has_the_exact_entries_names_and_modes(self):
 		path = self.build()
-		self.assertEqual(path.name, f"ps2-reforge-{VERSION}-macos-arm64-portable.zip")
+		self.assertEqual(path.name, f"reforgeon-{VERSION}-macos-arm64-portable.zip")
 		with zipfile.ZipFile(path) as zf:
 			self.assertEqual(sorted(zf.namelist()), EXPECTED)
 			for info in zf.infolist():
@@ -84,7 +84,7 @@ class PackageCase(Base):
 				self.assertEqual(info.create_system, 3)
 				if info.is_dir():
 					self.assertEqual(stat.S_IMODE(mode), 0o755, info.filename)
-				elif info.filename.endswith(("/reforge", "/reforge-app")):
+				elif info.filename.endswith(("/reforgeon", "/reforgeon-app")):
 					self.assertEqual(stat.S_IMODE(mode), 0o755, info.filename)
 				else:
 					self.assertEqual(stat.S_IMODE(mode), 0o644, info.filename)
@@ -113,7 +113,7 @@ class PackageCase(Base):
 			plist = plistlib.loads(zf.read(f"{ROOT}/{APP}/Contents/Info.plist"))
 			icns = zf.read(f"{ROOT}/{APP}/Contents/Resources/AppIcon.icns")
 			readme = zf.read(f"{ROOT}/README-MACOS.txt").decode("utf-8")
-		self.assertEqual(plist["CFBundleIdentifier"], "io.github.alexgalhardo.ps2-reforge")
+		self.assertEqual(plist["CFBundleIdentifier"], "io.github.alexgalhardo.reforgeon")
 		self.assertEqual(plist["CFBundleShortVersionString"], VERSION)
 		self.assertEqual(plist["LSMinimumSystemVersion"], "11.0")
 		self.assertIs(plist["NSHighResolutionCapable"], True)
@@ -152,7 +152,7 @@ class PackageCase(Base):
 			self.build(licenses=self.base / "missing.txt")
 		with self.assertRaises(pm.PackageError):
 			self.build(arch="ppc")
-		(self.target / "reforge").unlink()
+		(self.target / "reforgeon").unlink()
 		with self.assertRaises(pm.PackageError):
 			self.build()
 
@@ -212,7 +212,7 @@ class CliCase(Base):
 		try:
 			code, out, err = self.run_main(self.base_args())
 			self.assertEqual((code, err), (0, ""))
-			self.assertIn(f"ps2-reforge-{VERSION}-macos-arm64-portable.zip", out)
+			self.assertIn(f"reforgeon-{VERSION}-macos-arm64-portable.zip", out)
 			# synthetic binaries: codesign refuses them on macOS, and elsewhere there is no codesign
 			self.assertEqual(self.run_main(self.base_args() + ["--adhoc-sign"])[0], 1)
 			shutil.rmtree(self.out)
@@ -225,6 +225,14 @@ class CliCase(Base):
 			self.assertEqual(self.run_main(self.base_args()[:-1] + ["not-a-commit"])[0], 1)
 		finally:
 			os.environ.pop("SOURCE_DATE_EPOCH", None)
+
+
+class BundleIdentifier(unittest.TestCase):
+	def test_package_constant_and_allow_list_hold_the_same_proposed_value(self):
+		import tomllib
+		allow = tomllib.loads((REPO_ROOT / "tools" / "release" / "allowlist_macos.toml").read_text(encoding="utf-8"))
+		self.assertEqual(pm.BUNDLE_ID, allow["macos"]["bundle_id"])
+		self.assertEqual(pm.BUNDLE_ID, "io.github.alexgalhardo.reforgeon")
 
 
 if __name__ == "__main__":

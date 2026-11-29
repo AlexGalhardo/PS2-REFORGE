@@ -3,11 +3,12 @@
 # Allow-list first: an entry that is not named here fails. The limits and the
 # deny rules (game, disc, BIOS and toolchain names) are the ones of
 # allowlist.toml and are not repeated. Names are matched without regard to case
-# and a name that differs in case is reported; modes are exact. Paths are below the single top-level folder ps2-reforge-<X.Y.Z>.
+# and a name that differs in case is reported; modes are exact. Paths are below the single top-level folder reforgeon-<X.Y.Z>.
 
 [macos]
-root_pattern = '^ps2-reforge-[0-9]+\.[0-9]+\.[0-9]+$'
-bundle_id = "io.github.alexgalhardo.ps2-reforge"
+root_pattern = '^reforgeon-[0-9]+\.[0-9]+\.[0-9]+$'
+# Proposed, not final: same value as BUNDLE_ID in package_macos.py (ADR-0019, question Q-3).
+bundle_id = "io.github.alexgalhardo.reforgeon"
 # The only keys Info.plist may hold; anything else fails.
 plist_keys = [
 	"CFBundleDevelopmentRegion", "CFBundleDisplayName", "CFBundleExecutable", "CFBundleIconFile",
@@ -35,7 +36,7 @@ path = "REFORGEON.app/Contents/MacOS"
 kind = "dir"
 mode = 0o755
 [[macos.entries]]
-path = "REFORGEON.app/Contents/MacOS/reforge-app"
+path = "REFORGEON.app/Contents/MacOS/reforgeon-app"
 kind = "file"
 mode = 0o755
 role = "macho"
@@ -69,7 +70,7 @@ kind = "file"
 mode = 0o644
 role = "seal"
 [[macos.entries]]
-path = "reforge"
+path = "reforgeon"
 kind = "file"
 mode = 0o755
 role = "macho"

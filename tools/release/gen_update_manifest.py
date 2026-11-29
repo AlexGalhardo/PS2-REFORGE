@@ -1,6 +1,6 @@
 """Update manifest generator (EPIC-023 TASK-447, D-4).
 
-gen_update_manifest.py manifest --zip dist/ps2-reforge-X.Y.Z-windows-x64-portable.zip
+gen_update_manifest.py manifest --zip dist/reforgeon-X.Y.Z-windows-x64-portable.zip
                                 --sums dist/SHA256SUMS --tag vX.Y.Z --minimum-version A.B.C
                                 [--platform windows-x64] [--revoked-key-id ID ...]
                                 [--released-at-epoch N] --out dist/update-manifest-windows-x64.json
@@ -30,7 +30,7 @@ import zipfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parent.parent
-PRODUCT = "ps2-reforge"
+PRODUCT = "reforgeon"
 SCHEMA_VERSION = 1
 MAX_MANIFEST_BYTES = 16384
 MAX_ARTEFACT_BYTES = 268435456
@@ -52,11 +52,11 @@ class ManifestError(Exception):
 
 
 def manifest_trusted_comment(platform, version):
-	return f"ps2-reforge update {platform} {version}"
+	return f"reforgeon update {platform} {version}"
 
 
 def sums_trusted_comment(version):
-	return f"ps2-reforge sha256sums {version}"
+	return f"reforgeon sha256sums {version}"
 
 
 def version_tuple(version):
@@ -214,8 +214,8 @@ def build_manifest(zip_path, sums_path, tag, minimum_version, platform, epoch, r
 		raise ManifestError("the release time is not an epoch number")
 	zip_path = pathlib.Path(zip_path)
 	name = zip_path.name
-	if name != f"ps2-reforge-{version}-{platform}-portable.zip":
-		raise ManifestError(f"archive name {name!r} is not ps2-reforge-{version}-{platform}-portable.zip")
+	if name != f"reforgeon-{version}-{platform}-portable.zip":
+		raise ManifestError(f"archive name {name!r} is not reforgeon-{version}-{platform}-portable.zip")
 	if not zip_path.is_file() or zip_path.is_symlink():
 		raise ManifestError(f"{name} is not a regular file")
 	size = zip_path.stat().st_size
@@ -226,12 +226,12 @@ def build_manifest(zip_path, sums_path, tag, minimum_version, platform, epoch, r
 	if sums[name] != digest:
 		raise ManifestError(f"{name} does not match its checksum in SHA256SUMS")
 	run_content_check(zip_path)
-	root = f"ps2-reforge-{version}"
+	root = f"reforgeon-{version}"
 	measured = measure_members(zip_path, root)
 	wanted = sorted(expected_files(allowlist or HERE / "allowlist.toml"))
 	if sorted(measured) != wanted:
 		raise ManifestError(f"the archive files differ from the layout: {sorted(set(measured) ^ set(wanted))}")
-	for exe in ("reforge.exe", "reforge-app.exe"):
+	for exe in ("reforgeon.exe", "reforgeon-app.exe"):
 		if measured[exe][0] == 0:
 			raise ManifestError(f"{exe} is empty")
 	check_inner_manifest(measured["MANIFEST.json"][2], measured, version)

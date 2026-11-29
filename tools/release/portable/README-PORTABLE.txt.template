@@ -6,9 +6,9 @@ Status: EXPERIMENTAL, UNTESTED ON REAL HARDWARE
   Nobody has used it on a real ${cpu_text} PC yet. Expect problems and report them.
 
 What this is
-  A folder you can extract anywhere and run. reforge.exe is the command line.
-  reforge-app.exe is the desktop launcher. It is distributed under GPL-3.0 (see
-  LICENSE-GPL-3.0). Run "reforge --help" in a terminal opened in this folder to
+  A folder you can extract anywhere and run. reforgeon.exe is the command line.
+  reforgeon-app.exe is the desktop launcher. It is distributed under GPL-3.0 (see
+  LICENSE-GPL-3.0). Run "reforgeon --help" in a terminal opened in this folder to
   start.
 
 No installation and no administrator rights
@@ -16,14 +16,14 @@ No installation and no administrator rights
   data directory below. Do not run it as administrator.
 
 Data directory
-  Settings, library, saves and caches live in %LOCALAPPDATA%\ps2-reforge.
-  Change it with the --data-dir option or the REFORGE_DATA_DIR environment
+  Settings, library, saves and caches live in %LOCALAPPDATA%\reforgeon.
+  Change it with the --data-dir option or the REFORGEON_DATA_DIR environment
   variable. Deleting this extracted folder removes the program and leaves
   the data directory in place; delete that directory yourself if you want
   the data gone.
 
 The recompilation engine is not tested on ${cpu_text}
-  "reforge engine prepare", "build" and "run" use a toolchain that is pinned
+  "reforgeon engine prepare", "build" and "run" use a toolchain that is pinned
   as x64 Windows programs. Whether they work on ${cpu_text} is unknown and this
   build promises nothing about it. A launcher that opens does not mean that
   games can be built.

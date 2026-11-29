@@ -122,7 +122,7 @@ def content_check(zip_path):
 
 def artefacts(dist):
 	dist = pathlib.Path(dist)
-	zips = sorted(dist.glob("ps2-reforge-*-portable.zip"))
+	zips = sorted(dist.glob("reforgeon-*-portable.zip"))
 	if len(zips) != 1:
 		raise NotesError(f"expected one portable zip in the dist directory, found {len(zips)}")
 	files = list(zips)

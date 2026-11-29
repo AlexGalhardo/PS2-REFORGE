@@ -178,7 +178,7 @@ def plist_problems(data, macos, version, min_os):
 	for key in sorted(set(parsed) - set(macos["plist_keys"])):
 		found.append(f"Info.plist holds a key that is not allowed: {key}")
 	want = {
-		"CFBundleExecutable": "reforge-app",
+		"CFBundleExecutable": "reforgeon-app",
 		"CFBundleIconFile": "AppIcon",
 		"CFBundleIdentifier": macos["bundle_id"],
 		"CFBundlePackageType": "APPL",
@@ -251,9 +251,9 @@ def check_items(items, allow, macos, min_os_text, cpu, require_seal, arch):
 		parts = name.rstrip("/").split("/")
 		roots.add(parts[0].lower())
 		if not root_re.match(parts[0]):
-			findings.append(f"{name!r}: top-level folder is not ps2-reforge-X.Y.Z")
+			findings.append(f"{name!r}: top-level folder is not reforgeon-X.Y.Z")
 			continue
-		version = parts[0][len("ps2-reforge-"):]
+		version = parts[0][len("reforgeon-"):]
 		if len(parts) == 1:
 			if not it.is_dir:
 				findings.append(f"{name!r}: the top level must be a folder")
@@ -277,7 +277,7 @@ def check_items(items, allow, macos, min_os_text, cpu, require_seal, arch):
 	if len(roots) > 1:
 		findings.append(f"<archive>: more than one top-level folder {sorted(roots)}")
 	if version is None:
-		findings.append("<archive>: no ps2-reforge-X.Y.Z folder")
+		findings.append("<archive>: no reforgeon-X.Y.Z folder")
 		return findings
 
 	seal_present = [p for p, (spec, _) in present.items() if spec.get("role") == "seal"]

@@ -20,7 +20,7 @@ import sys
 import tomllib
 
 REPO = pathlib.Path(__file__).resolve().parent.parent.parent
-DEFAULT_ROOTS = ("reforge-cli", "reforge-app")
+DEFAULT_ROOTS = ("reforgeon-cli", "reforgeon-app")
 SLINT_CRATE_RE = re.compile(r"^(slint|slint-.*|i-slint-.*)$")
 SLINT_ALLOWED = {"GPL-3.0-only"}
 GROUPED = "see `cargo.lock`"

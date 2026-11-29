@@ -12,7 +12,7 @@ from helpers import load
 vi = load("verify_installer")
 GITHUB = {"GITHUB_ACTIONS": "true"}
 APP_ID = "3AF4C536-AEEC-4132-9540-818975A2C133"
-PAYLOAD = {"reforge.exe": b"MZcli", "reforge-app.exe": b"MZapp", "LICENSE.md": b"text\n", "MANIFEST.json": b"{}"}
+PAYLOAD = {"reforgeon.exe": b"MZcli", "reforgeon-app.exe": b"MZapp", "LICENSE.md": b"text\n", "MANIFEST.json": b"{}"}
 
 
 class FakeMachine:
@@ -46,7 +46,7 @@ class FakeMachine:
 			if p.name != skip:
 				shutil.copyfile(p, dest / p.name)
 		if "tamper" in self.faults:
-			(dest / "reforge.exe").write_bytes(b"MZevil")
+			(dest / "reforgeon.exe").write_bytes(b"MZevil")
 		if "extra" in self.faults:
 			(dest / "extra.dll").write_bytes(b"x")
 		if "no_uninstaller" not in self.faults:
@@ -145,7 +145,7 @@ class Verify(unittest.TestCase):
 
 	def test_each_fault_is_reported(self):
 		cases = {
-			"tamper": "reforge.exe: differs from the payload",
+			"tamper": "reforgeon.exe: differs from the payload",
 			"extra": "extra.dll: installed but not in the payload",
 			"skip": None,
 			"no_uninstaller": "no uninstaller",

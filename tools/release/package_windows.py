@@ -3,8 +3,8 @@
 package_windows.py --version X.Y.Z --target-dir target/release --out dist/
                    [--sbom FILE] [--licenses FILE] [--commit HASH] [--build]
 
-Stages ps2-reforge-X.Y.Z/ in a private temporary directory, checks the staged
-tree, writes a deterministic zip `ps2-reforge-X.Y.Z-windows-x64-portable.zip`
+Stages reforgeon-X.Y.Z/ in a private temporary directory, checks the staged
+tree, writes a deterministic zip `reforgeon-X.Y.Z-windows-x64-portable.zip`
 in --out and checks the zip with check_content.py. Never reads games/, bios/
 or any path other than the repository files named below, --target-dir and
 --sbom. Exit 0 on success, 1 on a failed step, 2 on a usage error.
@@ -46,7 +46,7 @@ def sha256_file(path):
 
 def portable_readme(version, commit, has_app, statement):
 	gui = (
-		"reforge-app.exe is the desktop launcher. It is distributed under GPL-3.0 (see LICENSE-GPL-3.0)."
+		"reforgeon-app.exe is the desktop launcher. It is distributed under GPL-3.0 (see LICENSE-GPL-3.0)."
 		if has_app
 		else "This archive contains the command line only: the desktop launcher is not part of this release."
 	)
@@ -54,17 +54,17 @@ def portable_readme(version, commit, has_app, statement):
 ==================================================
 
 What this is
-  A folder you can extract anywhere and run. reforge.exe is the command line.
+  A folder you can extract anywhere and run. reforgeon.exe is the command line.
   {gui}
-  Run "reforge --help" in a terminal opened in this folder to start.
+  Run "reforgeon --help" in a terminal opened in this folder to start.
 
 No installation and no administrator rights
   Nothing is installed and nothing is written outside this folder and the
   data directory below. Do not run it as administrator.
 
 Data directory
-  Settings, library, saves and caches live in %LOCALAPPDATA%\\ps2-reforge.
-  Change it with the --data-dir option or the REFORGE_DATA_DIR environment
+  Settings, library, saves and caches live in %LOCALAPPDATA%\\reforgeon.
+  Change it with the --data-dir option or the REFORGEON_DATA_DIR environment
   variable. Deleting this extracted folder removes the program and leaves
   the data directory in place; delete that directory yourself if you want
   the data gone.
@@ -72,9 +72,9 @@ Data directory
 First run needs the network
   The recompilation engine snapshot and its nine toolchain archives
   (llvm-mingw, CMake, Ninja, Python, MinGit, BusyBox, wgpu-native, SDL2 and
-  DXC) are NOT part of this archive. "reforge engine prepare" downloads them
+  DXC) are NOT part of this archive. "reforgeon engine prepare" downloads them
   and verifies the SHA-256 of every file before use. After that nothing needs
-  the network. Use --offline or REFORGE_OFFLINE to forbid network access.
+  the network. Use --offline or REFORGEON_OFFLINE to forbid network access.
 
 No game data
   This archive contains no disc image, BIOS, firmware, key, game asset or
@@ -110,17 +110,17 @@ def run(args, cwd=REPO):
 
 
 def stage(root, version, target_dir, sbom, licenses, commit, repo, rustc, rustflags, epoch, statement):
-	"""Create the ps2-reforge-X.Y.Z tree under root; return its path."""
-	top = pathlib.Path(root) / f"ps2-reforge-{version}"
+	"""Create the reforgeon-X.Y.Z tree under root; return its path."""
+	top = pathlib.Path(root) / f"reforgeon-{version}"
 	top.mkdir()
-	cli = pathlib.Path(target_dir) / "reforge.exe"
-	app = pathlib.Path(target_dir) / "reforge-app.exe"
+	cli = pathlib.Path(target_dir) / "reforgeon.exe"
+	app = pathlib.Path(target_dir) / "reforgeon-app.exe"
 	if not cli.is_file():
 		raise PackageError(f"{cli.name} not found in the target directory")
-	shutil.copyfile(cli, top / "reforge.exe")
+	shutil.copyfile(cli, top / "reforgeon.exe")
 	has_app = app.is_file()
 	if has_app:
-		shutil.copyfile(app, top / "reforge-app.exe")
+		shutil.copyfile(app, top / "reforgeon-app.exe")
 	for name in LICENCE_FILES:
 		src = pathlib.Path(repo) / name
 		if not src.is_file():
@@ -180,8 +180,8 @@ def package(version, target_dir, out, sbom, licenses, commit, epoch, rustc, rust
 	statement = pathlib.Path(HERE / "non_affiliation.txt").read_text(encoding="utf-8").strip()
 	out = pathlib.Path(out)
 	out.mkdir(parents=True, exist_ok=True)
-	zip_path = out / f"ps2-reforge-{version}-windows-x64-portable.zip"
-	with tempfile.TemporaryDirectory(prefix="reforge-stage-") as tmp:
+	zip_path = out / f"reforgeon-{version}-windows-x64-portable.zip"
+	with tempfile.TemporaryDirectory(prefix="reforgeon-stage-") as tmp:
 		top = stage(tmp, version, target_dir, sbom, licenses, commit, repo, rustc, rustflags, epoch, statement)
 		run_check(tmp, allowlist)
 		tmp_zip = pathlib.Path(tmp) / "out.zip"
@@ -208,9 +208,9 @@ def main(argv=None):
 		return 2 if err.code else 0
 	try:
 		if args.build:
-			cmd = ["cargo", "build", "--release", "--locked", "-p", "reforge-cli"]
-			if (REPO / "crates" / "reforge-app").is_dir():
-				cmd += ["-p", "reforge-app"]
+			cmd = ["cargo", "build", "--release", "--locked", "-p", "reforgeon-cli"]
+			if (REPO / "crates" / "reforgeon-app").is_dir():
+				cmd += ["-p", "reforgeon-app"]
 			run(cmd)
 		commit = args.commit or run(["git", "rev-parse", "HEAD"])
 		if not re.fullmatch(r"[0-9a-f]{40}", commit):

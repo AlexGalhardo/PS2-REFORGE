@@ -78,14 +78,14 @@ class VersionTable(unittest.TestCase):
 	def test_binary_version_matching(self):
 		orig = cv.binary_version
 		try:
-			cv.binary_version = lambda p: ("reforge 1.2.3", None)
-			self.assertEqual(cv.check_binary("reforge", "x", "1.2.3"), [])
-			cv.binary_version = lambda p: ("reforge 1.2.30", None)
-			self.assertEqual(len(cv.check_binary("reforge", "x", "1.2.3")), 1)
-			cv.binary_version = lambda p: ("reforge 11.2.3", None)
-			self.assertEqual(len(cv.check_binary("reforge", "x", "1.2.3")), 1)
+			cv.binary_version = lambda p: ("reforgeon 1.2.3", None)
+			self.assertEqual(cv.check_binary("reforgeon", "x", "1.2.3"), [])
+			cv.binary_version = lambda p: ("reforgeon 1.2.30", None)
+			self.assertEqual(len(cv.check_binary("reforgeon", "x", "1.2.3")), 1)
+			cv.binary_version = lambda p: ("reforgeon 11.2.3", None)
+			self.assertEqual(len(cv.check_binary("reforgeon", "x", "1.2.3")), 1)
 			cv.binary_version = lambda p: (None, "cannot run")
-			self.assertEqual(cv.check_binary("reforge", "x", "1.2.3"), ["cannot run"])
+			self.assertEqual(cv.check_binary("reforgeon", "x", "1.2.3"), ["cannot run"])
 		finally:
 			cv.binary_version = orig
 

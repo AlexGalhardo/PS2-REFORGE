@@ -23,7 +23,7 @@ import tomllib
 import uuid
 
 REPO = pathlib.Path(__file__).resolve().parent.parent.parent
-DEFAULT_ROOTS = ("reforge-cli", "reforge-app")
+DEFAULT_ROOTS = ("reforgeon-cli", "reforgeon-app")
 
 
 def run(args, cwd=REPO):
@@ -126,8 +126,8 @@ def build_bom(meta, checksums, commit, epoch, roots=DEFAULT_ROOTS):
 			"timestamp": epoch_to_iso(epoch),
 			"component": {
 				"type": "application",
-				"bom-ref": "ps2-reforge",
-				"name": "ps2-reforge",
+				"bom-ref": "reforgeon",
+				"name": "reforgeon",
 				"version": workspace_version,
 				"properties": [{"name": "git:commit", "value": commit}],
 			},

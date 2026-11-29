@@ -123,7 +123,7 @@ class CliCase(unittest.TestCase):
 	def test_exit_codes_and_messages(self):
 		with tempfile.TemporaryDirectory() as tmp:
 			tmp = pathlib.Path(tmp)
-			good = tmp / "reforge"
+			good = tmp / "reforgeon"
 			good.write_bytes(make_macho())
 			bad_cpu = tmp / "wrong"
 			bad_cpu.write_bytes(make_macho(cpu=X86_64))

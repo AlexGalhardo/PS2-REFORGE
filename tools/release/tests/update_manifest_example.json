@@ -1,9 +1,9 @@
 {
   "artefact": {
-    "name": "ps2-reforge-1.2.3-windows-x64-portable.zip",
+    "name": "reforgeon-1.2.3-windows-x64-portable.zip",
     "sha256": "46f2afeda52c2062ec1a56ddfcd4597f9aad67e2b6bd1385c9c283a7fef8d7d5",
     "size": 1234567,
-    "url": "https://github.com/AlexGalhardo/reforgeon/releases/download/v1.2.3/ps2-reforge-1.2.3-windows-x64-portable.zip"
+    "url": "https://github.com/AlexGalhardo/reforgeon/releases/download/v1.2.3/reforgeon-1.2.3-windows-x64-portable.zip"
   },
   "files": [
     {
@@ -52,19 +52,19 @@
       "size": 108
     },
     {
-      "name": "reforge-app.exe",
+      "name": "reforgeon-app.exe",
       "sha256": "e68d4e29c6856770718e6e9eece03abfb9b7afcccdd339ffb9dd44d3577fa17c",
       "size": 109
     },
     {
-      "name": "reforge.exe",
+      "name": "reforgeon.exe",
       "sha256": "23d76560727f9edd1942c4d6abaa3d7c4bf956c4b24cd46bb2296b22f413f3dd",
       "size": 110
     }
   ],
   "minimum_version": "1.0.0",
   "platform": "windows-x64",
-  "product": "ps2-reforge",
+  "product": "reforgeon",
   "released_at": "2026-11-28T17:30:25Z",
   "schema_version": 1,
   "version": "1.2.3"

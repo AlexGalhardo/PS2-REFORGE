@@ -366,6 +366,23 @@ Each entry has these fields.
 - Payment condition: the graphics item and the event loop item before the first release announced publicly. The process guard item in `TASK-480`. The icon items after `TASK-852`. The others when that code or document changes next.
 - Owner: Senior D (launcher), Senior E (release tools). Status: open.
 
+### TD-038: Engine reset of the migration, residual items after TASK-568
+
+- Area: engine. Severity: LOW. Created: 2026-11-29.
+- Description: found by the runtime review of `TASK-568` and the reviews of its manual check. The residual risks of the migration code itself are in TD-032.
+  - **Run without a record.** The engine crate has tests that a missing preparation record blocks `build` and `verify`, but none for `run`. They use the same check.
+  - **A directory in place of the record.** If `.reforge-prepared.json` is a directory, reading the engine status fails, so `engine prepare` cannot repair that engine. Normal use cannot cause this.
+  - **Engines that share 12 digits.** The check that two engine commits do not share the first 12 digits reads the record, so it cannot detect this after the record is set aside. Today only one commit is pinned.
+  - **Smoke document.** `docs/engine/smoke-without-disc.md` does not say that the engine must be prepared again after the migration. Its manual steps do not check the record.
+  - **Launcher.** The launcher has no button to prepare the engine, so after the migration this is done on the command line. If the user misses the notice, they learn about it only when a build or a run is refused, or from the engine status.
+  - **Manual check.** Its blocks were tested with fake programs and synthetic folders, not with the real programs or data. These points can stop it without a real problem. Nothing is deleted when this happens:
+    - the check for user files in the engine folders also counts folders named `states`, `reports` or `logs` among the tools that the engine's scripts install;
+    - after the window is closed and the check is resumed, steps 6 and 9 stop if the engine was already prepared again.
+  - **Old runners and going back.** It was not observed on real data that a game built before the migration still starts, or that the steps for going back work.
+- Impact: a manual check that stops for a harmless reason, or a user who learns late that the engine has to be prepared again.
+- Payment condition: the smoke document and the launcher button with the simple build flow (EPIC-025). The others when the engine preparation or the manual check changes next. The last item with `TASK-567`, if the data allows it.
+- Owner: Senior C (engine), Senior A (core), Senior D (launcher). Status: open.
+
 ## How to use this register
 
 1. Add an entry when you leave a known gap; a task that creates debt is not done until the entry exists.

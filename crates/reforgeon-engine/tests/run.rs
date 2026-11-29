@@ -260,7 +260,7 @@ fn received_environment(backend: Backend) -> String {
 
 fn backend_lines(log: &str) -> Vec<&str> {
 	log.lines()
-		.filter(|l| l.contains("ENV PS2_GPU_BACKEND="))
+		.filter(|l| l.to_ascii_uppercase().contains("ENV PS2_GPU_BACKEND="))
 		.collect()
 }
 
@@ -290,33 +290,39 @@ fn run_options_the_automatic_backend_sets_no_variable() {
 
 const PROBE_MARK: &str = "REFORGEON_RUN_OPTIONS_PROBE";
 
-/// Starts this test binary again with `PS2_GPU_BACKEND` in its environment (the test process
-/// itself must not change its own environment) and runs the probe below in it.
+/// Starts this test binary again with a `PS2_GPU_BACKEND` variable (in two letter cases) in its
+/// environment (the test process itself must not change its own environment) and runs the probe
+/// below in it. On Windows both names are the same variable; elsewhere they are two.
 #[test]
 fn run_options_a_backend_variable_of_the_parent_never_reaches_the_runner() {
-	let output = std::process::Command::new(std::env::current_exe().unwrap())
-		.args([
-			"--exact",
-			"run_options_inherited_backend_probe",
-			"--nocapture",
-		])
-		.env("PS2_GPU_BACKEND", "dx12")
-		.env(PROBE_MARK, "1")
-		.output()
-		.unwrap();
-	let text = String::from_utf8_lossy(&output.stdout).into_owned();
-	assert!(output.status.success(), "{text}");
-	assert!(text.contains("1 passed"), "the probe did not run: {text}");
+	for name in ["PS2_GPU_BACKEND", "Ps2_Gpu_Backend"] {
+		let output = std::process::Command::new(std::env::current_exe().unwrap())
+			.args([
+				"--exact",
+				"run_options_inherited_backend_probe",
+				"--nocapture",
+			])
+			.env(name, "dx12")
+			.env(PROBE_MARK, name)
+			.output()
+			.unwrap();
+		let text = String::from_utf8_lossy(&output.stdout).into_owned();
+		assert!(output.status.success(), "{name}: {text}");
+		assert!(
+			text.contains("1 passed"),
+			"{name}: the probe did not run: {text}"
+		);
+	}
 }
 
 /// Only does anything when started by the test above; on its own it passes.
 #[test]
 fn run_options_inherited_backend_probe() {
-	if std::env::var_os(PROBE_MARK).is_none() {
+	let Some(name) = std::env::var_os(PROBE_MARK) else {
 		return;
-	}
+	};
 	assert_eq!(
-		std::env::var("PS2_GPU_BACKEND").as_deref(),
+		std::env::var(&name).as_deref(),
 		Ok("dx12"),
 		"premise: the parent has the variable"
 	);

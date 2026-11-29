@@ -11,7 +11,7 @@ def shell(b, name, x, y=0, active="Library", w=1920, h=1080, filters=True, count
     s = screen(b, name, w, h, x, y, layout="horizontal")
     side = b.frame(s, "Sidebar", layout="vertical", gap=4, pad=[20, 12, 20, 12], w=248 if w >= 1920 else 216, sh="fixed",
                    sv="fill", fill="bg/raised", stroke="border/subtle", sw=1)
-    b.text(side, "Reforge", "h2", name="Wordmark")
+    b.text(side, "REFORGEON", "h2", name="Wordmark")
     b.frame(side, "Gap", h=12, w=1, layout="vertical")
     for lab, g, cnt in NAV:
         cnt = count if lab == "Library" else (engine_label if lab == "Engine" else (jobs if lab == "Jobs" else cnt))
@@ -255,7 +255,7 @@ def settings(b, x):
                            ("Language", "ui.language", "select", "English"),
                            ("Reduce motion", "Off by default; also follows the OS setting", "toggle", "Off")])
     section("Library", [("Library folders", "Scanned only when you ask; never written to", "folders", ["D:\\Discs", "E:\\Backups\\Discs"]),
-                        ("Data folder", "Builds, saves and reports live here", "select", "C:\\Users\\you\\AppData\\Reforge")])
+                        ("Data folder", "Builds, saves and reports live here", "select", "C:\\Users\\you\\AppData\\Local\\reforgeon")])
     section("Network and privacy", [("Offline mode", "Forbid every network access", "toggle", "On"),
                                     ("Toolchain download", "Allow engine prepare to fetch the pinned archives", "toggle", "Off"),
                                     ("Online patch lookup", "Sends the serial and executable CRC to a third party", "toggle", "Disabled")])
@@ -271,7 +271,7 @@ def first_run(b, x):
                 stroke="border/subtle", sw=1, effects=[b.elev(3)])
     b.text(w, "STEP 1 OF 3", "caption", "accent/default")
     b.text(w, "Welcome. Your library is empty.", "display", fill_w=True)
-    b.text(w, "Reforge builds a native PC version of a disc you own, on this computer. It never downloads games, BIOS files or cover art, and it never modifies your disc image.",
+    b.text(w, "REFORGEON builds a native PC version of a disc you own, on this computer. It never downloads games, BIOS files or cover art, and it never modifies your disc image.",
            "body", "text/secondary", fill_w=True)
     drop = b.frame(w, "DropZone", layout="vertical", gap=8, pad=32, sh="fill", cross="center", radius=12,
                    stroke="border/strong", sw=1, dashes=[6, 6], fill="surface/sunken")
@@ -281,7 +281,7 @@ def first_run(b, x):
     chk = b.frame(w, "Ownership", layout="horizontal", gap=10, cross="center")
     b.text(chk, "☑", "h3", "accent/default")
     b.text(chk, "I own the discs I add", "body-strong")
-    kv(b, w, [("Data folder", "C:\\Users\\you\\AppData\\Reforge   Change…"), ("Library folder", "none yet   Choose…")], key_w=140)
+    kv(b, w, [("Data folder", "C:\\Users\\you\\AppData\\Local\\reforgeon   Change…"), ("Library folder", "none yet   Choose…")], key_w=140)
     act = b.frame(w, "Actions", layout="horizontal", gap=8, sh="fill", align="max")
     b.inst("Button", act, {"Variant": "Ghost", "State": "Default"}, texts={"Label": "Scan a folder"})
     b.inst("Button", act, {"Variant": "Primary", "State": "Focus"}, texts={"Label": "Choose disc image…"})

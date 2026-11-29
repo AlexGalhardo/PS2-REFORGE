@@ -10,7 +10,7 @@ def shell(b, name, x, active="Library", w=1920, h=1080, tabs=True, prompts=None,
     pad = 96 if w >= 1920 else 48
     top = b.frame(s, "TopBar", layout="horizontal", gap=32, pad=[0, pad, 0, pad], h=88, sh="fill", sv="fixed",
                   cross="center", fill="bg/raised")
-    b.text(top, "REFORGE", "h2", "text/primary", name="Wordmark")
+    b.text(top, "REFORGEON", "h2", "text/primary", name="Wordmark")
     if tabs:
         tb = b.frame(top, "Tabs", layout="horizontal", gap=8, cross="center")
         b.inst("ButtonPrompt", tb, {"Device": "Gamepad"}, texts={"Glyph": "LB", "Label": ""})
@@ -260,7 +260,7 @@ def first_run(b, x):
     for i, lab in enumerate(["1  Your discs", "2  Folders", "3  Engine download"]):
         b.inst("Tab", steps, {"State": "Selected" if i == 0 else "Disabled"}, texts={"Label": lab})
     b.text(c, "Bring your own discs", "display")
-    b.text(c, "REFORGE turns a disc image you own into a native PC build on this computer. It never downloads games, "
+    b.text(c, "REFORGEON turns a disc image you own into a native PC build on this computer. It never downloads games, "
               "BIOS files or cover art, and it never changes your image.", "body", "text/secondary", w=920, textAlign="center")
     drop = b.frame(c, "DropZone", layout="vertical", gap=16, pad=48, w=920, cross="center", radius=24,
                    stroke="border/strong", sw=2, dashes=[10, 8], fill="bg/raised")

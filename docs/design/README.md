@@ -1,6 +1,6 @@
 # GUI design gate: design systems and launcher models
 
-Status: proposal for the maintainers' choice (EPIC-008, section 6). Nothing here is implemented, and `reforge-app` does not exist yet. All names, serials and covers are generic placeholders. No game art, logo or console trademark appears in any file.
+Status: proposal for the maintainers' choice (EPIC-008, section 6). Nothing here is implemented, and `reforgeon-app` does not exist yet. All names, serials and covers are generic placeholders. No game art, logo or console trademark appears in any file.
 
 ## Summary
 

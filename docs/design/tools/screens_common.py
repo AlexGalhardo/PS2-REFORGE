@@ -33,7 +33,7 @@ LOG = [
     "[engine] == [1/6] disc",
     "[engine] == [2/6] executable",
     "[engine] == [3/6] translate",
-    "[reforge] stage translate ok in 2 min 48 s",
+    "[reforgeon] stage translate ok in 2 min 48 s",
     "[engine] == [4/6] explore",
     "[engine] explore: 61 % of discovered functions visited",
 ]

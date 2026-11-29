@@ -10,7 +10,7 @@ def shell(b, name, x, active="F1 LIBRARY", w=1920, h=1080, hints=None, status=No
     s = screen(b, name, w, h, x, 0)
     top = b.frame(s, "StatusLine", layout="horizontal", gap=24, pad=[0, 24, 0, 24], h=36, sh="fill", sv="fixed",
                   cross="center", fill="surface/default", stroke="border/subtle", sw=1)
-    b.text(top, "REFORGE 0.2", "label", "accent/default")
+    b.text(top, "REFORGEON 0.2", "label", "accent/default")
     for sec in SECTIONS:
         sel = sec == active
         t = b.frame(top, f"Section/{sec}", layout="horizontal", pad=[2, 8, 2, 8], fill="accent/default" if sel else None)
@@ -173,7 +173,7 @@ def build_progress(b, x):
     b.set(right, fill={"$var": "bg/base"})
     lines = LOG + ["[engine] explore: queue 1 842 functions, 214 jump tables resolved",
                    "[engine] explore: 63 % of discovered functions visited",
-                   "[reforge] memory 1.9 GiB of 32 GiB, cores 8 busy",
+                   "[reforgeon] memory 1.9 GiB of 32 GiB, cores 8 busy",
                    "[engine] explore: indirect call targets refined (pass 2)",
                    "[engine] explore: 64 % of discovered functions visited",
                    "[engine] explore: 66 % …"]
@@ -260,9 +260,9 @@ def first_run(b, x):
     p, _ = pane(b, body, "First run · 1/3", w=920, focused=True, pad=32, gap=16)
     b.set(p, sizingV="hug")
     b.text(p, "LIBRARY EMPTY.", "display", "accent/default")
-    b.text(p, "Reforge builds a native PC version of a disc image you own, on this computer.\n"
+    b.text(p, "REFORGEON builds a native PC version of a disc image you own, on this computer.\n"
               "It never downloads games, BIOS files or cover art, and never modifies your image.", "body", "text/secondary", fill_w=True)
-    steps = [("[x]", "I own the discs I add", "text/primary"), ("[ ]", "Choose data folder   C:\\Users\\you\\AppData\\Reforge", "text/primary"),
+    steps = [("[x]", "I own the discs I add", "text/primary"), ("[ ]", "Choose data folder   C:\\Users\\you\\AppData\\Local\\reforgeon", "text/primary"),
              ("[ ]", "Choose library folder (optional)", "text/primary"),
              ("[ ]", "Allow engine download (asked on step 3, nothing fetched before)", "text/muted")]
     for mark, lab, tok in steps:

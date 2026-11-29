@@ -105,9 +105,5 @@ line = '(AlexGalhardo/|/)(ps2-reforge|PS2-REFORGE)/'
 reason = "Fixture links of the changelog parser test: the history links of published versions use the repository names of that time."
 
 [[allow]]
-path = "docs/design/*"
-reason = "TEMPORARY. Owned by senior-d (EPIC-030 delivery 1), who works there at the same time. The orchestrator fixes these display strings at integration and removes this entry."
-
-[[allow]]
 path = "docs/release/rename-migration-check.md"
 reason = "The manual check of the migration names the old folder, program and variable the maintainer starts from (TASK-567)."

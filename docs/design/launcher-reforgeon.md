@@ -13,7 +13,7 @@ Status: approved by the maintainer on 2026-11-28, reviewed set at commit `e26be5
 
 ## 1. Audit of the current launcher (`TASK-590`)
 
-Source: `crates/reforgeon-app/ui/` (named `reforge-app` until EPIC-028 renames the crate) on `release/v0.7.0`, read only. The simple flow is the one of `docs/plans/025-simple-build-flow.md` (section 6.7) and the decisions of `docs/plans/025-decisions.md`. Verdicts:
+Source: `crates/reforgeon-app/ui/` on `release/v0.7.0`, read only. The simple flow is the one of `docs/plans/025-simple-build-flow.md` (section 6.7) and the decisions of `docs/plans/025-decisions.md`. Verdicts:
 
 - **Keep**: used as it is.
 - **Change**: stays, with a different arrangement, text or content.

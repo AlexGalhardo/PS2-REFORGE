@@ -288,7 +288,7 @@ def d3(b, name, x, section, w=1920, h=1080, focus_row=None, menu_open=True, mode
     bar = b.frame(s, "MenuBar", layout="horizontal", gap=4, pad=[0, 12, 0, 12], w=w, h=36, sh="fixed", sv="fixed",
                   cross="center", fill="overlay/panel", x=0, y=0, stroke="border/subtle", sw=1,
                   effects=[{"type": "backgroundBlur", "radius": 16}])
-    b.text(bar, "REFORGE", "label", "accent/default")
+    b.text(bar, "REFORGEON", "label", "accent/default")
     for sec, _ in SECTIONS:
         b.inst("Tab", bar, {"State": "Selected" if (sec == section and menu_open) else "Default"}, texts={"Label": sec})
     b.frame(bar, "Spacer", h=1, sh="fill", sv="fixed", layout="horizontal")

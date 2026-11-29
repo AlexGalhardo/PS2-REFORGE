@@ -1,7 +1,7 @@
 """Check the result of `gh release view --json tagName,isDraft,assets` (EPIC-017 D-13).
 
 verify_draft.py <view.json> --tag vX.Y.Z --asset NAME [--asset NAME ...] [--version X.Y.Z]
-verify_draft.py stage --version X.Y.Z --incoming DIR --out DIR --expect TARGET=SHA256 ... [--subjects-out FILE]
+verify_draft.py stage --version X.Y.Z --incoming DIR --out DIR --expect TARGET=SHA256 ... [--expect-file TARGET/NAME=SHA256 ...] [--subjects-out FILE]
 
 The release must exist as a draft for exactly this tag with exactly the
 expected assets, all uploaded. With --version the expected list itself is
@@ -13,9 +13,12 @@ RELEASE_NOTES.md and SHA256SUMS, each once. Exit 0 on pass, 1 on findings,
 `stage` (EPIC-024 TASK-465): DIR/<target> holds the artefact of one build job. Each folder
 must hold exactly the files that job uploads, all regular files (no link, no subfolder),
 and its checksum file must list exactly the expected names, once each, and match. The
-archive must also match the SHA-256 that the job gave as its output. Only when every
-folder passed, the archives (and the SBOM of Windows x64) are copied by the names of
-targets.toml into a new or empty --out folder, never over an existing file.
+archive and every other copied file (the SBOM of Windows x64) must also match the SHA-256
+that its build job gave as an output (--expect, --expect-file), which is not read from the
+artefact. Only when every folder passed, the files are copied by the names of targets.toml
+into a new or empty --out folder, never over an existing file, and each copy is checked
+against the same digest again; on any difference the copied files are removed and the
+command fails.
 """
 
 import argparse
@@ -185,19 +188,43 @@ def check_destination(out):
 	return []
 
 
-def stage(incoming, out, version, expected):
+def load_targets():
+	return tomllib.loads((HERE / "targets.toml").read_text(encoding="utf-8"))["targets"]
+
+
+def required_file_digests(target, copied, archive):
+	"""The copied files whose digest must be given as --expect-file: every one but the archive."""
+	return [name for name in copied if name != archive]
+
+
+def copy_file(src, dst):
+	"""Copy by exact name, never over an existing file (a test seam: tests change the file here)."""
+	with open(src, "rb") as fh, open(dst, "xb") as out:
+		while chunk := fh.read(CHUNK):
+			out.write(chunk)
+
+
+def stage(incoming, out, version, expected, expected_files):
 	"""Check the six artefact folders, then copy the files by exact name into a new folder.
 
-	Returns (findings, subjects). Nothing is copied unless every check passed, and a name
-	that comes from an artefact is never used: the names come from targets.toml.
+	`expected` is TARGET -> the SHA-256 of its archive and `expected_files` is "TARGET/NAME" -> the
+	SHA-256 of every other copied file; both come from the job outputs, never from an artefact.
+	Returns (findings, subjects). Nothing is copied unless every check passed, a name that comes
+	from an artefact is never used (the names come from targets.toml), and each copy is checked
+	again against the same digest, so a file that changed in between fails the stage and the files
+	already copied are removed.
 	"""
 	if not VERSION_RE.match(version):
 		return ["the version is not X.Y.Z"], []
-	spec = tomllib.loads((HERE / "targets.toml").read_text(encoding="utf-8"))["targets"]
+	spec = load_targets()
 	incoming, out = pathlib.Path(incoming), pathlib.Path(out)
 	findings = []
 	for target in sorted(set(expected) - set(spec)):
 		findings.append(f"unknown target {target} in the job outputs")
+	layouts = {t: target_layout(t, s, version) for t, s in spec.items()}
+	known = {f"{t}/{n}" for t, (archive, _, copied, _) in layouts.items() for n in required_file_digests(t, copied, archive)}
+	for key in sorted(set(expected_files) - known):
+		findings.append(f"unknown file {key} in the job outputs")
 	if not incoming.is_dir() or incoming.is_symlink():
 		return findings + [f"the incoming folder {incoming} is missing or is a link"], []
 	with os.scandir(incoming) as it:
@@ -205,8 +232,8 @@ def stage(incoming, out, version, expected):
 	for name in sorted(set(entries) - set(spec)):
 		findings.append(f"unexpected entry {name} in the incoming folder")
 	plan = []
-	for target, tspec in spec.items():
-		archive, sums, copied, uploaded = target_layout(target, tspec, version)
+	for target in spec:
+		archive, sums, copied, uploaded = layouts[target]
 		kind = entries.get(target)
 		if kind is None:
 			findings.append(f"the folder {target} is missing")
@@ -216,30 +243,40 @@ def stage(incoming, out, version, expected):
 			continue
 		folder_findings = check_folder(incoming / target, target, sums, copied, uploaded)
 		findings += folder_findings
-		digest = expected.get(target)
-		if digest is None:
-			findings.append(f"{target}: no SHA-256 from the job")
-		elif not SHA_RE.match(digest):
-			findings.append(f"{target}: the job output is not a SHA-256")
-		elif not folder_findings and sha256_file(incoming / target / archive) != digest:
-			findings.append(f"{target}: {archive} is not the SHA-256 that the job gave")
-		plan.append((target, archive, copied))
+		files = []
+		for name in copied:
+			digest = expected.get(target) if name == archive else expected_files.get(f"{target}/{name}")
+			if digest is None:
+				findings.append(f"{target}: no SHA-256 from the job" + ("" if name == archive else f" for {name}"))
+			elif not SHA_RE.match(digest):
+				findings.append(f"{target}: the job output" + ("" if name == archive else f" for {name}") + " is not a SHA-256")
+			elif not folder_findings and sha256_file(incoming / target / name) != digest:
+				findings.append(f"{target}: {name} is not the SHA-256 that the job gave")
+			files.append((name, digest))
+		plan.append((target, archive, files))
 	findings += check_destination(out)
 	if findings:
 		return findings, []
 	out.mkdir(parents=True, exist_ok=True)
 	made = []
-	try:
-		for target, archive, copied in plan:
-			for name in copied:
-				with open(incoming / target / name, "rb") as src, open(out / name, "xb") as dst:
-					made.append(out / name)
-					while chunk := src.read(CHUNK):
-						dst.write(chunk)
-	except FileExistsError as err:
+
+	def undo(finding):
 		for path in made:
 			path.unlink(missing_ok=True)
-		return [f"{pathlib.Path(err.filename).name} already exists in the release folder"], []
+		return [finding], []
+
+	for target, archive, files in plan:
+		for name, digest in files:
+			made.append(out / name)
+			try:
+				copy_file(incoming / target / name, out / name)
+			except FileExistsError:
+				made.pop()  # the file that was already there is not ours to remove
+				return undo(f"{name} already exists in the release folder")
+			except OSError as err:
+				return undo(f"{name} could not be copied: {err}")
+			if sha256_file(out / name) != digest:
+				return undo(f"{target}: {name} changed between the check and the copy")
 	return [], [str(out / archive) for _, archive, _ in plan]
 
 
@@ -250,18 +287,25 @@ def stage_main(argv):
 	parser.add_argument("--out", required=True, type=pathlib.Path)
 	parser.add_argument("--subjects-out", type=pathlib.Path, help="write the exact paths of the six archives, one per line")
 	parser.add_argument("--expect", action="append", required=True, metavar="TARGET=SHA256", help="the SHA-256 that the build job of TARGET gave for its archive")
+	parser.add_argument("--expect-file", action="append", default=[], metavar="TARGET/NAME=SHA256", help="the SHA-256 that the build job gave for another copied file (the SBOM of Windows x64)")
 	try:
 		args = parser.parse_args(argv)
 	except SystemExit as err:
 		return 2 if err.code else 0
-	expected = {}
+	expected, expected_files = {}, {}
 	for item in args.expect:
 		target, sep, digest = item.partition("=")
 		if not sep or not target or target in expected:
 			print(f"verify_draft: bad or repeated --expect {item[:40]!r}", file=sys.stderr)
 			return 2
 		expected[target] = digest
-	findings, subjects = stage(args.incoming, args.out, args.version, expected)
+	for item in args.expect_file:
+		key, sep, digest = item.partition("=")
+		if not sep or "/" not in key or key in expected_files:
+			print(f"verify_draft: bad or repeated --expect-file {item[:60]!r}", file=sys.stderr)
+			return 2
+		expected_files[key] = digest
+	findings, subjects = stage(args.incoming, args.out, args.version, expected, expected_files)
 	for f in findings:
 		print(f, file=sys.stderr)
 	if findings:

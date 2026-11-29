@@ -185,9 +185,12 @@ class Stage(unittest.TestCase):
 	def tearDown(self):
 		self.tmp.cleanup()
 
-	def run_stage(self, expect=True, out=None):
+	SBOM_KEY = "windows-x64/SBOM.cdx.json"
+
+	def run_stage(self, expect=True, out=None, files=True):
 		expected = {t: sha(self.data[t]) for t in TARGETS} if expect is True else expect
-		return vd.stage(self.incoming, out or self.out, "1.2.3", expected)
+		expected_files = {self.SBOM_KEY: sha(b"{}" + bytes([10]))} if files is True else files
+		return vd.stage(self.incoming, out or self.out, "1.2.3", expected, expected_files)
 
 	def sums_path(self, target):
 		return self.incoming / target / ("build.sha256" if target == "windows-x64" else f"build-{target}.sha256")
@@ -364,19 +367,108 @@ class Stage(unittest.TestCase):
 		self.assertRefused("unexpected file extra")
 
 	def test_a_bad_version_is_refused(self):
-		findings, _ = vd.stage(self.incoming, self.out, "1.2", {})
+		findings, _ = vd.stage(self.incoming, self.out, "1.2", {}, {})
 		self.assertTrue(any("not X.Y.Z" in f for f in findings))
+
+	def test_a_changed_sbom_with_a_matching_checksum_line_is_refused(self):
+		evil = b"changed sbom" + bytes([10])
+		(self.incoming / "windows-x64" / "SBOM.cdx.json").write_bytes(evil)
+		sums = self.sums_path("windows-x64")
+		lines = [f"{sha(self.data['windows-x64'])}  {SIX[0]}", f"{sha(evil)}  SBOM.cdx.json"]
+		sums.write_text("\n".join(sorted(lines)) + "\n", encoding="utf-8", newline="\n")
+		self.assertRefused("windows-x64: SBOM.cdx.json is not the SHA-256 that the job gave")
+
+	def test_every_copied_file_needs_a_digest_that_does_not_come_from_the_artefact(self):
+		self.assertRefused("windows-x64: no SHA-256 from the job for SBOM.cdx.json", files={})
+		self.assertRefused("is not the SHA-256 that the job gave", files={self.SBOM_KEY: sha(b"other")})
+		self.assertRefused("the job output for SBOM.cdx.json is not a SHA-256", files={self.SBOM_KEY: "xyz"})
+		self.assertRefused("the job output for SBOM.cdx.json is not a SHA-256", files={self.SBOM_KEY: sha(b"{}" + bytes([10])).upper()})
+		good = {self.SBOM_KEY: sha(b"{}" + bytes([10]))}
+		self.assertRefused("unknown file linux-x64/evil.txt in the job outputs", files=dict(good, **{"linux-x64/evil.txt": "0" * 64}))
+		self.assertRefused("unknown file windows-x64/THIRD_PARTY_LICENSES.txt", files=dict(good, **{"windows-x64/THIRD_PARTY_LICENSES.txt": "0" * 64}))
+		self.assertRefused("unknown file windows-x64/" + SIX[0], files=dict(good, **{"windows-x64/" + SIX[0]: sha(self.data["windows-x64"])}))
+		self.assertRefused("unknown file windows-arm64/SBOM.cdx.json", files=dict(good, **{"windows-arm64/SBOM.cdx.json": "0" * 64}))
+
+	def test_the_files_to_check_come_from_the_same_table_as_the_files_to_copy(self):
+		spec = vd.load_targets()
+		for target, tspec in spec.items():
+			archive, sums, copied, uploaded = vd.target_layout(target, tspec, "1.2.3")
+			self.assertEqual(copied[0], archive)
+			self.assertTrue(set(copied) <= uploaded)
+			self.assertEqual(vd.required_file_digests(target, copied, archive), [n for n in copied if n != archive])
+		with mock.patch.dict(vd.COPIED_EXTRA, {"linux-x64": ("new-file.txt",)}):
+			(self.incoming / "linux-x64" / "new-file.txt").write_bytes(b"x")
+			findings, subjects = self.run_stage()
+		self.assertTrue(any("linux-x64: no SHA-256 from the job for new-file.txt" in f for f in findings), findings)
+		self.assertEqual(subjects, [])
+
+	def test_the_artefacts_never_bring_the_notes_or_the_sums(self):
+		for target in TARGETS:
+			for name in ("RELEASE_NOTES.md", "SHA256SUMS"):
+				p = self.incoming / target / name
+				p.write_bytes(b"x")
+				self.assertRefused(f"{target}: unexpected file {name}")
+				p.unlink()
+		self.assertEqual(self.run_stage()[0], [])
+		self.assertNotIn("RELEASE_NOTES.md", {p.name for p in self.out.iterdir()})
+
+	def test_a_file_that_changes_between_the_check_and_the_copy_is_refused(self):
+		real = vd.copy_file
+
+		def changing(src, dst):
+			real(src, dst)
+			if dst.name == "SBOM.cdx.json":
+				with open(dst, "ab") as fh:
+					fh.write(b"x")
+
+		with mock.patch.object(vd, "copy_file", side_effect=changing):
+			findings, subjects = self.run_stage()
+		self.assertTrue(any("SBOM.cdx.json changed between the check and the copy" in f for f in findings), findings)
+		self.assertEqual(subjects, [])
+		self.assertEqual(list(self.out.iterdir()), [], "a failed stage leaves no file behind")
+
+	def test_a_source_that_changes_after_the_check_is_refused(self):
+		real = vd.copy_file
+
+		def swapped(src, dst):
+			if src.name == SIX[3]:
+				src.write_bytes(b"replaced after the check")
+			real(src, dst)
+
+		with mock.patch.object(vd, "copy_file", side_effect=swapped):
+			findings, subjects = self.run_stage()
+		self.assertTrue(any(f"{SIX[3]} changed between the check and the copy" in f for f in findings), findings)
+		self.assertEqual(subjects, [])
+		self.assertEqual(list(self.out.iterdir()), [])
+
+	def test_a_failure_after_a_copy_fails_the_command_and_leaves_nothing_to_use(self):
+		real = vd.copy_file
+
+		def changing(src, dst):
+			real(src, dst)
+			if dst.name == SIX[5]:
+				dst.write_bytes(b"bad")
+
+		args = ["stage", "--version", "1.2.3", "--incoming", str(self.incoming), "--out", str(self.out), "--subjects-out", str(self.dir / "s.txt")]
+		args += [x for t in TARGETS for x in ("--expect", f"{t}={sha(self.data[t])}")]
+		args += ["--expect-file", f"windows-x64/SBOM.cdx.json={sha(b'{}' + bytes([10]))}"]
+		with mock.patch.object(vd, "copy_file", side_effect=changing), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+			self.assertEqual(vd.main(args), 1)
+		self.assertEqual(list(self.out.iterdir()), [])
+		self.assertFalse((self.dir / "s.txt").exists(), "no subject list is written after a failure")
 
 	def test_cli(self):
 		subjects = self.dir / "subjects.txt"
 		args = ["stage", "--version", "1.2.3", "--incoming", str(self.incoming), "--out", str(self.out), "--subjects-out", str(subjects)]
 		args += [x for t in TARGETS for x in ("--expect", f"{t}={sha(self.data[t])}")]
+		args += ["--expect-file", f"windows-x64/SBOM.cdx.json={sha(b'{}' + bytes([10]))}"]
 		with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
 			self.assertEqual(vd.main(args), 0)
 			self.assertEqual(subjects.read_text(encoding="utf-8").splitlines(), [str(self.out / n) for n in SIX])
 			self.assertEqual(vd.main(args), 1)  # the destination now exists and is not empty
 			self.assertEqual(vd.main(["stage", "--version", "1.2.3"]), 2)
 			self.assertEqual(vd.main(args[:-1] + ["bad"]), 2)
+			self.assertEqual(vd.main(args + args[-2:]), 2)  # the same --expect-file twice
 
 
 if __name__ == "__main__":

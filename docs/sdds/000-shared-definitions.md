@@ -689,7 +689,7 @@ A successful `simple-build` creates one folder inside the folder the user chose,
   saves/                  memory card of this folder only (card.ps2); empty when made
   README.txt              plain-words description and limits
   reforgeon-export.json   the record below
-  .reforgeon-part         Windows only: the marker, the job id and nothing else; not a leftover, and not counted in `bytes` and `files` below
+  .reforgeon-part         Windows only: the marker, the job id and nothing else; one more file of the folder (1 file, 30 bytes), counted in `bytes` and `files` below; not a leftover
 ```
 
 Agreed, not implemented (EPIC-025 section 6.3.2). On Windows the marker stays in the finished folder; on Linux and macOS it is removed after the rename. A folder `reforgeon-part-<JobId>` that a failed, cancelled or interrupted export leaves is never deleted by the program. The program names it in the job's result or event, by name only, and never says that it is safe to delete.

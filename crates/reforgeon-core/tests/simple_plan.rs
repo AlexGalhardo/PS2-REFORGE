@@ -452,16 +452,90 @@ fn a_folder_a_part_file_or_a_link_in_the_cache_is_not_a_cached_archive() {
 	rig.cache("a.zip.part", &tools[0].bytes);
 	let real = rig.tmp.path().join("real-b");
 	fs::write(&real, &tools[1].bytes).expect("write");
-	let linked = links::try_file_symlink(&real, &rig.downloads().join(tools[1].file));
+	// A skip prints its reason, and fails under `CI`: a link that cannot be made is not a pass.
+	let linked = links::link_made_or_skip(links::try_file_symlink(
+		&real,
+		&rig.downloads().join(tools[1].file),
+	));
 	let plan = rig.plan(&pins).expect("plans");
 	let (items, remaining, _) = download(&plan);
 	assert!(!items[0].cached, "a folder");
 	assert!(!items[1].cached, "a partial download");
-	if linked.is_ok() {
+	if linked {
 		assert!(!items[2].cached, "a link, even to a good file");
-		assert_eq!(remaining, 600);
-	} else {
-		assert_eq!(remaining, 600);
+	}
+	assert_eq!(remaining, 600);
+}
+
+#[test]
+fn a_directory_link_named_like_an_archive_is_not_a_cached_archive() {
+	let (snap, tools) = archives();
+	let pins = pin_set(&commit(), &snap, &tools);
+	let rig = Rig::new(false, false);
+	fs::create_dir_all(rig.downloads()).expect("create the cache");
+	let target = rig.tmp.path().join("elsewhere");
+	fs::create_dir(&target).expect("create");
+	fs::write(target.join("inside"), &tools[0].bytes).expect("write");
+	if !links::link_made_or_skip(links::try_dir_link(
+		&target,
+		&rig.downloads().join(tools[0].file),
+	)) {
+		return;
+	}
+	let plan = rig.plan(&pins).expect("plans");
+	let (items, remaining, _) = download(&plan);
+	assert!(!items[1].cached);
+	assert_eq!(remaining, 600);
+	assert!(target.join("inside").is_file(), "nothing was changed");
+}
+
+#[test]
+fn a_download_folder_that_is_a_file_gives_no_cached_archive_and_no_error() {
+	let (snap, tools) = archives();
+	let pins = pin_set(&commit(), &snap, &tools);
+	let rig = Rig::new(false, false);
+	fs::create_dir_all(rig.downloads().parent().expect("cache folder")).expect("create");
+	fs::write(rig.downloads(), b"not a folder").expect("a file in its place");
+	let plan = rig.plan(&pins).expect("plans");
+	let (items, remaining, _) = download(&plan);
+	assert!(items.iter().all(|i| !i.cached));
+	assert_eq!(remaining, 600);
+	assert_eq!(
+		fs::read(rig.downloads()).expect("still there"),
+		b"not a folder"
+	);
+}
+
+/// The fake engine proves little about what the real status does. The real engine of a pin reads
+/// the engine folder and writes nothing, for a folder that is absent and for one that was left
+/// half made. Windows only, because that is the one system that can build.
+#[cfg(windows)]
+#[test]
+fn the_real_engine_state_is_read_without_writing_or_removing_anything() {
+	let (snap, tools) = archives();
+	let pins = pin_set(&commit(), &snap, &tools);
+	let tmp = tempfile::tempdir().expect("temp dir");
+	let core = Core::open(CoreOptions {
+		data_dir: tmp.path().join("data"),
+		offline: false,
+	})
+	.expect("open with the real engine");
+	let image = tmp.path().join("disc.iso");
+	fs::write(&image, vec![1_u8; 10]).expect("write the image");
+	let engine_dir = core.data_dir().join("engine");
+	for case in ["absent", "half made"] {
+		if case == "half made" {
+			let short = &commit()[..12];
+			fs::create_dir_all(engine_dir.join(short)).expect("create");
+			fs::write(engine_dir.join(short).join("left-over"), b"x").expect("write");
+			fs::create_dir_all(engine_dir.join(format!("{short}.partial"))).expect("create");
+		}
+		let before = tree::snapshot(core.data_dir());
+		let plan = core
+			.simple_plan_with(&image, &pins, WINDOWS, X86_64, &Free::plenty())
+			.expect("plans");
+		assert!(matches!(plan.engine, EngineNeed::Download { .. }), "{case}");
+		assert_eq!(tree::snapshot(core.data_dir()), before, "{case}");
 	}
 }
 

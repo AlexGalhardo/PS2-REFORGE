@@ -30,6 +30,11 @@ impl Core {
 	/// is blocked, and the space of the volume of the data folder. It opens no connection,
 	/// starts no job and writes nothing.
 	///
+	/// It is synchronous and not cheap: it reads and hashes every archive of the download cache
+	/// that has the size of the pin (361 MB for the built-in pin), in the calling thread. A
+	/// front end calls it from a worker, never from the thread of its window. The size of a disc
+	/// image is the length of its file, so for a CHD the estimate leaves out the decoded size.
+	///
 	/// # Errors
 	/// `RF-DISC-001` when the image cannot be read as a file; `RF-IO-003` when the data
 	/// folder's volume has less room than the estimate; `RF-CFG-*` and `RF-ENGINE-*` when the

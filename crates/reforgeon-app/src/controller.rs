@@ -152,6 +152,8 @@ struct Inner {
 	browser: RefCell<Browser>,
 	/// The version of the browser rows that the window holds.
 	browser_rows_seen: Cell<u64>,
+	/// The text that the field shows for a chosen path, and the exact path, when they differ.
+	chosen_path: RefCell<Option<(String, String)>>,
 }
 
 /// Owns the wiring between one window and one backend.
@@ -274,6 +276,7 @@ impl Controller {
 			pad: RefCell::new(None),
 			browser: RefCell::new(Browser::real()),
 			browser_rows_seen: Cell::new(u64::MAX),
+			chosen_path: RefCell::new(None),
 		});
 		inner.wire(window);
 		inner.startup();
@@ -1294,8 +1297,18 @@ impl Inner {
 		});
 	}
 
+	/// The path that the text of the field stands for: the exact path of the chosen file while
+	/// the field shows its safe text, or else the text itself.
+	fn import_target(&self, field: &str) -> String {
+		let typed = clean_path(field);
+		match &*self.chosen_path.borrow() {
+			Some((shown, exact)) if *shown == typed => exact.clone(),
+			_ => typed,
+		}
+	}
+
 	fn import_check(&self, raw: &str) {
-		let path = clean_path(raw);
+		let path = self.import_target(raw);
 		if path.is_empty() || self.st.borrow().import.pending.is_some() {
 			return;
 		}
@@ -1318,11 +1331,10 @@ impl Inner {
 	}
 
 	fn import_add(&self) {
-		let path = clean_path(
-			&self
-				.with_ui(|ui| ui.get_import_path().to_string())
-				.unwrap_or_default(),
-		);
+		let field = self
+			.with_ui(|ui| ui.get_import_path().to_string())
+			.unwrap_or_default();
+		let path = self.import_target(&field);
 		if self.st.borrow().import.phase != ImportPhase::Ready
 			|| self.st.borrow().import.pending.is_some()
 		{
@@ -1331,7 +1343,7 @@ impl Inner {
 		// The field stays editable after a check: a changed path is checked first, so the facts
 		// on screen always describe the image that is added.
 		if self.st.borrow().import.checked.as_deref() != Some(path.as_str()) {
-			self.import_check(&path);
+			self.import_check(&field);
 			return;
 		}
 		match self.backend.library_add(Path::new(&path)) {
@@ -1397,6 +1409,7 @@ impl Inner {
 
 	fn close_import(&self) {
 		self.close_browser();
+		self.chosen_path.replace(None);
 		let pending = self.st.borrow().import.pending.clone();
 		if let Some(id) = pending {
 			self.cancel_job(&id);
@@ -1423,6 +1436,7 @@ impl Inner {
 		let typed = self
 			.with_ui(|ui| ui.get_import_path().to_string())
 			.unwrap_or_default();
+		let typed = self.import_target(&typed);
 		self.browser.borrow_mut().open(Mode::File, &typed);
 		self.with_ui(|ui| ui.set_browser_open(true));
 		self.show_browser();
@@ -1488,12 +1502,15 @@ impl Inner {
 		}
 		self.show_browser();
 		if let Some(path) = chosen {
+			// The name can hold characters that change how the path reads.
+			let shown = clean_path(&sanitize(&path, usize::MAX));
+			*self.chosen_path.borrow_mut() = (shown != path).then(|| (shown.clone(), path));
 			self.with_ui(|ui| {
 				ui.set_browser_open(false);
-				ui.set_import_path(ss(&path));
+				ui.set_import_path(ss(&shown));
 				ui.set_focus_choose(ui.get_focus_choose() + 1);
 			});
-			self.import_check(&path);
+			self.import_check(&shown);
 		}
 	}
 

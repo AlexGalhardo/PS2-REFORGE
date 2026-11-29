@@ -12,13 +12,22 @@
 //! typed, and it is screened first. A path that cannot be written as text without loss is refused.
 //! No message, state or log holds a path.
 //!
-//! Residual (same-user race): between the check of a folder or file and the call that opens it, a
-//! program running as the same user can replace the item by a link. `std` has no handle-based
-//! directory API without `unsafe`, so the item is checked again right before it is opened and
-//! once more when it is chosen, and the gap is documented, not closed.
+//! Links and other reparse points are not shown and not followed, also above the folder. Two
+//! things are not covered. First (same-user race): between a check and the next call, a program
+//! running as the same user can replace the item or a folder above it, also by a link. `std` has
+//! no handle-based directory API without `unsafe`, so a folder is checked right before it is
+//! read and a file when it is chosen. The last check looks only at the kind and the name of the
+//! file, not at its identity or its content, so another disc image can take its place. Second,
+//! the core opens the path later, by name, without these checks, and follows links. It reads
+//! what is there at that moment.
+//!
+//! One worker runs one read at a time, so reads that are stuck never add up. But one that never
+//! ends stops every later read of the browser until the program is started again. A typed path
+//! still works in the import dialog.
 
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
+use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
@@ -80,13 +89,14 @@ pub trait Reader: Send + Sync {
 	/// The folder is missing, cannot be read, is a link or not a folder, or `cancel` was set.
 	fn list(&self, dir: &Path, mode: Mode, cancel: &AtomicBool) -> Result<Listing, ReadError>;
 
-	/// Checks again, right before it is used, that `path` is what the user was shown.
+	/// Checks, when the user chooses it, that `path` is a disc image (or a folder) and goes
+	/// through no link. It is not proof that it is still the item that was listed.
 	///
 	/// # Errors
 	/// The item is gone, cannot be read, or is not a regular disc image (or folder).
 	fn verify(&self, path: &Path, mode: Mode) -> Result<(), ReadError>;
 
-	/// Those of `paths` that are real folders now (not links), in the same order.
+	/// Those of `paths` that are real folders now and go through no link, in the same order.
 	fn folders(&self, paths: &[PathBuf]) -> Vec<PathBuf>;
 }
 
@@ -126,9 +136,61 @@ struct Item {
 	name: OsString,
 }
 
+/// Whether the attributes of a Windows item say that it is a reparse point of any kind (a link, a
+/// junction or a cloud file; `is_symlink` is false for the last one), or that its content is not
+/// on this computer. To open such a file can start a download. Windows can hide the reparse
+/// attribute of a cloud file from a program, so the other attributes are checked too. A cloud
+/// item whose attributes say nothing is not found.
+#[cfg_attr(
+	not(windows),
+	allow(dead_code, reason = "only Windows has these attributes")
+)]
+fn is_elsewhere(attributes: u32) -> bool {
+	const REPARSE_POINT: u32 = 0x400;
+	const OFFLINE: u32 = 0x1000;
+	const RECALL_ON_OPEN: u32 = 0x4_0000;
+	const RECALL_ON_DATA_ACCESS: u32 = 0x40_0000;
+	attributes & (REPARSE_POINT | OFFLINE | RECALL_ON_OPEN | RECALL_ON_DATA_ACCESS) != 0
+}
+
+/// Whether `meta` (which never follows a link) is a link or, on Windows, [`is_elsewhere`].
+fn is_hidden(meta: &Metadata) -> bool {
+	#[cfg(windows)]
+	{
+		use std::os::windows::fs::MetadataExt;
+		meta.file_type().is_symlink() || is_elsewhere(meta.file_attributes())
+	}
+	#[cfg(not(windows))]
+	meta.file_type().is_symlink()
+}
+
+/// The facts of `path` when neither it nor a folder above it is hidden. The folders are checked
+/// from the top, so nothing below a link is looked at: a junction can lead to a network share.
+/// On Unix a link right below `/` is allowed (`/var` and `/tmp` on macOS), because only an
+/// administrator can make one.
+fn plain_metadata(path: &Path) -> Result<Metadata, ReadError> {
+	let mut above: Vec<&Path> = path.ancestors().skip(1).collect();
+	above.reverse();
+	for dir in above {
+		let system = cfg!(unix) && dir.parent() == Some(Path::new("/"));
+		if dir.as_os_str().is_empty() || system {
+			continue;
+		}
+		let meta = std::fs::symlink_metadata(dir).map_err(|e| read_error(&e))?;
+		if is_hidden(&meta) {
+			return Err(ReadError::NotAllowed);
+		}
+	}
+	let meta = std::fs::symlink_metadata(path).map_err(|e| read_error(&e))?;
+	if is_hidden(&meta) {
+		return Err(ReadError::NotAllowed);
+	}
+	Ok(meta)
+}
+
 impl Reader for FsReader {
 	fn list(&self, dir: &Path, mode: Mode, cancel: &AtomicBool) -> Result<Listing, ReadError> {
-		let meta = std::fs::symlink_metadata(dir).map_err(|e| read_error(&e))?;
+		let meta = plain_metadata(dir)?;
 		if !meta.file_type().is_dir() {
 			return Err(ReadError::NotAllowed);
 		}
@@ -142,6 +204,11 @@ impl Reader for FsReader {
 				return Err(ReadError::Cancelled);
 			}
 			let Ok(item) = item else { continue };
+			// On Windows the listing already holds these facts, so there is no new read.
+			#[cfg(windows)]
+			if !item.metadata().is_ok_and(|meta| !is_hidden(&meta)) {
+				continue;
+			}
 			let Ok(kind) = item.file_type() else { continue };
 			let name = item.file_name();
 			let file = if kind.is_symlink() {
@@ -176,8 +243,7 @@ impl Reader for FsReader {
 	}
 
 	fn verify(&self, path: &Path, mode: Mode) -> Result<(), ReadError> {
-		let meta = std::fs::symlink_metadata(path).map_err(|e| read_error(&e))?;
-		let kind = meta.file_type();
+		let kind = plain_metadata(path)?.file_type();
 		let ok = match mode {
 			Mode::File => kind.is_file() && path.file_name().is_some_and(is_image),
 			Mode::Folder => kind.is_dir(),
@@ -192,7 +258,7 @@ impl Reader for FsReader {
 	fn folders(&self, paths: &[PathBuf]) -> Vec<PathBuf> {
 		paths
 			.iter()
-			.filter(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_dir()))
+			.filter(|p| plain_metadata(p).is_ok_and(|m| m.file_type().is_dir()))
 			.cloned()
 			.collect()
 	}
@@ -324,9 +390,17 @@ fn clean(text: &str) -> &str {
 	text.trim().trim_matches('"').trim()
 }
 
-/// The root of a local drive (`C:\`) and nothing else: it names no user-chosen item, so it can be
-/// listed even though the core screen wants a name under a drive. A network, device or verbatim
-/// form is not a plain drive prefix and never passes.
+/// The root of a drive letter (`C:\`) and nothing else: it names no user-chosen item, so it can
+/// be listed even though the core screen wants a name under a drive. A network, device or
+/// verbatim form is not a plain drive prefix and never passes.
+///
+/// A letter does not prove that the drive is local. It can be a mapped network drive or a
+/// `subst` name, also one that leads to a share, and `std` cannot tell without `unsafe`. The
+/// same holds for every path below a letter, here and in the core. To read such a drive can use
+/// the network, with the sign-in that Windows keeps for it, and can wait for a long time. The
+/// read runs on the worker, never on the window thread. The program does not read a letter
+/// unless it is in a path that the user typed, pasted or opened, or in the start places, which
+/// come from the environment and can be such drives too.
 fn is_drive_root(path: &Path) -> bool {
 	use std::path::{Component, Prefix};
 	let mut parts = path.components();
@@ -359,19 +433,32 @@ fn row_of(entry: &Entry) -> Row {
 /// (asking every letter can block on a network drive), so those are reached by typing.
 #[must_use]
 pub fn default_places() -> Vec<PathBuf> {
-	let mut places = Vec::new();
 	let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-	if let Some(home) = std::env::var_os(home).map(PathBuf::from) {
+	places_from(std::env::var_os(home), std::env::var_os("SystemDrive"))
+}
+
+/// The places of these values. The environment can hold anything, and the places are read
+/// without a click, so only an absolute path that passes the same screen as a typed one is
+/// used, and only the root of a drive as the main drive.
+fn places_from(home: Option<OsString>, drive: Option<OsString>) -> Vec<PathBuf> {
+	let mut places = Vec::new();
+	if let Some(home) = home
+		.map(PathBuf::from)
+		.filter(|home| home.is_absolute())
+		.and_then(|home| screened(&home))
+	{
 		for sub in ["Downloads", "Documents", "Desktop"] {
 			places.push(home.join(sub));
 		}
 		places.push(home);
 	}
 	if cfg!(windows) {
-		if let Some(drive) = std::env::var_os("SystemDrive") {
+		if let Some(drive) = drive {
 			let mut root = PathBuf::from(drive);
-			root.push(std::path::MAIN_SEPARATOR_STR);
-			places.push(root);
+			root.as_mut_os_string().push(std::path::MAIN_SEPARATOR_STR);
+			if is_drive_root(&root) {
+				places.push(root);
+			}
 		}
 	} else {
 		places.push(PathBuf::from("/"));
@@ -772,5 +859,139 @@ impl Drop for Browser {
 	fn drop(&mut self) {
 		// A read that is still running stops at its next look at the flag, so the worker can end.
 		self.cancel.store(true, Ordering::Relaxed);
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	/// Windows reparse points of every kind (a cloud file is one, and `is_symlink` is false for
+	/// it) and files whose content is not on this computer.
+	#[test]
+	fn a_reparse_point_and_content_that_is_elsewhere_are_not_shown() {
+		for (what, attributes) in [
+			("reparse point", 0x400),
+			("a cloud folder", 0x410),
+			("offline", 0x1000),
+			("recall on open", 0x4_0000),
+			("recall on data access", 0x40_0000),
+			("a cloud file", 0x40_1620),
+		] {
+			assert!(is_elsewhere(attributes), "{what}");
+		}
+		for (what, attributes) in [
+			("normal", 0x80),
+			("archive", 0x20),
+			("folder", 0x10),
+			("read-only and hidden", 0x3),
+			("compressed and not indexed", 0x2800),
+			("pinned to this computer", 0x8_0020),
+		] {
+			assert!(!is_elsewhere(attributes), "{what}");
+		}
+	}
+
+	#[cfg(windows)]
+	fn system_places() -> Vec<PathBuf> {
+		Vec::new()
+	}
+
+	#[cfg(not(windows))]
+	fn system_places() -> Vec<PathBuf> {
+		vec![PathBuf::from("/")]
+	}
+
+	/// The environment can hold anything. A start place is read without a click, so only a path
+	/// that passes the screen may become one.
+	#[test]
+	fn the_start_places_need_an_absolute_home_folder() {
+		let mut used = Vec::new();
+		for home in ["", "relative", ".", "a/b"] {
+			if places_from(Some(home.into()), None) != system_places() {
+				used.push(home);
+			}
+		}
+		assert_eq!(used, Vec::<&str>::new());
+		assert_eq!(places_from(None, None), system_places());
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn the_start_places_never_come_from_a_network_or_device_value() {
+		let mut used = Vec::new();
+		for bad in [
+			r"\\server\share\home",
+			"//server/share/home",
+			r"\/server\share\home",
+			r"\\?\UNC\server\share",
+			r"\\.\pipe\x",
+			r"\??\UNC\server\share",
+			"C:relative",
+			r"\rooted",
+			r"C:\a:b",
+		] {
+			if !places_from(Some(bad.into()), None).is_empty() {
+				used.push(("home", bad));
+			}
+			if !places_from(None, Some(bad.into())).is_empty() {
+				used.push(("drive", bad));
+			}
+		}
+		assert_eq!(used, []);
+		assert!(places_from(Some("C:".into()), None).is_empty());
+		assert!(places_from(None, Some("".into())).is_empty());
+		assert!(places_from(None, Some(r"D:\x".into())).is_empty());
+		assert_eq!(
+			places_from(Some(r"C:\Users\someone".into()), Some("D:".into())),
+			[
+				r"C:\Users\someone\Downloads",
+				r"C:\Users\someone\Documents",
+				r"C:\Users\someone\Desktop",
+				r"C:\Users\someone",
+				r"D:\",
+			]
+			.map(PathBuf::from)
+		);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn only_a_plain_drive_root_skips_the_screen_of_the_core() {
+		for root in [r"D:\", "D:/", r"d:\", r"D:\.", r"D:\\", "D:/./"] {
+			assert!(is_drive_root(Path::new(root)), "{root}");
+		}
+		for other in [
+			"D:",
+			"D:.",
+			"D:x",
+			r"D: \",
+			r"D:\..",
+			r"D:\ ",
+			r"D:\x",
+			r"D:\x\..",
+			r"D:\:s",
+			r"D:\NUL",
+			r"DD:\",
+			r"1:\",
+			"\u{e9}:\\",
+			"\u{ff24}:\\",
+			"D\u{ff1a}\\",
+			r"\\?\D:\",
+			"//?/D:/",
+			r"\\.\D:\",
+			r"\??\D:\",
+			r"\\?\GLOBALROOT\Device\x\",
+			r"\\?\Volume{x}\",
+			r"\\server\share\",
+			"//server/share/",
+			r"\/server\share\",
+			r"/\server/share/",
+			r"\",
+			"/",
+			"",
+		] {
+			assert!(!is_drive_root(Path::new(other)), "{other}");
+		}
 	}
 }

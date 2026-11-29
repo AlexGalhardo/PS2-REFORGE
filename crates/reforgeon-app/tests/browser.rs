@@ -582,6 +582,56 @@ fn browser_real_reader_hides_links_and_never_follows_them() {
 	}
 }
 
+/// A link above the folder is followed by the system like a link at its end, so it is refused
+/// too, for the list, the last check and the start places.
+#[test]
+fn browser_real_reader_refuses_a_path_that_goes_through_a_link() {
+	let dir = TempDir::new("browser-through-link");
+	let target = dir.0.join("target");
+	let inside = target.join("inside").join("deep");
+	fs::create_dir_all(&inside).expect("dirs");
+	fs::write(inside.join("a.iso"), b"x").expect("file");
+	let link = dir.0.join("link");
+	let (made, _) = make_links(
+		&target,
+		&link,
+		&inside.join("a.iso"),
+		&dir.0.join("file-link.iso"),
+	);
+	if !made {
+		eprintln!("NOT RUN: no folder link could be made");
+		return;
+	}
+	assert!(
+		real().list(&inside, Mode::File, &no_cancel()).is_ok(),
+		"without a link"
+	);
+	let below = link.join("inside");
+	let mut followed = Vec::new();
+	if real().list(&below, Mode::File, &no_cancel()).is_ok() {
+		followed.push("list");
+	}
+	if real()
+		.list(&below.join("deep"), Mode::File, &no_cancel())
+		.is_ok()
+	{
+		followed.push("list, deeper");
+	}
+	if real()
+		.verify(&below.join("deep").join("a.iso"), Mode::File)
+		.is_ok()
+	{
+		followed.push("verify a file");
+	}
+	if real().verify(&below, Mode::Folder).is_ok() {
+		followed.push("verify a folder");
+	}
+	if !real().folders(&[below]).is_empty() {
+		followed.push("start places");
+	}
+	assert_eq!(followed, Vec::<&str>::new());
+}
+
 /// Which links could be made: a folder link, a file link.
 #[cfg(unix)]
 fn make_links(
@@ -758,6 +808,49 @@ mod flow {
 
 	fn text(p: &Path) -> String {
 		p.to_str().expect("text").to_owned()
+	}
+
+	/// A name can hold characters that change how it reads. The field shows the safe form, and
+	/// the core still gets the exact path, for the first check, a new check and Add.
+	#[test]
+	fn browser_a_chosen_path_is_shown_safely_and_the_core_gets_the_exact_one() {
+		let app = App::new(true, false);
+		real_browser(&app);
+		let shelf = app.dir.path().join("shelf");
+		fs::create_dir_all(&shelf).expect("dir");
+		let image = shelf.join("a\u{202E}b\u{200B}c.iso");
+		fs::write(&image, iso_bytes("SLUS_000.07")).expect("image");
+		open_chooser(&app, &text(&shelf));
+		app.wait("the folder", |a| rows(a).len() == 1);
+		press(app.window.window(), Key::Return);
+		app.wait("the check", |a| {
+			a.ui().get_import_phase() == ImportPhase::Ready
+		});
+		let shown = app.ui().get_import_path();
+		assert_eq!(app.faults.identified(), std::slice::from_ref(&image));
+		assert!(
+			!shown.contains(['\u{202E}', '\u{200B}']),
+			"the field shows {shown:?}"
+		);
+		assert!(shown.ends_with("abc.iso"), "{shown:?}");
+		app.ui().invoke_import_check(shown.clone());
+		app.wait("the second check", |a| {
+			a.faults.identified().len() == 2 && a.ui().get_import_phase() == ImportPhase::Ready
+		});
+		assert_eq!(app.faults.identified(), [image.clone(), image.clone()]);
+		app.ui().invoke_import_add();
+		app.wait("the disc is added", |a| {
+			a.ui().get_import_phase() == ImportPhase::Done
+		});
+		assert_eq!(app.faults.identified().len(), 2, "Add made no new check");
+		// Another text is a typed path again.
+		let typed = shelf.join("typed.iso");
+		app.ui().invoke_import_cancel();
+		app.ui().invoke_add_disc();
+		app.settle();
+		app.ui().invoke_import_check(text(&typed).into());
+		app.settle();
+		assert_eq!(app.faults.identified().last(), Some(&typed));
 	}
 
 	#[test]

@@ -1,0 +1,22 @@
+[package]
+name = "reforgeon-mcp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+rmcp = { version = "=3.12.0", default-features = false, features = ["server", "transport-io"] }
+serde_json = { version = "=1.0.154", default-features = false, features = ["std"] }
+tokio = { version = "=1.54.1", default-features = false, features = ["rt", "io-std", "io-util", "sync", "time"] }
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "reforgeon-mcp"
+path = "src/main.rs"

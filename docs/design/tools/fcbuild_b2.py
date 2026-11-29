@@ -190,7 +190,7 @@ class BuilderB2(Builder):
             self.set(cv, opacity=0.4)
         meta = self.frame(t, "Meta", layout="vertical", gap=6, sh="fill")
         self.text(meta, title, "body-strong", "text/disabled" if state == "Disabled" else "text/primary", name="Title")
-        row = self.frame(meta, "Row", layout="horizontal", gap=8, cross="center", sh="fill")
+        row = self.frame(meta, "Row", layout="horizontal", gap=8, cross="center", sh="fill", wrap=True, crossGap=4)
         self.inst("ConsoleBadge", row, {"Guest": guest, "Size": "sm"}, name="Console")
         self.inst("Tag", row, {"Tone": tone}, texts={"Label": status}, name="Status")
         if state == "Focus":
@@ -206,9 +206,12 @@ class BuilderB2(Builder):
         self.cover(r, 27, 36, tone=tint)
         t = self.text(r, title, "body-strong", "text/disabled" if state == "Disabled" else "text/primary", name="Title")
         self.set(t, sizingH="fill")
-        self.inst("ConsoleBadge", r, {"Guest": guest, "Size": "md"}, name="Console")
-        self.inst("Tag", r, {"Tone": tone}, texts={"Label": status}, name="Status")
-        self.text(r, last, "caption", "text/disabled" if state == "Disabled" else "text/secondary", name="LastPlayed")
+        # Fixed columns, so the console, status and last played line up from row to row.
+        c1 = self.frame(r, "ConsoleColumn", layout="horizontal", w=176, sh="fixed")
+        self.inst("ConsoleBadge", c1, {"Guest": guest, "Size": "md"}, name="Console")
+        c2 = self.frame(r, "StatusColumn", layout="horizontal", w=152, sh="fixed")
+        self.inst("Tag", c2, {"Tone": tone}, texts={"Label": status}, name="Status")
+        self.text(r, last, "caption", "text/disabled" if state == "Disabled" else "text/secondary", name="LastPlayed", w=96)
         if state == "Focus":
             self.focus(r, "bg/base")
         return r

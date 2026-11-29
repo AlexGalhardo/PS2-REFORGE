@@ -1,6 +1,7 @@
 //! `Core`: the object the command line and the graphical front end both call.
 
 use std::fs::{self, OpenOptions};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -145,16 +146,39 @@ pub(crate) fn data_dir_error(detail: impl Into<String>) -> CoreError {
 	.with_detail(detail)
 }
 
+/// How often the write probe is tried while Windows refuses its name, and the pause in between.
+const PROBE_ATTEMPTS: u32 = 50;
+const PROBE_PAUSE: Duration = Duration::from_millis(10);
+
 /// Creates and removes a small file in `root`.
+///
+/// Programs that open the directory together share the name. A file that another one already
+/// removed was still written. On Windows a name that is being deleted refuses access for a
+/// moment, so a refusal there counts only when it lasts.
 pub(crate) fn probe_writable(root: &Path) -> Result<(), CoreError> {
 	let probe = root.join(PROBE_NAME);
-	OpenOptions::new()
-		.write(true)
-		.create(true)
-		.truncate(true)
-		.open(&probe)
-		.map_err(|e| data_dir_error(format!("write probe: {}", e.kind())))?;
-	fs::remove_file(&probe).map_err(|e| data_dir_error(format!("write probe: {}", e.kind())))
+	let attempt = || {
+		OpenOptions::new()
+			.write(true)
+			.create(true)
+			.truncate(true)
+			.open(&probe)?;
+		match fs::remove_file(&probe) {
+			Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+			other => other,
+		}
+	};
+	let mut result = attempt();
+	for _ in 1..PROBE_ATTEMPTS {
+		match &result {
+			Err(e) if cfg!(windows) && e.kind() == ErrorKind::PermissionDenied => {
+				std::thread::sleep(PROBE_PAUSE);
+				result = attempt();
+			}
+			_ => break,
+		}
+	}
+	result.map_err(|e| data_dir_error(format!("write probe: {}", e.kind())))
 }
 
 impl Core {

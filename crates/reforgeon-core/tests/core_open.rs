@@ -679,6 +679,25 @@ fn doctor_messages_carry_no_user_supplied_text() {
 }
 
 #[test]
+fn programs_that_open_the_same_directory_together_all_succeed() {
+	const STARTS: usize = 8;
+	let dir = tempfile::tempdir().expect("temporary directory");
+	for round in 0..25 {
+		let barrier = std::sync::Barrier::new(STARTS);
+		std::thread::scope(|scope| {
+			for _ in 0..STARTS {
+				scope.spawn(|| {
+					barrier.wait();
+					let opened = Core::open(options(dir.path()));
+					assert!(opened.is_ok(), "round {round}: {:?}", opened.err());
+				});
+			}
+		});
+	}
+	assert!(!dir.path().join(".reforgeon-write-probe").exists());
+}
+
+#[test]
 fn doctor_reports_a_leftover_old_data_directory_only_when_it_exists() {
 	let parent = tempfile::tempdir().expect("temporary parent");
 	let current = parent.path().join("reforgeon");

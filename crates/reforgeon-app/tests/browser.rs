@@ -632,6 +632,41 @@ fn browser_real_reader_refuses_a_path_that_goes_through_a_link() {
 	assert_eq!(followed, Vec::<&str>::new());
 }
 
+/// A cloud file whose content is elsewhere needs a cloud program. Its offline attribute does not:
+/// `attrib` sets it on a file of this test, and nothing opens or downloads anything.
+#[cfg(windows)]
+#[test]
+fn browser_real_reader_hides_a_file_whose_content_is_elsewhere() {
+	let dir = TempDir::new("browser-offline");
+	let here = dir.0.join("here.iso");
+	let elsewhere = dir.0.join("elsewhere.iso");
+	for file in [&here, &elsewhere] {
+		fs::write(file, b"x").expect("file");
+	}
+	let windows = PathBuf::from(std::env::var_os("SystemRoot").expect("SystemRoot"));
+	let marked = std::process::Command::new(windows.join("System32").join("attrib.exe"))
+		.arg("+O")
+		.arg(&elsewhere)
+		.status()
+		.is_ok_and(|s| s.success());
+	let attributes = {
+		use std::os::windows::fs::MetadataExt;
+		fs::symlink_metadata(&elsewhere)
+			.expect("facts")
+			.file_attributes()
+	};
+	assert!(marked && attributes & 0x1000 != 0, "{attributes:#x}");
+	let listing = real()
+		.list(&dir.0, Mode::File, &no_cancel())
+		.expect("listed");
+	assert_eq!(names_of(&listing.entries), ["here.iso"]);
+	assert!(real().verify(&here, Mode::File).is_ok());
+	assert_eq!(
+		real().verify(&elsewhere, Mode::File),
+		Err(ReadError::NotAllowed)
+	);
+}
+
 /// Which links could be made: a folder link, a file link.
 #[cfg(unix)]
 fn make_links(

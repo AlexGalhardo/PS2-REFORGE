@@ -10,7 +10,7 @@ It holds only paths, sizes, git ids, counts and line numbers of the notices file
 - Candidate commit: `301f007d2079cf17e0b70b16a041c28453208c8b`
 - The base is an ancestor of the candidate: yes
 - Commits read: 326
-- Tool and fixed rules: SHA-256 `adf6dd0f4990d10570743b27bcc39e89af0cd35e576328391a50fa95d8595194` of `inventory.py` with LF line ends
+- Tool and fixed rules: SHA-256 `aef73db8c75b90bc0b0a985fe4e716207d09aec8444bfea58f17e15acef2592d` of `inventory.py` with LF line ends
 - Notices file: `THIRD_PARTY_NOTICES.md`, blob `48d6a6866b08b79bcfa5e1a8c270c1cac7a4bd98`, with 17 table rows (headings included), 6 that name paths, 3 whose origin or licence is not confirmed; 1 that name paths have terms that the project rules refuse as a source of code (this does not say that code was copied); refused or unconfirmed rows with names that are not in the tree: 4
 - Notices blob checked by a person: none given
 - Denied path patterns: 2 fixed, 0 added
@@ -790,7 +790,7 @@ These never block by themselves. A person reads each listed file before the impo
 | `9aca42c05e84` | 6205 | candidate | no-marker |  | tests/vu_waitp.py |
 | `07222bd91bba` | 8782 | candidate | no-marker |  | tests/vurecomp_incremental.py |
 | `c0c6d7b74ec8` | 4385 | candidate | no-marker |  | tests/win_imports.py |
-| `50f504b8f5fc` | 746 | candidate | no-marker |  | tools/ps2_disc_toolkit/__init__.py |
+| `50f504b8f5fc` | 746 | candidate | no-marker |  | tools/ps2_disc_toolkit/\u{5f}\u{5f}init\u{5f}\u{5f}.py |
 | `262deaf2b353` | 27358 | candidate | no-marker |  | tools/ps2_disc_toolkit/bundler.py |
 | `c59bdae30f89` | 19222 | candidate | no-marker |  | tools/ps2_disc_toolkit/cli.py |
 | `cc1d43dea1c6` | 31150 | candidate | unresolved | copyright-text names-a-licence | tools/ps2_disc_toolkit/containers.py |

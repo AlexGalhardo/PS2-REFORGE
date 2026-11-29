@@ -1773,6 +1773,21 @@ mod tests {
 	}
 
 	#[test]
+	fn a_flag_on_full_screen_beats_a_stored_window_mode() {
+		let rig = rig();
+		let s = store(&rig);
+		s.set("video.window_mode", "fullscreen", None)
+			.expect("mode");
+		let mode = s.get("run.fullscreen", None).expect("get");
+		assert_eq!((mode.value, mode.source), (json!(true), Source::Global));
+		let flagged = store(&rig)
+			.with_flag("run.fullscreen", "false")
+			.expect("flag");
+		let r = flagged.get("run.fullscreen", None).expect("get");
+		assert_eq!((r.value, r.source), (json!(false), Source::Flag));
+	}
+
+	#[test]
 	fn offline_forces_network_keys_false() {
 		let rig = rig();
 		let g = with_game(&rig);

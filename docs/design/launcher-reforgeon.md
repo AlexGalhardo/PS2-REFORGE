@@ -4,7 +4,7 @@ Status: approved by the maintainer on 2026-11-28, reviewed set at commit `e26be5
 
 ## Summary
 
-- One proposal that evolves model B, the model the maintainer chose. It is not a new visual direction: the tokens, the type, the sidebar-and-content shell and 16 of the components stay.
+- One design that evolves model B, the model the maintainer chose. It is not a new visual direction: the tokens, the type, the sidebar-and-content shell and 16 of the components stay.
 - The flow a non-technical person completes without reading: choose or drop the disc image, choose the folder, Build, then open the folder or start the game. No setting sits in the flow.
 - The console is detected and shown as a plain text badge. The build target is a quiet choice with "This computer" preselected and Android listed as not available yet.
 - Everything technical (compatibility levels, evidence, engine reference, stage list, log, identifiers) sits behind one "Details" control.
@@ -737,7 +737,7 @@ The maintainer approved the screens on 2026-11-28 and changed none of the six re
 | --- | --- | --- | --- |
 | R-1 | The button says "Start the game" and never "Play" (plan decision D-9). Nothing says the game is playable | F14, L05, copy keys `finished.start` and `game.start` | None |
 | R-2 | The library shows a game's state in plain words (section 7.9). The canonical name stays in Details and in the accessible description. This is an exception to `docs/sdds/000-shared-definitions.md` section 3.1 and `FR-LIB-002` | L01, L02, L06 | The orchestrator changes SDD-000 and `FR-LIB-002` after EPIC-028 |
-| R-3 | "This folder works only on this computer" stays in the finished text | F14, copy key `finished.limits` | `TASK-481` is changed to allow the word "works" |
+| R-3 | "This folder works only on this computer" stays in the finished text | F14, copy key `finished.limits` | `TASK-481` will be changed to allow the word "works" |
 | R-4 | On F14, "Start the game" is the primary action; "Open folder" is the secondary one | F14 | The initial focus, the focus order and the Slint specification say so (sections 4.1 and 7.6). Plan 025 sections 6.7 and 6.9 still name "Open folder" as the default and the initial focus; the orchestrator changes them with `TASK-484` |
 | R-5 | The PlayStation Portable key-file screens (E04, E05) stay as design only. Nothing is implemented now | E04, E05 | EPIC-035 fixes the place and format of the key file |
 | R-6 | The console badge is text with a neutral glyph, and no console logo | F04, L01 | None |

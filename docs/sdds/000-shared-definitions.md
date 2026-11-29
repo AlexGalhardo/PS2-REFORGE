@@ -51,6 +51,8 @@
 | Game | `GameId` | Disc serial in canonical form `AAAA-NNNNN` (four upper-case letters, hyphen, five digits), for example `SLUS-21672`. Derived from the disc content (`SYSTEM.CNF` `BOOT2` entry), never from the file name. Regular expression `^[A-Z]{4}-[0-9]{5}$`. A disc whose serial does not match is rejected with `RF-DISC-006` |
 | Disc version | `disc_version` | String from the `VER` entry of `SYSTEM.CNF` (for example `1.00`), or `null` when absent. Kept separately from `GameId`; two revisions of one serial share a `GameId` and are told apart by `disc_version` and image hash |
 | Disc image | SHA-256 of the image file | Streaming hash over the file as stored. Format `iso` or `chd`. For CHD the hash is of the `.chd` file, not of the decompressed data |
+| Console | `ConsoleId` | The guest console of a disc image: a short lower-case ASCII string from a closed, registered set (section 2.4). Registered today: `ps2`. Planned (EPIC-031 delivery 1) |
+| Title | `TitleId` | The pair (`ConsoleId`, console-specific identifier). For `ps2` the identifier is the `GameId` above. Planned (EPIC-031 delivery 1) |
 | Engine | `EngineRef` | `{ kind, commit, toolchain_manifest_sha256 }`. `kind` is `native-recomp` for the first engine. `commit` is the full 40-character commit of the project's fork. `toolchain_manifest_sha256` is the SHA-256 of the toolchain manifest that lists every pinned archive and its hash |
 | Build | `BuildId` | `bld-<yyyymmddThhmmssZ>-<8 hex>`; the timestamp is UTC at build start, the hex is the first 8 characters of the engine commit. Example `bld-20261128T140307Z-a1b2c3d4`. One directory per build under `builds/<GameId>/` |
 | Backup | `BackupId` | `YYYYMMDDTHHMMSSZ`, the UTC creation time, with an optional suffix `-N` (`N` from 2 to 999) when the same second was taken; ordered by time and then by `N` as a number. Names the directory `games/<GameId>/saves/backups/<BackupId>/` |
@@ -79,6 +81,29 @@ Region is derived from the serial prefix; the table is data inside `reforgeon-di
 ### 2.3 Engine reference
 
 Every compatibility record and every build manifest carries the full `EngineRef`. Two results obtained with different `EngineRef` values are never merged. The configured pin lives in `engine.commit` (section 9); the pinned value shipped with a release is part of that release.
+
+### 2.4 Console and title identity (planned, EPIC-031 delivery 1)
+
+Source: [EPIC-031](../plans/031-console-registry-and-engine-contract-v2.md) sections 6.1, 6.2 and 7. Nothing in this section is implemented until the tasks named there are integrated.
+
+- `ConsoleId` is a **closed, registered set**. It is serialised as a short lower-case string. A new value is added to this table first, then to the code.
+- A **title** is identified by the pair (`ConsoleId`, identifier of that console). The current `GameId` stays the identifier form of `ps2`, so a PlayStation 2 title is (`ps2`, `SLUS-21672`).
+- The storage key and every directory under the data directory that today holds a `GameId` use the pair. A data directory that holds only PlayStation 2 titles migrates by inserting the console; the migration is reversible until the first write (`docs/sdds/040-core.md` section 4.3).
+- A stored record that names a title carries the console in a field named `console` (a `ConsoleId` string); command-line JSON output carries `console` as well.
+- The console registry maps a disc to at most one console **by content**, never by file extension, and reports "not recognised" with a stable code. Consoles are tried in the fixed order in which they are registered, never in an order that depends on the file system.
+
+| `ConsoleId` | Console | Registered |
+| --- | --- | --- |
+| `ps2` | PlayStation 2 | EPIC-031 `TASK-610` |
+
+Open points (not part of the contract until the maintainers or the plan settle them; each is listed so that no code invents an answer):
+
+| Id | Open point | Needed by |
+| --- | --- | --- |
+| Q-1 | The text form of a `TitleId` outside a path (for example in command-line arguments and messages) | `TASK-611`, `TASK-619` |
+| Q-2 | The exact form of the console path component under the data directory and the allowed characters and length of a console-specific identifier | `TASK-616` |
+| Q-3 | The stable error code and exit code of "not recognised", and which of the existing `RF-DISC-003` and `RF-DISC-006` situations the registry reports that way | `TASK-614` |
+| Q-4 | The new `schema_version` of each stored file that gains the console (section 10.2 lists the current ones) | `TASK-616` |
 
 ## 3. Game states and job states
 
@@ -708,6 +733,16 @@ pub struct Identity {
 pub fn identify(image: &DiscImage, progress: &mut dyn FnMut(u64, u64)) -> Result<Identity, DiscError>;
 pub fn parse_system_cnf(bytes: &[u8]) -> Result<SystemCnf, DiscError>;
 pub fn canonical_serial(boot_entry: &str) -> Result<GameId, DiscError>;
+```
+
+Planned additions of EPIC-031 delivery 1 (pseudocode; sections 2.4 and `docs/sdds/010-disc.md` section 4.1):
+
+```rust
+// pseudocode, planned
+pub struct ConsoleId(/* registered string */);       // ConsoleId::PS2 = "ps2"
+pub struct TitleId { /* console: ConsoleId, identifier: String */ }
+pub trait SectorSource: Send { /* logical_sectors, read_sector of 2048 bytes */ }
+pub trait Console { fn id(&self) -> ConsoleId; fn identify(&self, image: &DiscImage) -> Result<TitleId, DiscError>; }
 ```
 
 ### 13.2 `reforgeon-analysis` (planned)

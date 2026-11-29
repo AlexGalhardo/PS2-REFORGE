@@ -138,6 +138,18 @@ pub fn serial_to_game_id(boot_name: &str) -> Option<GameId>;               // pu
 
 `DiscImage` is `Send` but not `Sync`; one image object serves one job.
 
+### 4.1 Container API and console seam (planned, EPIC-031 `TASK-611` to `TASK-613`)
+
+The container layer is console-neutral and public, so that a second console can reuse it:
+
+- `SectorSource` (trait), `IsoSource` and `ChdSource`: logical 2048-byte sectors from a plain ISO or a CHD, with the limits of section 4 applied before any allocation.
+- `Iso9660`: the primary volume descriptor, directory listing and bounded file reads over any `SectorSource`.
+- `DiscImage` joins a source and a volume with the file facts (format, size, hash, export). Its methods keep their current signatures and results.
+- `ConsoleId` and `TitleId`: the registered console and the console-qualified title (SDD-000 section 2.4). The text form of a `TitleId` and the allowed identifier characters are open points Q-1 and Q-2 there.
+- `Console` (trait): `id` and `identify`. It receives a `&DiscImage`, never a path. PlayStation 2 identification moves into a `ps2` module behind it; `DiscImage::identify` keeps returning the PlayStation 2 `Identity` unchanged.
+
+Container detection stays by content and in a fixed order (CHD magic, then `CD001`), never by extension or by anything the file system reports. Every limit and every error code of this document applies to the container API unchanged; this change adds no error code (SDD-000 Q-3).
+
 ## 5. Data structures and file formats
 
 ### 5.1 Image detection

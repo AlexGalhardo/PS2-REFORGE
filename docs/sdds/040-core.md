@@ -170,6 +170,8 @@ logs/reforgeon-<date>.log, logs/<JobId>.jsonl, logs/run-<JobId>.log
 diagnostics/
 ```
 
+Planned (EPIC-031 delivery 1, `TASK-616`): the key of a title and every `games/<GameId>/` and `builds/<GameId>/` directory use the pair (console, identifier) instead of the `GameId` alone (SDD-000 section 2.4). A data directory that holds only PlayStation 2 titles migrates by inserting the console. The exact path form is open (SDD-000 Q-2).
+
 Rules: a `GameId` is validated against `^[A-Z]{4}-[0-9]{5}$` before it is ever used as a directory name; no user-provided string is joined to a path without confinement checks (section 12). On Unix the data directory is created with mode `0700`; on Windows the default location is already user-private.
 
 ### 4.2 Atomic write protocol
@@ -193,6 +195,7 @@ Every JSON and TOML file has an integer `schema_version` at top level.
 - Reader policy: version equal to current: read; lower: migrate in memory through a chain of pure functions `vN -> vN+1`, and when the file is next written, first copy the old file to `<name>.v<N>.bak`; higher: refuse to modify and report RF-CFG or RF-LIB (code by file type) saying the data was written by a newer version, leaving it untouched (read-only access to what is understood may still be allowed).
 - Unknown fields are preserved on rewrite within the same version (serde flattened map), so older and newer builds can share a directory across a minor change.
 - Migrations are tested with frozen fixture files per historical version (section 14).
+- Planned (EPIC-031 `TASK-616`): the console dimension is a migration of the stored files that name a title. It is reversible until the first write, writes atomically and keeps the previous files until the new ones verify. The new version numbers are open (SDD-000 Q-4).
 - Comments in `config.toml` are not preserved by a rewrite (the allow-listed TOML crate parses to a table); a user-facing note in the file header says so. Whether to add a format-preserving editor is an open question (O-5).
 
 ## 5. Library store

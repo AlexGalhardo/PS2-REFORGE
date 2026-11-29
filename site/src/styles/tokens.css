@@ -176,6 +176,13 @@
   --size-tile-height: 300px;
   --size-sidebar-width: 248px;
   --size-toolbar-height: 56px;
+  --size-control-height-lg: 48px;
+  --size-flow-width: 760px;
+  --size-drop-zone-height: 208px;
+  --size-dialog-width: 480px;
+  --size-dialog-width-lg: 600px;
+  --size-logo-width: 192px;
+  --size-logo-width-lg: 320px;
 }
 /* motion · default */
 :root {

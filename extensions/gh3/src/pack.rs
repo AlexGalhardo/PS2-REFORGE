@@ -162,7 +162,7 @@ pub fn has_case_collision(names: &[&str]) -> bool {
 }
 
 /// True for a symbolic link, a junction or any other reparse point.
-fn is_link(meta: &Metadata) -> bool {
+pub(crate) fn is_link(meta: &Metadata) -> bool {
 	#[cfg(windows)]
 	let reparse = {
 		use std::os::windows::fs::MetadataExt;

@@ -2,6 +2,7 @@
 the script directory off sys.path. Every repository here is built by the test."""
 
 import importlib.util
+import os
 import pathlib
 import subprocess
 import sys
@@ -18,11 +19,37 @@ def load(name):
 	return module
 
 
+def isolated(env=None):
+	"""`env` without the Git settings of the person or the system that runs the tests."""
+	keep = {k: v for k, v in (os.environ if env is None else env).items()
+		if not k.startswith("GIT_") or k.startswith(("GIT_AUTHOR_", "GIT_COMMITTER_"))}
+	return keep | {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_TERMINAL_PROMPT": "0"}
+
+
+def link_directory(target, link):
+	"""Makes a link to a directory: a junction on Windows, where it needs no right."""
+	if os.name == "nt":
+		import _winapi
+		_winapi.CreateJunction(str(target), str(link))
+	else:
+		os.symlink(target, link, target_is_directory=True)
+	return True
+
+
+def unlink_directory(link):
+	"""Removes only the link, never what it leads to."""
+	if os.name == "nt":
+		os.rmdir(link)
+	else:
+		os.unlink(link)
+
+
 def git(cwd, *args, env=None, text=True, input=None):
 	result = subprocess.run(
 		["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false",
 		 "-c", "tag.gpgsign=false", "-c", "core.autocrlf=false", *args],
-		cwd=cwd, check=True, capture_output=True, text=text, env=env, input=input,
+		cwd=cwd, check=True, capture_output=True, text=text, env=isolated(env), input=input,
+		**({"encoding": "utf-8"} if text else {}),
 	)
 	return result.stdout.strip() if text else result.stdout
 
@@ -32,7 +59,7 @@ class Repo:
 
 	def __init__(self, parent):
 		self.path = pathlib.Path(tempfile.mkdtemp(prefix="repo-", dir=parent))
-		git(self.path, "init", "-q", "-b", "main")
+		git(self.path, "init", "-q", "--template=", "-b", "main")
 
 	def write(self, rel, data, mode=None):
 		target = self.path / rel
@@ -48,7 +75,6 @@ class Repo:
 		git(self.path, "add", "-A")
 		env = None
 		if author or date:
-			import os
 			env = dict(os.environ)
 			if author:
 				env["GIT_AUTHOR_NAME"] = author

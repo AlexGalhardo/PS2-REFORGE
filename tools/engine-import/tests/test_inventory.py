@@ -1,10 +1,14 @@
+import hashlib
 import io
+import os
 import pathlib
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+import unittest.mock
 from contextlib import redirect_stderr, redirect_stdout
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -109,12 +113,12 @@ class CoverageOfBlobs(Case):
 
 
 class Licences(Case):
-	def test_plain_file_is_project_code(self):
+	def test_plain_file_has_no_marker(self):
 		self.repo.write("LICENSE", "MIT License\n\n" + MIT)
 		self.repo.write("src/a.cpp", "int main() {}\n")
 		head = self.repo.commit()
 		result = self.scan(head)
-		self.assertEqual(self.entry(result, "src/a.cpp").status, "project")
+		self.assertEqual(self.entry(result, "src/a.cpp").status, "no-marker")
 		self.assertEqual(self.entry(result, "LICENSE").status, "licence-document")
 
 	def test_third_party_licence_without_notice_is_unresolved(self):
@@ -153,7 +157,7 @@ class Licences(Case):
 		self.repo.write("g.cpp", GNU)
 		self.repo.write("THIRD_PARTY_NOTICES.md", NOTICES_HEAD + row("G", "GPL", "`g.cpp`"))
 		head = self.repo.commit()
-		self.assertEqual(self.reasons(self.entry(self.scan(head), "g.cpp")), {"copyleft-text"})
+		self.assertEqual(self.reasons(self.entry(self.scan(head), "g.cpp")), {"copyleft-text", "refused-terms-row"})
 
 	def test_spdx_tag_is_read(self):
 		self.repo.write("s.cpp", "// SPDX-License-Identifier: GPL-2.0-or-later\n")
@@ -167,14 +171,14 @@ class Licences(Case):
 		self.repo.write("n.py", "# no GPL code was used here\n")
 		head = self.repo.commit()
 		entry = self.entry(self.scan(head), "n.py")
-		self.assertEqual(entry.status, "project")
+		self.assertEqual(entry.status, "no-marker")
 		self.assertIn("gpl-word", entry.flags)
 
 	def test_naming_a_licence_is_a_review_flag(self):
 		self.repo.write("n.cpp", "// follows a card module (Academic Free License 2.0)\n")
 		head = self.repo.commit()
 		entry = self.entry(self.scan(head), "n.cpp")
-		self.assertEqual(entry.status, "project")
+		self.assertEqual(entry.status, "no-marker")
 		self.assertIn("names-a-licence", entry.flags)
 
 	def test_row_that_says_to_be_confirmed_blocks_the_files_it_covers(self):
@@ -190,7 +194,7 @@ class Licences(Case):
 		self.assertEqual(self.reasons(self.entry(result, "card.cpp")), {"licence-unconfirmed"})
 		self.assertEqual(self.entry(result, "ok.cpp").status, "third-party-credited")
 
-	def test_afl_row_without_other_doubt_is_review_only(self):
+	def test_afl_row_without_other_doubt_blocks(self):
 		self.repo.write("iop.cpp", "int z;\n")
 		self.repo.write(
 			"THIRD_PARTY_NOTICES.md",
@@ -198,13 +202,16 @@ class Licences(Case):
 		)
 		head = self.repo.commit()
 		entry = self.entry(self.scan(head), "iop.cpp")
-		self.assertEqual(entry.status, "third-party-credited")
+		self.assertEqual(entry.status, "unresolved")
+		self.assertEqual(self.reasons(entry), {"refused-terms-row"})
 		self.assertIn("afl-row", entry.flags)
 
 	def test_notices_file_is_not_scanned_for_markers(self):
 		self.repo.write("THIRD_PARTY_NOTICES.md", NOTICES_HEAD + BSD + MIT + GNU)
 		head = self.repo.commit()
-		self.assertEqual(self.entry(self.scan(head), "THIRD_PARTY_NOTICES.md").status, "licence-document")
+		checked = self.repo.git("rev-parse", "HEAD:THIRD_PARTY_NOTICES.md")
+		result = self.scan(head, checked_notices=checked)
+		self.assertEqual(self.entry(result, "THIRD_PARTY_NOTICES.md").status, "licence-document")
 
 	def test_unconfirmed_row_in_history_only_blocks_history_methods(self):
 		self.repo.write("card.cpp", "v1\n")
@@ -251,7 +258,7 @@ class PathsAndContent(Case):
 		head = self.repo.commit()
 		result = self.scan(head)
 		self.assertIn("hidden-path", self.entry(result, ".github/workflows/ci.yml").flags)
-		self.assertEqual(self.entry(result, ".github/workflows/ci.yml").status, "project")
+		self.assertEqual(self.entry(result, ".github/workflows/ci.yml").status, "no-marker")
 
 	def test_unsafe_path_shapes(self):
 		for path in ("a/../b", ".git/config", "a\\b", "/abs", "x/./y", "a//b", "C:/x"):
@@ -304,7 +311,8 @@ class PathsAndContent(Case):
 	def test_large_file_is_a_review_flag(self):
 		self.repo.write("big.txt", "x" * 2048)
 		head = self.repo.commit()
-		self.assertIn("large", self.entry(self.scan(head, large_bytes=1024), "big.txt").flags)
+		with unittest.mock.patch.object(inv, "LARGE", 1024):
+			self.assertIn("large", self.entry(self.scan(head), "big.txt").flags)
 
 	def test_report_has_no_content_email_or_local_path(self):
 		secret_mail = "someone.private@mailbox.example"
@@ -330,8 +338,8 @@ class PathsAndContent(Case):
 		self.repo.write("bad.txt", b"\xff\xfe text\n")
 		head = self.repo.commit()
 		result = self.scan(head)
-		self.assertEqual(self.entry(result, "w.txt").status, "project")
-		self.assertEqual(self.entry(result, "bad.txt").status, "project")
+		self.assertEqual(self.entry(result, "w.txt").status, "no-marker")
+		self.assertEqual(self.entry(result, "bad.txt").status, "no-marker")
 
 
 def run_cli(*args):
@@ -421,7 +429,7 @@ class HistoryReasons(PlumbingMixin, Case):
 		head = self.repo.commit()
 		result = self.scan(first, head)
 		entry = self.entry(result, "x/game.txt")
-		self.assertEqual(entry.status, "project")
+		self.assertEqual(entry.status, "no-marker")
 		self.assertEqual(result.blocking("candidate"), [])
 		self.assertEqual([e.blob for e in result.blocking("history")], [entry.blob])
 		self.assertEqual({r for r, _ in entry.history_unresolved}, {"disallowed-path"})
@@ -525,7 +533,8 @@ class ExemptionByName(Case):
 		self.repo.write("THIRD_PARTY_NOTICES.md", NOTICES_HEAD + GNU)
 		self.repo.write("docs/THIRD_PARTY_NOTICES.md", NOTICES_HEAD + GNU + "other\n")
 		head = self.repo.commit()
-		result = inv.scan(self.repo.path, head, head, notices="THIRD_PARTY_NOTICES.md")
+		checked = self.repo.git("rev-parse", "HEAD:THIRD_PARTY_NOTICES.md")
+		result = inv.scan(self.repo.path, head, head, notices="THIRD_PARTY_NOTICES.md", checked_notices=checked)
 		self.assertEqual(self.entry(result, "THIRD_PARTY_NOTICES.md").status, "licence-document")
 		self.assertEqual(self.reasons(self.entry(result, "docs/THIRD_PARTY_NOTICES.md")), {"copyleft-text"})
 
@@ -565,11 +574,13 @@ class LicenceParsing(Case):
 			self.assertEqual(self.reasons(e), {"copyleft-text"}, e.paths)
 
 	def test_expression_that_cannot_be_parsed_blocks(self):
-		for n, expression in enumerate(("MIT WITH", "(MIT", "MIT AND", "@@bad", "MIT GPL-2.0-only", "()", "")):
+		expressions = ("MIT WITH", "(MIT", "MIT AND", "@@bad", "MIT GPL-2.0-only", "()", "")
+		for n, expression in enumerate(expressions):
 			self.repo.write(f"f{n}.cpp", f"// SPDX-License-Identifier: {expression}\n")
-		head = self.repo.commit()
-		for e in self.scan(head).entries:
-			self.assertEqual(self.reasons(e), {"unparseable-licence"}, e.paths)
+		result = self.scan(self.repo.commit())
+		for n, expression in enumerate(expressions):
+			expected = {"unparseable-licence"} | ({"copyleft-text"} if "GPL" in expression else set())
+			self.assertEqual(self.reasons(self.entry(result, f"f{n}.cpp")), expected, expression)
 
 	def test_comment_terminators_are_not_part_of_the_expression(self):
 		self.assertEqual(self.reasons(self.spdx("Zlib", " */")), {"notice-missing"})
@@ -624,7 +635,9 @@ class NoticesAreRequired(Case):
 		items = result.blocking("candidate")
 		self.assertEqual(len(items), 1)
 		self.assertEqual({r for r, _ in items[0].unresolved}, {"licence-unconfirmed-row"})
-		self.assertIn("Ghost", inv.render(result))
+		text = inv.render(result)
+		self.assertIn("notices line 5", text)
+		self.assertNotIn("Ghost", text)
 
 	def test_unconfirmed_row_that_covers_only_deleted_files_blocks(self):
 		self.repo.write("old.cpp", "x\n")
@@ -688,6 +701,469 @@ class CommandLineErrors(Case):
 		self.assertEqual(code, 2)
 		code, _, _ = run_cli(*base, "--report", str(self.tmp / "missing-dir" / "a.md"))
 		self.assertEqual(code, 2)
+
+
+class NothingPrivateIsWritten(PlumbingMixin, Case):
+	"""Finding 7: each value is cleaned on its own, before it is joined, cut, printed or stored."""
+
+	def report_of(self, head):
+		return inv.render(self.scan(head))
+
+	def test_user_directories_and_addresses_of_any_shape(self):
+		for n, path in enumerate((
+			"data/home/zebra quagga/a.txt", "x/Users/zebra quagga/b.txt", "x/USERS/zebra.quagga/c.txt",
+			"mail/privé@mailbox.example", "mail/zebra@mailbox", "mail/zebra%40mailbox.example",
+			"x/Documents and Settings/zebra quagga/d.txt", "mail/zebra＠mailbox.example",
+		)):
+			self.add_plumbing("100644", path, f"content {n}\n")
+		self.repo.git("commit", "-q", "-m", "c")
+		text = self.report_of(self.repo.git("rev-parse", "HEAD"))
+		for leak in ("zeb", "quagga", "mailbox"):
+			self.assertNotIn(leak, text.lower())
+
+	def test_several_paths_of_one_blob_are_cleaned_one_by_one(self):
+		for path in ("a/home", "b/private person/x.txt", "c/Users/private person"):
+			self.add_plumbing("100644", path, "same\n")
+		self.repo.git("commit", "-q", "-m", "c")
+		text = self.report_of(self.repo.git("rev-parse", "HEAD"))
+		self.assertIn("b/private person/x.txt", text, "an ordinary directory is not a user directory")
+		self.assertNotIn("Users/private", text)
+
+	def test_a_notices_row_is_named_by_its_line_and_not_by_its_text(self):
+		self.repo.write("card.cpp", "int x;\n")
+		self.repo.write("THIRD_PARTY_NOTICES.md", NOTICES_HEAD + row("Private Person", "licence to be confirmed", "`card.cpp`"))
+		text = self.report_of(self.repo.commit())
+		self.assertNotIn("Private Person", text)
+		self.assertIn("notices line 5", text)
+
+	def test_an_spdx_identifier_is_not_copied(self):
+		self.repo.write("a.cpp", "// SPDX-License-Identifier: LicenseRef-Private-Person\n")
+		text = self.report_of(self.repo.commit())
+		self.assertIn("notice-missing", text)
+		self.assertNotIn("private-person", text.lower())
+
+	def test_a_path_cannot_add_markup_to_the_report(self):
+		for n, path in enumerate(("a`b.txt", "<img src=x>.txt", "[t](u).txt", "a‮b.txt", "a, b.txt")):
+			self.add_plumbing("100644", path, f"{n}\n")
+		self.repo.git("commit", "-q", "-m", "c")
+		text = self.report_of(self.repo.git("rev-parse", "HEAD"))
+		for bad in ("a`b", "<img", "[t]", "‮", "a, b"):
+			self.assertNotIn(bad, text)
+
+	def test_no_error_repeats_an_argument_or_the_output_of_git(self):
+		self.repo.write("a.txt", "a\n")
+		head = self.repo.commit()
+		base = ["--repo", str(self.repo.path), "--base", head, "--candidate", head, "--report", str(self.tmp / "r.md")]
+		for extra in (
+			["--no-notices", "--deny", "(private person"], ["--private-person"], ["--notices", "home/private person/n.md"],
+		):
+			code, out, err = run_cli(*base, *extra)
+			self.assertEqual(code, 2, extra)
+			self.assertNotIn("private", (out + err).lower(), extra)
+		gone = self.tmp / "private person"
+		(gone / ".git" / "objects").mkdir(parents=True)
+		code, out, err = run_cli("--repo", str(gone), "--base", head, "--candidate", head,
+			"--report", str(self.tmp / "r.md"), "--no-notices")
+		self.assertEqual(code, 2)
+		self.assertNotIn("private", (out + err).lower())
+
+	def test_an_unexpected_error_is_an_error_without_details(self):
+		original = inv.scan
+		self.addCleanup(setattr, inv, "scan", original)
+
+		def broken(*args, **kw):
+			raise ValueError("private person")
+
+		inv.scan = broken
+		code, out, err = run_cli("--repo", str(self.repo.path), "--base", "a" * 40, "--candidate", "a" * 40,
+			"--report", str(self.tmp / "r.md"), "--no-notices")
+		self.assertEqual(code, 2)
+		self.assertNotIn("private", out + err)
+
+
+class TheRepositoryChoosesNothing(PlumbingMixin, Case):
+	"""Finding 8: no setting, file or program of the scanned repository or the caller counts."""
+
+	def two_commits(self):
+		self.repo.write("x/game.pnach", "patch\n")
+		first = self.repo.commit()
+		self.repo.remove("x/game.pnach")
+		self.repo.write("keep.txt", "keep\n")
+		return first, self.repo.commit()
+
+	def test_submodule_settings_do_not_hide_a_submodule(self):
+		self.repo.write("a.txt", "a\n")
+		self.repo.git("update-index", "--add", "--cacheinfo", "160000," + "2" * 40 + ",vendor/sub")
+		self.repo.git("commit", "-q", "-m", "sub")
+		first = self.repo.git("rev-parse", "HEAD")
+		self.repo.git("rm", "-q", "--cached", "vendor/sub")
+		self.repo.git("commit", "-q", "-m", "gone")
+		self.repo.git("config", "diff.ignoreSubmodules", "all")
+		result = self.scan(first, self.repo.git("rev-parse", "HEAD"))
+		self.assertEqual(result.history_gitlinks, ["vendor/sub"])
+
+	def test_no_program_of_the_repository_runs(self):
+		marker = self.tmp / "ran"
+		program = self.tmp / "program.sh"
+		program.write_text(f"#!/bin/sh\necho ran > '{marker.as_posix()}'\n", encoding="utf-8", newline="\n")
+		program.chmod(0o755)
+		self.repo.write("a.txt", "a\n")
+		self.repo.commit()
+		raw = self.repo.git("cat-file", "commit", "HEAD") + "\n"
+		head, _, message = raw.partition("\n\n")
+		signed = head + "\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n x\n -----END PGP SIGNATURE-----\n\n" + message
+		sha = self.repo.git("hash-object", "-w", "-t", "commit", "--stdin",
+			input=signed.encode("utf-8"), text=False).decode().strip()
+		for key, value in (
+			("log.showSignature", "true"), ("gpg.program", program.as_posix()), ("core.fsmonitor", program.as_posix()),
+			("diff.external", program.as_posix()), ("core.pager", program.as_posix()),
+			("core.sshCommand", program.as_posix()), ("core.hooksPath", self.tmp.as_posix()),
+		):
+			self.repo.git("config", key, value)
+		self.scan(sha)
+		self.assertFalse(marker.exists(), "a program that the repository chose was started")
+
+	def test_a_replacement_object_is_not_used(self):
+		self.repo.write("a.cpp", GNU)
+		head = self.repo.commit()
+		harmless = self.repo.git("hash-object", "-w", "--stdin", input="int a;\n")
+		self.repo.git("replace", self.repo.git("rev-parse", "HEAD:a.cpp"), harmless)
+		self.assertEqual(self.reasons(self.entry(self.scan(head), "a.cpp")), {"copyleft-text"})
+
+	def test_a_shallow_file_and_grafts_do_not_cut_the_history(self):
+		for name in ("shallow", "info/grafts"):
+			first, head = self.two_commits()
+			target = self.repo.path / ".git" / name
+			target.parent.mkdir(exist_ok=True)
+			target.write_text(head + "\n", encoding="ascii", newline="\n")
+			result = inv.scan(self.repo.path, head, head, notices=None)
+			self.assertIn("x/game.pnach", {p for e in result.entries for p in e.paths}, name)
+			target.unlink()
+
+	def test_an_incomplete_history_is_an_error(self):
+		first, head = self.two_commits()
+		(self.repo.path / ".git" / "objects" / first[:2] / first[2:]).chmod(0o644)
+		(self.repo.path / ".git" / "objects" / first[:2] / first[2:]).unlink()
+		with self.assertRaises(inv.InputError):
+			inv.scan(self.repo.path, head, head, notices=None)
+
+	def test_an_object_whose_content_does_not_match_its_id_is_an_error(self):
+		self.repo.write("a.cpp", GNU)
+		self.repo.write("b.cpp", "int b;\n")
+		head = self.repo.commit()
+		objects = self.repo.path / ".git" / "objects"
+		bad, good = (self.repo.git("rev-parse", "HEAD:" + name) for name in ("a.cpp", "b.cpp"))
+		target = objects / bad[:2] / bad[2:]
+		target.chmod(0o644)
+		target.write_bytes((objects / good[:2] / good[2:]).read_bytes())
+		with self.assertRaises(inv.InputError):
+			inv.scan(self.repo.path, head, head, notices=None)
+
+	def test_the_environment_of_the_caller_does_not_choose_the_repository(self):
+		self.repo.write("a.txt", "a\n")
+		head = self.repo.commit()
+		other = helpers.Repo(self.tmp)
+		other.write("b.txt", "b\n")
+		other.commit()
+		git_dir = str(other.path / ".git")
+		with unittest.mock.patch.dict(os.environ, {
+			"GIT_DIR": git_dir, "GIT_OBJECT_DIRECTORY": git_dir + "/objects",
+			"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "diff.ignoreSubmodules", "GIT_CONFIG_VALUE_0": "all",
+		}):
+			result = inv.scan(self.repo.path, head, head, notices=None)
+		self.assertEqual({p for e in result.entries for p in e.paths}, {"a.txt"})
+
+	def test_objects_from_another_place_are_refused(self):
+		self.repo.write("a.txt", "a\n")
+		head = self.repo.commit()
+		info = self.repo.path / ".git" / "objects" / "info"
+		info.mkdir(exist_ok=True)
+		for name in ("alternates", "http-alternates"):
+			(info / name).write_text("/elsewhere\n", encoding="ascii")
+			with self.assertRaises(inv.InputError):
+				inv.scan(self.repo.path, head, head, notices=None)
+			(info / name).unlink()
+
+	def test_a_git_file_that_points_elsewhere_is_refused(self):
+		self.repo.write("a.txt", "a\n")
+		head = self.repo.commit()
+		pointer = self.tmp / "pointer"
+		pointer.mkdir()
+		(pointer / ".git").write_text(f"gitdir: {self.repo.path.as_posix()}/.git\n", encoding="utf-8")
+		with self.assertRaises(inv.InputError):
+			inv.scan(pointer, head, head, notices=None)
+
+	def test_a_linked_directory_of_objects_is_refused(self):
+		self.repo.write("a.txt", "a\n")
+		head = self.repo.commit()
+		objects = self.repo.path / ".git" / "objects"
+		moved = self.tmp / "moved"
+		objects.rename(moved)
+		self.assertTrue(helpers.link_directory(moved, objects))
+		try:
+			with self.assertRaises(inv.InputError):
+				inv.scan(self.repo.path, head, head, notices=None)
+		finally:
+			helpers.unlink_directory(objects)
+		self.assertTrue(moved.is_dir(), "only the link was removed")
+
+	def test_git_is_never_taken_from_the_repository_or_a_relative_directory(self):
+		name = "git.exe" if os.name == "nt" else "git"
+		fake = self.repo.path / name
+		fake.write_bytes(b"not a program")
+		fake.chmod(0o755)
+		previous = os.getcwd()
+		os.chdir(self.repo.path)
+		self.addCleanup(os.chdir, previous)
+		path = os.pathsep.join([".", "", str(self.repo.path), os.environ["PATH"]])
+		with unittest.mock.patch.dict(os.environ, {"PATH": path}):
+			found = inv.find_git(self.repo.path)
+		self.assertTrue(found.is_absolute())
+		self.assertFalse(found.resolve().is_relative_to(self.repo.path.resolve()))
+
+	def test_the_report_is_never_written_into_the_repository(self):
+		self.repo.write("a.txt", "a\n")
+		head = self.repo.commit()
+		for target in (self.repo.path / "r.md", self.repo.path / ".git" / "r.md"):
+			code, _, _ = run_cli("--repo", str(self.repo.path), "--base", head, "--candidate", head,
+				"--report", str(target), "--no-notices")
+			self.assertEqual(code, 2)
+			self.assertFalse(target.exists())
+
+
+class CheckedNotices(Case):
+	"""Finding 9: the exception is for one blob that a person checked."""
+
+	def test_without_a_check_the_notices_file_blocks(self):
+		self.repo.write("THIRD_PARTY_NOTICES.md", NOTICES_HEAD + GNU)
+		head = self.repo.commit()
+		self.assertEqual(self.reasons(self.entry(self.scan(head), "THIRD_PARTY_NOTICES.md")), {"copyleft-text"})
+
+	def test_the_check_does_not_cover_later_content_or_another_file(self):
+		self.repo.write("THIRD_PARTY_NOTICES.md", NOTICES_HEAD + GNU)
+		first = self.repo.commit()
+		checked = self.repo.git("rev-parse", "HEAD:THIRD_PARTY_NOTICES.md")
+		self.repo.write("THIRD_PARTY_NOTICES.md", NOTICES_HEAD + GNU + "changed\n")
+		self.repo.write("src/copy.md", NOTICES_HEAD + GNU)
+		head = self.repo.commit()
+		result = self.scan(first, head, checked_notices=checked)
+		changed = [e for e in result.entries if "THIRD_PARTY_NOTICES.md" in e.tree_paths]
+		self.assertEqual([self.reasons(e) for e in changed], [{"copyleft-text"}])
+		copy = self.entry(result, "src/copy.md")
+		self.assertEqual(copy.blob, checked)
+		self.assertIn("copyleft-text", self.reasons(copy), "the checked content under another path")
+		self.assertIn(checked, inv.render(result))
+
+	def test_the_check_needs_a_full_id(self):
+		self.repo.write("THIRD_PARTY_NOTICES.md", NOTICES_HEAD + GNU)
+		head = self.repo.commit()
+		checked = self.repo.git("rev-parse", "HEAD:THIRD_PARTY_NOTICES.md")
+		with self.assertRaises(inv.InputError):
+			self.scan(head, checked_notices=checked[:12])
+
+
+class EveryPathIsChecked(PlumbingMixin, Case):
+	"""Finding 10: one path never hides a problem on another path of the same content."""
+
+	def test_a_credited_path_does_not_hide_an_uncredited_copy(self):
+		self.repo.write("lib/t.cpp", BSD)
+		self.repo.write("src/copy.cpp", BSD)
+		self.repo.write("THIRD_PARTY_NOTICES.md", NOTICES_HEAD + row("Lib", "BSD 2-clause", "`lib/t.cpp`"))
+		entry = self.entry(self.scan(self.repo.commit()), "src/copy.cpp")
+		self.assertEqual(entry.status, "unresolved")
+		self.assertEqual(self.reasons(entry), {"notice-missing"})
+
+	def test_a_licence_document_does_not_hide_a_source_file(self):
+		self.repo.write("LICENSE", BSD)
+		self.repo.write("src/copy.cpp", BSD)
+		self.assertEqual(self.reasons(self.entry(self.scan(self.repo.commit()), "src/copy.cpp")), {"notice-missing"})
+
+	def test_an_old_uncredited_path_blocks_the_history(self):
+		self.repo.write("src/old.cpp", BSD)
+		first = self.repo.commit()
+		self.repo.remove("src/old.cpp")
+		self.repo.write("lib/t.cpp", BSD)
+		self.repo.write("THIRD_PARTY_NOTICES.md", NOTICES_HEAD + row("Lib", "BSD 2-clause", "`lib/t.cpp`"))
+		result = self.scan(first, self.repo.commit())
+		entry = self.entry(result, "lib/t.cpp")
+		self.assertEqual((entry.status, entry.unresolved), ("third-party-credited", []))
+		self.assertEqual({r for r, _ in entry.history_unresolved}, {"notice-missing"})
+
+	def test_an_old_path_under_an_unconfirmed_row_blocks_the_history(self):
+		self.repo.write("card/old.cpp", "int x;\n")
+		first = self.repo.commit()
+		self.repo.remove("card/old.cpp")
+		self.repo.write("new.cpp", "int x;\n")
+		self.repo.write("card/other.cpp", "int y;\n")
+		self.repo.write("THIRD_PARTY_NOTICES.md", NOTICES_HEAD + row("Card", "licence to be confirmed", "`card/`"))
+		entry = self.entry(self.scan(first, self.repo.commit()), "new.cpp")
+		self.assertEqual(entry.unresolved, [])
+		self.assertEqual({r for r, _ in entry.history_unresolved}, {"licence-unconfirmed"})
+
+	def test_directories_that_differ_only_by_case_or_unicode_form_collide(self):
+		for n, path in enumerate(("Dir/a.txt", "dir/b.txt", "café.txt", "café.txt")):
+			self.add_plumbing("100644", path, f"{n}\n")
+		self.repo.git("commit", "-q", "-m", "c")
+		for e in self.scan(self.repo.git("rev-parse", "HEAD")).entries:
+			self.assertEqual(self.reasons(e), {"case-collision"}, e.paths)
+
+	def test_an_old_collision_blocks_the_history(self):
+		self.add_plumbing("100644", "A.txt", "one\n")
+		self.add_plumbing("100644", "a.txt", "two\n")
+		self.repo.git("commit", "-q", "-m", "one")
+		first = self.repo.git("rev-parse", "HEAD")
+		self.repo.git("rm", "-q", "--cached", "A.txt")
+		self.repo.git("commit", "-q", "-m", "two")
+		result = self.scan(first, self.repo.git("rev-parse", "HEAD"))
+		self.assertEqual(result.blocking("candidate"), [])
+		self.assertEqual(len(result.blocking("history")), 2)
+
+	def test_more_unsafe_path_shapes(self):
+		for path in (".GIT/config", "a/git~1/x", "a/b ", "a/b./c", "a/con.txt", "a/b:c", "a/b\nc", "a/b\udcff"):
+			self.assertTrue(inv.unsafe_path(path), repr(path))
+
+
+class WhatHidesALicence(Case):
+	def test_a_row_credits_only_the_licence_it_names(self):
+		self.repo.write("lib/t.cpp", MIT)
+		self.repo.write("THIRD_PARTY_NOTICES.md", NOTICES_HEAD + row("Lib", "BSD 2-clause", "`lib/`"))
+		self.assertEqual(self.reasons(self.entry(self.scan(self.repo.commit()), "lib/t.cpp")), {"notice-missing"})
+
+	def test_a_row_with_terms_that_the_rules_refuse_blocks(self):
+		rows = ""
+		terms = ("Academic Free License 2.0", "AFL-2.1", "GPL-2.0-only", "LGPLv3", "free for non-commercial use", "no licence")
+		for n, text in enumerate(terms):
+			self.repo.write(f"f{n}.cpp", f"int z{n};\n")
+			rows += row(f"c{n}", text, f"`f{n}.cpp`")
+		self.repo.write("THIRD_PARTY_NOTICES.md", NOTICES_HEAD + rows)
+		result = self.scan(self.repo.commit())
+		for n, text in enumerate(terms):
+			self.assertEqual(self.reasons(self.entry(result, f"f{n}.cpp")), {"refused-terms-row"}, text)
+
+	def test_a_missing_licence_file_is_not_a_statement_about_the_terms(self):
+		self.repo.write("card.cpp", "int x;\n")
+		self.repo.write("THIRD_PARTY_NOTICES.md", NOTICES_HEAD + row(
+			"Card", "Public domain in the headers. The repository has no licence file. Licence to be confirmed", "`card.cpp`"))
+		result = self.scan(self.repo.commit())
+		self.assertEqual(self.reasons(self.entry(result, "card.cpp")), {"licence-unconfirmed"})
+
+	def test_the_report_counts_refused_rows_only_when_they_name_paths(self):
+		self.repo.write("a.cpp", "int x;\n")
+		self.repo.write("THIRD_PARTY_NOTICES.md", NOTICES_HEAD
+			+ row("Sdk", "Academic Free License 2.0", "`a.cpp`") + row("A download", "GPL 2.0", "not in the tree"))
+		self.assertIn("1 that name paths have terms", inv.render(self.scan(self.repo.commit())))
+
+	def test_a_row_that_does_not_know_the_origin_is_unconfirmed(self):
+		rows = ""
+		texts = ("whether code was copied is not recorded", "origin unknown", "the licence is unclear", "not confirmed yet")
+		for n, text in enumerate(texts):
+			self.repo.write(f"f{n}.cpp", f"int z{n};\n")
+			rows += row(f"c{n}", "BSD 2-clause, " + text, f"`f{n}.cpp`")
+		self.repo.write("THIRD_PARTY_NOTICES.md", NOTICES_HEAD + rows)
+		result = self.scan(self.repo.commit())
+		for n, text in enumerate(texts):
+			self.assertEqual(self.reasons(self.entry(result, f"f{n}.cpp")), {"licence-unconfirmed"}, text)
+
+	def test_short_copyleft_statements_and_other_licences_block(self):
+		cases = {
+			"// Licensed under the GPLv2 or later\n": "copyleft-text",
+			"// released under the terms of the LGPL\n": "copyleft-text",
+			"// This file is GPL-3.0-or-later\n": "copyleft-text",
+			"// This Source Code Form is subject to the Mozilla Public License\n": "other-terms",
+			"// Creative Commons Attribution-ShareAlike\n": "other-terms",
+			"// for non-commercial use only\n": "other-terms",
+			"// spdx-license-identifier: GPL-2.0\n": "copyleft-text",
+			"// This program is under the GNU General Public License\n": "copyleft-text",
+		}
+		for n, text in enumerate(cases):
+			self.repo.write(f"f{n}.cpp", text + f"int z{n};\n")
+		result = self.scan(self.repo.commit())
+		for n, (text, reason) in enumerate(cases.items()):
+			self.assertEqual(self.reasons(self.entry(result, f"f{n}.cpp")), {reason}, text)
+
+	def test_a_copyright_line_and_a_nested_licence_file_are_review_flags(self):
+		self.repo.write("a.cpp", "// Copyright (c) 2009 Someone\n")
+		self.repo.write("LICENSE", MIT)
+		self.repo.write("vendor/LICENSE", MIT + "other\n")
+		result = self.scan(self.repo.commit())
+		self.assertIn("copyright-text", self.entry(result, "a.cpp").flags)
+		self.assertIn("nested-licence-file", self.entry(result, "vendor/LICENSE").flags)
+		self.assertNotIn("nested-licence-file", self.entry(result, "LICENSE").flags)
+
+	def test_the_boot_file_form_of_a_serial_is_found(self):
+		self.repo.write("a.cpp", "// SLUS_216.72\n")
+		self.assertIn("serial-in-content", self.entry(self.scan(self.repo.commit()), "a.cpp").flags)
+
+	def test_long_lines_do_not_stop_the_scan(self):
+		self.repo.write("a.txt", b" " * 400_000 + b"x\n")
+		self.repo.write("b.txt", b"a" * 400_000 + b"\n")
+		head = self.repo.commit()
+		started = time.monotonic()
+		self.scan(head)
+		self.assertLess(time.monotonic() - started, 20)
+
+
+class WhatTheReportSays(PlumbingMixin, Case):
+	def test_no_marker_is_not_called_project_code(self):
+		self.repo.write("a.cpp", "int a;\n")
+		result = self.scan(self.repo.commit())
+		self.assertEqual(self.entry(result, "a.cpp").status, "no-marker")
+		text = inv.render(result)
+		self.assertIn("It does not show where the content comes from", text)
+		self.assertNotRegex(text, r"(?i)\b(clean|approved|safe to import)\b")
+
+	def test_content_that_cannot_be_read_makes_the_scope_incomplete(self):
+		self.repo.write("a.txt", "a\n")
+		head = self.repo.commit()
+		self.assertIn("Scope: complete", inv.render(self.scan(head)))
+		self.repo.git("update-index", "--add", "--cacheinfo", "160000," + "2" * 40 + ",sub")
+		self.repo.git("commit", "-q", "-m", "sub")
+		first = self.repo.git("rev-parse", "HEAD")
+		self.repo.git("rm", "-q", "--cached", "sub")
+		self.repo.git("commit", "-q", "-m", "gone")
+		head = self.repo.git("rev-parse", "HEAD")
+		self.assertIn("Scope: INCOMPLETE", inv.render(self.scan(first, head)))
+		code, _, _ = run_cli("--repo", str(self.repo.path), "--base", first, "--candidate", head,
+			"--report", str(self.tmp / "r.md"), "--no-notices")
+		self.assertEqual(code, 1, "an incomplete result is never a pass")
+
+	def test_the_report_names_the_tool_the_rules_and_the_relation_of_the_commits(self):
+		self.repo.write("a.txt", "a\n")
+		first = self.repo.commit()
+		self.repo.write("b.txt", "b\n")
+		head = self.repo.commit()
+		text = inv.render(self.scan(first, head))
+		tool = (helpers.TOOL_DIR / "inventory.py").read_bytes().replace(b"\r\n", b"\n")
+		self.assertIn(hashlib.sha256(tool).hexdigest(), text)
+		self.assertIn("The base is an ancestor of the candidate: yes", text)
+		self.assertIn("The base is an ancestor of the candidate: no", inv.render(self.scan(head, first)))
+
+	def test_more_denied_paths_do_not_replace_the_fixed_ones(self):
+		self.repo.write("x/game.pnach", "p\n")
+		result = self.scan(self.repo.commit(), deny=[r"^other/"])
+		self.assertEqual(self.reasons(self.entry(result, "x/game.pnach")), {"disallowed-path"})
+
+	def test_an_unusual_file_mode_blocks(self):
+		blob = self.repo.git("hash-object", "-w", "--stdin", input="x\n")
+		raw = b"100664 odd.txt\0" + bytes.fromhex(blob)
+		tree = self.repo.git("hash-object", "-w", "-t", "tree", "--literally", "--stdin", input=raw, text=False).decode().strip()
+		head = self.repo.git("commit-tree", "-m", "c", tree)
+		self.assertEqual(self.reasons(self.entry(self.scan(head), "odd.txt")), {"unusual-mode"})
+
+	def test_too_many_paths_stop_the_scan(self):
+		blob = self.repo.git("hash-object", "-w", "--stdin", input="x\n")
+		kind, sha = b"100644", blob
+		for _ in range(30):
+			entries = b"".join(kind + b" " + name + b"\0" + bytes.fromhex(sha) for name in (b"a", b"b"))
+			sha = self.repo.git("hash-object", "-w", "-t", "tree", "--stdin", input=entries, text=False).decode().strip()
+			kind = b"40000"
+		head = self.repo.git("commit-tree", "-m", "c", sha)
+		original = getattr(inv, "MAX_PATHS", None)
+		self.assertIsNotNone(original, "there is no limit")
+		self.addCleanup(setattr, inv, "MAX_PATHS", original)
+		inv.MAX_PATHS = 1000
+		with self.assertRaises(inv.InputError):
+			inv.scan(self.repo.path, head, head, notices=None)
 
 
 if __name__ == "__main__":

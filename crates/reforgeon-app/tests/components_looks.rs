@@ -232,7 +232,10 @@ fn components_stage_list_icons_follow_the_tone_in_the_new_look_only() {
 			.match_type_name("Icon")
 			.find_all()
 			.iter()
-			.map(|i| i.accessible_id().map(|s| s.to_string()).unwrap_or_default())
+			.map(|i| {
+				i.accessible_id()
+					.map_or_else(String::new, |s| s.to_string())
+			})
 			.collect()
 	};
 	assert_eq!(kinds("step 1 of 3, read, done, 2 s"), vec!["check"]);

@@ -54,7 +54,8 @@ fn icons(item: &ElementHandle) -> Vec<String> {
 				"an icon is decorative"
 			);
 			assert!((i.size().width - 16.0).abs() < 0.01 && (i.size().height - 16.0).abs() < 0.01);
-			i.accessible_id().map(|s| s.to_string()).unwrap_or_default()
+			i.accessible_id()
+				.map_or_else(String::new, |s| s.to_string())
 		})
 		.collect()
 }
@@ -70,7 +71,10 @@ fn texts_in(item: &ElementHandle) -> usize {
 fn components_every_new_icon_kind_exists_and_is_decorative() {
 	let g = gallery();
 	let all: Vec<String> = ElementHandle::find_by_element_type_name(&g, "Icon")
-		.map(|i| i.accessible_id().map(|s| s.to_string()).unwrap_or_default())
+		.map(|i| {
+			i.accessible_id()
+				.map_or_else(String::new, |s| s.to_string())
+		})
 		.collect();
 	for kind in [
 		"home",

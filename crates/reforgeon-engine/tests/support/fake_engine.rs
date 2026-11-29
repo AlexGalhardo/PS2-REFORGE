@@ -225,6 +225,103 @@ fn overlay_mode(mode: &str, card: &str, extra: Option<String>) -> ExitCode {
 	}
 }
 
+const AUDIO_NAMED: &str = "[audio] sound device Speakers (wasapi): 48000 Hz, 2 channels; the game's sound is 48000 Hz stereo";
+const AUDIO_STRETCH: &str = "[audio] when the game runs slower than real time its sound is played slower, with the same pitch (PS2_AUDIO_STRETCH=0 switches that off)";
+const AUDIO_NONE: &str = "[audio] no sound device: No such audio device";
+
+fn err_line(text: &str) {
+	let mut e = std::io::stderr();
+	let _ = writeln!(e, "{text}");
+	let _ = e.flush();
+}
+
+fn out_line(text: &str) {
+	let mut o = std::io::stdout();
+	let _ = writeln!(o, "{text}");
+	let _ = o.flush();
+}
+
+/// Prints what the runner prints about the sound device, or text that only looks like it.
+fn audio_lines(case: &str) {
+	err_line("[run] started with: ps2run.exe --disc x.iso --window");
+	match case {
+		"opened" => {
+			err_line(AUDIO_NAMED);
+			err_line(AUDIO_STRETCH);
+		}
+		"opened-generic" => err_line(AUDIO_STRETCH),
+		"opened-no-stretch" => err_line(
+			"[audio] stretching is off: the sound is played as it comes, with silence where the game was too slow",
+		),
+		"failed" => err_line(AUDIO_NONE),
+		"failed-empty" => err_line("[audio] no sound device:"),
+		"none" => err_line("[gpu] NVIDIA GeForce on Direct3D 12"),
+		"stdout-only" => {
+			out_line(AUDIO_NAMED);
+			out_line(AUDIO_STRETCH);
+		}
+		"stdout-forge-after-failure" => {
+			err_line(AUDIO_NONE);
+			out_line(AUDIO_NAMED);
+		}
+		"forged-after-failure" => {
+			err_line(AUDIO_NONE);
+			err_line(AUDIO_NAMED);
+		}
+		"forged-after-opened" => {
+			err_line(AUDIO_NAMED);
+			err_line(AUDIO_NONE);
+		}
+		"late" => {
+			for i in 0..400 {
+				err_line(&format!("[ee] frame {i}"));
+			}
+			err_line(AUDIO_NAMED);
+		}
+		"repeated" => {
+			for _ in 0..1000 {
+				err_line(AUDIO_NAMED);
+			}
+		}
+		"long" => {
+			err_line(&format!(
+				"[audio] sound device {} (wasapi): 48000 Hz, 2 channels; the game's sound is 48000 Hz stereo",
+				"x".repeat(200 * 1024)
+			));
+			err_line(&format!("[audio] no sound device: {}", "y".repeat(2000)));
+		}
+		"split" => {
+			let mut e = std::io::stderr();
+			let (a, b) = AUDIO_NAMED.split_at(18);
+			let _ = write!(e, "{a}");
+			let _ = e.flush();
+			std::thread::sleep(Duration::from_millis(120));
+			let _ = writeln!(e, "{b}");
+			let _ = e.flush();
+		}
+		"lookalikes" => {
+			for line in [
+				" [audio] no sound device: x",
+				"x[audio] sound device Speakers (wasapi): 48000 Hz, 2 channels; the game's sound is 48000 Hz stereo",
+				"[audio]no sound device: x",
+				"[AUDIO] no sound device: x",
+				"[audio] sound device Speakers (wasapi): 0 Hz, 2 channels; the game's sound is 48000 Hz stereo",
+				"[audio] sound device Speakers (wasapi): 48000 Hz, 99999 channels; the game's sound is 48000 Hz stereo",
+				"[audio] sound device Speakers (wasapi): 48000 Hz, 2 channels; the game's sound is 48000 Hz stereo and more",
+				"[audio] sound device Speakers: 48000 Hz, 2 channels; the game's sound is 48000 Hz stereo",
+				"[audio] sound device Spea\u{1b}kers (wasapi): 48000 Hz, 2 channels; the game's sound is 48000 Hz stereo",
+				"[audio] stretching is off",
+				"[audio] the sound ran dry at frame 4 (1 times so far): the game runs slower than real time",
+				"[audio] the sound device took no sound for a second (unplugged?); the clock paces the game until it does",
+				"audio: sound device opened",
+			] {
+				err_line(line);
+			}
+		}
+		_ => {}
+	}
+}
+
 #[expect(clippy::too_many_lines, reason = "one match arm per fake mode")]
 fn main() -> ExitCode {
 	let all: Vec<String> = std::env::args().skip(1).collect();
@@ -401,6 +498,11 @@ fn main() -> ExitCode {
 		| "overlay-flood-long" => {
 			let card = args.next().unwrap_or_default();
 			overlay_mode(&mode, &card, args.next())
+		}
+		"audio-lines" => {
+			let case = args.next().unwrap_or_default();
+			audio_lines(&case);
+			ExitCode::SUCCESS
 		}
 		"exit-code" => {
 			let code: u8 = args.next().and_then(|a| a.parse().ok()).unwrap_or(1);

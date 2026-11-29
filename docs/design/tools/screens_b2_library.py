@@ -144,10 +144,10 @@ def game_page(ctx, name, x, details=False):
                    cross="center", stroke="border/subtle", sw=1)
     ctx.inst("Button", tb, {"Variant": "Ghost", "State": "Default"}, texts={"Label": "‹ " + T["game.back"]})
     ctx.text(tb, title, "h1", "text/secondary", name="Title")
-    content = ctx.frame(main, "Content", layout="vertical", gap=SPACE["5"], pad=[SPACE["6"], SPACE["8"], SPACE["6"], SPACE["8"]],
+    content = ctx.frame(main, "Content", layout="vertical", gap=SPACE["3"] if ctx.small else SPACE["5"], pad=[SPACE["6"], SPACE["8"], SPACE["6"], SPACE["8"]],
                         sh="fill", sv="fill", clip=True)
     head = ctx.frame(content, "Header", layout="horizontal", gap=SPACE["8"], sh="fill")
-    ctx.b.cover(head, 160, 213, mono=title[-2:], tone=tint)
+    ctx.b.cover(head, 120 if ctx.small else 160, 160 if ctx.small else 213, mono=title[-2:], tone=tint)
     info = ctx.frame(head, "Identity", layout="vertical", gap=SPACE["3"], sh="fill")
     ctx.text(info, title, "display", name="Title")
     meta = ctx.frame(info, "Meta", layout="horizontal", gap=SPACE["2"], cross="center")

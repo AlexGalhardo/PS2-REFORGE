@@ -23,6 +23,7 @@ use crate::atomic::write_atomic;
 use crate::error::{CoreError, ErrorCode, HasErrorCode};
 use crate::layout::DataDirLayout;
 use crate::locks::{LockManager, LockName};
+use crate::schema::presence;
 
 /// Largest settings file read; a bigger one is not a settings file.
 pub(crate) const MAX_FILE_BYTES: u64 = 1024 * 1024;
@@ -837,11 +838,12 @@ fn read_values(path: &Path, for_game: bool, label: &str) -> Result<Values, CoreE
 }
 
 fn read_raw(path: &Path, for_game: bool) -> Result<Values, CoreError> {
-	let meta = match fs::metadata(path) {
-		Ok(m) => m,
-		Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Values::new()),
-		Err(e) => return Err(CoreError::from_io(&e, "read settings file")),
-	};
+	// The path itself: a link whose target is not there now is not a missing file, and a change
+	// to "empty" settings would replace it (BUG-016).
+	if !presence(fs::symlink_metadata(path).map(|_| ()))? {
+		return Ok(Values::new());
+	}
+	let meta = fs::metadata(path).map_err(|e| CoreError::from_io(&e, "read settings file"))?;
 	if meta.len() > MAX_FILE_BYTES {
 		return Err(parse_error("file is too large"));
 	}
@@ -1975,5 +1977,26 @@ mod tests {
 		done_tx.send(()).expect("release");
 		holder.join().expect("holder");
 		s.set("ui.theme", "dark", None).expect("set after release");
+	}
+
+	/// A link to a place that is not there now (a drive that is not mounted) is not a missing
+	/// file: the next change would replace the link with a file that holds only that change.
+	#[test]
+	fn a_broken_link_in_place_of_the_settings_is_an_error_and_stays() {
+		let r = rig();
+		let s = store(&r);
+		let target = r.layout.root().join("elsewhere");
+		fs::create_dir(&target).expect("target");
+		let made = crate::test_links::try_dir_link(&target, &r.layout.config_path());
+		if !crate::test_links::link_made_or_skip(made) {
+			return;
+		}
+		fs::remove_dir(&target).expect("break the link");
+		let read = s.get("ui.theme", None);
+		let written = s.set("ui.theme", "dark", None);
+		let meta = fs::symlink_metadata(r.layout.config_path()).expect("still there");
+		assert!(crate::scan::is_link(&meta), "the link was replaced");
+		assert_eq!(read.expect_err("read").code(), Some("RF-IO-001"));
+		assert_eq!(written.expect_err("write").code(), Some("RF-IO-001"));
 	}
 }

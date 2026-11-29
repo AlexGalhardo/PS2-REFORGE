@@ -2295,4 +2295,31 @@ mod tests {
 		assert_eq!(rebase("/elsewhere/x", old, new), None);
 		assert_eq!(rebase("/base", old, new), None);
 	}
+
+	/// Files that cannot be looked at are not missing: the step must stay open, or the marker is
+	/// removed and the stored paths keep the old name for good (BUG-016).
+	#[cfg(unix)]
+	#[test]
+	fn data_dir_stored_files_that_cannot_be_looked_at_leave_the_rewrite_open() {
+		use std::os::unix::fs::PermissionsExt;
+		let dir = tempfile::tempdir().expect("tempdir");
+		let (old, new) = (dir.path().join("old"), dir.path().join("new"));
+		let layout = DataDirLayout::new(&new);
+		layout.ensure_dirs().expect("layout");
+		let mode = |m| fs::set_permissions(&new, fs::Permissions::from_mode(m)).expect("chmod");
+		assert!(
+			rewrite_stored_paths(&new, &old).complete,
+			"both are missing"
+		);
+		mode(0o000);
+		// Root ignores the mode: the failure cannot be made then.
+		let blocked = fs::symlink_metadata(layout.config_path())
+			.is_err_and(|e| e.kind() == io::ErrorKind::PermissionDenied);
+		let settings = rewrite_settings(&layout, &new, &old);
+		let library = rewrite_library(&layout, &new, &old);
+		mode(0o700);
+		if blocked {
+			assert_eq!((settings, library), (Err(()), Err(())));
+		}
+	}
 }

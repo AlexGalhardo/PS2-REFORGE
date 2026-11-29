@@ -18,7 +18,7 @@ use crate::identify::{absolute, image_sha256};
 use crate::locks::LockName;
 use crate::records::{LibraryEntry, RECORD_POLICY};
 use crate::scheduler::{JobCtx, JobHandle, Settle};
-use crate::schema::{read_version, write_versioned};
+use crate::schema::{presence, read_version, write_versioned};
 use crate::state::{GameEvent, GameState, JobKind};
 use crate::time::utc_now;
 
@@ -230,8 +230,12 @@ fn analyze_once(svc: &Services, id: &GameId, ctx: &JobCtx<'_>) -> Result<Value, 
 }
 
 /// `RF-LIB-003` when `path` holds a file written by a newer version (SDD-040 section 4.3).
-/// A missing or corrupt file is not refused: `analyze` regenerates it.
+/// A missing or corrupt file is not refused: `analyze` regenerates it. A file that cannot be
+/// read now may be a newer one, so that failure is returned.
 fn refuse_newer_analysis(path: &Path) -> Result<(), CoreError> {
+	if !presence(std::fs::symlink_metadata(path).map(|_| ()))? {
+		return Ok(());
+	}
 	match read_version(path) {
 		Ok(found) if found > RECORD_POLICY.current => Err(CoreError::library(
 			ErrorCode::LIB_STORED_FILE,
@@ -241,6 +245,7 @@ fn refuse_newer_analysis(path: &Path) -> Result<(), CoreError> {
 			"schema_version {found}, supported {}",
 			RECORD_POLICY.current
 		))),
+		Err(e) if e.code() != Some(ErrorCode::LIB_STORED_FILE.as_str()) => Err(e),
 		_ => Ok(()),
 	}
 }
@@ -278,4 +283,27 @@ fn read_modules(
 		}
 	}
 	out
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	/// An analysis that cannot be read now may be a newer one, which must not be replaced.
+	#[test]
+	fn an_analysis_that_cannot_be_read_is_not_taken_for_a_missing_or_old_one() {
+		let dir = tempfile::tempdir().expect("tempdir");
+		let path = dir.path().join("analysis.json");
+		refuse_newer_analysis(&path).expect("missing");
+		std::fs::write(&path, b"not json").expect("write");
+		refuse_newer_analysis(&path).expect("corrupt, regenerated");
+		std::fs::write(&path, br#"{"schema_version": 7}"#).expect("write");
+		let err = refuse_newer_analysis(&path).expect_err("newer");
+		assert_eq!(err.code(), Some("RF-LIB-003"));
+		let Some(_held) = crate::schema::unreadable::Unreadable::new(&path) else {
+			return;
+		};
+		let err = refuse_newer_analysis(&path).expect_err("not readable now");
+		assert!(err.code().is_some_and(|c| c.starts_with("RF-IO-")));
+	}
 }

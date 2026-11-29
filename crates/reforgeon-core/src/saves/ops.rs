@@ -32,9 +32,6 @@ use crate::time::utc_now;
 use crate::user_path::PathUse;
 use sha2::{Digest, Sha256};
 
-/// Retention when the setting cannot be read.
-const DEFAULT_RETENTION: usize = 5;
-
 /// Entries of one backup directory that `remove_backup_dir` is willing to look at.
 const MAX_REMOVE_ENTRIES: usize = MAX_BACKUP_FILES + 16;
 
@@ -810,13 +807,15 @@ pub(crate) struct PruneReport {
 	pub(crate) failed: Vec<(BackupId, CoreError)>,
 }
 
-fn retention(svc: &Services, game: &GameId) -> usize {
+/// How many backups to keep. `None` when the settings cannot be read: the user may have chosen
+/// more than the default, so nothing is deleted for the limit then (BUG-016).
+fn retention(svc: &Services, game: &GameId) -> Option<usize> {
 	svc.settings
 		.get("saves.backup_retention", Some(game))
 		.ok()
 		.and_then(|v| v.value.as_u64())
 		.and_then(|n| usize::try_from(n).ok())
-		.map_or(DEFAULT_RETENTION, |n| n.clamp(1, 100))
+		.map(|n| n.clamp(1, 100))
 }
 
 fn has_no_manifest(dir: &Path) -> bool {
@@ -884,7 +883,10 @@ pub(crate) fn prune(
 	live.sort_by(|a, b| a.0.cmp(&b.0));
 	// The newest `limit` backups stay, and so does every protected one, so the total can
 	// exceed the limit (D-10).
-	let excess = live.len().saturating_sub(retention(svc, game));
+	let Some(limit) = retention(svc, game) else {
+		return report;
+	};
+	let excess = live.len().saturating_sub(limit);
 	for (id, dir) in live.into_iter().take(excess) {
 		if protected.contains(&id) {
 			continue;
@@ -1091,5 +1093,38 @@ mod tests {
 			"nothing was removed first"
 		);
 		assert!(dir.join("nested").join("x").exists());
+	}
+
+	/// A settings file that cannot be read says nothing about the limit: deleting down to the
+	/// default would remove backups that the user chose to keep (BUG-016).
+	#[test]
+	fn no_backup_is_pruned_while_the_limit_is_not_known() {
+		let f = fixture();
+		let svc = &f.core.services;
+		f.core
+			.settings()
+			.unset("saves.backup_retention", Some(&f.game))
+			.expect("unset");
+		f.core
+			.settings()
+			.set("saves.backup_retention", "20", None)
+			.expect("retention");
+		let lock = LockManager::new(&svc.layout)
+			.acquire(&LockName::Game(f.game.clone()))
+			.expect("lock");
+		for _ in 0..8 {
+			backup_locked(svc, &f.game, &lock, BackupReason::Manual, None, None).expect("backup");
+		}
+		let config = svc.layout.config_path();
+		let good = fs::read_to_string(&config).expect("config");
+		fs::write(&config, b"[saves\nbackup_retention = 20\n").expect("damage");
+		assert_eq!(prune(svc, &f.game, &lock, &[]).removed, []);
+		fs::write(&config, &good).expect("repair");
+		if let Some(_held) = crate::schema::unreadable::Unreadable::new(&config) {
+			assert_eq!(prune(svc, &f.game, &lock, &[]).removed, []);
+		}
+		assert_eq!(count_backups(&f), 8);
+		fs::write(&config, good.replace("20", "7")).expect("a lower limit");
+		assert_eq!(prune(svc, &f.game, &lock, &[]).removed.len(), 1);
 	}
 }

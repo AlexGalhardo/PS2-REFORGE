@@ -97,20 +97,20 @@ There are no effort estimates because no pilot has been measured.
 
 ### 6.2 Engine inventory
 
-These figures come from git at `955a125`. C++ totals include only `.cpp` and `.hpp` files.
+These figures come from git at `955a125`. C++ totals include only `.cpp` and `.hpp` files. They are the same at the local candidate `301f007`, except for 317 tracked files, 44,301 C++ lines in `runtime/src` and 13,272 in `tests`. The notes were checked against the candidate by reading the source. Nothing was built or run.
 
 | Part | Size | Notes |
 | --- | --- | --- |
 | All tracked files | 316 files | Includes C++, shaders, scripts, documents and tests |
-| `runtime/src` | 44,290 C++ lines, plus 2,678 WGSL lines | GS, VU, VIF, IPU, IOP, SPU2, kernel, disc and run-time translation |
+| `runtime/src` | 44,290 C++ lines, plus 2,678 WGSL lines | GS, VU, VIF, DMA, IPU, IOP, SPU2, kernel and disc. Also interpreters for the EE, VU and IOP, and code that compiles EE and VU programs while a game runs |
 | `runtime/include` | 4,117 C++ lines | Headers used by the runtime and generated code |
-| `recomp` | 6,988 C++ lines | Translator, executable analysis and CHD unpacking |
-| `host` | 7,536 C++ lines | Window, input, menu and crash handling |
+| `recomp` | 6,988 C++ lines | EE and VU translators, executable analysis, and a separate CHD unpacker (`chdunpack`) |
+| `host` | 7,536 C++ lines | Window, input, menu, sound output, crash reports and profiling, and the entry point of the browser build |
 | `tests` | 13,285 C++ lines | The directory also contains Python and PowerShell tests |
 | CMake | 66 `EXCLUDE_FROM_ALL` executables | Tests and tools, with none registered in CTest |
-| Fork CI | Linux x86-64 and macOS arm64 | Builds and runs selected disc-free tests. It has no Windows job |
+| Fork CI | Linux x86-64 and macOS arm64 | Builds and runs selected disc-free tests. It also downloads and runs ps2autotests: one test program on macOS and all of them on Linux. It has no Windows job |
 
-`scripts/gt4_core.py` and `scripts/gow2_health.py` are named after games. `TASK-491` checks whether any game-specific code is part of the universal translator or runtime. **It is:** `runtime/include/ps2/pace.hpp` has a table with one entry for a game serial, and `runtime/src/system.cpp` looks it up at run time. The file is the same at `955a125` and in the candidate. This conflicts with the rule against game-specific code in the universal translator and runtime (`AGENTS.md`, `.agents/rules/architecture.md`, `.agents/rules/compiler.md`). It is an open item in `docs/engine/upstream-sync.md`. The inventory lists other files with text that looks like a game serial. A person still has to classify them.
+`scripts/gt4_core.py` and `scripts/gow2_health.py` are named after games. `TASK-491` checks whether any game-specific code is part of the universal translator or runtime. **The runtime and the build have such code.** `runtime/include/ps2/pace.hpp` has a table with one entry for a game serial, and `runtime/src/system.cpp` looks it up at run time. `scripts/port.sh` runs `scripts/gt4_core.py` in a normal build when the disc has a file with one fixed name. These files are the same at `955a125` and in the candidate. Both conflict with the rule against per-game logic in universal code (`AGENTS.md`, `.agents/rules/architecture.md`). Both are open items in section 4.3 of `docs/engine/upstream-sync.md`, which also classifies the other files that the inventory lists.
 
 The ps2autotests runner downloads a pinned suite that it labels ISC. This review did not check the suite's licence or files. Do not add or redistribute them before that check.
 
@@ -120,9 +120,9 @@ This table compares architectures and documentation. It is not a study of PCSX2'
 
 | Unit | Possible use, with an example source | What does not transfer directly | First measurable test |
 | --- | --- | --- | --- |
-| EE, including FPU, MMI and COP0/2 | Check instruction results, rounding and flags (`R5900OpcodeImpl.cpp`, `FPU.cpp`, `MMI.cpp`, `COP0.cpp`, `COP2.cpp`). Use separately built PCSX2 as an oracle | The interpreter and JIT around those functions, and the `vtlb` memory model, do not fit our ahead-of-time translator | All registers, HI/LO, memory and exceptions match on synthetic instruction tests. Include delay slots, branch-likely, sign extension, overflow and unaligned access. FPU differences are listed exactly, not hidden by a tolerance |
+| EE, including FPU, MMI and COP0/2 | Check instruction results, rounding and flags (`R5900OpcodeImpl.cpp`, `FPU.cpp`, `MMI.cpp`, `COP0.cpp`, `COP2.cpp`). Use separately built PCSX2 as an oracle | The interpreter and JIT around those functions, and the `vtlb` memory model, do not fit our ahead-of-time translator. Our engine also has its own EE interpreter and compiles EE code while a game runs, so a change in behaviour must match in every path | All registers, HI/LO, memory and exceptions match on synthetic instruction tests. Include delay slots, branch-likely, sign extension, overflow and unaligned access. FPU differences are listed exactly, not hidden by a tolerance |
 | VU, VIF and GIF | Check pipeline hazards, Q and P timing, flags, XGKICK, unpack modes and transfer order (`VUops.cpp`, `VUflags.cpp`, `Vif_Unpack.cpp`, `Gif_Unit.cpp`) | microVU and dynamic VIF code depend on PCSX2's JIT, state and scheduler. PCSX2's arm64 directory does not show that a portable replacement exists | Registers, flags, memory, output and event order match on small synthetic programs |
-| GS | Check address mapping, CLUT, pixel formats, clipping and drawing rules (`GSLocalMemory.cpp`, `GSClut.cpp`, `GSState.cpp`) | Whole renderers, texture caches and device code depend on PCSX2's state and threads. Our renderer uses WGSL and wgpu | Memory matches byte for byte on synthetic transfers. Pixels match for declared software-render cases. Any GPU difference has a limit for each case |
+| GS | Check address mapping, CLUT, pixel formats, clipping and drawing rules (`GSLocalMemory.cpp`, `GSClut.cpp`, `GSState.cpp`) | Whole renderers, texture caches and device code depend on PCSX2's state and threads. Our GPU renderer uses WGSL and wgpu. The engine also has a software renderer (`runtime/src/gs/raster.cpp`, chosen with `PS2_GS=cpu`) | Memory matches byte for byte on synthetic transfers. Pixels match for declared software-render cases. Any GPU difference has a limit for each case |
 | IOP | Check CPU, DMA, timer, interrupt and SIF order (`R3000A.cpp`, `IopDma.cpp`, `IopCounters.cpp`, `Sif.cpp`) | PCSX2 normally boots from a BIOS. It also has `IopBios.cpp`, but that does not replace our BIOS-free kernel and module loader. Differences in scheduling and state also matter | Registers, memory, interrupts and event order match. Test the kernel separately against its own contract |
 | SPU2 | Check ADPCM, ADSR, interpolation, mixing, reverb, DMA and interrupts (`ADSR.cpp`, `Mixer.cpp`, `Reverb.cpp`, `Dma.cpp`) | Host audio and PCSX2's timing do not transfer. An SPU2 port may not affect the Guitar Hero III stall, whose cause is unknown | Samples, registers, interrupt position and state match on synthetic voices and DMA blocks |
 | IPU | Check commands, FIFO, bit alignment and conversion (`IPU.cpp`, `IPU_Fifo.cpp`, `yuv2rgb.cpp`) | `mpeg2_vlc.h` needs separate review (`GPL-2.0+`). The fork already credits BSD-licensed Play! tables. `Mdec.cpp` is for PS1 compatibility, not the PS2 IPU | Coefficients, pixels, FIFO state and errors match on generated streams, including truncated ones |
@@ -199,7 +199,7 @@ Recommendation: A if the history exception is approved, otherwise C. Choose B if
 ### 6.7 Rust modules, `unsafe` and FFI
 
 - Delivery 4 looks for one small, testable module. Reusing `reforgeon-disc` is one option, not a foregone conclusion.
-- The user's computer has no Rust compiler. A Rust library in the game would have to be prebuilt for the pinned ABI, or the toolchain change would need separate approval. A possible Windows target is `x86_64-pc-windows-gnullvm`, but nobody has tested whether it works with this toolchain.
+- The toolchain that the launcher prepares has no Rust compiler (`docs/engine/pin-record.md`, section 4), and the plan cannot assume that the user's computer has one. A Rust library in the game would have to be prebuilt for the pinned ABI, or the toolchain change would need separate approval. A possible Windows target is `x86_64-pc-windows-gnullvm`, but nobody has tested whether it works with this toolchain.
 - If no delivery method is approved, the Rust work is a no-go and `TASK-519` to `TASK-521` are skipped. `TASK-522` records why.
 - The first FFI crate needs acceptance of the Proposed part of ADR-0006 and its own lint table. Add only the interface that the chosen module needs.
 

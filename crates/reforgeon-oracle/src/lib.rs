@@ -43,6 +43,7 @@ pub mod harness;
 pub mod report;
 pub mod snapshot;
 pub mod source;
+pub mod trace_summary;
 pub mod transport;
 pub mod wire;
 
@@ -58,6 +59,7 @@ pub use harness::{Divergence, Harness, HarnessReport, Side, Stepper};
 pub use snapshot::SnapshotBuilder;
 pub use snapshot::write_snapshot;
 pub use source::{PineSource, SnapshotFileSource, StateSource};
+pub use trace_summary::{Classification, Hypothesis, TraceSummary, Verdict, classify};
 pub use transport::{Endpoint, Platform, Timeouts, default_endpoint};
 
 #[cfg(test)]

@@ -7,10 +7,11 @@ use std::cell::RefCell;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use reforgeon_core::output::{DOWNLOAD_CACHE_ESTIMATE_BYTES, ENGINE_FOLDER_ESTIMATE_BYTES};
-use reforgeon_core::{
-	CoreError, FsSpaceProbe, HasErrorCode, SpaceEstimate, SpaceProbe, check_space,
+use reforgeon_core::output::{
+	DOWNLOAD_CACHE_ESTIMATE_BYTES, ENGINE_FOLDER_ESTIMATE_BYTES, FsSpaceProbe, SpaceEstimate,
+	check_space,
 };
+use reforgeon_core::{CoreError, HasErrorCode, SpaceProbe};
 
 #[path = "support/tree.rs"]
 mod tree;
@@ -117,6 +118,37 @@ fn unknown_space_passes_and_the_report_says_so() {
 	let report = check_space(&Fixed::new(None), dir.path(), &small(None)).expect("passes");
 	assert_eq!(report.free_bytes, None);
 	assert!(report.estimate_is_partial);
+}
+
+#[test]
+fn a_need_of_zero_fits_on_a_full_drive() {
+	let nothing = SpaceEstimate {
+		first_run: false,
+		image_bytes: 0,
+		copy_bytes: Some(0),
+	};
+	assert_eq!(nothing.needed_bytes(), 0);
+	let folder = Path::new("anywhere");
+	check_space(&Fixed::new(Some(0)), folder, &nothing).expect("nothing is needed");
+	let one = SpaceEstimate {
+		image_bytes: 1,
+		..nothing
+	};
+	assert_eq!(one.needed_bytes(), 2, "the margin of one byte is one byte");
+	assert!(check_space(&Fixed::new(Some(1)), folder, &one).is_err());
+	let nearly = SpaceEstimate {
+		image_bytes: u64::MAX - 1,
+		..nothing
+	};
+	assert_eq!(nearly.needed_bytes(), u64::MAX, "the margin saturates too");
+}
+
+#[test]
+fn an_error_of_the_real_probe_is_unknown_space() {
+	let bad = Path::new("\0");
+	assert_eq!(FsSpaceProbe.available(bad), None);
+	let report = check_space(&FsSpaceProbe, bad, &small(None)).expect("unknown passes");
+	assert_eq!(report.free_bytes, None);
 }
 
 #[test]

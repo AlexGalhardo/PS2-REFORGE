@@ -70,6 +70,7 @@ pub use ids::JobId;
 pub use layout::DataDirLayout;
 pub use library::{AddOutcome, LibraryStore, RemoveReport, RemoveScope};
 pub use locks::{DEFAULT_LOCK_TIMEOUT, LockGuard, LockManager, LockName};
+pub use output::{FsSpaceProbe, SpaceEstimate, SpaceProbe, SpaceReport, check_space};
 pub use patches::{
 	Candidate, EnabledFile, EnabledSet, LookupDisclosure, LookupLimits, LookupOutcome,
 	LookupRequest, MAX_CANDIDATES, MAX_INDEX_BYTES, MAX_LINE_BYTES, MAX_LOOKUP_BYTES,

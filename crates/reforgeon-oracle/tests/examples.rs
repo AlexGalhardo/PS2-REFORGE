@@ -18,7 +18,8 @@ use std::time::{Duration, Instant};
 use reforgeon_oracle::fake::Fault;
 use reforgeon_oracle::wire::{Request, decode_requests};
 use reforgeon_oracle::{
-	Endpoint, FakePineServer, MemoryRange, Platform, SnapshotFileSource, StateSource,
+	Endpoint, FakePineServer, MemoryRange, Platform, SnapshotBuilder, SnapshotFileSource,
+	StateSource,
 };
 
 #[path = "../examples/pine_snapshot.rs"]
@@ -27,6 +28,12 @@ use reforgeon_oracle::{
 	reason = "the example's main is not used when it is a module"
 )]
 mod pine_snapshot;
+#[path = "../examples/snapshot_diff.rs"]
+#[expect(
+	dead_code,
+	reason = "the example's main is not used when it is a module"
+)]
+mod snapshot_diff;
 
 /// Part of the name of every temporary folder: it must never come back in any
 /// output of an example.
@@ -613,4 +620,364 @@ fn pine_snapshot_prints_no_memory_contents_and_no_path_on_success() {
 	// The file holds the data; the output of the program does not.
 	let stored = std::fs::read(&out).expect("the file");
 	assert!(stored.windows(MARKER.len()).any(|w| w == MARKER));
+}
+
+// ---- snapshot_diff --------------------------------------------------------
+
+/// Start of the second range of the `boot` checkpoint.
+const SECOND: u32 = 0x0010_1000;
+
+/// A snapshot of `checkpoint` with the two `boot` ranges (4096 and 2048 bytes
+/// of the memory pattern), after `edit`.
+fn write_snap(
+	dir: &Path,
+	file: &str,
+	checkpoint: &str,
+	edit: impl Fn(&mut Vec<u8>, &mut Vec<u8>),
+) -> PathBuf {
+	let (mut first, mut second) = (patterned(4096), patterned(2048));
+	edit(&mut first, &mut second);
+	let path = dir.join(file);
+	SnapshotBuilder::new(checkpoint)
+		.range(BASE, &first)
+		.range(SECOND, &second)
+		.write(&path)
+		.expect("write the snapshot");
+	path
+}
+
+fn diff(args: &[String]) -> Outcome {
+	let started = Instant::now();
+	let (mut out, mut err) = (Vec::new(), Vec::new());
+	let code = snapshot_diff::run(args, &mut out, &mut err);
+	outcome(code, &out, &err, started)
+}
+
+fn diff_of(dir: &Path, name: &str, a: &Path, b: &Path) -> Outcome {
+	diff(&strings(&[
+		&path_text(&dir.join("checkpoints.toml")),
+		name,
+		&path_text(a),
+		&path_text(b),
+	]))
+}
+
+fn diff_dir() -> tempfile::TempDir {
+	let dir = workdir();
+	std::fs::write(dir.path().join("checkpoints.toml"), CHECKPOINTS).expect("write checkpoints");
+	dir
+}
+
+fn parsed(text: &str) -> serde_json::Value {
+	serde_json::from_str(text).expect("a JSON report")
+}
+
+/// The shape rules of the harness's own privacy test: only these keys, names
+/// are short printable text and no array looks like bytes.
+fn scan_report(value: &serde_json::Value, depth: usize) {
+	const ALLOWED: [&str; 9] = [
+		"checkpoints_compared",
+		"first_divergence",
+		"checkpoint",
+		"first_address",
+		"mismatch_bytes",
+		"range_length",
+		"runs",
+		"runs_omitted",
+		"address",
+	];
+	assert!(depth < 8, "the report nests too deeply");
+	match value {
+		serde_json::Value::String(s) => {
+			assert!(s.chars().count() <= 64, "a string longer than a name");
+			assert!(s.chars().all(|c| (' '..='~').contains(&c)), "unprintable");
+		}
+		serde_json::Value::Array(items) => {
+			assert!(items.len() <= 64, "array too long");
+			let small = !items.is_empty()
+				&& items
+					.iter()
+					.all(|i| i.as_u64().is_some_and(|n| u8::try_from(n).is_ok()));
+			assert!(!small, "the array looks like a byte array");
+			for item in items {
+				scan_report(item, depth + 1);
+			}
+		}
+		serde_json::Value::Object(map) => {
+			for (key, inner) in map {
+				assert!(
+					ALLOWED.contains(&key.as_str()) || key == "length",
+					"unexpected key {key}"
+				);
+				scan_report(inner, depth + 1);
+			}
+		}
+		_ => {}
+	}
+}
+
+#[test]
+fn snapshot_diff_exits_0_for_equal_snapshots_and_prints_a_clean_report() {
+	let dir = diff_dir();
+	let a = write_snap(dir.path(), "a.snap", "boot", |_, _| {});
+	let b = write_snap(dir.path(), "b.snap", "boot", |_, _| {});
+	let result = diff_of(dir.path(), "boot", &a, &b);
+	assert_eq!(result.code, 0, "{}", result.err);
+	assert_eq!(
+		result.out,
+		"{\"checkpoints_compared\":1,\"first_divergence\":null}\n"
+	);
+	assert_eq!(result.err, "");
+	assert_eq!(diff_of(dir.path(), "boot", &a, &a).code, 0);
+}
+
+#[test]
+fn snapshot_diff_reports_a_planted_difference_at_its_address_with_run_counts() {
+	let dir = diff_dir();
+	let a = write_snap(dir.path(), "a.snap", "boot", |_, _| {});
+	let b = write_snap(dir.path(), "b.snap", "boot", |first, _| {
+		for byte in &mut first[100..104] {
+			*byte ^= 0xFF;
+		}
+		first[200] ^= 0x55;
+	});
+	let result = diff_of(dir.path(), "boot", &a, &b);
+	assert_eq!(result.code, 1, "{}", result.err);
+	assert_eq!(result.err, "");
+	let report = parsed(&result.out);
+	let d = &report["first_divergence"];
+	assert_eq!(report["checkpoints_compared"], 1);
+	assert_eq!(d["checkpoint"], "boot");
+	assert_eq!(d["first_address"], BASE + 100);
+	assert_eq!(d["mismatch_bytes"], 5);
+	assert_eq!(d["range_length"], 4096);
+	assert_eq!(d["runs_omitted"], 0);
+	assert_eq!(
+		d["runs"],
+		serde_json::json!([
+			{ "address": BASE + 100, "length": 4 },
+			{ "address": BASE + 200, "length": 1 },
+		])
+	);
+	scan_report(&report, 0);
+	assert_metadata_only(&result.out);
+}
+
+#[test]
+fn snapshot_diff_stops_at_the_first_range_that_differs() {
+	let dir = diff_dir();
+	let a = write_snap(dir.path(), "a.snap", "boot", |_, _| {});
+	let both = write_snap(dir.path(), "b.snap", "boot", |first, second| {
+		second[8] ^= 0x01;
+		first[4000] ^= 0x01;
+	});
+	let report = parsed(&diff_of(dir.path(), "boot", &a, &both).out);
+	assert_eq!(report["first_divergence"]["first_address"], BASE + 4000);
+	assert_eq!(report["first_divergence"]["mismatch_bytes"], 1);
+	let later = write_snap(dir.path(), "c.snap", "boot", |_, second| second[8] ^= 0x01);
+	let report = parsed(&diff_of(dir.path(), "boot", &a, &later).out);
+	assert_eq!(report["first_divergence"]["first_address"], SECOND + 8);
+	assert_eq!(report["first_divergence"]["range_length"], 2048);
+}
+
+#[test]
+fn snapshot_diff_output_is_bounded_whatever_the_number_of_differences() {
+	let dir = diff_dir();
+	let a = write_snap(dir.path(), "a.snap", "boot", |_, _| {});
+	let b = write_snap(dir.path(), "b.snap", "boot", |first, _| {
+		for byte in first.iter_mut().step_by(2) {
+			*byte ^= 0xFF;
+		}
+	});
+	let result = diff_of(dir.path(), "boot", &a, &b);
+	assert_eq!(result.code, 1);
+	assert!(
+		result.out.len() < 4096,
+		"{} bytes of output",
+		result.out.len()
+	);
+	let report = parsed(&result.out);
+	assert_eq!(report["first_divergence"]["mismatch_bytes"], 2048);
+	let omitted = report["first_divergence"]["runs_omitted"].as_u64();
+	assert!(omitted.is_some_and(|n| n > 0), "{omitted:?}");
+	scan_report(&report, 0);
+}
+
+#[test]
+fn snapshot_diff_output_holds_no_byte_values_and_no_path() {
+	let dir = diff_dir();
+	let a = write_snap(dir.path(), "a.snap", "boot", |_, _| {});
+	let b = write_snap(dir.path(), "b.snap", "boot", |first, _| {
+		first[16..24].copy_from_slice(b"PLANTED!");
+	});
+	let result = diff_of(dir.path(), "boot", &a, &b);
+	assert_eq!(result.code, 1);
+	assert_metadata_only(&result.out);
+	assert_metadata_only(&result.err);
+	assert!(!result.out.contains("PLANTED"));
+	let planted: Vec<String> = b"PLANTED!".iter().map(u8::to_string).collect();
+	assert!(!result.out.contains(&planted.join(",")));
+	let hex = "504c414e54454421";
+	assert!(!result.out.to_lowercase().contains(hex));
+}
+
+#[test]
+fn snapshot_diff_refuses_a_checkpoint_name_that_the_snapshots_do_not_carry() {
+	let dir = diff_dir();
+	let boot_a = write_snap(dir.path(), "a.snap", "boot", |_, _| {});
+	let boot_b = write_snap(dir.path(), "b.snap", "boot", |_, _| {});
+	let menu = dir.path().join("menu.snap");
+	SnapshotBuilder::new("menu")
+		.range(BASE, &patterned(16))
+		.write(&menu)
+		.expect("write");
+	let cases = [
+		(
+			"asked for another checkpoint",
+			diff_of(dir.path(), "menu", &boot_a, &boot_b),
+		),
+		(
+			"one snapshot is another checkpoint",
+			diff_of(dir.path(), "boot", &boot_a, &menu),
+		),
+		(
+			"both are another checkpoint",
+			diff_of(dir.path(), "boot", &menu, &menu),
+		),
+		(
+			"not in the checkpoint file",
+			diff_of(dir.path(), "NoSuchCheckpointXYZ", &boot_a, &boot_b),
+		),
+		(
+			"invalid name",
+			diff_of(dir.path(), "bad name\u{1}", &boot_a, &boot_b),
+		),
+	];
+	for (name, result) in cases {
+		assert_eq!(result.code, 2, "{name}: {}", result.out);
+		assert_eq!(result.out, "", "{name}");
+		assert!(
+			result.err.starts_with("snapshot_diff: "),
+			"{name}: {}",
+			result.err
+		);
+		assert!(
+			!result.err.contains("NoSuchCheckpointXYZ"),
+			"{name}: {}",
+			result.err
+		);
+		assert_metadata_only(&result.err);
+	}
+}
+
+#[test]
+fn snapshot_diff_reports_unreadable_input_as_an_error_not_as_a_difference() {
+	let dir = diff_dir();
+	let good = write_snap(dir.path(), "a.snap", "boot", |_, _| {});
+	let missing = dir.path().join("missing.snap");
+	let garbage = dir.path().join("garbage.snap");
+	std::fs::write(&garbage, patterned(500)).expect("write");
+	let retired = dir.path().join("retired.snap");
+	std::fs::write(&retired, b"RFSNAP1\0\x01\0\0\0").expect("write");
+	let cut = dir.path().join("cut.snap");
+	let bytes = std::fs::read(&good).expect("read");
+	std::fs::write(&cut, &bytes[..bytes.len() / 2]).expect("write");
+	let empty = dir.path().join("empty.snap");
+	std::fs::write(&empty, b"").expect("write");
+	let short_range = dir.path().join("short.snap");
+	SnapshotBuilder::new("boot")
+		.range(BASE, &patterned(100))
+		.write(&short_range)
+		.expect("write");
+	let no_checkpoint_file = diff(&strings(&[
+		&path_text(&dir.path().join("nothing.toml")),
+		"boot",
+		&path_text(&good),
+		&path_text(&good),
+	]));
+	let mut cases = vec![("no checkpoint file", no_checkpoint_file)];
+	for (name, bad) in [
+		("missing", &missing),
+		("garbage", &garbage),
+		("retired format", &retired),
+		("cut short", &cut),
+		("empty", &empty),
+		("range not stored", &short_range),
+	] {
+		cases.push((name, diff_of(dir.path(), "boot", &good, bad)));
+		cases.push((name, diff_of(dir.path(), "boot", bad, &good)));
+	}
+	for (name, result) in cases {
+		assert_eq!(result.code, 2, "{name}: {}", result.out);
+		assert_eq!(result.out, "", "{name}");
+		assert!(
+			result.err.starts_with("snapshot_diff: "),
+			"{name}: {}",
+			result.err
+		);
+		assert_metadata_only(&result.err);
+	}
+}
+
+#[test]
+fn snapshot_diff_checks_its_arguments() {
+	let dir = diff_dir();
+	let f = path_text(&dir.path().join("checkpoints.toml"));
+	let cases: Vec<(&str, Vec<String>)> = vec![
+		("none", strings(&[])),
+		("three", strings(&[&f, "boot", "a"])),
+		("five", strings(&[&f, "boot", "a", "b", "c"])),
+		("flag", strings(&[&f, "boot", "a", "b", "--force"])),
+	];
+	for (name, args) in cases {
+		let result = diff(&args);
+		assert_eq!(result.code, 2, "{name}");
+		assert_eq!(result.out, "", "{name}");
+		assert!(result.err.contains("usage:"), "{name}: {}", result.err);
+		assert_metadata_only(&result.err);
+	}
+	let help = diff(&strings(&["--help"]));
+	assert_eq!(help.code, 0);
+	assert!(help.out.contains("usage:"));
+}
+
+#[test]
+fn snapshot_diff_source_reads_files_only_and_writes_nothing() {
+	let source = include_str!("../examples/snapshot_diff.rs");
+	let code: Vec<&str> = source
+		.lines()
+		.filter(|l| !l.trim_start().starts_with("//"))
+		.collect();
+	for forbidden in [
+		"PineClient",
+		"PineSource",
+		"TcpStream",
+		"UnixStream",
+		"std::net",
+		"fs::write",
+		"File::create",
+		"OpenOptions",
+		"remove_file",
+		"create_dir",
+	] {
+		let lines: Vec<&&str> = code.iter().filter(|l| l.contains(forbidden)).collect();
+		assert!(
+			lines.is_empty(),
+			"`{forbidden}` is in the example: {lines:?}"
+		);
+	}
+}
+
+#[test]
+fn snapshot_diff_never_touches_the_snapshot_files() {
+	let dir = diff_dir();
+	let a = write_snap(dir.path(), "a.snap", "boot", |_, _| {});
+	let b = write_snap(dir.path(), "b.snap", "boot", |first, _| first[1] ^= 1);
+	let before = (
+		std::fs::read(&a).expect("read"),
+		std::fs::read(&b).expect("read"),
+	);
+	let _ = diff_of(dir.path(), "boot", &a, &b);
+	assert_eq!(std::fs::read(&a).expect("read"), before.0);
+	assert_eq!(std::fs::read(&b).expect("read"), before.1);
 }

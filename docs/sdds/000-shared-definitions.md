@@ -382,7 +382,7 @@ Format `RF-<AREA>-NNN`. Areas: `DISC`, `ELF`, `ENGINE`, `LIB`, `SAVE`, `CFG`, `I
 1. Every `RF-` code that can reach a user shall be documented in `docs/` once the troubleshooting guide exists; until then this registry is the reference.
 2. A new code takes the next free number in its area. A new area needs an entry here and in the brief's area list.
 3. The `detail` field of `job.failed` may carry structured data, but never game content.
-4. Cancellation is not an error and has no code; it is `job.finished` with state `cancelled` and exit code 40.
+4. Cancellation is not an error and has no code; it is `job.finished` with state `cancelled` and exit code 40. One exception, agreed and not implemented (EPIC-025 D-115 a): a `simple-build` cancel that cannot confirm what it left in the chosen folder ends as `job.failed` with the code of the matching row of plan 025 section 6.3.2 and the exit code of that code, not 40.
 
 ### 8.3 Warning codes
 

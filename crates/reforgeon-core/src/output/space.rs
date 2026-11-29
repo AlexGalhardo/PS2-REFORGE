@@ -84,6 +84,10 @@ pub struct SpaceReport {
 
 /// Compares the estimate with the free space of the volume that holds `folder`.
 ///
+/// One call measures one volume. Parts that live on another volume (the download cache, the
+/// engine folder and the sealed disc copy are in the data directory) need their own call with
+/// the folder of that volume and an estimate of those parts only.
+///
 /// Free space that equals the need is enough. Unknown free space passes: the report carries
 /// `free_bytes: None`. Nothing is created or written.
 ///

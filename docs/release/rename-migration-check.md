@@ -9,7 +9,7 @@
 
 ## 1. Before you start
 
-1. Close the launcher and any running command.
+1. Close the launcher, any running game and any running command, above all those of the **old** version. An old launcher that is open but idle cannot be detected, and it would create a new, empty `ps2-reforge` folder.
 2. Find the real data directory: on Windows `%LOCALAPPDATA%\ps2-reforge`. It must exist, and `%LOCALAPPDATA%\reforgeon` must not.
 3. Copy the whole `ps2-reforge` folder to a safe place outside it (a backup). This is the only safety net: the migration itself keeps everything, but a backup costs nothing.
 4. With the **old** version, write down what you see:
@@ -24,11 +24,11 @@
 | --- | --- | --- |
 | 1 | Run `reforgeon --version` and `reforgeon --help` in the new folder | The version prints; the folder `ps2-reforge` is still there and `reforgeon` still does not exist (these two options never touch the data) |
 | 2 | Run `reforgeon library list` | One line on stderr says the data directory was renamed to reforgeon; the list is the same as the one you wrote down |
-| 3 | Look at `%LOCALAPPDATA%` | `reforgeon` exists and `ps2-reforge` does not; no `.reforgeon-migration` file is left inside `reforgeon` |
+| 3 | Look at `%LOCALAPPDATA%` | `reforgeon` exists and `ps2-reforge` does not; no `.reforgeon-migration` file is left inside `reforgeon`, and no `.reforgeon-migration.lock` file next to it |
 | 4 | Run `reforgeon config list` | The settings you wrote down are unchanged |
 | 5 | Run `reforgeon saves list <serial>` for the game with saves | The same save files and backups as before |
 | 6 | Run `reforgeon doctor` | No failure; no check named `legacy-data-dir` (it appears only when both folders exist) |
-| 7 | Run `reforgeon engine status`, then `reforgeon engine verify` | If the engine was prepared before, it is still reported as prepared and verification passes. If it reports a problem, run `reforgeon engine prepare` once and note that this was needed |
+| 7 | Run `reforgeon engine status`, then `reforgeon engine verify` | If the engine was prepared before, it is still reported as prepared and verification passes. This does not prove that the engine works: neither command sees an old absolute path inside the toolchain. So also run `reforgeon build <serial>` for one game. If the build fails, rename the folder `reforgeon\engine\<12 digits>` to another name, run `reforgeon engine prepare`, build again, and note that this was needed |
 | 8 | Start `reforgeon-app.exe` | The library shows the same games; the settings screen shows the same values |
 | 9 | If any game image was kept inside the data folder (unusual), run `reforgeon library show <serial>` | The image path points into `reforgeon`, not `ps2-reforge` |
 | 10 | Close everything. Set `REFORGE_OFFLINE=1` in a terminal and run `reforgeon library list` | One warning on stderr names the old variable and the new one; the command still works |

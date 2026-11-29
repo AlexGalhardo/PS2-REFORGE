@@ -8,6 +8,7 @@ pub mod error;
 pub mod ext_data;
 pub mod gate;
 pub mod ini;
+pub mod library;
 pub mod limits;
 pub mod model;
 pub mod notice;

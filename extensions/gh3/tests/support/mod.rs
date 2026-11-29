@@ -175,3 +175,76 @@ pub fn junction(target: &Path, link: &Path) -> Result<(), String> {
 		Err("mklink /J failed".to_owned())
 	}
 }
+
+/// A pack folder in a temporary folder, with its report. `tag` makes the name and the audio
+/// bytes differ, so every tag has its own fingerprint.
+pub struct Made {
+	pub dir: tempfile::TempDir,
+	pub report: reforgeon_gh3::PackReport,
+}
+
+pub fn made(tag: &str) -> Made {
+	let dir = tempfile::tempdir().expect("temp dir");
+	write_pack(dir.path());
+	put(
+		dir.path(),
+		"song.ini",
+		format!("[song]\nname = Fixture {tag}\nartist = Nobody\n").as_bytes(),
+	);
+	put(
+		dir.path(),
+		"song.ogg",
+		format!("OggS\x00\x02{tag}").as_bytes(),
+	);
+	let report =
+		reforgeon_gh3::validate_pack(dir.path(), &std::sync::atomic::AtomicBool::new(false))
+			.expect("synthetic pack validates");
+	Made { dir, report }
+}
+
+/// Keeps the next write of `target` (by its folder's temporary file and a rename over it)
+/// failing while the value lives. `None` means the platform or the user cannot do it here:
+/// the caller skips and says so.
+pub struct WriteBlock {
+	#[cfg(windows)]
+	_handle: fs::File,
+	#[cfg(unix)]
+	dir: std::path::PathBuf,
+}
+
+/// Windows: keeps the file open without delete sharing, so that a rename over it fails.
+/// Unix: makes the folder read-only; `None` when the user can write anyway (root).
+pub fn block_writes_to(target: &Path) -> Option<WriteBlock> {
+	#[cfg(windows)]
+	{
+		use std::os::windows::fs::OpenOptionsExt;
+		// FILE_SHARE_READ | FILE_SHARE_WRITE: no FILE_SHARE_DELETE.
+		let handle = fs::OpenOptions::new()
+			.read(true)
+			.share_mode(3)
+			.open(target)
+			.ok()?;
+		Some(WriteBlock { _handle: handle })
+	}
+	#[cfg(unix)]
+	{
+		use std::os::unix::fs::PermissionsExt;
+		let dir = target.parent()?.to_path_buf();
+		fs::set_permissions(&dir, fs::Permissions::from_mode(0o500)).ok()?;
+		let block = WriteBlock { dir: dir.clone() };
+		if fs::File::create(dir.join(".probe-write")).is_ok() {
+			let _ = fs::remove_file(dir.join(".probe-write"));
+			eprintln!("skipped: the user can write to a read-only folder (root)");
+			return None;
+		}
+		Some(block)
+	}
+}
+
+#[cfg(unix)]
+impl Drop for WriteBlock {
+	fn drop(&mut self) {
+		use std::os::unix::fs::PermissionsExt;
+		let _ = fs::set_permissions(&self.dir, fs::Permissions::from_mode(0o700));
+	}
+}

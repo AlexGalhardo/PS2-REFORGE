@@ -1,0 +1,36 @@
+{
+  "game_id": "SLUS-21672",
+  "schema_version": 1,
+  "songs": [
+    {
+      "added_at": "<time>",
+      "album": null,
+      "artist": "Nobody",
+      "audio_files": 2,
+      "charter": null,
+      "delay_ms": null,
+      "fingerprint": "a801ec75202a9af687fdda0cab299f891d64c17d278de3325742dcccd8757555",
+      "genre": null,
+      "id": "s-a801ec75202a",
+      "length_ms": null,
+      "name": "Fixture one",
+      "status": "not-checked",
+      "year": null
+    },
+    {
+      "added_at": "<time>",
+      "album": null,
+      "artist": "Nobody",
+      "audio_files": 2,
+      "charter": null,
+      "delay_ms": null,
+      "fingerprint": "35165ae1782fe54e6d3ee449219ffe82f0a4c327f706034da8a85323335830a5",
+      "genre": null,
+      "id": "s-35165ae1782f",
+      "length_ms": null,
+      "name": "Fixture two",
+      "status": "not-checked",
+      "year": null
+    }
+  ]
+}

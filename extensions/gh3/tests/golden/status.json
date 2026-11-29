@@ -1,0 +1,17 @@
+{
+  "game_id": "SLUS-21672",
+  "gate": {
+    "level": "C3",
+    "reason": "blocked: level C3 is below the required C6",
+    "state": "blocked"
+  },
+  "library": {
+    "songs": 0
+  },
+  "notice": {
+    "accepted": false,
+    "version": 1
+  },
+  "schema_version": 1,
+  "supported": true
+}

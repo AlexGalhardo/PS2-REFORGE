@@ -1,0 +1,5 @@
+game: SLUS-21672
+supported: yes
+gate: blocked: level C3 is below the required C6
+notice: not accepted
+songs: 0

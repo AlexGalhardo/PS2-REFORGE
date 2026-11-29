@@ -130,6 +130,8 @@ def l04_loading(ctx, name, x):
 
 # -- game page ---------------------------------------------------------------------------------------------------------------------
 
+# A built game has reached C3: the build finished. Whether it starts and plays has not been checked (the note on the page).
+REACHED = 3
 EVIDENCE = {"C1": "disc identified", "C2": "main program analysed", "C3": "build finished, 6 of 6 steps",
             "C4": "first picture reached", "C5": "menu input changes the picture", "C6": "you confirmed gameplay",
             "C7": "30 minute run, stable", "C8": "campaign finished", "C9": "per-game criteria"}
@@ -178,8 +180,8 @@ def game_page(ctx, name, x, details=False):
             r = ctx.frame(comp, f"Level/{lv}", layout="horizontal", gap=SPACE["3"], sh="fill", cross="center")
             bw = ctx.frame(r, "BadgeColumn", layout="horizontal", w=64, sh="fixed")
             ctx.inst("CBadge", bw, {"Level": lv, "Size": "sm"})
-            nm = ctx.text(r, LEVEL_NAMES[lv], "body-strong" if n <= 6 else "body", "text/primary" if n <= 6 else "text/secondary", w=150 if ctx.small else 180)
-            e = ctx.text(r, ("✓ " if n <= 6 else "○ ") + EVIDENCE[lv], "caption", "text/secondary")
+            nm = ctx.text(r, LEVEL_NAMES[lv], "body-strong" if n <= REACHED else "body", "text/primary" if n <= REACHED else "text/secondary", w=150 if ctx.small else 180)
+            e = ctx.text(r, ("✓ " if n <= REACHED else "○ ") + EVIDENCE[lv], "caption", "text/secondary")
             ctx.b.set(e, sizingH="fill")
         right = ctx.frame(cols, "Right", layout="vertical", gap=SPACE["4"], w=400 if ctx.small else 520, sh="fixed")
         ident = card(ctx, right, "Identity", gap=SPACE["2"], pad=SPACE["4"])

@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from copy_b2 import T  # noqa: E402
 from screens_b2_common import (GUEST_PS2, GUEST_PSP, card, dialog_actions, dialog_panel, flow_content, found_panel,  # noqa: E402
-                               main_area, new_screen, notice, overlay, sidebar)
+                               main_area, new_screen, notice, overlay, running_step_time, sidebar)
 from screens_b2_flow import STEPS, home_screen  # noqa: E402
 from tokens import SPACE  # noqa: E402
 
@@ -20,7 +20,7 @@ FILES = [("Build tools, part 1", "112 MB", "github.com"), ("Build tools, part 2"
 
 
 def background(ctx, name, x, guest=GUEST_PS2):
-    root = home_screen(ctx, name, x, disc="found", folder="filled", build="Default", reason=T["build.ready"])
+    root = home_screen(ctx, name, x, disc="found", folder="filled", build="Default", reason=T["build.ready"], tools_ready=False)
     return root
 
 
@@ -66,9 +66,9 @@ def e03_preparing(ctx, name, x):
     col = flow_content(ctx, main_area(ctx, win))
     ctx.text(col, T["prepare.title"], "display", name="Title", fill_w=True)
     c = card(ctx, col, "Progress", pad=SPACE["6"], gap=SPACE["4"])
-    ctx.text(c, T["prepare.line"].format(done=3, total=10, size_done="112 MB", size_total="361 MB"), "lead-strong", name="Line", fill_w=True)
+    ctx.text(c, T["prepare.line"].format(done=2, total=10, size_done="186 MB", size_total="361 MB"), "lead-strong", name="Line", fill_w=True)
     pb = ctx.inst("ProgressBar", c, {"Kind": "Determinate"}, width=ctx.sz("flow-width") - 2 * SPACE["6"] - 2)
-    ctx.b.override(pb, {"Fill": {"width": round((ctx.sz("flow-width") - 2 * SPACE["6"] - 2) * 112 / 361)}})
+    ctx.b.override(pb, {"Fill": {"width": round((ctx.sz("flow-width") - 2 * SPACE["6"] - 2) * 186 / 361)}})
     ctx.text(c, T["prepare.next"], "body", "text/secondary", name="Next", fill_w=True)
     foot = ctx.frame(col, "Foot", layout="horizontal", gap=SPACE["4"], cross="center", sh="fill")
     n = ctx.text(foot, T["prepare.note"], "body", "text/secondary", name="Note")
@@ -160,7 +160,7 @@ def s02_details_builds(ctx, name, x):
     details_tabs(ctx, content, "builds")
     cols = ctx.frame(content, "Columns", layout="horizontal", gap=SPACE["6"], sh="fill", sv="fill")
     q = ctx.frame(cols, "Queue", layout="vertical", gap=SPACE["2"], w=380 if not ctx.small else 300, sh="fixed")
-    for i, (game, tone, label, sub) in enumerate((("Game Title 03", "Info", "Building", "Step 3 of 6, 4:12"),
+    for i, (game, tone, label, sub) in enumerate((("Game Title 04", "Info", "Building", "Step 3 of 6, 4:12"),
                                                   ("Game Title 07", "Danger", "Build failed", "Step 3 of 6, stopped"),
                                                   ("Game Title 01", "Success", "Built", "6 min 12 s"))):
         r = ctx.frame(q, f"Job/{game}", layout="vertical", gap=SPACE["1"], pad=[SPACE["3"], SPACE["4"], SPACE["3"], SPACE["4"]], sh="fill",
@@ -172,13 +172,13 @@ def s02_details_builds(ctx, name, x):
         ctx.text(r, sub, "caption", "text/secondary")
     d = card(ctx, cols, "JobDetail", pad=SPACE["5"], gap=SPACE["3"])
     ctx.b.set(d, sizingV="fill")
-    ctx.text(d, "Game Title 03", "h2", name="Title")
+    ctx.text(d, "Game Title 04", "h2", name="Title")
     ctx.text(d, "Time so far: 4:12. Build tools reference 3f2a9c1.", "body", "text/secondary", name="Meta")
     steps = ctx.frame(d, "Steps", layout="vertical", gap=0, sh="fill")
     for i in range(1, 7):
         s = "Done" if i < 3 else "Running" if i == 3 else "Waiting"
         ctx.inst("StepRow", steps, {"State": s}, sizingH="fill", texts={"Name": f"{i}. {STEPS[i - 1]}", "Time": "0:21" if s == "Done" else
-                                                                       "4:12" if s == "Running" else "waiting"})
+                                                                       running_step_time("4:12", 2) if s == "Running" else "waiting"})
     log = ctx.frame(d, "Log", layout="vertical", gap=2, pad=SPACE["3"], sh="fill", fill="surface/sunken", radius=8)
     for line in ("[build] step 3 of 6: converting the program", "[build] 61 percent of the program parts visited"):
         ctx.text(log, line, "mono", "text/secondary", name="LogLine", fill_w=True)

@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from copy_b2 import T  # noqa: E402
 from screens_b2_common import (GUEST_PS2, build_row, card, checking_panel, dialog_actions, dialog_panel, disclosure,  # noqa: E402
                                flow_content, found_panel, heading, main_area, new_screen, notice, overlay, sidebar,
-                               step_head, target_row)
+                               running_step_time, step_head, target_row)
 from tokens import SPACE  # noqa: E402
 
 STEPS = [T[f"step.{i}"] for i in range(1, 7)]
@@ -40,9 +40,9 @@ def folder_widget(ctx, col, folder):
 
 
 def home_screen(ctx, name, x, disc="empty", folder="empty", build="Disabled", reason=None, first=False,
-                after_disc=None, after_folder=None, after_build=None, target_open=False, offline=False, top_notice=None, build_label=None):
+                after_disc=None, after_folder=None, after_build=None, target_open=False, offline=False, top_notice=None, build_label=None, tools_ready=True):
     root, win = new_screen(ctx, name, x)
-    sidebar(ctx, win, "Home", offline=offline)
+    sidebar(ctx, win, "Home", tools_ready=tools_ready, offline=offline)
     col = flow_content(ctx, main_area(ctx, win))
     if first:
         heading(ctx, col, T["home.welcome"], T["home.welcome_text"])
@@ -59,7 +59,7 @@ def home_screen(ctx, name, x, disc="empty", folder="empty", build="Disabled", re
     folder_widget(ctx, s2, folder)
     if after_folder:
         after_folder(s2)
-    target_row(ctx, s2, target_open)
+    target_row(ctx, s2, target_open, focus=target_open)
     if target_open:
         picker(ctx, s2)
     s3 = step_head(ctx, col, 3, T["step.build"])
@@ -107,13 +107,13 @@ def f06_invalid_file(ctx, name, x):
 
 
 def f07_unsupported(ctx, name, x):
-    return home_screen(ctx, name, x, disc="found", folder="filled", reason=T["build.reason"],
+    return home_screen(ctx, name, x, disc="found", folder="filled", reason=T["build.reason_disc"],
                        after_disc=lambda c: notice(ctx, c, "Danger", T["unsupported.title"], T["unsupported.text"],
                                                    [("Secondary", T["unsupported.action"], "Focus")]))
 
 
 def f08_low_space(ctx, name, x):
-    return home_screen(ctx, name, x, disc="found", folder="filled", reason=T["build.reason"],
+    return home_screen(ctx, name, x, disc="found", folder="filled", reason=T["build.reason_space"],
                        after_folder=lambda c: notice(ctx, c, "Warning", T["space.title"], T["space.text"],
                                                      [("Secondary", T["space.action_folder"], "Default"),
                                                       ("Ghost", T["space.action_again"], "Default")]))
@@ -145,7 +145,7 @@ def build_screen(ctx, name, x, current=3, elapsed="4:12", overlay_stop=False):
     for i in range(1, 7):
         s = "Done" if i < current else "Running" if i == current else "Waiting"
         ctx.inst("StepRow", steps, {"State": s}, texts={"Name": f"{i}. {STEPS[i - 1]}", "Time": "0:21" if s == "Done" else
-                                                        elapsed if s == "Running" else "waiting"})
+                                                        running_step_time(elapsed, current - 1) if s == "Running" else "waiting"})
     foot = ctx.frame(col, "Foot", layout="horizontal", gap=SPACE["4"], cross="center", sh="fill")
     n = ctx.text(foot, T["building.note"], "body", "text/secondary", name="Note")
     ctx.b.set(n, sizingH="fill")
@@ -193,7 +193,6 @@ def result_screen(ctx, name, x, kind):
         notice(ctx, col, "Danger", T["failed.title"], T["failed.text"])
         row = ctx.frame(col, "Actions", layout="horizontal", gap=SPACE["3"], sh="fill", cross="center")
         ctx.inst("ButtonLarge", row, {"Variant": "Primary", "State": "Focus"}, texts={"Label": T["failed.retry"]})
-        ctx.inst("ButtonLarge", row, {"Variant": "Secondary", "State": "Default"}, texts={"Label": T["failed.details"]})
         ctx.inst("Button", row, {"Variant": "Ghost", "State": "Default"}, texts={"Label": T["failed.copy"]})
         disclosure(ctx, col, True)
         det = card(ctx, col, "DetailsContent", pad=SPACE["4"], gap=SPACE["3"])
@@ -210,7 +209,7 @@ def result_screen(ctx, name, x, kind):
     else:
         notice(ctx, col, "Success", T["finished.title"], T["finished.text"])
         info = card(ctx, col, "Result", pad=SPACE["5"], gap=SPACE["2"])
-        for k, v in ((T["finished.saved"], "Documents\\Built games\\PS2-00003"), (T["finished.size"], "412 MB"),
+        for k, v in ((T["finished.saved"], "Documents\\Built games\\PS2-00004"), (T["finished.size"], "412 MB"),
                      (T["finished.time"], "6 min 12 s")):
             r = ctx.frame(info, f"KV/{k}", layout="horizontal", gap=SPACE["4"], sh="fill", cross="center")
             ctx.text(r, k, "body", "text/secondary", name="Key", w=96)
@@ -234,7 +233,7 @@ def f14_finished(ctx, name, x):
 
 
 def f15_offline(ctx, name, x):
-    root = home_screen(ctx, name, x, disc="found", folder="filled", build="Default", reason=T["build.ready"], offline=True)
+    root = home_screen(ctx, name, x, disc="found", folder="filled", build="Default", reason=T["build.ready"], offline=True, tools_ready=False)
     ov = overlay(ctx, root)
     d = dialog_panel(ctx, ov, T["offline.title"])
     ctx.text(d, T["offline.title"], "h2", name="Title")
@@ -244,7 +243,7 @@ def f15_offline(ctx, name, x):
 
 
 def f17_unavailable(ctx, name, x):
-    return home_screen(ctx, name, x, disc="disabled", folder="disabled", reason=T["build.reason"],
+    return home_screen(ctx, name, x, disc="disabled", folder="disabled", reason=T["build.reason_unavailable"],
                        top_notice=lambda c: notice(ctx, c, "Info", T["unavailable.title"], T["unavailable.text"]))
 
 

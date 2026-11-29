@@ -99,7 +99,7 @@ The screens are built by `docs/design/tools/build_launcher_v2.py` from design sy
 | F10 | Building, long | The same after more than an hour | StepRow |
 | F11 | Stop the build | Confirmation dialog, focus on the safe action | Dialog panel |
 | F12 | Stopped | The build was cancelled, nothing was added | Notice (information), ButtonLarge |
-| F13 | Build failed | A plain sentence, three actions, Details open | Notice (error), Disclosure, StepRow |
+| F13 | Build failed | A plain sentence, two actions, Details open | Notice (error), Disclosure, StepRow |
 | F14 | Build finished | Where it is, size, time, the limits, three actions | Notice (success), ButtonLarge |
 | F15 | Offline | The build tools cannot be downloaded | Dialog panel, Tag |
 | F16 | Target picker | "Build for" opened in place: This computer selected, Android not available yet | TargetOption |
@@ -172,7 +172,8 @@ The actions are those of EPIC-013 (`crates/reforgeon-app/src/input/action.rs`). 
 | Next or previous control | Tab, Shift+Tab | not used (the D-pad does it) | Everywhere |
 | Accept | Enter, Space | A (south) | Drop zone, buttons, Disclosure, rows |
 | Back | Escape | B (east) | Closes the top layer, goes up one level |
-| Build | F5, Ctrl+Enter on Home | X (west) | Home, when Build is enabled |
+| Build | F5 | X (west) | Home, when Build is enabled |
+| Run (Start the game) | Ctrl+Enter | not used (Accept on the button) | Game page and the finished screen, when a build exists. It never starts a build |
 | Search | `/`, Ctrl+F | Y (north) | Library |
 | Grid or list | G | View button | Library |
 | Next region | F6 | not used | Sidebar, content, tray |
@@ -193,12 +194,13 @@ Tab and the D-pad visit the controls in the order below. The order is the same a
 | F17 | Details | Sidebar items, Change, Build (disabled, still reachable), Details | Nothing | The drop zone and Choose folder are disabled and skipped |
 | F03 | Stop | Sidebar items, Stop, Choose folder, Change, Build, Details | Stops the check (same as Stop) | Choose folder and Change stay usable while the disc is checked |
 | F04, F08 | Choose folder | Sidebar items, Choose another disc, Choose folder, the notice actions (F08: Choose another folder, Check again), Change, Build (disabled), Details | Nothing | |
-| F05, F16 | Build | Sidebar items, Choose another disc, Choose folder, Change, (F16: This computer; Android is skipped), Build, Details | On F16 closes the target list and returns to Change | Android is disabled, so Tab and the D-pad skip it and its reason is in its accessible description |
+| F05 | Build | Sidebar items, Choose another disc, Choose folder, Change, Build, Details | Nothing | |
+| F16 | Change | Sidebar items, Choose another disc, Choose folder, Change, This computer, Build, Details | Closes the target list and returns to Change | Android is disabled, so Tab and the D-pad skip it and its reason is in its accessible description. The ring is drawn on Change, the control that opened the list |
 | F07 | Choose another disc (in the notice) | Sidebar items, Choose another disc (disc panel), Choose another disc (notice), Choose folder, Change, Build, Details | Nothing | |
 | F09, F10, F18 | Stop | Sidebar items, Stop | Opens the stop confirmation | The step list is read-only and is announced, not focused. Details is not shown while building |
 | F11 | Keep building | Stop, Keep building (the dialog traps nothing: Back closes it) | Closes the dialog; focus returns to Stop | Initial focus is the safe action |
 | F12 | Build again | Sidebar items, Choose another disc, Choose folder, Change, Build again, Details | Nothing | |
-| F13 | Try again | Sidebar items, Try again, Details (button), Copy details, the Details control | Collapses Details if open | The log is read-only text inside Details and scrolls with the arrow keys once focused |
+| F13 | Try again | Sidebar items, Try again, Copy details, the Details control (open) | Collapses Details if open | The log is read-only text inside Details and scrolls with the arrow keys once focused |
 | F14 | Open folder | Sidebar items, Open folder, Start the game, Build another, the Details control | Nothing | |
 | F15 | OK | OK only | Closes (same as OK) | Layer; focus returns to Build |
 
@@ -286,6 +288,9 @@ Screens: F01 to F18.
 | `build.button` | Build |
 | `build.reason` | Choose a disc and a folder to continue. |
 | `build.reason_folder` | Choose a folder to continue. |
+| `build.reason_disc` | Choose a different disc to continue. |
+| `build.reason_space` | Choose another folder to continue. |
+| `build.reason_unavailable` | Building is not available on this computer. |
 | `build.ready` | Ready to build. |
 
 ### 6.3 Drop zone
@@ -312,7 +317,7 @@ Screens: F03, F04, F05.
 | `check.stop` | Stop |
 | `found.title` | Found a {console} game. |
 | `found.facts` | Size: 4.2 GB. |
-| `found.name` | Game Title 03 |
+| `found.name` | Game Title 04 |
 | `found.change` | Choose another disc |
 | `check.game` | Checking the game... |
 | `read.title` | Reading your disc... |
@@ -331,7 +336,7 @@ Screens: F06, F07, F08, F17 and step 1 or 2.
 | `unsupported.text` | REFORGEON could not read this game's main program. The disc image may be damaged, or this game is not supported yet. Nothing was changed. |
 | `unsupported.action` | Choose another disc |
 | `space.title` | Not enough free space |
-| `space.text` | This needs at least 9.5 GB on drive D:, and 3.1 GB is free. Free some space or choose another folder. |
+| `space.text` | This needs at least 9.5 GB on drive C:, and 3.1 GB is free. Free some space or choose another folder. |
 | `space.action_folder` | Choose another folder |
 | `space.action_again` | Check again |
 | `several.text` | Only one disc can be built at a time. The first file was used. |
@@ -394,7 +399,6 @@ Screens: F12, F13, F14.
 | `failed.title` | The build did not finish |
 | `failed.text` | The build stopped with an error. This disc may not be supported yet. Open Details to see what the build tools reported. |
 | `failed.retry` | Try again |
-| `failed.details` | Details |
 | `failed.copy` | Copy details |
 | `finished.title` | The build finished |
 | `finished.text` | The build tools reported no errors. Whether the game starts and plays correctly has not been checked. If it does not start, open Details. |
@@ -494,7 +498,7 @@ Screens: L01 to L04.
 | `library.col_console` | Console |
 | `library.col_status` | Status |
 | `library.col_played` | Last played |
-| `tray.text` | Building Game Title 03. Step 3 of 6: Converting the game's program. Time so far: 4:12 |
+| `tray.text` | Building Game Title 04. Step 3 of 6: Converting the game's program. Time so far: 4:12 |
 | `tray.show` | Show |
 | `status.built` | Built |
 | `status.imported` | Not built yet |
@@ -613,7 +617,7 @@ A component keeps the properties it has today unless a row says otherwise. "Focu
 | `Button` (`button.slint`) | Changed | adds `size: ButtonSize` (md default) | `clicked()` as today | Size lg: height `size-control-height-lg`, horizontal padding `space-6`, text `Type.lead-strong`. Used only by Primary and Secondary variants of the one main action of a screen | as today |
 | `DropZone` (`drop-zone.slint`) | New | `state: ZoneState`, `title`, `sub`, `hint` (plain text) | `clicked()` (click, Enter, Space) | idle: 2 px dashed `border/strong`, fill `surface/default`. hover: fill `surface/hover`, border `accent/default`. drag-over: fill `surface/selected`, border `accent/default`, the sentence "Drop the file to use it.", no sub line and no hint. wrong-type: border `status/danger`, cross icon, the two sentences of the deck. disabled: `text/disabled`, `border/subtle`, not focusable. The dashes are a `Path` with `stroke-dash-array`, a compile-time list (checked in the 1.19.1 sources, both renderers draw it); the path is a fixed rounded rectangle, so if it distorts at another width the solid 2 px border is the accepted fallback | role `button`, label "Choose a disc image", description is the hint; the drag-over and wrong-type sentences are announced as a live region (polite) |
 | `PathField` (`path-field.slint`) | New | `in-out path: string`, `state: FieldState`, `message: string`, `placeholder: string` | `edited(string)`, `accepted(string)` (Enter), `choose-clicked()` | empty shows the placeholder in `text/secondary`; filled shows the path in `Type.lead`; error: border `status/danger` and the sentence under the field with the cross icon; disabled. A text input (the pattern of `SearchField`) followed by a `Button` "Choose folder" | The input has role `text-input`, label is the step title, description is `message`. Two focus stops: the input, then the button |
-| `TargetOption` (`target-option.slint`) | New | `kind: TargetKind`, `label`, `detail`, `selected: bool`, `available: bool` | `picked()` | selected: fill `surface/selected`, 2 px `accent/default` border, radio-on icon. default: `surface/default`, 1 px `border/subtle`. not available: `text/disabled` label, `detail` ("Not available yet") in `text/secondary`, no focus and no click | role `radio-button`, `accessible-checked`, label is `label`; when not available the description is `detail`. The list is a `radio-group` |
+| `TargetOption` (`target-option.slint`) | New | `kind: TargetKind`, `label`, `detail`, `selected: bool`, `available: bool` | `picked()` | selected: fill `surface/selected`, 2 px `accent/default` border, radio-on icon. default: `surface/default`, 1 px `border/subtle`. not available: `text/disabled` label, `detail` ("Not available yet") in `text/secondary`, no focus and no click | role `radio-button`, `accessible-checkable: true`, `accessible-checked: selected`, label is `label`; when not available the description is `detail`. The list is a `radio-group` |
 | `Notice` (`notice.slint`) | New | `kind: NoticeKind`, `title`, `text` | none (actions are `Button`s placed under it by the screen) | Fill `surface/default`, 1 px `border/subtle`, a 4 px bar and the icon in the status colour, the title in `body-strong`, the text in `text/secondary`. Grows with its text, which wraps. Never `kind` alone: the icon and the title are always there | role `text`, label is title and text, `accessible-live-region: polite` (assertive only for `danger`, as `Toast` does) |
 | `Disclosure` (`disclosure.slint`) | New | `in-out expanded: bool`, `text: string` ("Details" or "What will be downloaded") | `toggled(bool)` | chevron-right when collapsed, chevron-down when expanded; hover fill `surface/hover` | role `button`, `accessible-expandable: true`, `accessible-expanded: expanded` |
 | `StageList` (`stage-list.slint`) | Changed | `stages: [StageRow]` | none | Renders the six steps in plain words with the elapsed time of each. done: check icon in `status/success`; running: `running` icon, `Type.lead-strong`, fill `surface/selected`; waiting: `waiting` icon, `text/secondary`, the word "waiting"; failed: cross icon in `status/danger`, the word "stopped". The row is the old `StageRow` entry: no new data | role `list`, each row `list-item`, label "step n of 6, name, state, time". Announced by the live region of the screen, not on every tick |
@@ -633,10 +637,10 @@ Properties and callbacks of the `Ui` global (`ui.slint`) that the new screens re
 | Shell | `route` gains `home` and `details` (`jobs` and `engine` move under `details`); `tools-ready: bool` (the sidebar status line); `offline: bool` (shows the Offline tag) | `navigate(Route)` |
 | Home, disc | `flow-phase: FlowPhase`; `zone-state: ZoneState`; `picker-open: bool` (a native dialog is showing: the zone and the buttons are disabled and the sub line is "Choose in the window that opened."); `disc-file: string`; `disc-console: ConsoleKind`; `disc-title: string`; `disc-facts: string` | `choose-disc()` (the drop zone), `disc-dropped(string)` (only from the winit drop, `TASK-487`), `change-disc()` |
 | Home, folder and target | `output-folder: string` (in-out); `folder-state: FieldState`; `folder-message: string`; `target: TargetKind`; `target-open: bool` (in-out); `target-android-available: bool` (false in this version) | `choose-folder()`, `folder-edited(string)`, `folder-accepted(string)`, `target-picked(TargetKind)` |
-| Home, Build | `can-build: bool`; `build-reason: string` (why it is disabled, also its accessible description); `build-label: string` ("Build" or "Build again") | `build()` (button, F5, Ctrl+Enter, pad X) |
+| Home, Build | `can-build: bool`; `build-reason: string` (why it is disabled, also its accessible description); `build-label: string` ("Build" or "Build again") | `build()` (button, F5, pad X) |
 | Notices | `notice-top`, `notice-disc`, `notice-folder`, `notice-build`: each a `NoticeData` whose `text` is empty when there is none | `notice-action(string)` |
 | Progress | `step-line: string` ("Step 3 of 6: ..."); `elapsed: string`; `steps: [StageRow]`; `progress-known: bool`; `progress-value: float` (0 to 1); `progress-line: string` (bytes) | `stop()` (asks for confirmation during build and save), `stop-confirmed()`, `stop-kept()` |
-| Result | `result-folder`, `result-size`, `result-time: string`; `result-has-start: bool` (a start file was made); `result-note: string` (the leftover-folder sentence or "") | `open-folder()`, `start-game()`, `build-another()`, `retry()`, `copy-details()` |
+| Result | `result-folder`, `result-size`, `result-time: string`; `result-has-start: bool` (a start file was made); `result-note: string` (the leftover-folder sentence or "") | `open-folder()`, `start-game()` (button, Ctrl+Enter), `build-another()`, `retry()`, `copy-details()` |
 | Details control | `details-open: bool` (in-out); `details-code: string`; `details-log: [LogLine]` (at most 500) | `details-toggled(bool)` |
 | Consent | `consent-open`, `consent-list-open: bool` (in-out); `consent-mode: int` (0 ready, 1 downloads off, 2 offline); `consent-items: [DownloadItem]`; `consent-size`, `consent-disk: string` | `consent-accepted()` ("Download and build", and "Download this time and build" in mode 1), `consent-declined()` |
 | Key file | `key-open: bool`; `key-missing: bool` | `key-open-folder()`, `key-check-again()`, `key-cancelled()` |
@@ -650,7 +654,7 @@ Each row lists the components, the data, the states and the focus order (section
 | Screen (file) | Components | Data and callbacks | States | Tasks |
 | --- | --- | --- | --- | --- |
 | Shell (`screens/shell.slint`, `Sidebar`) | logo, `NavItem` x4 (Home, Library with a count, Settings, Details), `Tag` (Offline), status text | `route`, `navigate`, `tools-ready`, `offline`, `library-count` | selected item; offline tag shown only when offline | `TASK-482` |
-| Home (`screens/home.slint`) | heading, three step groups (numbered heading, then `DropZone` or the found or checking card, `PathField` with the `target` row and `TargetOption`s, `Button` lg), `Notice`, `StageList`, `ProgressBar`, `Disclosure` | section 7.5 rows Home, Notices, Progress, Result, Details control | One column of `size-flow-width`, centred. `flow-phase` decides the body: `empty` and `unavailable` (zone idle or disabled, folder, Build disabled with `build-reason`), `checking` (card with the file name, indeterminate bar and Stop; folder and Build stay usable), `found` and `ready` (found panel with `ConsoleBadge`; Build enabled when `can-build`), `preparing` (bytes bar and Stop), `building` (step line, elapsed, `StageList`, note, Stop), `saving` (bytes bar, "Do not remove the drive.", Stop), `cancelled` (info `Notice` under the folder, Build again), `failed` (danger `Notice`, Try again, Details, Copy details, Details open), `finished` (success `Notice`, result card, limits sentence, Open folder, Start the game, Build another) | `TASK-482`, `TASK-483`, `TASK-484` |
+| Home (`screens/home.slint`) | heading, three step groups (numbered heading, then `DropZone` or the found or checking card, `PathField` with the `target` row and `TargetOption`s, `Button` lg), `Notice`, `StageList`, `ProgressBar`, `Disclosure` | section 7.5 rows Home, Notices, Progress, Result, Details control | One column of `size-flow-width`, centred. `flow-phase` decides the body: `empty` and `unavailable` (zone idle or disabled, folder, Build disabled with `build-reason`), `checking` (card with the file name, indeterminate bar and Stop; folder and Build stay usable), `found` and `ready` (found panel with `ConsoleBadge`; Build enabled when `can-build`), `preparing` (bytes bar and Stop), `building` (step line, elapsed, `StageList`, note, Stop), `saving` (bytes bar, "Do not remove the drive.", Stop), `cancelled` (info `Notice` under the folder, Build again), `failed` (danger `Notice`, Try again, Copy details, Details open), `finished` (success `Notice`, result card, limits sentence, Open folder, Start the game, Build another) | `TASK-482`, `TASK-483`, `TASK-484` |
 | Target list | `TargetOption` x2 in a `Card` under the "Build for" row, opened by Change | `target-open`, `target`, `target-picked`; Android is `available: false` | closed, open; Back closes it | `TASK-482` |
 | Download consent | `Dialog` (lg), `Disclosure`, a scrolling list of `DownloadItem`, two `Button`s | consent rows of 7.5 | ready, downloads off (first line "Downloads are turned off in your settings." and the primary text "Download this time and build"), offline (replaced by the offline notice dialog with one OK); list collapsed or expanded | `TASK-483` |
 | Stop confirmation | `Dialog` (md), two `Button`s | `stop-confirmed`, `stop-kept` | Initial focus "Keep building" | `TASK-483` |
@@ -681,7 +685,7 @@ The built-in file browser (`TASK-485`) is not drawn. It is a layer with a `PathF
 
 The exact text of every state is in section 6. The rules that tests need:
 
-- Build is disabled until a disc and a folder are valid. It stays focusable, and its accessible description is `build-reason` ("Choose a disc and a folder to continue.", or "Choose a folder to continue.").
+- Build is disabled until a disc and a folder are valid. It stays focusable, and its accessible description is `build-reason`, which names only what is still missing and never contradicts the screen: "Choose a disc and a folder to continue.", "Choose a folder to continue.", "Choose a different disc to continue." (disc not supported), "Choose another folder to continue." (not enough space) or "Building is not available on this computer." (F17).
 - The drop zone and Choose folder are disabled while a native picker is open and when `unavailable`.
 - During `checking`, the zone is replaced by the checking card; the folder row and "Build for" stay usable.
 - During `building` and `saving`, the step list and bar are read-only; only Stop is a control. Closing the window asks the existing "A job is still running" question.

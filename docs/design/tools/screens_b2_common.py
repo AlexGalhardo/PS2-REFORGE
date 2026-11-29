@@ -42,6 +42,29 @@ FOCUSED = 2
 SERIAL = "PS2-00003"
 
 
+def seconds_text(total):
+    """H:MM:SS above an hour, M:SS below."""
+    h, rem = divmod(total, 3600)
+    m, s = divmod(rem, 60)
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+
+
+def seconds_of(text):
+    parts = [int(p) for p in text.split(":")]
+    total = 0
+    for p in parts:
+        total = total * 60 + p
+    return total
+
+
+STEP_DONE_SECONDS = 21
+
+
+def running_step_time(elapsed, done):
+    """The time of the running step, so that the steps add up to the time so far."""
+    return seconds_text(seconds_of(elapsed) - done * STEP_DONE_SECONDS)
+
+
 class Ctx:
     """One screen being built: the builder, the colour mode and the window size."""
 
@@ -202,11 +225,11 @@ def notice(ctx, parent, kind, title, text, actions=None):
     return n
 
 
-def target_row(ctx, parent, open_=False):
+def target_row(ctx, parent, open_=False, focus=False):
     row = ctx.frame(parent, "Target", layout="horizontal", gap=SPACE["2"], cross="center", sh="fill")
     ctx.text(row, T["target.label"], "body", "text/secondary", name="Label")
     ctx.text(row, T["target.value"], "body-strong", name="Value")
-    ctx.inst("Button", row, {"Variant": "Ghost", "State": "Default"}, texts={"Label": T["target.change"] + (" ▴" if open_ else " ▾")})
+    ctx.inst("Button", row, {"Variant": "Ghost", "State": "Focus" if focus else "Default"}, texts={"Label": T["target.change"] + (" ▴" if open_ else " ▾")})
     return row
 
 

@@ -243,6 +243,11 @@ fn components_target_option_is_a_radio_that_selects_and_skips_when_unavailable()
 	assert_eq!(icons(&b), vec!["radio-on"]);
 	assert_eq!(icons(&a), vec!["radio-off"]);
 	gone.invoke_accessible_default_action();
+	assert_ne!(
+		g.get_target(),
+		3,
+		"picked never fires for an unavailable option"
+	);
 	assert_eq!(
 		gone.accessible_checked(),
 		Some(false),
@@ -338,7 +343,11 @@ fn components_path_field_has_a_name_a_state_an_error_line_and_a_choose_button() 
 	let off = one(&g, "Gallery path disabled", AccessibleRole::TextInput);
 	assert_eq!(off.accessible_enabled(), Some(false));
 	let choose = find(&g, "Choose folder");
-	assert_eq!(choose.len(), 4, "one Choose folder button in each field");
+	assert_eq!(choose.len(), 5, "one Choose folder button in each field");
+	assert!(
+		find(&g, "Gallery stale message").is_empty(),
+		"a message is shown only in the error state"
+	);
 	assert_eq!(
 		choose
 			.iter()

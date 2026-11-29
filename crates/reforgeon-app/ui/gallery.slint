@@ -184,7 +184,7 @@ export component Gallery inherits Window {
 		Disclosure { text: @tr("Gallery long disclosure with a title that is far too long for the width of the window"); }
 		TargetOption { kind: TargetKind.this-computer; label: @tr("Gallery target a"); detail: @tr("Hint"); selected: root.target == 1; picked => { root.target = 1; } }
 		TargetOption { kind: TargetKind.this-computer; label: @tr("Gallery target b"); selected: root.target == 2; picked => { root.target = 2; } }
-		TargetOption { kind: TargetKind.android; label: @tr("Gallery target gone"); detail: @tr("Not available yet"); available: false; picked => { root.target = 3; } }
+		TargetOption { kind: TargetKind.android; label: @tr("Gallery target gone"); detail: @tr("Not available yet"); available: false; selected: root.target == 3; picked => { root.target = 3; } }
 		TargetOption { kind: TargetKind.android; label: @tr("Gallery long target with a name that is far too long for the width of the window"); }
 		DropZone { label: @tr("Gallery drop idle"); title: @tr("Gallery drop title"); sub: @tr("Gallery drop sub"); hint: @tr("Drop a file here"); clicked => { root.clicks += 1; } }
 		DropZone { label: @tr("Gallery drop over"); title: @tr("Gallery drop over title"); sub: @tr("Gallery drop over sub"); hint: @tr("Release to add"); state: ZoneState.drag-over; }
@@ -194,6 +194,7 @@ export component Gallery inherits Window {
 		PathField { label: @tr("Gallery path"); placeholder: @tr("No folder chosen yet"); choose-clicked => { root.clicks += 1; } accepted(t) => { root.accepts += 1; } }
 		PathField { label: @tr("Gallery path filled"); path: @tr("Gallery folder"); state: FieldState.filled; }
 		PathField { label: @tr("Gallery path error"); path: @tr("Gallery bad folder"); state: FieldState.error; message: @tr("That folder cannot be used"); }
+		PathField { label: @tr("Gallery path stale"); path: @tr("Gallery folder"); state: FieldState.filled; message: @tr("Gallery stale message"); }
 		PathField { label: @tr("Gallery path disabled"); state: FieldState.disabled; }
 		opener := Button {
 			text: @tr("Gallery open dialog");

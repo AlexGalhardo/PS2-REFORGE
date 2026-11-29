@@ -320,6 +320,19 @@ Each entry has these fields.
 - Payment condition: the design items in EPIC-030 delivery 2 and EPIC-025 `TASK-484`; the EPIC-040 items at the review of each delivery.
 - Owner: Senior D. Status: open.
 
+### TD-035: Smoke script residual items after TASK-573
+
+- Area: testing. Severity: LOW. Created: 2026-11-29.
+- Description: found by the QA and release reviews of `TASK-573` (EPIC-029).
+  - **Processes on Linux and macOS.** The script ends the descendants that it finds with `ps`. It does not find one that left the tree before the script looked, so a game that a program left behind when it ended by itself keeps running. Between the snapshot and the signal, a process id can in theory be reused by another process. Reading the parent of each process again just before the signal would make this less likely. On Windows, a job object ends the whole tree.
+  - **Real program.** The tests use a synthetic program. They do not prove how the real command line and the game end, or what happens to their lock files and process id files after they are ended by force. `TASK-574` observes the real run.
+  - **Letter case on macOS.** The check for the real data folder under another letter case relies on `samefile`. It was not tested on a macOS disk before the first CI run.
+  - **CI job.** The job does not check how many tests were skipped. Its time on macOS was not measured before the first CI run. The tests take about one minute on a free Windows machine and up to four minutes on a busy one.
+  - **Python name.** The Python tasks of the Taskfile call `python`, which some Linux and macOS systems do not have. This is older than `TASK-573` and also affects `old-names` and `release-check`.
+- Impact: after a smoke run on Linux or macOS, a game can keep running and must be closed by hand. `task check` can stop on a system that has no `python` command.
+- Payment condition: the process items before the smoke script is used on Linux or macOS with a real title. The others when that part of the tooling changes next.
+- Owner: Senior C (script), Senior E (CI and Taskfile). Status: open.
+
 ## How to use this register
 
 1. Add an entry when you leave a known gap; a task that creates debt is not done until the entry exists.

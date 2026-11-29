@@ -211,7 +211,7 @@ and in the row that lists `RF-IO-xxx, RF-ENGINE-009` keep it as is (it was `RF-E
 - `docs/prds/`: the five proposed requirements `FR-FLOW-001` to `FR-FLOW-005` of plan section 4.2 and their rows in `docs/prds/traceability.md`.
 - `docs/engine/export-smoke.md` is written by `TASK-470` itself.
 
-## Second set, 2026-11-29: the safe copy (D-094 to D-100, ADR-0021)
+## Second set, 2026-11-29: the safe copy (D-094 to D-117, ADR-0021)
 
 > **Proposed text, NOT applied to SDD-000.** The first set above has since been merged into the SDDs. This second set holds the text that must wait for the code, because a test or the code mirrors it. The normative text is plan section 6.3.2. A part of the decisions that does not touch a table that code mirrors was written straight into SDD-000 section 7.2 (rules) and section 11.10, SDD-040 section 3.2 and SDD-050 section 6.10, each marked "agreed, not implemented".
 
@@ -220,10 +220,10 @@ Checked on 2026-11-29 against `release/v0.8.0` (`452f148`): the rows of SDD-000 
 ### SDD-000 section 8.1: replace the row of `RF-OUT-001`
 
 ```text
-| `RF-OUT-001` | The output folder was refused or the output name could not be placed. The detail is one of a fixed list: missing, not a folder, not local, link, unsupported character, name taken, drive cannot hold the files, not this job's folder | 30 |
+| `RF-OUT-001` | The output folder was refused or the output name could not be placed. The detail is one of a fixed list: missing, not a folder, not local, link, unsupported character, name taken, drive cannot hold the files, not this job's folder, too many temporary folders, search not finished | 30 |
 ```
 
-The reason `not this job's folder` is D-100 (agreed). When the maintainer decides the two open reasons, add them at the end of the list in the same row, with no new code and no change of exit code: `too many temporary folders` (the limit of 3, D-094) and `search not finished` (D-095). The exit code stays 30, so no exit table changes. If the maintainer chooses a new code for either, the row, the exit table of SDD-000 section 6.3, the table of SDD-050 section 7, the count in `error_table_matches_sdd_registry` and `exit_codes_follow_the_documented_table` change in the same commit.
+The three new reasons are agreed: `not this job's folder` (D-100 a), `too many temporary folders` (the limit of 3, D-094 b, D-110 a) and `search not finished` (D-095 c, D-110 a, D-111 a). The exit code stays 30 and no new code is added, so no exit table, count or test of codes changes. **Why this row is not applied to SDD-000 now:** the maintainer allowed it only if no test reads the text. No test reads the description cell (checked above), but `crates/reforgeon-core/src/table.rs` holds a copy of the same meaning, and that copy changes with the code of `TASK-474` (the enum `Reason`, its `as_str` and the tests). If SDD-000 changed first, the registry would say something that the code does not do, and this branch must not claim that. The row and `table.rs` change in the same commit.
 
 ### SDD-000 section 11.10, SDD-040 section 3.2, SDD-050 section 6.10
 
@@ -231,4 +231,4 @@ Already written, as "agreed, not implemented". No more text waits here.
 
 ### The lists of fixed reasons that code and tests keep
 
-The code must change these lists in the same commit as the text above (`TASK-474`, `TASK-481`): `Reason` and `Reason::as_str` in `output/target.rs`; the `meaning` of `RF-OUT-001` in `table.rs`; the uses of `Reason::Link` for an identity or marker mismatch in `output/copy.rs`; the asserts of `crates/reforgeon-core/tests/output_hostile.rs` for a marker of another job, a missing marker, a marker that changes while the rename waits, a marker that changes with the first collision and a folder that took the staging name; the reason rows and test of the plain text catalogue (`TASK-481`); the copy deck key `folder.foreign` and its two siblings of the limit and of the search.
+The code must change these lists in the same commit as the text above (`TASK-474`, `TASK-481`): `Reason` and `Reason::as_str` in `output/target.rs`; the `meaning` of `RF-OUT-001` in `table.rs`; the uses of `Reason::Link` for an identity or marker mismatch in `output/copy.rs`; the asserts of `crates/reforgeon-core/tests/output_hostile.rs` for a marker of another job, a missing marker, a marker that changes while the rename waits, a marker that changes with the first collision and a folder that took the staging name; the reason rows and test of the plain text catalogue (`TASK-481`); the copy deck keys `folder.foreign`, `folder.limit` and `folder.search`; and `MAX_FOLDERS` in `output/select.rs` (80 becomes 79, D-116 a).

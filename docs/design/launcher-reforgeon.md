@@ -98,8 +98,8 @@ The screens are built by `docs/design/tools/build_launcher_v2.py` from design sy
 | F09 | Building | The step in plain words, time so far, six steps | StepRow, ProgressBar (indeterminate) |
 | F10 | Building, long | The same after more than an hour | StepRow |
 | F11 | Stop the build | Confirmation dialog, focus on the safe action | Dialog panel |
-| F12 | Stopped | The build was cancelled, nothing was added | Notice (information), ButtonLarge |
-| F13 | Build failed | A plain sentence, two actions, Details open | Notice (error), Disclosure, StepRow |
+| F12 | Stopped | The build was cancelled. "Nothing was added" only when no folder of this job is left; otherwise the notice names the temporary folder that is left (`cancelled.leftover`, never "safe to delete") | Notice (information), ButtonLarge |
+| F13 | Build failed | A plain sentence, two actions, Details open; when a temporary folder is left, its name and the warning that it may use disk space and contain other files (`failed.leftover`) | Notice (error), Disclosure, StepRow |
 | F14 | Build finished | Where it is, size, time, the limits; "Start the game" is the primary action, then Open folder and Build another | Notice (success), ButtonLarge |
 | F15 | Offline | The build tools cannot be downloaded | Dialog panel, Tag |
 | F16 | Target picker | "Build for" opened in place: This computer selected, Android not available yet | TargetOption |
@@ -352,9 +352,12 @@ Screens: F06, F07, F08, F17 and step 1 or 2.
 | `folder.synced_title` | This folder is synced online |
 | `folder.synced_text` | The saved game would be uploaded to your OneDrive. You can choose another folder. |
 | `folder.taken` | Another program created a folder with the same name at the same moment. Nothing was replaced. Try again. |
-| `folder.drive` | This drive cannot hold files this large. Choose a drive formatted as NTFS or exFAT. Nothing was added. |
+| `folder.drive` | This drive cannot hold files this large. Choose a drive formatted as NTFS or exFAT. |
 | `folder.notwritable` | REFORGEON cannot save in that folder. Choose a folder you can write to, such as Documents. |
 | `folder.toolong` | That folder path is too long. Choose a shorter one, such as a folder near the top of a drive. |
+| `folder.limit` | This folder already has 3 temporary folders from other exports. They may still be in use or contain other files. Choose another folder. REFORGEON did not delete them. |
+| `folder.search` | REFORGEON could not check this folder for temporary folders left by earlier exports, so it did not start. Choose another folder. |
+| `folder.foreign` | REFORGEON stopped because a folder in the folder you chose is not the one it made for this build. REFORGEON did not delete it. |
 | `tools.off` | Downloads are turned off in your settings. |
 | `tools.unknown` | This version of REFORGEON does not know the build tools it is set to use. Update REFORGEON and try again. |
 
@@ -390,9 +393,10 @@ Screens: F12, F13, F14.
 | Key | English text |
 | --- | --- |
 | `finished.nostart` | No start file was made, because the data folder of REFORGEON has a name this version cannot use safely. Start the game from REFORGEON. |
-| `finished.leftover` | A temporary folder named {name} from an earlier stopped build is in this folder. It is safe to delete it. |
+| `finished.leftover` | A temporary folder named {name} from another export is in this folder. It may still be in use and contain other files. REFORGEON did not delete it. |
 | `finished.run_failed` | The game stopped with an error. Open Details to see what was reported. |
-| `cancelled.leftover` | A temporary folder named {name} could not be removed. It is safe to delete it. |
+| `cancelled.leftover` | Stopped. A temporary folder named {name} is still in the folder you chose. It may use disk space and contain other files. REFORGEON did not delete it. |
+| `failed.leftover` | The build did not finish. A temporary folder named {name} is still in the folder you chose. It may use disk space and contain other files. REFORGEON did not delete it. |
 | `cancelled.title` | Stopped |
 | `cancelled.text` | Nothing was added to your folder. |
 | `cancelled.action` | Build again |
@@ -692,6 +696,7 @@ The exact text of every state is in section 6. The rules that tests need:
 - Elapsed time is shown from the start of the build. No remaining-time estimate and no percentage appear unless the progress is measured in bytes.
 - `finished` states only what is known: where the folder is, its size, the time, that the build tools reported no errors, that playing has not been checked, and the limits sentence. It never says the game is playable.
 - A text of the main path never holds an error code; the code is in `details-code` behind the Details control.
+- Temporary folders (EPIC-025 section 6.3.2, agreed, not implemented). A text that names a temporary folder (`cancelled.leftover`, `failed.leftover`, `finished.leftover`) shows only a name of the exact form `reforgeon-part-` and a job id, never a path, and never says that deleting it is safe. `cancelled.text` ("Nothing was added to your folder.") is shown only for a cancel, and only when `result-note` is empty because no folder of the job is left. A failed build never says it. `folder.limit` is shown when the folder already has 3 temporary folders, `folder.search` when the folder could not be checked, `folder.foreign` when a folder is not the one the job made. These texts need the interface review and the translation review.
 
 ### 7.9 Plain status words
 

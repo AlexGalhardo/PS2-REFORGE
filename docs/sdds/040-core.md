@@ -339,7 +339,7 @@ From the project brief; types and validation are core's:
 
 Online patch lookup requires both the global key and the per-game key to be true; either false disables it. It sends the game serial and executable CRC to a third-party server, which is why it is off by default.
 
-Whether some keys have an effect depends on the engine (for example `run.backend` has no confirmed engine option yet, [SDD-030](030-engine-adapter.md) O-10); `config list` marks such keys as not yet applied rather than hiding them.
+Whether some keys have an effect depends on the engine (for example the keys of the in-game menu that no runner reads yet); `config list` marks such keys as not yet applied rather than hiding them.
 
 ### 7.2 Resolution and files
 

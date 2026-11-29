@@ -68,21 +68,28 @@ fn engine_jobs_reach_the_build_request_and_unset_resets_it() {
 }
 
 #[test]
-fn backend_and_fullscreen_are_carried_but_not_applied() {
+fn backend_and_fullscreen_reach_the_request_and_are_applied() {
 	let g = Games::new();
 	let a = g.add(A.0, A.1);
 	g.build(&a);
 	let s = g.core.settings();
-	let backend = if cfg!(windows) { "dx12" } else { "auto" };
+	let (backend, typed) = if cfg!(windows) {
+		("dx12", "Dx12")
+	} else if cfg!(target_os = "linux") {
+		("vulkan", "Vulkan")
+	} else {
+		("auto", "Auto")
+	};
 	s.set("run.backend", backend, Some(&a)).expect("backend");
 	s.set("run.fullscreen", "true", Some(&a))
 		.expect("fullscreen");
 	g.run(&a);
 	let request = last_request(&g, A.1);
 	assert!(request.contains("fullscreen: true"), "{request}");
+	assert!(request.contains(&format!("backend: {typed}")), "{request}");
 	for key in ["run.backend", "run.fullscreen"] {
 		let r = s.get(key, Some(&a)).expect("get");
-		assert!(r.not_applied, "{key}");
+		assert!(!r.not_applied, "{key}");
 		assert_eq!(r.source, Source::Game);
 	}
 }

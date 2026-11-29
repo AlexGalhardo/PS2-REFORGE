@@ -245,7 +245,7 @@ const KEYS: &[KeyDef] = &[
 		kind: Kind::Choice(&["dx12", "vulkan", "metal", "auto"]),
 		default: Default::Text("auto"),
 		per_game: true,
-		not_applied: true,
+		not_applied: false,
 	},
 	KeyDef {
 		name: "run.scale",
@@ -262,7 +262,7 @@ const KEYS: &[KeyDef] = &[
 		kind: Kind::Bool,
 		default: Default::Bool(false),
 		per_game: true,
-		not_applied: true,
+		not_applied: false,
 	},
 	KeyDef {
 		name: "ui.language",
@@ -1426,10 +1426,11 @@ mod registry {
 	}
 
 	#[test]
-	fn only_backend_fullscreen_and_the_new_menu_keys_are_not_applied() {
+	fn only_the_new_menu_keys_are_not_applied() {
 		for k in registry() {
-			// `run.scale` is in the menu too, and the engine already takes it.
-			let expected = !is_menu_key(k.name) || k.name == "run.scale";
+			// The three `run.*` keys are in the menu too, and the engine takes each of them.
+			let expected = !is_menu_key(k.name)
+				|| matches!(k.name, "run.scale" | "run.backend" | "run.fullscreen");
 			assert_eq!(k.applied, expected, "{}", k.name);
 		}
 	}
@@ -1978,7 +1979,7 @@ mod tests {
 	}
 
 	#[test]
-	fn not_applied_marks_backend_fullscreen_and_the_29_new_menu_keys() {
+	fn not_applied_marks_only_the_29_new_menu_keys() {
 		let rig = rig();
 		let marked: Vec<String> = store(&rig)
 			.list(None)
@@ -1987,9 +1988,9 @@ mod tests {
 			.filter(|r| r.not_applied)
 			.map(|r| r.key)
 			.collect();
-		assert_eq!(marked[..2], ["run.backend", "run.fullscreen"]);
-		assert_eq!(marked.len(), 2 + 29);
+		assert_eq!(marked.len(), 29);
 		assert!(marked.iter().all(|k| is_menu_key(k)));
+		assert!(marked.iter().all(|k| !k.starts_with("run.")));
 	}
 
 	#[test]

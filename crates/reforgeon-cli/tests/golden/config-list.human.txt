@@ -9,9 +9,9 @@ engine.commit                     955a125621343c5dfbb08d3e9724fea4d6bfb299  defa
 engine.jobs                       0                                         default
 network.allow_toolchain_download  true                                      default
 network.allow_patch_lookup        false                                     default
-run.backend                       auto                                      default  not yet applied
+run.backend                       auto                                      default
 run.scale                         2                                         global
-run.fullscreen                    false                                     default  not yet applied
+run.fullscreen                    false                                     default
 ui.language                       en                                        default
 ui.theme                          system                                    default
 saves.backup_retention            5                                         default

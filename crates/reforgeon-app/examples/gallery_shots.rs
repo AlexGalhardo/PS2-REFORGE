@@ -33,6 +33,10 @@ pub enum UsageError {
 }
 
 /// The output folder named by `--out <folder>`, and nothing else.
+///
+/// # Errors
+/// No `--out`, an `--out` with no folder, a second `--out`, or any other argument.
+#[must_use = "the folder is the result"]
 pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<PathBuf, UsageError> {
 	let mut out = None;
 	let mut args = args.into_iter();
@@ -52,6 +56,9 @@ pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<PathBuf, Usa
 }
 
 /// Makes the folder if it is new and checks that it is empty. Nothing is deleted or replaced.
+///
+/// # Errors
+/// The path is a file, cannot be created or read, or the folder has anything in it.
 pub fn prepare_output(out: &Path) -> Result<(), String> {
 	if out.exists() && !out.is_dir() {
 		return Err(format!("{} exists and is not a folder", out.display()));
@@ -66,6 +73,9 @@ pub fn prepare_output(out: &Path) -> Result<(), String> {
 }
 
 /// Writes a new file; an existing file is an error, never replaced.
+///
+/// # Errors
+/// The file exists or cannot be created or written.
 pub fn write_new(path: &Path, bytes: &[u8]) -> Result<(), String> {
 	let mut file = OpenOptions::new()
 		.write(true)
@@ -85,6 +95,7 @@ pub struct Shot {
 }
 
 impl Shot {
+	#[must_use]
 	pub fn name(self) -> String {
 		let theme = match self.mode {
 			ThemeMode::Light => "light",
@@ -100,6 +111,7 @@ impl Shot {
 }
 
 /// Every picture, in the order they are taken.
+#[must_use]
 pub fn shots() -> Vec<Shot> {
 	let mut all = Vec::new();
 	for mode in [ThemeMode::Light, ThemeMode::Dark, ThemeMode::HighContrast] {
@@ -149,6 +161,7 @@ fn chunk(out: &mut Vec<u8>, kind: [u8; 4], body: &[u8]) {
 }
 
 /// A PNG without compression (stored deflate blocks): no image crate is needed.
+#[must_use]
 pub fn png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
 	let mut raw = Vec::with_capacity(rgba.len() + height as usize);
 	for row in rgba.chunks((width as usize * 4).max(1)) {

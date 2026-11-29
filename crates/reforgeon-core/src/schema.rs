@@ -137,16 +137,27 @@ pub fn read_versioned<T: DeserializeOwned>(
 /// a link swapped in after the first check is opened itself, never followed, and the second
 /// check refuses it.
 ///
-/// Residual (Unix): std offers no `O_NOFOLLOW` or `O_NONBLOCK` without `libc` or a
-/// hard-coded per-target constant, so a FIFO swapped in between the check and the open can
-/// block the open, and a link swapped in is followed before the handle check refuses a
-/// non-regular target. Both need write access to the user's own data directory.
+/// Residual (Unix): a link swapped in between the check and the open is followed by the open,
+/// and then nothing is read from it. The open does not wait for a FIFO on the released targets
+/// (`O_NONBLOCK`); on another Unix a FIFO swapped in there can block it. Both need write
+/// access to the user's own data directory. On Windows the two looks have no identity to
+/// compare, so a regular file that replaced the first one in between is read.
 ///
 /// # Errors
 /// `RF-LIB-003` for a refused file; an `RF-IO-*` code when it cannot be read.
 pub fn read_regular_capped(path: &Path, cap: u64) -> Result<Vec<u8>, CoreError> {
 	read_capped_with(&RealSteps { between: &|| {} }, path, cap)
 }
+
+/// `O_NONBLOCK` of the released Unix targets: std has no constant for it. A regular file is
+/// read the same with it, and the open of a FIFO that was swapped in returns at once.
+#[cfg(all(
+	target_os = "linux",
+	any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+const O_NONBLOCK: i32 = 0o4000;
+#[cfg(target_os = "macos")]
+const O_NONBLOCK: i32 = 0x4;
 
 /// How many times the read looks at the file before it gives up because the file was replaced
 /// between its two looks each time. Small and fixed, with no wait: a replacement by `write_atomic`
@@ -209,6 +220,17 @@ impl Steps for RealSteps<'_> {
 			use std::os::windows::fs::OpenOptionsExt;
 			const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
 			options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+		}
+		#[cfg(any(
+			target_os = "macos",
+			all(
+				target_os = "linux",
+				any(target_arch = "x86_64", target_arch = "aarch64")
+			)
+		))]
+		{
+			use std::os::unix::fs::OpenOptionsExt;
+			options.custom_flags(O_NONBLOCK);
 		}
 		let file = options.open(path)?;
 		let seen = Seen::of(&file.metadata()?);
@@ -345,28 +367,6 @@ pub fn write_versioned<T: Serialize>(
 	write_atomic(path, &to_pretty_bytes(&value)?)
 }
 
-#[cfg(test)]
-mod tests {
-	use serde::Deserialize;
-
-	use super::*;
-	use crate::HasErrorCode;
-
-	#[derive(Debug, PartialEq, Serialize, Deserialize)]
-	struct Record {
-		schema_version: u32,
-		name: String,
-		#[serde(flatten)]
-		extra: Extra,
-	}
-
-	/// v0 stored `title`; v1 renamed it to `name`.
-	fn v0_to_v1(mut value: Value) -> Result<Value, CoreError> {
-		let object = value
-			.as_object_mut()
-			.ok_or_else(|| corrupt("not an object"))?;
-		let title = object.remove("title").ok_or_else(|| corrupt("no title"))?;
-		object.insert("name".to_owned(), title);
 /// A file that exists and whose content cannot be read, for the tests of BUG-016.
 #[cfg(test)]
 pub(crate) mod unreadable {
@@ -423,6 +423,28 @@ pub(crate) mod unreadable {
 	}
 }
 
+#[cfg(test)]
+mod tests {
+	use serde::Deserialize;
+
+	use super::*;
+	use crate::HasErrorCode;
+
+	#[derive(Debug, PartialEq, Serialize, Deserialize)]
+	struct Record {
+		schema_version: u32,
+		name: String,
+		#[serde(flatten)]
+		extra: Extra,
+	}
+
+	/// v0 stored `title`; v1 renamed it to `name`.
+	fn v0_to_v1(mut value: Value) -> Result<Value, CoreError> {
+		let object = value
+			.as_object_mut()
+			.ok_or_else(|| corrupt("not an object"))?;
+		let title = object.remove("title").ok_or_else(|| corrupt("no title"))?;
+		object.insert("name".to_owned(), title);
 		Ok(value)
 	}
 
@@ -897,5 +919,55 @@ pub(crate) mod unreadable {
 			code(presence(Err(Error::from(ErrorKind::TimedOut)))),
 			Some("RF-IO-001")
 		);
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn a_real_fifo_swapped_in_after_the_first_look_does_not_block_the_open() {
+		let (dir, path) = put("{}");
+		let fifo = dir.path().join("fifo");
+		let made = std::process::Command::new("mkfifo")
+			.arg(&fifo)
+			.status()
+			.expect("mkfifo runs");
+		assert!(made.success(), "mkfifo failed");
+		let (tx, rx) = std::sync::mpsc::channel();
+		std::thread::spawn(move || {
+			let swap = || {
+				if fifo.exists() {
+					fs::rename(&fifo, &path).expect("swap");
+				}
+			};
+			let _ = tx.send(code(read_capped_with(
+				&RealSteps { between: &swap },
+				&path,
+				100,
+			)));
+		});
+		// A regression blocks in open(2) forever; the timeout turns that into a failure.
+		let got = rx
+			.recv_timeout(std::time::Duration::from_secs(20))
+			.expect("the open of a FIFO must not block");
+		assert_eq!(got, Some("RF-LIB-003"));
+	}
+
+	/// A junction or a directory link that takes the place of the file between the looks.
+	#[test]
+	fn a_real_directory_link_swapped_in_after_the_first_look_is_never_read() {
+		let (dir, path) = put("{}");
+		let target = dir.path().join("elsewhere");
+		fs::create_dir(&target).expect("target");
+		let made = RefCell::new(None);
+		let swap = || {
+			if made.borrow().is_none() {
+				fs::remove_file(&path).expect("remove");
+				*made.borrow_mut() = Some(crate::test_links::try_dir_link(&target, &path));
+			}
+		};
+		let result = read_capped_with(&RealSteps { between: &swap }, &path, 100);
+		if !crate::test_links::link_made_or_skip(made.take().expect("the hook ran")) {
+			return;
+		}
+		assert!(result.is_err());
 	}
 }

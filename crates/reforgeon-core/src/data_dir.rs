@@ -333,12 +333,13 @@ fn rename_old_to_new(old: &Path, new: &Path, location: &Location) -> Resolved {
 	{
 		// A marker left by an earlier attempt that failed before the rename is harmless; reuse it.
 		if !marker.is_file() {
-			return kept(KeptReason::NotWritable);
+			return lost_race(old, new, location).unwrap_or_else(|| kept(KeptReason::NotWritable));
 		}
 	}
 	if let Err(e) = fs::rename(old, new) {
 		let _ = fs::remove_file(&marker);
-		return kept(KeptReason::RenameFailed(e.kind()));
+		return lost_race(old, new, location)
+			.unwrap_or_else(|| kept(KeptReason::RenameFailed(e.kind())));
 	}
 	let outcome = rewrite_stored_paths(new, old);
 	if outcome.complete {
@@ -352,6 +353,17 @@ fn rename_old_to_new(old: &Path, new: &Path, location: &Location) -> Resolved {
 		},
 		warnings: location.warnings.clone(),
 	}
+}
+
+/// Another process (the launcher and the command line may start together) renamed the old
+/// directory between the probe and this call: the old name is gone and the new one is there.
+/// Using the old name now would make the core create an empty directory under it.
+fn lost_race(old: &Path, new: &Path, location: &Location) -> Option<Resolved> {
+	(probe(old) == Entry::Missing && probe(new) == Entry::Dir).then(|| Resolved {
+		path: new.to_path_buf(),
+		migration: Migration::NotNeeded,
+		warnings: location.warnings.clone(),
+	})
 }
 
 struct Rewrite {
@@ -921,6 +933,20 @@ mod tests {
 			fs::read_to_string(p.new.join("library.json")).expect("untouched"),
 			"{ not json"
 		);
+	}
+
+	#[test]
+	fn data_dir_losing_the_race_to_another_process_uses_the_new_directory() {
+		let p = parent();
+		// The state after the other process renamed: no old directory, the new one is there.
+		write(&p.new.join("library.json"), "new");
+		let resolved = rename_old_to_new(&p.old, &p.new, &default_location(&p.new));
+		assert_eq!(
+			resolved.path, p.new,
+			"never the old name, which no longer exists"
+		);
+		assert_eq!(resolved.migration, Migration::NotNeeded);
+		assert!(!p.old.exists(), "no empty old directory is created");
 	}
 
 	#[test]

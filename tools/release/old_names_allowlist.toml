@@ -109,6 +109,16 @@ path = "docs/release/rename-migration-check.md"
 reason = "The manual check of the migration names the old folder, program and variable the maintainer starts from (TASK-567)."
 
 [[allow]]
+path = "docs/release/clean-windows-profile-check.md"
+line = '`ps2-reforge`'
+reason = "The clean profile check names the old data folder that a first start migrates, so that a person can look for it (TASK-584)."
+
+[[allow]]
+path = "docs/testing/play-session-checklist.md"
+line = '`ps2-reforge`'
+reason = "The backup warning of the checklist names the old data folder that a first start migrates (TASK-582)."
+
+[[allow]]
 path = "site/content/docs/getting-started.md"
 line = '`ps2-reforge`|[/\\]ps2-reforge`'
 reason = "The update guide names the old data folder, so that a user can find it, check it or rename it back (EPIC-028 section 18)."

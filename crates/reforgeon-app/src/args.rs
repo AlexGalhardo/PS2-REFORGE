@@ -42,6 +42,22 @@ pub fn version_line() -> String {
 	format!("reforgeon-app {}", env!("CARGO_PKG_VERSION"))
 }
 
+/// The arguments as text. `std::env::args` would panic on one that is not valid Unicode, before
+/// any window exists.
+///
+/// # Errors
+/// [`UsageError`] when one is not valid Unicode.
+pub fn to_text<I: IntoIterator<Item = std::ffi::OsString>>(
+	raw: I,
+) -> Result<Vec<String>, UsageError> {
+	raw.into_iter()
+		.map(|a| {
+			a.into_string()
+				.map_err(|_| UsageError("an argument is not valid Unicode".to_owned()))
+		})
+		.collect()
+}
+
 /// Parses `args` (without the program name). `env` reads one environment variable.
 ///
 /// The data directory follows the command line: `--data-dir`, then `REFORGEON_DATA_DIR`, then

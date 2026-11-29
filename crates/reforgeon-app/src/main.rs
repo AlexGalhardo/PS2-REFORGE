@@ -3,6 +3,7 @@
 // at start-up is shown in a window (`startup.rs`), so nothing is silent.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+use std::io;
 use std::process::ExitCode;
 use std::sync::Arc;
 
@@ -12,10 +13,11 @@ use reforgeon_app::controller::Controller;
 use reforgeon_app::startup::{self, Failure};
 use reforgeon_app::ui::AppWindow;
 use reforgeon_core::data_dir::{self, Location};
-use reforgeon_core::{Core, CoreOptions, HasErrorCode};
+use reforgeon_core::{Core, CoreOptions};
 use slint::ComponentHandle;
 
-/// Shows why the launcher cannot start, and returns the exit code of that failure.
+/// Shows why the launcher cannot start, and returns the exit code of that failure. The text of
+/// the error itself is never printed: it can hold a path or an argument.
 fn fail(failure: &Failure) -> ExitCode {
 	let report = startup::report(failure);
 	startup::announce(&report, "system");
@@ -23,20 +25,26 @@ fn fail(failure: &Failure) -> ExitCode {
 }
 
 fn main() -> ExitCode {
-	let raw: Vec<String> = std::env::args().skip(1).collect();
+	let raw = match args::to_text(std::env::args_os().skip(1)) {
+		Ok(raw) => raw,
+		Err(e) => return fail(&Failure::from_usage(&e)),
+	};
 	if args::is_version_request(&raw) {
-		println!("{}", args::version_line());
-		return ExitCode::SUCCESS;
+		return if startup::say(&mut io::stdout(), &args::version_line()) {
+			ExitCode::SUCCESS
+		} else {
+			ExitCode::FAILURE
+		};
 	}
 	let args = match args::parse(raw, |k| std::env::var(k).ok()) {
 		Ok(a) => a,
-		Err(e) => {
-			eprintln!("reforgeon-app: {e}");
-			return fail(&Failure::from_usage(&e));
-		}
+		Err(e) => return fail(&Failure::from_usage(&e)),
 	};
 	for warning in &args.warnings {
-		eprintln!("reforgeon-app: warning: {warning}");
+		startup::say(
+			&mut io::stderr(),
+			&format!("reforgeon-app: warning: {warning}"),
+		);
 	}
 	// Only a launch that gets here migrates, and an explicit directory is never migrated (ADR-0019).
 	let moved = data_dir::migrate(&Location {
@@ -46,7 +54,7 @@ fn main() -> ExitCode {
 	});
 	let migration_notice = moved.migration.notice();
 	if let Some(notice) = &migration_notice {
-		eprintln!("reforgeon-app: {notice}");
+		startup::say(&mut io::stderr(), &format!("reforgeon-app: {notice}"));
 	}
 	// Held until the program ends: no other start renames a directory this one keeps using.
 	let _in_use = moved.in_use;
@@ -55,17 +63,10 @@ fn main() -> ExitCode {
 		offline: args.offline,
 	}) {
 		Ok(core) => core,
-		Err(e) => {
-			eprintln!("reforgeon-app: {} {e}", e.code().unwrap_or("RF"));
-			return fail(&Failure::from_core(&e));
-		}
+		Err(e) => return fail(&Failure::from_core(&e)),
 	};
-	let window = match AppWindow::new() {
-		Ok(w) => w,
-		Err(e) => {
-			eprintln!("reforgeon-app: {e}");
-			return fail(&Failure::Window);
-		}
+	let Ok(window) = AppWindow::new() else {
+		return fail(&Failure::Window);
 	};
 	let controller = Controller::new(
 		&window,
@@ -81,9 +82,6 @@ fn main() -> ExitCode {
 	controller.shutdown();
 	match result {
 		Ok(()) => ExitCode::SUCCESS,
-		Err(e) => {
-			eprintln!("reforgeon-app: {e}");
-			fail(&Failure::EventLoop)
-		}
+		Err(_) => fail(&Failure::EventLoop),
 	}
 }

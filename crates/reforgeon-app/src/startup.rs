@@ -3,7 +3,9 @@
 //! The release launcher has no terminal, so a failure that only reaches stderr would be silent.
 //! [`report`] maps each failure to its exit code, its error code (only where one exists) and a
 //! fixed sentence. A sentence never holds the detail of an error or the text of an argument,
-//! because both can contain a path. `main` only calls these functions.
+//! because both can contain a path. The same text goes to the window, the fallback file and
+//! stderr, and an output that cannot be written never stops the others. `main` only calls these
+//! functions.
 
 use std::fs::OpenOptions;
 use std::io::{self, Write as _};
@@ -217,12 +219,38 @@ pub fn write_fallback(dir: &Path, report: &Report) -> io::Result<PathBuf> {
 	Ok(path)
 }
 
-/// Shows the report; if no window can be created, writes it to the temporary directory.
+/// Writes the report to stderr and shows it; if no window can be created, writes it to the
+/// temporary directory.
 pub fn announce(report: &Report, theme: &str) {
-	if show(report, theme).is_ok() {
-		return;
+	announce_with(report, &mut io::stderr(), &std::env::temp_dir(), |r| {
+		show(r, theme).is_ok()
+	});
+}
+
+/// [`announce`] with its three outputs chosen by the caller. `show` is true when the person saw
+/// the report.
+pub fn announce_with(
+	report: &Report,
+	err: &mut dyn io::Write,
+	dir: &Path,
+	show: impl FnOnce(&Report) -> bool,
+) {
+	// A lost line is not an error here: the window and the file are tried anyway.
+	say(
+		err,
+		&format!("reforgeon-app: {}", report.shown().trim_end()),
+	);
+	if !show(report) && write_fallback(dir, report).is_err() {
+		// Not the reason: a system error can hold a path or a name.
+		say(
+			err,
+			"reforgeon-app: the start-up error could not be shown in a window or saved",
+		);
 	}
-	if let Err(e) = write_fallback(&std::env::temp_dir(), report) {
-		eprintln!("reforgeon-app: the start-up error could not be shown or saved ({e})");
-	}
+}
+
+/// Writes one line and returns whether it was written. Unlike `println!` and `eprintln!`, an
+/// output that cannot be written, such as a closed pipe, is not a panic.
+pub fn say(out: &mut dyn io::Write, line: &str) -> bool {
+	writeln!(out, "{line}").and_then(|()| out.flush()).is_ok()
 }

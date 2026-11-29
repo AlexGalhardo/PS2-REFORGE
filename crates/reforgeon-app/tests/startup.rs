@@ -345,3 +345,127 @@ fn startup_version_prints_and_opens_no_window() {
 		"--version must not create anything in the data directory"
 	);
 }
+
+/// A name in the temporary directory's own path, to prove that no output repeats it.
+const SECRET: &str = "secret-user-name";
+
+/// What a failed start writes to stderr and whether it left the file, when no window opens.
+fn announce_without_a_window(dir: &Path, failure: &Failure) -> String {
+	let mut err = Vec::new();
+	startup::announce_with(&startup::report(failure), &mut err, dir, |_| false);
+	String::from_utf8(err).expect("text")
+}
+
+#[test]
+fn startup_stderr_holds_the_report_and_nothing_else() {
+	let dir = scratch(SECRET);
+	for failure in &ALL {
+		let report = startup::report(failure);
+		let expected = format!("reforgeon-app: {}", report.shown());
+		assert_eq!(announce_without_a_window(dir.path(), failure), expected);
+		// A report that was shown in a window is on stderr too, and is not saved.
+		std::fs::remove_file(dir.path().join(startup::FALLBACK_NAME)).expect("saved");
+		let mut err = Vec::new();
+		startup::announce_with(&report, &mut err, dir.path(), |_| true);
+		assert_eq!(String::from_utf8(err).expect("text"), expected);
+		assert!(!dir.path().join(startup::FALLBACK_NAME).exists());
+	}
+}
+
+#[test]
+fn startup_a_failed_save_prints_no_system_error_and_no_path() {
+	let dir = scratch(SECRET);
+	// A directory in the place of the file cannot be replaced.
+	let obstacle = dir.path().join(startup::FALLBACK_NAME);
+	std::fs::create_dir(&obstacle).expect("obstacle");
+	let err = announce_without_a_window(dir.path(), &Failure::Window);
+	assert!(
+		err.ends_with(
+			"reforgeon-app: the start-up error could not be shown in a window or saved\n"
+		),
+		"{err}"
+	);
+	for bad in [SECRET, "os error", "(", "\\"] {
+		assert!(!err.contains(bad), "{bad:?} in {err}");
+	}
+	assert!(obstacle.is_dir(), "left alone");
+}
+
+/// An output that always fails, like a closed pipe.
+struct Broken;
+
+impl std::io::Write for Broken {
+	fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+		Err(std::io::ErrorKind::BrokenPipe.into())
+	}
+	fn flush(&mut self) -> std::io::Result<()> {
+		Err(std::io::ErrorKind::BrokenPipe.into())
+	}
+}
+
+#[test]
+fn startup_a_broken_stderr_does_not_stop_the_window_or_the_file() {
+	assert!(!startup::say(&mut Broken, "x"), "a lost line is reported");
+	let dir = scratch("broken");
+	let report = startup::report(&Failure::Window);
+	let mut shown = false;
+	startup::announce_with(&report, &mut Broken, dir.path(), |_| {
+		shown = true;
+		false
+	});
+	assert!(shown, "the window is tried");
+	assert!(dir.path().join(startup::FALLBACK_NAME).is_file());
+}
+
+#[test]
+fn startup_main_prints_only_through_the_functions_that_cannot_panic_or_leak() {
+	let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+	for file in ["src/main.rs", "src/startup.rs"] {
+		let source = std::fs::read_to_string(root.join(file)).expect("read");
+		for bad in ["println!(", "print!(", "dbg!(", "env::args()"] {
+			assert!(!source.contains(bad), "{file} uses {bad}");
+		}
+	}
+	let main = std::fs::read_to_string(root.join("src/main.rs")).expect("read");
+	assert!(!main.contains("{e}"), "main prints the text of an error");
+}
+
+#[test]
+fn startup_an_argument_that_is_not_unicode_is_a_usage_error() {
+	#[cfg(windows)]
+	let bad = {
+		use std::os::windows::ffi::OsStringExt;
+		std::ffi::OsString::from_wide(&[0x61, 0xD800])
+	};
+	#[cfg(unix)]
+	let bad = {
+		use std::os::unix::ffi::OsStringExt;
+		std::ffi::OsString::from_vec(vec![b'a', 0xFF])
+	};
+	assert_eq!(
+		args::to_text(["--offline".into()]).expect("text"),
+		["--offline"]
+	);
+	let error = args::to_text(["--version".into(), bad]).expect_err("not text");
+	assert_eq!(error.to_string(), "an argument is not valid Unicode");
+}
+
+#[test]
+fn startup_version_with_a_closed_output_fails_without_a_panic() {
+	let dir = scratch("closed-output");
+	let (reader, writer) = std::io::pipe().expect("pipe");
+	drop(reader);
+	let out = Command::new(env!("CARGO_BIN_EXE_reforgeon-app"))
+		.arg("--version")
+		.env("LOCALAPPDATA", dir.path())
+		.env("HOME", dir.path())
+		.env("XDG_DATA_HOME", dir.path())
+		.stdin(Stdio::null())
+		.stdout(writer)
+		.stderr(Stdio::piped())
+		.output()
+		.expect("run");
+	assert_eq!(String::from_utf8_lossy(&out.stderr), "");
+	assert_eq!(out.status.code(), Some(1));
+	assert_eq!(std::fs::read_dir(dir.path()).expect("dir").count(), 0);
+}

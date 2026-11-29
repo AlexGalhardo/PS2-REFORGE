@@ -10,6 +10,7 @@
 use std::fs::OpenOptions;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use slint::ComponentHandle;
 
@@ -200,23 +201,37 @@ pub fn show_notice(window: &AppWindow, text: &str) {
 /// Writes the report to [`FALLBACK_NAME`] in `dir`, replacing an earlier file or link without
 /// following it. The file holds the text and nothing else.
 ///
+/// The text goes to a new file with its own name first. A rename then puts it in place: it
+/// replaces a link itself, and starts that fail together never see or leave half a report.
+///
 /// # Errors
-/// The I/O error when the file cannot be created.
+/// The I/O error when the file cannot be created or put in place.
 pub fn write_fallback(dir: &Path, report: &Report) -> io::Result<PathBuf> {
+	static COUNTER: AtomicU32 = AtomicU32::new(0);
 	let path = dir.join(FALLBACK_NAME);
-	// `remove_file` removes a link itself, never what it points to; `create_new` then refuses to
-	// open anything that was put there in the meantime, so a link is never followed.
-	match std::fs::remove_file(&path) {
-		Ok(()) => {}
-		Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-		Err(e) => return Err(e),
+	let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+	let staged = dir.join(format!("{FALLBACK_NAME}.{}-{n}.tmp", std::process::id()));
+	create_fallback(&staged, report)?;
+	let result = std::fs::rename(&staged, &path);
+	if result.is_err() {
+		let _ = std::fs::remove_file(&staged);
 	}
-	let mut file = OpenOptions::new()
-		.write(true)
-		.create_new(true)
-		.open(&path)?;
-	file.write_all(report.shown().as_bytes())?;
-	Ok(path)
+	result.map(|()| path)
+}
+
+/// The first step of [`write_fallback`]: refuses anything that is at `path`, also a link that
+/// leads nowhere, and removes the file again when its text cannot be written.
+///
+/// # Errors
+/// The I/O error when something is at `path` or the file cannot be written.
+pub fn create_fallback(path: &Path, report: &Report) -> io::Result<()> {
+	let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
+	let written = file.write_all(report.shown().as_bytes());
+	drop(file);
+	if written.is_err() {
+		let _ = std::fs::remove_file(path);
+	}
+	written
 }
 
 /// Writes the report to stderr and shows it; if no window can be created, writes it to the

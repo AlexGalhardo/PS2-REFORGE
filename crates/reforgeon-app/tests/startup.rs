@@ -389,6 +389,11 @@ fn startup_a_failed_save_prints_no_system_error_and_no_path() {
 		assert!(!err.contains(bad), "{bad:?} in {err}");
 	}
 	assert!(obstacle.is_dir(), "left alone");
+	let names: Vec<_> = std::fs::read_dir(dir.path())
+		.expect("list")
+		.map(|e| e.expect("entry").file_name())
+		.collect();
+	assert_eq!(names, [startup::FALLBACK_NAME], "no other file is left");
 }
 
 /// An output that always fails, like a closed pipe.
@@ -468,4 +473,118 @@ fn startup_version_with_a_closed_output_fails_without_a_panic() {
 	assert_eq!(String::from_utf8_lossy(&out.stderr), "");
 	assert_eq!(out.status.code(), Some(1));
 	assert_eq!(std::fs::read_dir(dir.path()).expect("dir").count(), 0);
+}
+
+#[test]
+fn startup_two_starts_that_fail_together_both_save_a_whole_report() {
+	const STARTS: usize = 8;
+	let dir = scratch("together");
+	let reports = [startup::report(&ALL[0]), startup::report(&ALL[1])];
+	for round in 0..50 {
+		let barrier = std::sync::Barrier::new(STARTS);
+		std::thread::scope(|scope| {
+			for i in 0..STARTS {
+				let (barrier, dir, report) = (&barrier, dir.path(), &reports[i % 2]);
+				scope.spawn(move || {
+					barrier.wait();
+					let saved = startup::write_fallback(dir, report);
+					assert!(saved.is_ok(), "round {round}: {:?}", saved.err());
+				});
+			}
+		});
+		let names: Vec<_> = std::fs::read_dir(dir.path())
+			.expect("list")
+			.map(|e| e.expect("entry").file_name())
+			.collect();
+		assert_eq!(names, [startup::FALLBACK_NAME], "round {round}");
+		let text = std::fs::read_to_string(dir.path().join(startup::FALLBACK_NAME)).expect("read");
+		assert!(reports.iter().any(|r| r.shown() == text), "{text:?}");
+	}
+}
+
+/// A directory junction on Windows (it needs no privilege). `target` may be missing.
+#[cfg(windows)]
+fn junction(target: &Path, link: &Path) {
+	let root = std::env::var_os("SystemRoot").expect("SystemRoot");
+	let status = Command::new(Path::new(&root).join("System32").join("cmd.exe"))
+		.args(["/C", "mklink", "/J"])
+		.arg(link)
+		.arg(target)
+		.stdout(Stdio::null())
+		.stderr(Stdio::null())
+		.status()
+		.expect("cmd.exe");
+	assert!(status.success(), "mklink /J failed");
+}
+
+#[cfg(windows)]
+#[test]
+fn startup_the_fallback_file_does_not_follow_a_junction() {
+	let dir = scratch("junction");
+	let target = dir.path().join("target");
+	std::fs::create_dir(&target).expect("target");
+	std::fs::write(target.join("keep.txt"), "keep").expect("write");
+	let link = dir.path().join(startup::FALLBACK_NAME);
+	let report = startup::report(&ALL[3]);
+	junction(&target, &link);
+	// Whether the junction is replaced or refused, its target stays as it was.
+	let _ = startup::write_fallback(dir.path(), &report);
+	let names: Vec<_> = std::fs::read_dir(&target)
+		.expect("list")
+		.map(|e| e.expect("entry").file_name())
+		.collect();
+	assert_eq!(names, ["keep.txt"]);
+	if std::fs::symlink_metadata(&link).is_ok_and(|m| m.file_type().is_symlink()) {
+		std::fs::remove_dir(&link).expect("remove only the junction");
+	} else {
+		std::fs::remove_file(&link).expect("the saved report");
+	}
+	// The same for a junction in the place of the new file, also one that leads nowhere: the
+	// creation refuses it and makes nothing at its target.
+	let missing = dir.path().join("missing");
+	for to in [&target, &missing] {
+		junction(to, &link);
+		assert!(startup::create_fallback(&link, &report).is_err());
+		std::fs::remove_dir(&link).expect("remove only the junction");
+	}
+	assert!(!missing.exists());
+	assert_eq!(
+		std::fs::read_to_string(target.join("keep.txt")).expect("read"),
+		"keep"
+	);
+}
+
+/// Needs the right to create symbolic links: developer mode, or an administrator (as in CI).
+#[cfg(windows)]
+#[test]
+fn startup_the_fallback_file_does_not_follow_a_windows_file_link() {
+	let dir = scratch("file-link");
+	let victim = dir.path().join("victim.txt");
+	let missing = dir.path().join("missing.txt");
+	let link = dir.path().join(startup::FALLBACK_NAME);
+	let report = startup::report(&ALL[3]);
+	std::fs::write(&victim, "keep").expect("write");
+	if let Err(e) = std::os::windows::fs::symlink_file(&victim, &link) {
+		eprintln!("skipped: cannot create a file link here: {:?}", e.kind());
+		assert!(
+			std::env::var_os("CI").is_none(),
+			"this test must run under CI"
+		);
+		return;
+	}
+	startup::write_fallback(dir.path(), &report).expect("the link is replaced");
+	assert!(
+		!std::fs::symlink_metadata(&link)
+			.expect("file")
+			.file_type()
+			.is_symlink()
+	);
+	std::fs::remove_file(&link).expect("the saved report");
+	for to in [&victim, &missing] {
+		std::os::windows::fs::symlink_file(to, &link).expect("link");
+		assert!(startup::create_fallback(&link, &report).is_err());
+		std::fs::remove_file(&link).expect("remove only the link");
+	}
+	assert!(!missing.exists(), "nothing is created through the link");
+	assert_eq!(std::fs::read_to_string(&victim).expect("read"), "keep");
 }

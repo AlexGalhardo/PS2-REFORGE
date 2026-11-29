@@ -9,8 +9,8 @@
 use std::path::Path;
 
 use reforge_app::backend::Backend;
-use reforge_core::engine::EngineStatus;
-use reforge_core::{
+use reforgeon_core::engine::EngineStatus;
+use reforgeon_core::{
 	BuildManifest, CoreError, ErrorCode, EventBus, GameId, IdentityRecord, JobHandle, KeyInfo,
 	LibraryEntry, OpenReport, RecoveryOutcome, RemoveReport, RemoveScope, ResolvedValue,
 	Subscription,

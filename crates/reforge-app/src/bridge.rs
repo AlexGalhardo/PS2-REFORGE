@@ -15,7 +15,7 @@ use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use reforge_core::{Event, Subscription};
+use reforgeon_core::{Event, Subscription};
 
 const POLL: Duration = Duration::from_millis(25);
 /// Messages held between the pump and the UI thread; four times the bus's default capacity.

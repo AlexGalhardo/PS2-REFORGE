@@ -1,10 +1,10 @@
-//! The application's own seam over `reforge_core::Core`. Every method is a one-line delegate to
+//! The application's own seam over `reforgeon_core::Core`. Every method is a one-line delegate to
 //! the call the command line also makes; nothing here decides anything.
 
 use std::path::Path;
 
-use reforge_core::engine::EngineStatus;
-use reforge_core::{
+use reforgeon_core::engine::EngineStatus;
+use reforgeon_core::{
 	BuildManifest, Core, CoreError, GameId, GameRef, IdentityRecord, JobHandle, KeyInfo,
 	LibraryEntry, OpenReport, RemoveReport, RemoveScope, ResolvedValue, Subscription, registry,
 };

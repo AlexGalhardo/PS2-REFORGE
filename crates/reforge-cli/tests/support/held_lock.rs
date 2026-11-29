@@ -16,10 +16,10 @@ impl Held {
 		let (held_tx, held_rx) = std::sync::mpsc::channel::<()>();
 		let data = rig.data();
 		let thread = std::thread::spawn(move || {
-			let layout = reforge_core::DataDirLayout::new(data);
-			let id = reforge_core::GameId::new(GAME).expect("id");
-			let _guard = reforge_core::LockManager::new(&layout)
-				.acquire(&reforge_core::LockName::Game(id))
+			let layout = reforgeon_core::DataDirLayout::new(data);
+			let id = reforgeon_core::GameId::new(GAME).expect("id");
+			let _guard = reforgeon_core::LockManager::new(&layout)
+				.acquire(&reforgeon_core::LockName::Game(id))
 				.expect("hold the game lock");
 			held_tx.send(()).expect("announce");
 			let _ = wait.recv();

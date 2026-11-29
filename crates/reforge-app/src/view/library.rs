@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use reforge_core::{GameState, LibraryEntry};
+use reforgeon_core::{GameState, LibraryEntry};
 
 use super::text::{MAX_TITLE, monogram, sanitize};
 

@@ -81,7 +81,7 @@ pub fn run(backend: &dyn Backend, style: Style) -> Result<Rendered, BackendError
 mod tests {
 	use super::*;
 	use crate::backend::{ConfigEntryView, DoctorCheck};
-	use reforge_core::GameId;
+	use reforgeon_core::GameId;
 
 	struct Fake(Result<DoctorView, BackendError>);
 

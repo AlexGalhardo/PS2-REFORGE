@@ -28,7 +28,7 @@ use reforge_cli::app::{self, Streams};
 use reforge_cli::args::{Action, parse};
 use reforge_cli::core_backend::CoreBackend;
 use reforge_cli::render::human::SystemClock;
-use reforge_core::{Core, CoreDeps, CoreOptions};
+use reforgeon_core::{Core, CoreDeps, CoreOptions};
 use serde_json::Value;
 
 use crate::fake_engine::FakeEngine;

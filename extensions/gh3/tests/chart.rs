@@ -3,16 +3,16 @@
 use std::fmt::Write as _;
 
 use proptest::prelude::*;
-use reforge_gh3::chart::{
+use reforgeon_gh3::chart::{
 	Difficulty, FLAG_FORCED, FLAG_TAP, Note, Part, SongChart, StreamRef, StreamRole, match_streams,
 	parse_chart,
 };
-use reforge_gh3::limits::{
+use reforgeon_gh3::limits::{
 	CHART_MAX_BYTES, CHART_MAX_HEADER_BYTES, CHART_MAX_LINE_BYTES, CHART_MAX_LINES,
 	CHART_MAX_NOTES_PER_TRACK, CHART_MAX_SECTION_EVENTS, CHART_MAX_STREAM_BYTES,
 	CHART_MAX_SYNC_EVENTS,
 };
-use reforge_gh3::{GhCode, GhError, PackRejection, Reason};
+use reforgeon_gh3::{GhCode, GhError, PackRejection, Reason};
 
 const SENTINEL: &str = "SENTINEL-TEXT-42";
 
@@ -503,7 +503,7 @@ proptest! {
 
 	#[test]
 	fn oversized_input_is_always_refused(extra in 1usize..64) {
-		let bytes = vec![b' '; reforge_gh3::limits::CHART_MAX_BYTES + extra];
+		let bytes = vec![b' '; reforgeon_gh3::limits::CHART_MAX_BYTES + extra];
 		prop_assert_eq!(err(&bytes).reason, Reason::TooLarge);
 	}
 }

@@ -1,7 +1,7 @@
 //! JSON Lines event writer (SDD-000 section 7, SDD-050 section 5.2).
 //!
 //! The writer validates the envelope and the stream rules but never reshapes a payload: the
-//! payload fields come from `reforge-core` and pass through unchanged.
+//! payload fields come from `reforgeon-core` and pass through unchanged.
 
 use std::fmt;
 use std::io::{self, Write};

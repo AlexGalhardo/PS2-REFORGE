@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use reforge_core::GameId;
+use reforgeon_core::GameId;
 use serde_json::json;
 
 use super::*;

@@ -16,8 +16,8 @@ use std::time::Duration;
 use reforge_app::backend::{Backend, CoreBackend};
 use reforge_app::controller::Controller;
 use reforge_app::ui::{AppWindow, Palette, Route, Ui};
-use reforge_core::engine::EngineStatus;
-use reforge_core::{
+use reforgeon_core::engine::EngineStatus;
+use reforgeon_core::{
 	BuildManifest, Core, CoreError, CoreOptions, Event, EventBody, EventBus, GameId,
 	IdentityRecord, JobHandle, JobKind, KeyInfo, LibraryEntry, LogLevel, LogSource, OpenReport,
 	RemoveReport, RemoveScope, ResolvedValue, StageStatus, Subscription,
@@ -48,7 +48,10 @@ impl Backend for Demo {
 			.find(|e| e.game_id == id.as_str())
 			.cloned()
 			.ok_or_else(|| {
-				CoreError::library(reforge_core::ErrorCode::LIB_NOT_FOUND, "unknown demo game")
+				CoreError::library(
+					reforgeon_core::ErrorCode::LIB_NOT_FOUND,
+					"unknown demo game",
+				)
 			})
 	}
 	fn library_remove(&self, id: &GameId, s: RemoveScope) -> Result<RemoveReport, CoreError> {

@@ -50,7 +50,7 @@ fn no_core_manifest_names_the_extension() {
 		seen += 1;
 		let text = fs::read_to_string(&manifest).expect("read manifest");
 		assert!(
-			!text.contains("reforge-gh3"),
+			!text.contains("reforgeon-gh3"),
 			"{manifest:?} names the extension"
 		);
 		assert!(
@@ -92,7 +92,7 @@ fn dependencies_are_allow_listed_and_pinned_like_the_core() {
 	let core = read_table(
 		&repo_root()
 			.join("crates")
-			.join("reforge-core")
+			.join("reforgeon-core")
 			.join("Cargo.toml"),
 	);
 	let mut core_pins: BTreeMap<String, String> = BTreeMap::new();
@@ -111,9 +111,9 @@ fn dependencies_are_allow_listed_and_pinned_like_the_core() {
 		("dev-dependencies", DEV_ALLOW_LIST),
 	] {
 		for (name, spec) in section(&own, table) {
-			if name == "reforge-core" {
+			if name == "reforgeon-core" {
 				let path = spec.get("path").and_then(Value::as_str);
-				assert_eq!(path, Some("../../crates/reforge-core"));
+				assert_eq!(path, Some("../../crates/reforgeon-core"));
 				core_path += 1;
 				continue;
 			}
@@ -155,7 +155,7 @@ fn parse_lock(text: &str) -> Locked {
 }
 
 /// Registry and git packages of `own` that `root` does not lock with the same version,
-/// checksum and source. Path packages (the extension itself, `reforge-core`) are skipped.
+/// checksum and source. Path packages (the extension itself, `reforgeon-core`) are skipped.
 fn missing_from_root(own: &Locked, root: &Locked) -> Vec<String> {
 	let mut missing = Vec::new();
 	for (name, versions) in own {

@@ -6,11 +6,11 @@ mod support;
 
 use std::fs;
 
-use reforge_gh3::GhCode;
-use reforge_gh3::chart::{Difficulty, Note, Part, SongChart};
-use reforge_gh3::ini::SongMeta;
-use reforge_gh3::model::{AudioKind, AudioRef, AudioRole};
-use reforge_gh3::target::{DirOutput, OutputDir, convert, default_writer};
+use reforgeon_gh3::GhCode;
+use reforgeon_gh3::chart::{Difficulty, Note, Part, SongChart};
+use reforgeon_gh3::ini::SongMeta;
+use reforgeon_gh3::model::{AudioKind, AudioRef, AudioRole};
+use reforgeon_gh3::target::{DirOutput, OutputDir, convert, default_writer};
 
 fn song() -> (SongChart, SongMeta, Vec<AudioRef>) {
 	let mut chart = SongChart {
@@ -68,7 +68,7 @@ fn the_shipping_build_has_no_writer_and_convert_says_so() {
 #[cfg(feature = "test-support")]
 #[test]
 fn the_neutral_writer_writes_inside_the_confined_directory() {
-	use reforge_gh3::target::{NEUTRAL_FILE, TargetWriter};
+	use reforgeon_gh3::target::{NEUTRAL_FILE, TargetWriter};
 
 	println!("the neutral target is NOT a game format; it only tests the writer contract");
 	let writer = default_writer().expect("the test-support build has the neutral writer");

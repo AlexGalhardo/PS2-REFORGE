@@ -1,6 +1,6 @@
 //! Process exit status (SDD-000 section 6.3).
 //!
-//! `reforge-core` owns the mapping from error codes to exit codes (EPIC-005 decision D-8); this
+//! `reforgeon-core` owns the mapping from error codes to exit codes (EPIC-005 decision D-8); this
 //! type can only hold the twelve fixed values and converts from the integer a core error reports.
 
 /// One of the twelve fixed exit statuses.

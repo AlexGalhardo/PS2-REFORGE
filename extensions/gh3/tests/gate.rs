@@ -6,9 +6,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use proptest::prelude::*;
-use reforge_core::{CompatLevel, GameId};
-use reforge_gh3::gate::{MAX_REPORT_BYTES, check, gate, latest_level};
-use reforge_gh3::{Gate, GhCode, LevelUnavailable};
+use reforgeon_core::{CompatLevel, GameId};
+use reforgeon_gh3::gate::{MAX_REPORT_BYTES, check, gate, latest_level};
+use reforgeon_gh3::{Gate, GhCode, LevelUnavailable};
 use support::{
 	entry, game, layout, link_made_or_skip, report_json, symlink_file, write_library, write_report,
 };
@@ -116,7 +116,7 @@ fn unsupported_game_does_not_touch_the_data_directory() {
 	assert_eq!(err.code, GhCode::UnsupportedGame);
 }
 
-fn blocked_with(layout: &reforge_core::DataDirLayout) -> LevelUnavailable {
+fn blocked_with(layout: &reforgeon_core::DataDirLayout) -> LevelUnavailable {
 	let report = check(layout, &game());
 	assert_eq!(report.gate, Gate::Blocked { level: None });
 	assert_eq!(

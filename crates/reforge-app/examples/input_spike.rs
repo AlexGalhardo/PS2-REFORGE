@@ -15,8 +15,8 @@ use reforge_app::controller::Controller;
 use reforge_app::input::action::Action;
 use reforge_app::input::dispatch::dispatch_action;
 use reforge_app::ui::{AppWindow, Route, Ui};
-use reforge_core::engine::EngineStatus;
-use reforge_core::{
+use reforgeon_core::engine::EngineStatus;
+use reforgeon_core::{
 	BuildManifest, Core, CoreError, CoreOptions, GameId, IdentityRecord, JobHandle, KeyInfo,
 	LibraryEntry, OpenReport, RemoveReport, RemoveScope, ResolvedValue, Subscription,
 };
@@ -45,7 +45,10 @@ impl Backend for Demo {
 			.find(|e| e.game_id == id.as_str())
 			.cloned()
 			.ok_or_else(|| {
-				CoreError::library(reforge_core::ErrorCode::LIB_NOT_FOUND, "unknown demo game")
+				CoreError::library(
+					reforgeon_core::ErrorCode::LIB_NOT_FOUND,
+					"unknown demo game",
+				)
 			})
 	}
 	fn library_remove(&self, id: &GameId, s: RemoveScope) -> Result<RemoveReport, CoreError> {

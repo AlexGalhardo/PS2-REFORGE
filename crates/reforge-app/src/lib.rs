@@ -1,4 +1,4 @@
-//! Desktop launcher of REFORGEON (EPIC-008). A leaf crate: it calls `reforge_core::Core` and
+//! Desktop launcher of REFORGEON (EPIC-008). A leaf crate: it calls `reforgeon_core::Core` and
 //! renders what comes back.
 
 pub mod args;

@@ -14,7 +14,7 @@ use common::fake_engine::BuildScript;
 use common::{find, one, press};
 use i_slint_backend_testing::AccessibleRole;
 use reforge_app::ui::Route;
-use reforge_core::{EventBody, StageStatus};
+use reforgeon_core::{EventBody, StageStatus};
 use slint::platform::Key;
 use slint::{ComponentHandle, Model};
 

@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use reforge_core::{DataDirLayout, GameId};
+use reforgeon_core::{DataDirLayout, GameId};
 
 use crate::error::{GhCode, GhError};
 

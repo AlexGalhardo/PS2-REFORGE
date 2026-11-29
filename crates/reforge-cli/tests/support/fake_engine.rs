@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
 use std::time::Duration;
 
-use reforge_core::engine::{
+use reforgeon_core::engine::{
 	BuildOutcome, BuildRequest, Engine, EngineDirs, EngineError, EngineEvent, EngineKind,
 	EngineRef, EngineState, EngineStatus, PrepareRequest, RunCtx, RunOutcome, RunRequest,
 	StageName, StageStatus, VerifyReport,
@@ -81,7 +81,7 @@ pub struct FakeEngine {
 	pub runs_started: AtomicUsize,
 	pub in_operation: AtomicBool,
 	/// The tap counters of the last overlay play.
-	pub tap_stats: Mutex<Option<reforge_core::engine::TapStats>>,
+	pub tap_stats: Mutex<Option<reforgeon_core::engine::TapStats>>,
 	/// The token of the last overlay play, so that tests can look for it in outputs.
 	pub last_token: Mutex<Option<String>>,
 	pub verify_fails: AtomicBool,
@@ -145,7 +145,7 @@ impl FakeEngine {
 		ctx: &RunCtx<'_>,
 		play: OverlayPlay,
 	) {
-		use reforge_core::engine::{
+		use reforgeon_core::engine::{
 			LineAssembler, LogOverflow, LogStream, OverlayHook, ProcessLimits, RunOutput,
 			SinkOverlay,
 		};

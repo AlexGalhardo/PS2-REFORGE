@@ -17,7 +17,7 @@ use common::{entry, find, one, press, press_text};
 use i_slint_backend_testing::AccessibleRole;
 use reforge_app::controller::Controller;
 use reforge_app::ui::{AppWindow, FilterKind, Route};
-use reforge_core::GameRef;
+use reforgeon_core::GameRef;
 use slint::platform::Key;
 use slint::{ComponentHandle, Model};
 
@@ -36,7 +36,7 @@ fn twenty() -> App {
 		app.add(&format!("SLUS_001.{i:02}"), &format!("game{i}.iso"));
 	}
 	for serial in ["SLUS-00100", "SLUS-00105", "SLUS-00110"] {
-		let id = reforge_core::GameId::new(serial).expect("id");
+		let id = reforgeon_core::GameId::new(serial).expect("id");
 		app.backend
 			.core()
 			.build(&GameRef::Id(id), None)
@@ -187,7 +187,7 @@ fn a_missing_image_is_marked_in_the_library() {
 	assert!(app.ui().get_list_rows().row_data(0).expect("row").image_ok);
 }
 
-fn synthetic(n: u32) -> Vec<reforge_core::LibraryEntry> {
+fn synthetic(n: u32) -> Vec<reforgeon_core::LibraryEntry> {
 	(0..n)
 		.map(|i| {
 			entry(

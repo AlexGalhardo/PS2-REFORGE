@@ -120,7 +120,7 @@ fn a_problem_found_at_open_is_shown_as_a_banner() {
 		r#"{"schema_version": 999, "updated_at": "2026-01-01T00:00:00Z", "games": []}"#,
 	)
 	.expect("index");
-	let core = reforge_core::Core::open(reforge_core::CoreOptions {
+	let core = reforgeon_core::Core::open(reforgeon_core::CoreOptions {
 		data_dir: data,
 		offline: false,
 	})

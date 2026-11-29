@@ -1,7 +1,7 @@
 //! The seam between the command line and the application: everything a command needs from
-//! `reforge-core` goes through [`Backend`], so handlers and renderers are tested with a fake.
+//! `reforgeon-core` goes through [`Backend`], so handlers and renderers are tested with a fake.
 
-use reforge_core::GameId;
+use reforgeon_core::GameId;
 use serde_json::Value;
 
 /// Why a backend call failed, as far as rendering is concerned.

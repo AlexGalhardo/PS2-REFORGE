@@ -8,8 +8,8 @@ pub fn entry(
 	title: Option<&str>,
 	state: &str,
 	level: u8,
-) -> reforge_core::LibraryEntry {
-	reforge_core::LibraryEntry {
+) -> reforgeon_core::LibraryEntry {
+	reforgeon_core::LibraryEntry {
 		game_id: serial.to_owned(),
 		title: title.map(str::to_owned),
 		image_path: format!("/home/u/games/{serial}.iso"),
@@ -20,8 +20,8 @@ pub fn entry(
 		base_state: None,
 		last_error: None,
 		latest_build_id: None,
-		compat_level: reforge_core::CompatLevel::new(level).expect("level"),
+		compat_level: reforgeon_core::CompatLevel::new(level).expect("level"),
 		last_played_at: None,
-		extra: reforge_core::Extra::new(),
+		extra: reforgeon_core::Extra::new(),
 	}
 }

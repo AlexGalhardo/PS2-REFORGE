@@ -241,7 +241,7 @@ mod tests {
 
 	use super::*;
 	use crate::backend::{Backend, ConfigEntryView, DoctorView};
-	use reforge_core::GameId;
+	use reforgeon_core::GameId;
 
 	struct Fake {
 		doc: Value,

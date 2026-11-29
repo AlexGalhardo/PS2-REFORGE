@@ -4,10 +4,10 @@ mod support;
 
 use std::fs;
 
-use reforge_core::GameId;
-use reforge_gh3::GhCode;
-use reforge_gh3::ext_data::ext_dir;
-use reforge_gh3::notice::{
+use reforgeon_core::GameId;
+use reforgeon_gh3::GhCode;
+use reforgeon_gh3::ext_data::ext_dir;
+use reforgeon_gh3::notice::{
 	NOTICE_KEY, NOTICE_VERSION, USED_KEYS, accept, accepted_version, catalogue_source, is_accepted,
 	missing_keys, notice_text, parse_catalogue, require_accepted,
 };
@@ -199,7 +199,7 @@ fn a_held_lock_stops_a_second_writer_with_an_error() {
 	let g = game();
 	accept(&layout, &g).expect("accept");
 	let ext = ext_dir(&layout, &g).expect("dir");
-	let held = reforge_gh3::ext_data::ExtLock::acquire(&ext).expect("first writer");
+	let held = reforgeon_gh3::ext_data::ExtLock::acquire(&ext).expect("first writer");
 	let config = ext.join("config.toml");
 	fs::remove_file(&config).expect("remove");
 	assert!(accept(&layout, &g).is_err(), "the lock is held");

@@ -217,7 +217,7 @@ mod tests {
 		fn config_get(
 			&self,
 			_: &str,
-			_: Option<&reforge_core::GameId>,
+			_: Option<&reforgeon_core::GameId>,
 		) -> Result<crate::backend::ConfigEntryView, BackendError> {
 			Err(BackendError::usage("unused", None))
 		}
@@ -225,20 +225,20 @@ mod tests {
 			&self,
 			_: &str,
 			_: &str,
-			_: Option<&reforge_core::GameId>,
+			_: Option<&reforgeon_core::GameId>,
 		) -> Result<crate::backend::ConfigEntryView, BackendError> {
 			Err(BackendError::usage("unused", None))
 		}
 		fn config_unset(
 			&self,
 			_: &str,
-			_: Option<&reforge_core::GameId>,
+			_: Option<&reforgeon_core::GameId>,
 		) -> Result<crate::backend::ConfigEntryView, BackendError> {
 			Err(BackendError::usage("unused", None))
 		}
 		fn config_list(
 			&self,
-			_: Option<&reforge_core::GameId>,
+			_: Option<&reforgeon_core::GameId>,
 		) -> Result<Vec<crate::backend::ConfigEntryView>, BackendError> {
 			Err(BackendError::usage("unused", None))
 		}

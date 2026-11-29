@@ -3,8 +3,8 @@
 use std::fmt::Write as _;
 
 use proptest::prelude::*;
-use reforge_gh3::limits::{INI_MAX_BYTES, INI_MAX_LINE_BYTES, INI_MAX_LINES};
-use reforge_gh3::{GhCode, GhError, PackRejection, Reason, SongMeta, parse_song_ini};
+use reforgeon_gh3::limits::{INI_MAX_BYTES, INI_MAX_LINE_BYTES, INI_MAX_LINES};
+use reforgeon_gh3::{GhCode, GhError, PackRejection, Reason, SongMeta, parse_song_ini};
 
 const SENTINEL: &str = "SENTINEL-TEXT-42";
 

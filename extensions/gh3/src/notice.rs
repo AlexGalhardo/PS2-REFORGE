@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use reforge_core::{DataDirLayout, GameId, write_atomic};
+use reforgeon_core::{DataDirLayout, GameId, write_atomic};
 use serde::Deserialize;
 
 use crate::error::{GhCode, GhError};

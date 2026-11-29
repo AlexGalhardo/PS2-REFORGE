@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use common::snapshot;
 use reforge_app::view::jobs::{JobView, MAX_JOBS, STAGES, Session, StageState, failure};
-use reforge_core::{
+use reforgeon_core::{
 	Event, EventBody, FinishState, JobKind, JobState, LogLevel, LogSource, StageStatus,
 };
 use serde_json::{Value, json};

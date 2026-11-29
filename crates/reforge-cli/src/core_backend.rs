@@ -1,4 +1,4 @@
-//! [`Backend`] over `reforge_core::Core`: every command is a call to the core, and job events are
+//! [`Backend`] over `reforgeon_core::Core`: every command is a call to the core, and job events are
 //! forwarded as they arrive. No application logic lives here (FR-CLI-007).
 
 use std::path::{Path, PathBuf};
@@ -6,8 +6,8 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use reforge_core::engine::BuildId;
-use reforge_core::{
+use reforgeon_core::engine::BuildId;
+use reforgeon_core::{
 	BackupId, CheckStatus as CoreCheck, Core, CoreError, CoreOptions, ErrorCode, GameId, GameRef,
 	HasErrorCode, JobHandle, NewPatch, RemoveScope, Subscription, status_json,
 };
@@ -95,7 +95,7 @@ fn check_image_arg(image: &str) -> Result<(), BackendError> {
 		code: Some("RF-DISC-001".to_owned()),
 		message: message.to_owned(),
 		hint: None,
-		exit_code: reforge_core::exit_code_for("RF-DISC-001").unwrap_or(10),
+		exit_code: reforgeon_core::exit_code_for("RF-DISC-001").unwrap_or(10),
 		kind: ErrorKind::Failed,
 	})
 }
@@ -167,7 +167,7 @@ impl CoreBackend {
 
 	/// The patch provider of this build: none. A real one needs a network client, which is
 	/// blocked (EPIC-011 B-5).
-	fn provider() -> Option<&'static dyn reforge_core::PatchProvider> {
+	fn provider() -> Option<&'static dyn reforgeon_core::PatchProvider> {
 		None
 	}
 
@@ -189,7 +189,7 @@ impl CoreBackend {
 		let job = handle.id().as_str().to_owned();
 		let (tx, rx) = mpsc::channel();
 		let mut terminal = false;
-		let mut forward = |event: &reforge_core::Event, sink: &mut dyn EventSink| {
+		let mut forward = |event: &reforgeon_core::Event, sink: &mut dyn EventSink| {
 			if event.job_id.as_deref() == Some(job.as_str()) {
 				terminal |= event.body.is_terminal();
 				sink.event(&event.to_json());
@@ -266,7 +266,7 @@ fn to_value<T: serde::Serialize>(value: &T) -> Result<Value, BackendError> {
 	})
 }
 
-fn view(value: &reforge_core::ResolvedValue) -> ConfigEntryView {
+fn view(value: &reforgeon_core::ResolvedValue) -> ConfigEntryView {
 	ConfigEntryView {
 		key: value.key.clone(),
 		value: value.value.clone(),
@@ -654,7 +654,7 @@ impl Backend for CoreBackend {
 					code: Some("RF-LIB-004".to_owned()),
 					message: format!("no such build: {raw}"),
 					hint: hint_for("RF-LIB-004").map(str::to_owned),
-					exit_code: reforge_core::exit_code_for("RF-LIB-004").unwrap_or(22),
+					exit_code: reforgeon_core::exit_code_for("RF-LIB-004").unwrap_or(22),
 					kind: ErrorKind::Failed,
 				})
 			})

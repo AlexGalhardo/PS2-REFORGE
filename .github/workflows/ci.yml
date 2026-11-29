@@ -132,7 +132,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: The root workspace lists no extension package
         run: |
-          if cargo metadata --no-deps --format-version 1 | grep -q "reforge-gh3"; then
+          if cargo metadata --no-deps --format-version 1 | grep -q "reforgeon-gh3"; then
             echo "the root workspace contains the extension"
             exit 1
           fi

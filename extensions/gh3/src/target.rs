@@ -9,7 +9,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use reforge_core::write_atomic;
+use reforgeon_core::write_atomic;
 
 use crate::chart::SongChart;
 use crate::error::{GhCode, GhError};

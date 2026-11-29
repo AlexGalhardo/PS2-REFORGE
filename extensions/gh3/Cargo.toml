@@ -3,7 +3,7 @@
 [workspace]
 
 [package]
-name = "reforge-gh3"
+name = "reforgeon-gh3"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.100.1"
@@ -27,7 +27,7 @@ todo = "deny"
 test-support = []
 
 [dependencies]
-reforge-core = { path = "../../crates/reforge-core" }
+reforgeon-core = { path = "../../crates/reforgeon-core" }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"
 toml = { version = "=1.2.3", default-features = false, features = ["std", "parse", "serde"] }

@@ -1,7 +1,7 @@
 """Check the committed update public key file (EPIC-023 TASK-447, D-8, D-18).
 
 check_update_key.py --primary-id ID --recovery-id ID
-                    [--keyfile crates/reforge-core/keys/update-public.pub]
+                    [--keyfile crates/reforgeon-core/keys/update-public.pub]
                     [--fixture-id ID ...] [--fixtures-dir DIR] [--scan-secrets]
 
 The key file holds exactly two lines, LF-terminated, no BOM: the primary and
@@ -26,8 +26,8 @@ import subprocess
 import sys
 
 REPO = pathlib.Path(__file__).resolve().parent.parent.parent
-DEFAULT_KEYFILE = REPO / "crates" / "reforge-core" / "keys" / "update-public.pub"
-DEFAULT_FIXTURES = REPO / "crates" / "reforge-core" / "tests" / "fixtures" / "update"
+DEFAULT_KEYFILE = REPO / "crates" / "reforgeon-core" / "keys" / "update-public.pub"
+DEFAULT_FIXTURES = REPO / "crates" / "reforgeon-core" / "tests" / "fixtures" / "update"
 KEY_ID_RE = re.compile(r"^[0-9A-F]{16}\Z")
 KEY_LINE_RE = re.compile(r"^RW[A-Za-z0-9+/]{54}$")
 # Built at run time so this file never contains the header it searches for.

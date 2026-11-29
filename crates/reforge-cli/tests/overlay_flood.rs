@@ -7,14 +7,14 @@
 use std::fs;
 use std::time::{Duration, Instant};
 
-use reforge_core::engine::{
+use reforgeon_core::engine::{
 	LogOverflow, LogStream, OVERLAY_MAX_LINES_PER_SECOND, OVERLAY_MAX_LOGGED_REJECTIONS,
 	OVERLAY_MAX_PARSED_BYTES, OverlayHook, OverlayTap, ProcessLimits, RunOutput, TapStats,
 };
-use reforge_core::overlay_events::{
+use reforgeon_core::overlay_events::{
 	Coalescer, MAX_DISTINCT_KEYS, OverlayEvent, parse_overlay_line,
 };
-use reforge_core::runtime_settings::OverlayToken;
+use reforgeon_core::runtime_settings::OverlayToken;
 use serde_json::{Value, json};
 
 #[path = "support/elf.rs"]
@@ -120,7 +120,7 @@ fn many_distinct_keys_keep_at_most_64_pending_and_drop_the_rest() {
 	let mut worst = 0;
 	for emit in overlay_script::flood_distinct(&token.hex()) {
 		let line = String::from_utf8(emit.bytes).expect("text");
-		let event = parse_overlay_line(reforge_core::engine::LogStream::Stdout, &line, &token)
+		let event = parse_overlay_line(reforgeon_core::engine::LogStream::Stdout, &line, &token)
 			.expect("an authenticated line");
 		assert!(matches!(event, OverlayEvent::SettingChanged { .. }));
 		coalescer.push(event);

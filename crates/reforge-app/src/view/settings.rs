@@ -1,6 +1,6 @@
 //! Rows of the generic settings editor, generated from the registry (EPIC-008 D-13).
 
-use reforge_core::{KeyInfo, ResolvedValue, Source};
+use reforgeon_core::{KeyInfo, ResolvedValue, Source};
 use serde_json::Value;
 
 use super::text::{MAX_TITLE, sanitize};

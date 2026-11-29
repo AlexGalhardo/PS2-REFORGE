@@ -1,6 +1,6 @@
 //! `config get`, `config set` and `config list` (SDD-050 section 6.8).
 
-use reforge_core::GameId;
+use reforgeon_core::GameId;
 use serde_json::{Value, json};
 
 use super::Rendered;

@@ -34,7 +34,7 @@ fn row(app: &App, key: &str) -> SettingRow {
 fn every_registry_key_renders_with_its_source() {
 	let app = App::new(true, false);
 	open(&app);
-	let registry = reforge_core::registry();
+	let registry = reforgeon_core::registry();
 	let shown = rows(&app);
 	assert_eq!(shown.len(), registry.len());
 	for info in &registry {
@@ -144,7 +144,7 @@ fn the_per_game_scope_offers_only_per_game_keys() {
 	assert_eq!(app.ui().get_route(), Route::Settings);
 	assert!(app.ui().get_settings_per_game());
 	assert!(app.ui().get_settings_scope().contains("SLUS-00001"));
-	let per_game: Vec<&str> = reforge_core::registry()
+	let per_game: Vec<&str> = reforgeon_core::registry()
 		.iter()
 		.filter(|k| k.per_game)
 		.map(|k| k.name)
@@ -177,5 +177,5 @@ fn the_per_game_scope_offers_only_per_game_keys() {
 	.invoke_accessible_default_action();
 	app.settle();
 	assert!(!app.ui().get_settings_per_game());
-	assert_eq!(rows(&app).len(), reforge_core::registry().len());
+	assert_eq!(rows(&app).len(), reforgeon_core::registry().len());
 }

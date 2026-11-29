@@ -8,8 +8,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use reforge_core::engine::EngineState;
-use reforge_core::{
+use reforgeon_core::engine::EngineState;
+use reforgeon_core::{
 	CoreError, GameId, GameState, HasErrorCode, JobHandle, JobKind, JobState, LibraryEntry,
 	RecoveryOutcome, RemoveScope,
 };
@@ -1102,7 +1102,7 @@ impl Inner {
 			match m {
 				Msg::Lagged => reread = true,
 				Msg::Event(e) => {
-					if matches!(e.body, reforge_core::EventBody::JobStarted { .. }) {
+					if matches!(e.body, reforgeon_core::EventBody::JobStarted { .. }) {
 						reread = true;
 					}
 					let done = self.st.borrow_mut().session.apply(&e, now);

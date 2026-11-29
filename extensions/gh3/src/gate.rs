@@ -7,8 +7,8 @@
 use std::fs::{self, File};
 use std::io::Read;
 
-use reforge_core::engine::BuildId;
-use reforge_core::{CompatLevel, DataDirLayout, GameId, HasErrorCode, LibraryStore};
+use reforgeon_core::engine::BuildId;
+use reforgeon_core::{CompatLevel, DataDirLayout, GameId, HasErrorCode, LibraryStore};
 use serde::Deserialize;
 
 use crate::error::{GhCode, GhError};

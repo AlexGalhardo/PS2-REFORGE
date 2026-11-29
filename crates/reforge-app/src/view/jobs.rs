@@ -3,7 +3,7 @@
 
 use std::time::Instant;
 
-use reforge_core::{Event, EventBody, FinishState, JobKind, JobState, StageStatus, lookup};
+use reforgeon_core::{Event, EventBody, FinishState, JobKind, JobState, StageStatus, lookup};
 use serde_json::Value;
 
 use super::text::{LogRing, MAX_ERROR, elapsed, sanitize};

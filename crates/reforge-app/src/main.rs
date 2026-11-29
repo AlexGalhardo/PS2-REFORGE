@@ -5,7 +5,7 @@ use reforge_app::args;
 use reforge_app::backend::CoreBackend;
 use reforge_app::controller::Controller;
 use reforge_app::ui::AppWindow;
-use reforge_core::{Core, CoreOptions, HasErrorCode};
+use reforgeon_core::{Core, CoreOptions, HasErrorCode};
 use slint::ComponentHandle;
 
 fn main() -> ExitCode {

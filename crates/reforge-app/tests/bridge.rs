@@ -15,7 +15,7 @@ use common::TempDir;
 use reforge_app::backend::{Backend, CoreBackend};
 use reforge_app::bridge::{Bridge, CHANNEL_CAPACITY, Msg};
 use reforge_app::view::jobs::Session;
-use reforge_core::{
+use reforgeon_core::{
 	Core, CoreOptions, Event, EventBody, EventBus, FinishState, JobKind, JobState, LogLevel,
 	LogSource, StageStatus,
 };

@@ -17,7 +17,7 @@ use reforge_app::view::library::{
 	Filters, GROUPS, LEVELS, Row, SortKey, apply, chunks, columns_for, counts, level_code,
 	level_glyph, level_group, level_name, reported_state_for_level, row_from, state_tone,
 };
-use reforge_core::GameState;
+use reforgeon_core::GameState;
 use serde_json::{Value, json};
 
 fn rows() -> Vec<Row> {

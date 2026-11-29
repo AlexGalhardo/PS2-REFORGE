@@ -402,13 +402,13 @@ mod tests {
 		}
 		let f = log_filter(
 			false,
-			&env(&[("REFORGE_LOG", "warn,reforge_core::job=trace")]),
+			&env(&[("REFORGE_LOG", "warn,reforgeon_core::job=trace")]),
 		)
 		.unwrap();
 		assert_eq!(f.default, LogLevel::Warn);
 		assert_eq!(
 			f.targets,
-			[("reforge_core::job".to_owned(), LogLevel::Trace)]
+			[("reforgeon_core::job".to_owned(), LogLevel::Trace)]
 		);
 	}
 

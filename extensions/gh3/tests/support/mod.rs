@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::Path;
 
-use reforge_core::{
+use reforgeon_core::{
 	CompatLevel, DataDirLayout, GameId, GameState, LibraryEntry, LibraryFile, SchemaPolicy,
 	write_versioned,
 };
@@ -36,7 +36,7 @@ pub fn entry(game: &str, latest: Option<&str>) -> LibraryEntry {
 		latest_build_id: latest.map(str::to_owned),
 		compat_level: CompatLevel::new(1).expect("level"),
 		last_played_at: None,
-		extra: reforge_core::Extra::new(),
+		extra: reforgeon_core::Extra::new(),
 	}
 }
 
@@ -45,7 +45,7 @@ pub fn write_library(layout: &DataDirLayout, entries: Vec<LibraryEntry>) {
 		schema_version: 1,
 		updated_at: "2026-01-01T00:00:00Z".to_owned(),
 		games: entries,
-		extra: reforge_core::Extra::new(),
+		extra: reforgeon_core::Extra::new(),
 	};
 	write_versioned(&layout.library_path(), &file, &SchemaPolicy::new(1)).expect("library");
 }

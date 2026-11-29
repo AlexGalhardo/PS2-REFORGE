@@ -17,7 +17,7 @@ use common::{entry, find, one, press};
 use i_slint_backend_testing::AccessibleRole;
 use reforge_app::controller::Controller;
 use reforge_app::ui::{AppWindow, Focus, Route, Ui};
-use reforge_core::GameRef;
+use reforgeon_core::GameRef;
 use slint::platform::Key;
 use slint::{ComponentHandle, Model};
 
@@ -88,7 +88,7 @@ fn a_built_game_can_play_and_an_imported_one_says_why_not() {
 	let app = App::new(true, false);
 	app.add("SLUS_000.01", "one.iso");
 	app.add("SLUS_000.02", "two.iso");
-	let id = reforge_core::GameId::new("SLUS-00002").expect("id");
+	let id = reforgeon_core::GameId::new("SLUS-00002").expect("id");
 	app.backend
 		.core()
 		.build(&GameRef::Id(id), None)

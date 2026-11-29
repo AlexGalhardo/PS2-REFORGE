@@ -105,7 +105,7 @@ fn the_app_depends_on_the_core_only_among_workspace_crates() {
 				dep == "reforgeon-disc" || dep == "reforgeon-analysis",
 				"unexpected dev-dependency {dep}"
 			),
-			_ => assert_eq!(dep, "reforge-core", "unexpected dependency {dep}"),
+			_ => assert_eq!(dep, "reforgeon-core", "unexpected dependency {dep}"),
 		}
 	}
 	assert_eq!(app["license"], "GPL-3.0-only");

@@ -3,7 +3,7 @@
 use std::fmt;
 use std::path::PathBuf;
 
-use reforge_core::GameId;
+use reforgeon_core::GameId;
 
 use crate::commands::{self, ArgKind, CommandFlag, Leaf, Shape};
 

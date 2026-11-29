@@ -1,7 +1,7 @@
 //! Shared rules of the two text readers: encoding, byte order marks, line caps, plain
 //! decimal numbers and the text-field rule (EPIC-020 D-7, D-8).
 
-use reforge_core::{RejectReason, validate_patch_text};
+use reforgeon_core::{RejectReason, validate_patch_text};
 
 use crate::error::{PackRejection, Reason, RejectFile};
 use crate::limits::MAX_NUMBER_DIGITS;

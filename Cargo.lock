@@ -3756,8 +3756,8 @@ name = "reforge-app"
 version = "0.6.0"
 dependencies = [
  "i-slint-backend-testing",
- "reforge-core",
  "reforgeon-analysis",
+ "reforgeon-core",
  "reforgeon-disc",
  "serde_json",
  "slint",
@@ -3768,27 +3768,10 @@ dependencies = [
 name = "reforge-cli"
 version = "0.6.0"
 dependencies = [
- "reforge-core",
+ "reforgeon-core",
  "serde",
  "serde_json",
  "tempfile",
-]
-
-[[package]]
-name = "reforge-core"
-version = "0.6.0"
-dependencies = [
- "proptest",
- "reforge-core",
- "reforgeon-analysis",
- "reforgeon-disc",
- "reforgeon-engine",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "toml",
- "ulid",
 ]
 
 [[package]]
@@ -3800,6 +3783,23 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "reforgeon-core"
+version = "0.6.0"
+dependencies = [
+ "proptest",
+ "reforgeon-analysis",
+ "reforgeon-core",
+ "reforgeon-disc",
+ "reforgeon-engine",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "toml",
+ "ulid",
 ]
 
 [[package]]

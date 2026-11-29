@@ -395,6 +395,22 @@ Each entry has these fields.
 - Payment condition: the long notice with EPIC-030 delivery 2, or earlier if `TASK-852` shows a problem. The silent errors before the first release announced publicly. The others when that code changes next.
 - Owner: Senior D (launcher), Senior A (text in the core). Status: open.
 
+### TD-040: Stored files, residual items after BUG-015 and BUG-016
+
+- Area: core. Severity: MEDIUM. Created: 2026-11-29.
+- Description: found by the security review of `BUG-015` and `BUG-016`. The review searched the core code for reads and checks whose failure is taken for a missing or corrupt file, and read the results that could lead to a write or a deletion. That does not prove that no other case exists.
+  - **Crash during index recovery (MEDIUM).** A crash between moving a corrupt `library.json` aside and writing its replacement leaves no index. The same happens if the write fails and the old file cannot be put back. The next start begins an empty library, although the moved file and the identity files are still on disk. A fix needs a rule for a missing index when game folders exist.
+  - **Rebuilt level (LOW).** A rebuilt entry gets C1 instead of C2 when its analysis cannot be read. The analysis can be run again.
+  - **Identify cache (LOW).** A cache that cannot be read is written again without its other entries, so those images are hashed again. Removing a hash from such a cache can leave the old hash in it.
+  - **Failed checks (LOW).** In `patches/store.rs`, a failed look at the identity file counts as no identity. When the card cannot be looked at, the backup before a run is skipped without a warning. When the migration marker cannot be looked at, that start skips the rest of the migration, but the marker stays.
+  - **Broken settings link (LOW).** A settings file that is a broken link now gives an error. If it is there during the migration, the step that updates its paths stays open.
+  - **Blocking open on Unix (LOW).** `saves/paths.rs` can still wait on a FIFO that is swapped in between two checks. So can the capped read on Unix targets for which no release is made.
+  - **Lost batch count (LOW).** If the writer of the in-game settings panics, its whole batch is counted as one lost change. D-18 still allows a failed batch to be dropped and reported.
+  - **First index migration (LOW).** No schema migration of `library.json` exists today. The first one must take the library lock.
+- Impact: after a crash at one exact point, the library looks empty, although its data can still be found. The other items repeat work, skip a backup without a warning, or need unusual conditions.
+- Payment condition: the crash item before the first release announced publicly. The skipped backup when that code changes next, or earlier if a real case is reported. The index migration item with the first index migration. The others when that code changes next.
+- Owner: Senior A. Status: open.
+
 ## How to use this register
 
 1. Add an entry when you leave a known gap; a task that creates debt is not done until the entry exists.

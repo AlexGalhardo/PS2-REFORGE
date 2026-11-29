@@ -411,7 +411,7 @@ File `config.toml` in the data directory (global) and `games/<GameId>/settings.t
 | `run.fullscreen` | boolean | `false` | global and per game | Start the game full screen. The engine contract defines no option for this key yet; `config list` marks it `not applied` and the value is not passed to the engine |
 | `ui.language` | string (BCP 47 tag) | `"en"` | global | Interface language |
 | `ui.theme` | enum `system`, `light`, `dark`, `high-contrast` | `"system"` | global | Interface theme |
-| `saves.backup_retention` | integer, 1 to 100 | `5` | global and per game | Number of save backups kept per game; older ones are deleted after a new backup |
+| `saves.backup_retention` | integer, 1 to 100 | `5` | global and per game | Number of save backups kept per game; older ones are deleted after a new backup. When this setting cannot be read, no backup is deleted for the limit |
 | `saves.auto_backup` | boolean | `true` | global and per game | Back up the card before the first launch after the build changes |
 | `overlay.enabled` | boolean | `true` | global and per game | The in-game menu can be opened |
 | `overlay.hotkey` | enum `F1`, `F2`, `F3`, `F4`, `F5`, `F6`, `F7`, `F8`, `F9`, `F10`, `F11`, `F12`, `Tab`, `Backquote` | `"F1"` | global | Extra keyboard key that opens and closes the in-game menu; F1 itself stays reserved so that the menu can always be opened |

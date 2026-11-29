@@ -34,8 +34,13 @@ fn row(app: &App, key: &str) -> SettingRow {
 fn every_registry_key_renders_with_its_source() {
 	let app = App::new(true, false);
 	open(&app);
-	let registry = reforgeon_core::registry();
+	let mut registry = reforgeon_core::registry();
+	let all = registry.len();
+	// SDD-000 section 9.1: hidden from the settings screen.
+	registry.retain(|k| k.name != "paths.output_dir");
+	assert_eq!(registry.len(), all - 1);
 	let shown = rows(&app);
+	assert!(shown.iter().all(|r| r.key != "paths.output_dir"));
 	assert_eq!(shown.len(), registry.len());
 	for info in &registry {
 		let r = row(&app, info.name);
@@ -177,5 +182,5 @@ fn the_per_game_scope_offers_only_per_game_keys() {
 	.invoke_accessible_default_action();
 	app.settle();
 	assert!(!app.ui().get_settings_per_game());
-	assert_eq!(rows(&app).len(), reforgeon_core::registry().len());
+	assert_eq!(rows(&app).len(), reforgeon_core::registry().len() - 1);
 }

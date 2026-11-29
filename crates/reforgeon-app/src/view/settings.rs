@@ -63,13 +63,17 @@ pub fn display(value: &Value) -> String {
 	}
 }
 
-/// Rows for the registry keys with their resolved values. With `per_game`, only the keys that
+/// Keys that the settings screen never shows (SDD-000 section 9.1).
+const HIDDEN: [&str; 1] = ["paths.output_dir"];
+
+/// Rows for the registry keys with their resolved values, without the hidden ones. With `per_game`, only the keys that
 /// have a per-game scope (a global-only key is not offered there).
 #[must_use]
 pub fn rows(registry: &[KeyInfo], resolved: &[ResolvedValue], per_game: bool) -> Vec<SettingView> {
 	registry
 		.iter()
 		.filter(|k| !per_game || k.per_game)
+		.filter(|k| !HIDDEN.contains(&k.name))
 		.filter_map(|k| {
 			let r = resolved.iter().find(|r| r.key == k.name)?;
 			let range = match (k.minimum, k.maximum) {

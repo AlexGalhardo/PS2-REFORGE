@@ -233,7 +233,7 @@ fn is_nt_namespace(path: &Path) -> bool {
 /// treats as devices), whatever the extension and whatever trailing dots or spaces follow the
 /// stem. This is the one device-name table of reforge-core: the patch name rule uses it, and
 /// saves and mods shall use it too instead of a copy of their own. It mirrors
-/// `is_windows_device_name` in reforge-engine and `is_reserved_device_name` in reforge-disc
+/// `is_windows_device_name` in reforge-engine and `is_reserved_device_name` in reforgeon-disc
 /// (the crates share no code); all are checked against one fixed table.
 pub(crate) fn is_device_name(component: &str) -> bool {
 	let stem = component
@@ -262,7 +262,7 @@ mod tests {
 	use super::*;
 
 	/// Keep byte-identical with the same table in reforge-engine `prepare.rs` and
-	/// reforge-disc `iso9660.rs`.
+	/// reforgeon-disc `iso9660.rs`.
 	const DEVICE_NAME_TABLE: &[(&str, bool)] = &[
 		("CON", true),
 		("con", true),

@@ -2,11 +2,11 @@
 
 use std::sync::atomic::AtomicBool;
 
-use reforge_analysis::test_support::{
+use reforgeon_analysis::test_support::{
 	ElfBuilder, HostileElf, IopModuleBuilder, PF_R, SHT_PROGBITS, asm, offsets, patch_u16,
 	patch_u32, rich_fixture,
 };
-use reforge_analysis::{
+use reforgeon_analysis::{
 	Analysis, AnalysisInput, AnalysisLimits, ElfError, ModuleFile, analyze_boot_executable,
 	parse_elf,
 };

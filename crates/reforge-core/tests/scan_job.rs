@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use reforge_core::{HasErrorCode as _, LockManager, LockName, ScanLimits, Subscription};
-use reforge_disc::test_support::IsoBuilder;
+use reforgeon_disc::test_support::IsoBuilder;
 use serde_json::{Value, json};
 
 #[path = "support/fake_engine.rs"]

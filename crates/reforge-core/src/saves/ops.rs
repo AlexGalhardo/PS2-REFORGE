@@ -7,7 +7,7 @@ use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use reforge_disc::GameId;
+use reforgeon_disc::GameId;
 
 use super::manifest::{
 	BackupFile, BackupManifest, DirMismatch, MANIFEST_FILE, MANIFEST_VERSION, compare_dir,

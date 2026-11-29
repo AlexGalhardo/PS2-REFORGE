@@ -6,7 +6,7 @@
 use std::collections::HashSet;
 use std::fs;
 
-use reforge_disc::GameId;
+use reforgeon_disc::GameId;
 use sha2::{Digest, Sha256};
 
 use super::index::{PatchIndex, PatchRecord};

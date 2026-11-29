@@ -78,9 +78,9 @@ pub use patches::{
 pub use process::{ProcessOps, SystemProcessOps};
 pub use records::{BootExecutable, IdentityRecord, ImageInfo, LibraryEntry, LibraryFile};
 pub use recovery::{InterruptedJob, RecoveryOutcome};
-pub use reforge_analysis as analysis;
-pub use reforge_disc::{GameId, GameIdError, SystemCnf, SystemCnfError};
 pub use reforge_engine as engine;
+pub use reforgeon_analysis as analysis;
+pub use reforgeon_disc::{GameId, GameIdError, SystemCnf, SystemCnfError};
 pub use report::{
 	AnalysisFacts, AnalysisSummary, BuildSummary, CompatReport, DiscInfo, Environment,
 	EvidenceKind, EvidenceRead, EvidenceRecord, EvidenceStore, FirstFailing, FrameTime, KnownIssue,

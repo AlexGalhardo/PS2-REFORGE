@@ -102,7 +102,7 @@ fn the_app_depends_on_the_core_only_among_workspace_crates() {
 		match kind.as_deref() {
 			// Test fixtures only: the synthetic disc and ELF builders.
 			Some("dev") => assert!(
-				dep == "reforge-disc" || dep == "reforge-analysis",
+				dep == "reforgeon-disc" || dep == "reforgeon-analysis",
 				"unexpected dev-dependency {dep}"
 			),
 			_ => assert_eq!(dep, "reforge-core", "unexpected dependency {dep}"),

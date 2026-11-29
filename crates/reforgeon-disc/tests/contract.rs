@@ -6,8 +6,8 @@ mod suite {
 	use std::path::Path;
 	use std::sync::atomic::AtomicBool;
 
-	use reforge_disc::test_support::IsoBuilder;
-	use reforge_disc::{
+	use reforgeon_disc::test_support::IsoBuilder;
+	use reforgeon_disc::{
 		BootExecutable, DirEntry, DiscError, DiscImage, DiscLimits, ExportReport, GameId, Identity,
 		ImageFormat, Media, Region, Sha256Hex, parse_system_cnf,
 	};
@@ -33,7 +33,7 @@ mod suite {
 		let _: fn(&DiscImage, &str, u64) -> Result<Vec<u8>, DiscError> = DiscImage::read_file;
 		let _: HashFn = DiscImage::sha256;
 		let _: ExportFn = DiscImage::export_iso;
-		let _: fn(&[u8]) -> Result<reforge_disc::SystemCnf, DiscError> = parse_system_cnf;
+		let _: fn(&[u8]) -> Result<reforgeon_disc::SystemCnf, DiscError> = parse_system_cnf;
 		let _: fn(&DiscError) -> Option<&'static str> = DiscError::code;
 		let _: fn(Region) -> &'static str = Region::as_str;
 		let _: fn(Media) -> &'static str = Media::as_str;

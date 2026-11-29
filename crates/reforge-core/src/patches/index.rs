@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
-use reforge_disc::GameId;
+use reforgeon_disc::GameId;
 use serde::{Deserialize, Serialize};
 
 use super::limits::{MAX_AUTHOR_CHARS, MAX_DESCRIPTION_CHARS};

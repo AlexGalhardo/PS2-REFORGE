@@ -7,8 +7,8 @@ mod suite {
 	use std::sync::atomic::AtomicBool;
 	use std::time::SystemTime;
 
-	use reforge_disc::test_support::{CdTrack, ChdCorruption, ChdWriter, Corruption, IsoBuilder};
-	use reforge_disc::{DiscImage, DiscLimits};
+	use reforgeon_disc::test_support::{CdTrack, ChdCorruption, ChdWriter, Corruption, IsoBuilder};
+	use reforgeon_disc::{DiscImage, DiscLimits};
 
 	#[derive(Debug, PartialEq, Eq)]
 	struct Snapshot {

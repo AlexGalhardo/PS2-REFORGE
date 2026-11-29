@@ -27,7 +27,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use reforge_disc::GameId;
+use reforgeon_disc::GameId;
 use serde_json::{Value, json};
 
 use crate::bus::{EventBus, PROGRESS_INTERVAL};

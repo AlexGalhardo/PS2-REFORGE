@@ -7,8 +7,8 @@ mod suite {
 	use std::sync::atomic::AtomicBool;
 	use std::time::{Duration, Instant};
 
-	use reforge_disc::test_support::{ChdCorruption, ChdWriter, Corruption, IsoBuilder};
-	use reforge_disc::{DiscError, DiscImage, DiscLimits};
+	use reforgeon_disc::test_support::{ChdCorruption, ChdWriter, Corruption, IsoBuilder};
+	use reforgeon_disc::{DiscError, DiscImage, DiscLimits};
 
 	struct Fixture {
 		_dir: tempfile::TempDir,

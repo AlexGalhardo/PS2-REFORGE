@@ -8,7 +8,7 @@ use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
-use reforge_disc::GameId;
+use reforgeon_disc::GameId;
 
 use crate::compat::CompatLevel;
 use crate::error::{CoreError, ErrorCode};

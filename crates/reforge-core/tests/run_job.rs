@@ -10,13 +10,13 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use reforge_analysis::test_support::ElfBuilder;
 use reforge_core::{
 	Core, CoreDeps, CoreOptions, DataDirLayout, Event, EventBody, GameEvent, GameId, GameRef,
 	GameState, HasErrorCode, JobId, JobKind, LockManager, LockName, ProcessOps, RemoveScope,
 	Subscription,
 };
-use reforge_disc::test_support::IsoBuilder;
+use reforgeon_analysis::test_support::ElfBuilder;
+use reforgeon_disc::test_support::IsoBuilder;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 

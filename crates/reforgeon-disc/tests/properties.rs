@@ -5,8 +5,8 @@ mod suite {
 	use std::sync::atomic::AtomicBool;
 
 	use proptest::prelude::*;
-	use reforge_disc::test_support::{ChdWriter, IsoBuilder};
-	use reforge_disc::{DiscImage, DiscLimits, GameId, parse_system_cnf};
+	use reforgeon_disc::test_support::{ChdWriter, IsoBuilder};
+	use reforgeon_disc::{DiscImage, DiscLimits, GameId, parse_system_cnf};
 
 	const CASES: u32 = 256;
 

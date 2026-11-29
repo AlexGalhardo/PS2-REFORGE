@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use reforge_analysis::test_support::ElfBuilder;
 use reforge_core::{Core, CoreDeps, CoreOptions, GameId, GameRef};
-use reforge_disc::test_support::IsoBuilder;
+use reforgeon_analysis::test_support::ElfBuilder;
+use reforgeon_disc::test_support::IsoBuilder;
 use tempfile::TempDir;
 
 use crate::bounded::WaitBounded;

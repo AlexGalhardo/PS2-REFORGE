@@ -6,8 +6,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use reforge_analysis::{AnalysisInput, AnalysisLimits, ModuleFile, analyze_boot_executable};
-use reforge_disc::{DiscImage, DiscLimits, GameId};
+use reforgeon_analysis::{AnalysisInput, AnalysisLimits, ModuleFile, analyze_boot_executable};
+use reforgeon_disc::{DiscImage, DiscLimits, GameId};
 use serde_json::{Map, Value, json};
 
 use crate::adapters::{from_disc, from_elf};

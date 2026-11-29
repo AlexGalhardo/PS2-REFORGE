@@ -1,5 +1,5 @@
 [package]
-name = "reforge-disc"
+name = "reforgeon-disc"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -20,5 +20,5 @@ sha2 = { version = "=0.11.2", default-features = false }
 
 [dev-dependencies]
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
-reforge-disc = { path = ".", features = ["test-support"] }
+reforgeon-disc = { path = ".", features = ["test-support"] }
 tempfile = { version = "=3.27.0", default-features = false }

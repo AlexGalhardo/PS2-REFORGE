@@ -7,14 +7,14 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, SystemTime};
 
-use reforge_analysis::test_support::ElfBuilder;
 use reforge_core::{
 	Core, CoreDeps, CoreOptions, GameEvent, GameId, GameRef, GameState, HasErrorCode, JobHandle,
 	LockManager, LockName,
 };
-use reforge_disc::DiscImage;
-use reforge_disc::DiscLimits;
-use reforge_disc::test_support::IsoBuilder;
+use reforgeon_analysis::test_support::ElfBuilder;
+use reforgeon_disc::DiscImage;
+use reforgeon_disc::DiscLimits;
+use reforgeon_disc::test_support::IsoBuilder;
 use serde_json::Value;
 use tempfile::TempDir;
 
@@ -137,7 +137,7 @@ fn bad_images_map_to_their_exit_codes() {
 	assert_eq!(err.code(), Some("RF-DISC-003"));
 	assert_eq!(err.exit_code(), 12);
 
-	let raw = env_with(&reforge_disc::test_support::deterministic_bytes(
+	let raw = env_with(&reforgeon_disc::test_support::deterministic_bytes(
 		7,
 		64 * 1024,
 	));

@@ -11,7 +11,7 @@ publish = false
 workspace = true
 
 [dependencies]
-reforge-disc = { path = "../reforge-disc" }
+reforgeon-disc = { path = "../reforgeon-disc" }
 serde = { version = "=1.0.229", default-features = false, features = ["derive", "std"] }
 serde_json = { version = "=1.0.154", default-features = false, features = ["std"] }
 sha2 = { version = "=0.11.2", default-features = false }

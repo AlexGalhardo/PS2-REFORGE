@@ -3,8 +3,8 @@
 
 use std::sync::atomic::AtomicBool;
 
-use reforge_analysis::test_support::rich_fixture;
-use reforge_analysis::{
+use reforgeon_analysis::test_support::rich_fixture;
+use reforgeon_analysis::{
 	AnalysisInput, AnalysisLimits, ElfError, ModuleFile, analyze_boot_executable,
 };
 

@@ -4,8 +4,8 @@
 use std::sync::atomic::AtomicBool;
 
 use proptest::prelude::*;
-use reforge_analysis::test_support::{ElfBuilder, IopModuleBuilder, rich_fixture};
-use reforge_analysis::{
+use reforgeon_analysis::test_support::{ElfBuilder, IopModuleBuilder, rich_fixture};
+use reforgeon_analysis::{
 	Analysis, AnalysisInput, AnalysisLimits, ElfError, InstructionClass, ModuleFile,
 	analyze_boot_executable, classify_word, inspect_iop_module, parse_elf,
 };

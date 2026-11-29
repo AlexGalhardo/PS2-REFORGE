@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use reforge_disc::GameId;
+use reforgeon_disc::GameId;
 
 use crate::error::{CoreError, ErrorCode};
 use crate::layout::{DataDirLayout, create_private_dir};

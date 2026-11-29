@@ -1,5 +1,5 @@
 //! A minimal synthetic ISO 9660 image: `SYSTEM.CNF` and one boot file. Written here so that the
-//! CLI tests need no dependency on `reforge-disc`. Every byte comes from the arguments.
+//! CLI tests need no dependency on `reforgeon-disc`. Every byte comes from the arguments.
 
 #![expect(clippy::expect_used, reason = "test helpers fail loudly by design")]
 

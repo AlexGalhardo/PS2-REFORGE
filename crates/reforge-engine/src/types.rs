@@ -4,7 +4,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use reforge_disc::GameId;
+use reforgeon_disc::GameId;
 
 use crate::contract::{EngineRef, is_lower_hex};
 

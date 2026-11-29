@@ -1,6 +1,6 @@
 //! Enabling, disabling and removing patches, and the enabled set (EPIC-011 section 6.3).
 
-use reforge_disc::GameId;
+use reforgeon_disc::GameId;
 
 use super::index::{PatchIndex, PatchRecord};
 use super::name::{collision_key, normalize_patch_name};

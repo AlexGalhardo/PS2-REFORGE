@@ -10,7 +10,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use reforge_disc::GameId;
+use reforgeon_disc::GameId;
 
 use super::index::{PatchIndex, PatchRecord};
 use super::limits::{MAX_AUTHOR_CHARS, MAX_DESCRIPTION_CHARS};

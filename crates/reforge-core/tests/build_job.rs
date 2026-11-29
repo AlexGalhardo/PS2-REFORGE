@@ -8,12 +8,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
-use reforge_analysis::test_support::ElfBuilder;
 use reforge_core::{
 	ChdHook, ChdStage, Core, CoreDeps, CoreOptions, DataDirLayout, GameId, GameRef, GameState,
 	HasErrorCode, JobHandle, LockManager, LockName,
 };
-use reforge_disc::test_support::{ChdWriter, IsoBuilder};
+use reforgeon_analysis::test_support::ElfBuilder;
+use reforgeon_disc::test_support::{ChdWriter, IsoBuilder};
 use serde_json::Value;
 use tempfile::TempDir;
 

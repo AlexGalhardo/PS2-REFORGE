@@ -11,12 +11,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use reforge_analysis::test_support::ElfBuilder;
 use reforge_app::backend::{Backend, CoreBackend};
 use reforge_app::controller::Controller;
 use reforge_app::ui::{AppWindow, Ui};
 use reforge_core::{Core, CoreDeps, CoreOptions};
-use reforge_disc::test_support::IsoBuilder;
+use reforgeon_analysis::test_support::ElfBuilder;
+use reforgeon_disc::test_support::IsoBuilder;
 use slint::ComponentHandle;
 
 use super::fake_engine::FakeEngine;

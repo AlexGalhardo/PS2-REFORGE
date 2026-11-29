@@ -9,8 +9,8 @@ use super::types::{AnalysisSummary, LevelRecord, Method};
 use crate::build::BuildManifest;
 use crate::compat::CompatLevel;
 use crate::records::IdentityRecord;
-use reforge_disc::GameId;
 use reforge_engine::StageName;
+use reforgeon_disc::GameId;
 
 const REGIONS: [&str; 5] = ["NTSC-U", "PAL", "NTSC-J", "NTSC-K", "unknown"];
 

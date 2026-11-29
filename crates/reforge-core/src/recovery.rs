@@ -9,7 +9,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 
-use reforge_disc::GameId;
+use reforgeon_disc::GameId;
 use serde_json::{Value, json};
 
 use crate::atomic::write_atomic;

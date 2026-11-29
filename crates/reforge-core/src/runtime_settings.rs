@@ -13,7 +13,7 @@ use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use reforge_disc::GameId;
+use reforgeon_disc::GameId;
 use serde_json::{Map, Value, json};
 
 use crate::core::Core;

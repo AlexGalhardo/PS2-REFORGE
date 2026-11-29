@@ -7,12 +7,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use reforge_analysis::test_support::ElfBuilder;
 use reforge_core::{
 	CompatLevel, Core, CoreDeps, CoreOptions, EvidenceKind, GameId, GameRef, GameState,
 	HasErrorCode, JobHandle, Method, NewEvidence,
 };
-use reforge_disc::test_support::IsoBuilder;
+use reforgeon_analysis::test_support::ElfBuilder;
+use reforgeon_disc::test_support::IsoBuilder;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 

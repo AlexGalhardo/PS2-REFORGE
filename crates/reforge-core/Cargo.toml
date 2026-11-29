@@ -10,8 +10,8 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-reforge-disc = { path = "../reforge-disc" }
-reforge-analysis = { path = "../reforge-analysis" }
+reforgeon-disc = { path = "../reforgeon-disc" }
+reforgeon-analysis = { path = "../reforgeon-analysis" }
 reforge-engine = { path = "../reforge-engine" }
 
 serde = { version = "=1.0.229", features = ["derive"] }
@@ -28,8 +28,8 @@ test-support = []
 reforge-core = { path = ".", features = ["test-support"] }
 proptest = "=1.12.0"
 tempfile = "=3.27.0"
-reforge-disc = { path = "../reforge-disc", features = ["test-support"] }
-reforge-analysis = { path = "../reforge-analysis", features = ["test-support"] }
+reforgeon-disc = { path = "../reforgeon-disc", features = ["test-support"] }
+reforgeon-analysis = { path = "../reforgeon-analysis", features = ["test-support"] }
 
 [[bin]]
 name = "lock_holder"

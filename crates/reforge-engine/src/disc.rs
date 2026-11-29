@@ -7,7 +7,7 @@ use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use reforge_disc::GameId;
+use reforgeon_disc::GameId;
 
 use crate::contract::is_lower_hex;
 use crate::error::EngineError;

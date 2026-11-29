@@ -11,11 +11,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use reforge_disc::{DiscImage, DiscLimits, GameId, ImageFormat};
 use reforge_engine::{
 	BuildId, BuildOptions, BuildRequest, Engine, EngineDirs, PrivateDisc, ProcessLimits, RunCtx,
 	seal_read_only,
 };
+use reforgeon_disc::{DiscImage, DiscLimits, GameId, ImageFormat};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -333,7 +333,7 @@ fn write_copy(
 	image: &DiscImage,
 	temp: &Path,
 	ctx: &JobCtx<'_>,
-) -> Result<reforge_disc::ExportReport, CoreError> {
+) -> Result<reforgeon_disc::ExportReport, CoreError> {
 	let file = OpenOptions::new()
 		.write(true)
 		.create_new(true)

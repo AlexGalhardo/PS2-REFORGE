@@ -12,7 +12,7 @@ pub(crate) mod ops;
 mod paths;
 mod scan;
 
-use reforge_disc::GameId;
+use reforgeon_disc::GameId;
 use serde::{Deserialize, Serialize};
 
 use crate::core::{Core, Services};

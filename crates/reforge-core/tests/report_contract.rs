@@ -5,12 +5,12 @@
 use std::fs;
 use std::sync::Arc;
 
-use reforge_analysis::test_support::ElfBuilder;
 use reforge_core::{
 	CompatLevel, CompatReport, Core, CoreDeps, CoreOptions, EvidenceKind, GameId, GameRef,
 	LevelRecord, Method, NewEvidence, ReportPaths, ReportSummary,
 };
-use reforge_disc::test_support::IsoBuilder;
+use reforgeon_analysis::test_support::ElfBuilder;
+use reforgeon_disc::test_support::IsoBuilder;
 use serde_json::json;
 
 #[path = "support/fake_engine.rs"]

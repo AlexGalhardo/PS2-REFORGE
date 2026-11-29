@@ -1,5 +1,5 @@
 //! A minimal synthetic MIPS ELF, written here so that the CLI tests need no dependency on
-//! `reforge-analysis`. Every byte comes from this file: no game data.
+//! `reforgeon-analysis`. Every byte comes from this file: no game data.
 //!
 //! Layout (ELF32, little-endian, `ET_EXEC`, machine MIPS): the 52-byte file header, one 32-byte
 //! program header (a single executable `PT_LOAD`), then the code. There are no sections.

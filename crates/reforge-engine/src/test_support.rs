@@ -7,7 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use reforge_disc::GameId;
+use reforgeon_disc::GameId;
 
 use crate::contract::EngineRef;
 use crate::disc::seal_read_only;

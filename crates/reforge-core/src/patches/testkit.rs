@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use reforge_disc::GameId;
+use reforgeon_disc::GameId;
 
 use crate::records::{BootExecutable, IdentityRecord, ImageInfo};
 use crate::schema::Extra;

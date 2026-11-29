@@ -3,7 +3,7 @@
 use std::fs;
 use std::io::ErrorKind;
 
-use reforge_disc::GameId;
+use reforgeon_disc::GameId;
 use serde::Serialize;
 
 use super::CARD_FILE;

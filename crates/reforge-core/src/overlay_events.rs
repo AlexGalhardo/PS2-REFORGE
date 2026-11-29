@@ -11,8 +11,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use reforge_disc::GameId;
 use reforge_engine::LogStream;
+use reforgeon_disc::GameId;
 use serde_json::{Map, Value};
 
 use crate::core::Core;

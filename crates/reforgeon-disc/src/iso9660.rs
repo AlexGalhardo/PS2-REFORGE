@@ -412,7 +412,7 @@ mod dir {
 	}
 
 	/// Keep byte-identical with the same table in the other crate (reforge-engine
-	/// `prepare.rs` and reforge-disc `iso9660.rs`): the crates share no code, so this
+	/// `prepare.rs` and reforgeon-disc `iso9660.rs`): the crates share no code, so this
 	/// table is what keeps their device-name rules in step.
 	const DEVICE_NAME_TABLE: &[(&str, bool)] = &[
 		("CON", true),

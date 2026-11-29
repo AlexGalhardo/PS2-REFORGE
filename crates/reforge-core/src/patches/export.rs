@@ -13,7 +13,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::Path;
 
-use reforge_disc::GameId;
+use reforgeon_disc::GameId;
 
 use super::index::PatchIndex;
 use super::name::{collision_key, normalize_patch_name};

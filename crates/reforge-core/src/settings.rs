@@ -16,7 +16,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use reforge_disc::GameId;
+use reforgeon_disc::GameId;
 use serde_json::{Value, json};
 
 use crate::atomic::write_atomic;

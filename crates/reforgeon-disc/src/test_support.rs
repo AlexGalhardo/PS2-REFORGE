@@ -940,7 +940,7 @@ mod tests {
 		let (extent, len) = root_of(&img);
 		assert!(len > SECTOR);
 		assert_eq!(read_dir(&img, extent, len).len(), 2 + 202);
-		let dir = std::env::temp_dir().join(format!("reforge-disc-ts-{}", std::process::id()));
+		let dir = std::env::temp_dir().join(format!("reforgeon-disc-ts-{}", std::process::id()));
 		std::fs::create_dir_all(&dir).unwrap();
 		let path = dir.join("fixture.iso");
 		b.write_to(&path).unwrap();

@@ -40,5 +40,5 @@ slint-build = "=1.19.1"
 
 [dev-dependencies]
 i-slint-backend-testing = "=1.19.1"
-reforge-disc = { path = "../reforge-disc", features = ["test-support"] }
-reforge-analysis = { path = "../reforge-analysis", features = ["test-support"] }
+reforgeon-disc = { path = "../reforgeon-disc", features = ["test-support"] }
+reforgeon-analysis = { path = "../reforgeon-analysis", features = ["test-support"] }

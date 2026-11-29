@@ -3,8 +3,8 @@
 
 use std::sync::atomic::AtomicBool;
 
-use reforge_analysis::test_support::{ElfBuilder, asm};
-use reforge_analysis::{
+use reforgeon_analysis::test_support::{ElfBuilder, asm};
+use reforgeon_analysis::{
 	Analysis, AnalysisInput, AnalysisLimits, EM_MIPS, ElfError, ElfHeader, Evidence,
 	InstructionClass, ModuleFile, analyze_boot_executable, classify_word, inspect_iop_module,
 	parse_elf,
@@ -31,10 +31,10 @@ fn signatures_and_types_match_the_contract() {
 		&AnalysisLimits,
 		&AtomicBool,
 	) -> Result<Analysis, ElfError> = analyze_boot_executable;
-	let parse: fn(&[u8], &AnalysisLimits) -> Result<reforge_analysis::ElfInfo, ElfError> =
+	let parse: fn(&[u8], &AnalysisLimits) -> Result<reforgeon_analysis::ElfInfo, ElfError> =
 		parse_elf;
 	let classify: fn(u32) -> InstructionClass = classify_word;
-	let inspect: fn(&[u8], &AnalysisLimits) -> Result<reforge_analysis::IopModuleInfo, ElfError> =
+	let inspect: fn(&[u8], &AnalysisLimits) -> Result<reforgeon_analysis::IopModuleInfo, ElfError> =
 		inspect_iop_module;
 	let code: fn(&ElfError) -> Option<&'static str> = ElfError::code;
 	let value: fn(&Analysis) -> serde_json::Value = Analysis::to_json_value;

@@ -4,9 +4,9 @@
 //! The message is the lower error's text without its own `RF-` prefix, because
 //! [`CoreError`] prints the code itself.
 
-use reforge_analysis::ElfError;
-use reforge_disc::DiscError;
 use reforge_engine::EngineError;
+use reforgeon_analysis::ElfError;
+use reforgeon_disc::DiscError;
 
 use crate::error::{CoreError, ErrorCode};
 
@@ -26,7 +26,7 @@ fn lower(code: Option<&'static str>, text: &str) -> CoreError {
 	CoreError::lower(code, without_code(text))
 }
 
-/// `RF-DISC-*` of `reforge-disc`.
+/// `RF-DISC-*` of `reforgeon-disc`.
 #[must_use]
 pub fn from_disc(err: &DiscError) -> CoreError {
 	match err {
@@ -35,7 +35,7 @@ pub fn from_disc(err: &DiscError) -> CoreError {
 	}
 }
 
-/// `RF-ELF-*` of `reforge-analysis`.
+/// `RF-ELF-*` of `reforgeon-analysis`.
 #[must_use]
 pub fn from_elf(err: &ElfError) -> CoreError {
 	match err {
@@ -59,9 +59,9 @@ pub fn from_engine(err: &EngineError) -> CoreError {
 
 #[cfg(test)]
 mod tests {
-	use reforge_analysis::ElfError;
-	use reforge_disc::{DiscError, NotPs2Reason};
 	use reforge_engine::EngineError;
+	use reforgeon_analysis::ElfError;
+	use reforgeon_disc::{DiscError, NotPs2Reason};
 
 	use super::*;
 	use crate::error::HasErrorCode;

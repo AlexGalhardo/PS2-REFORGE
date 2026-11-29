@@ -482,7 +482,7 @@ pub fn validate_member_path(member: &str) -> Result<(), EngineError> {
 /// `AUX`, `NUL`, `CONIN$`, `CONOUT$`, `CLOCK$`, and `COM`/`LPT` followed by a digit `0`-`9` or
 /// a superscript `1`-`3`. The stem is the text before the first dot with trailing dots and
 /// spaces removed (Windows ignores them, so `CON .txt` is the console). Mirrored by
-/// `is_reserved_device_name` in reforge-disc; both are checked against one fixed table.
+/// `is_reserved_device_name` in reforgeon-disc; both are checked against one fixed table.
 fn is_windows_device_name(component: &str) -> bool {
 	let stem = component
 		.split('.')
@@ -1187,7 +1187,7 @@ mod tests {
 	}
 
 	/// Keep byte-identical with the same table in the other crate (reforge-engine
-	/// `prepare.rs` and reforge-disc `iso9660.rs`): the crates share no code, so this
+	/// `prepare.rs` and reforgeon-disc `iso9660.rs`): the crates share no code, so this
 	/// table is what keeps their device-name rules in step.
 	const DEVICE_NAME_TABLE: &[(&str, bool)] = &[
 		("CON", true),

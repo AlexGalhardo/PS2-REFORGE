@@ -10,7 +10,7 @@
 
 use std::collections::HashSet;
 
-use reforge_disc::GameId;
+use reforgeon_disc::GameId;
 use serde::Serialize;
 use serde_json::Value;
 

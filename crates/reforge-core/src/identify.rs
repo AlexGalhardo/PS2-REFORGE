@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::time::UNIX_EPOCH;
 
-use reforge_disc::{DiscImage, DiscLimits, ImageFormat, Sha256Hex};
+use reforgeon_disc::{DiscImage, DiscLimits, ImageFormat, Sha256Hex};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 

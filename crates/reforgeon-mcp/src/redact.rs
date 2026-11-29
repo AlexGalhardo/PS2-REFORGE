@@ -570,9 +570,10 @@ fn is_quote(c: char) -> bool {
 	matches!(c, '"' | '\'' | '`')
 }
 
-/// Whether a path token may start after `previous`.
+/// Whether a path token may start after `previous`. Only ASCII letters and digits block it: many
+/// scripts have no spaces, so a word of such a script can touch a path.
 fn is_boundary(previous: Option<char>) -> bool {
-	previous.is_none_or(|c| !(c.is_alphanumeric() || c == '_'))
+	previous.is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '_'))
 }
 
 /// Whether a rooted path starts at `i`, where `chars[i]` is a separator: one character or more

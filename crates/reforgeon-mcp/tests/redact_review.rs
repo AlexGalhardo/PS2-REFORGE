@@ -70,3 +70,18 @@ fn the_rest_of_a_terminal_sequence_before_a_path_does_not_hide_it() {
 	// Text without a terminal sequence keeps its words.
 	assert_eq!(text("and/or/maybe"), "and/or/maybe");
 }
+
+#[test]
+fn a_path_after_a_letter_that_is_not_ascii_is_hidden() {
+	assert_eq!(
+		shown(&[
+			"\u{958b}\u{3051}\u{307e}\u{305b}\u{3093}/home/Qsecret/x",
+			"\u{958b}\\Users\\Qsecret",
+			"\u{e9}~/Qsecret",
+			"\u{3b1}../Qsecret",
+			"\u{661}/home/Qsecret/x",
+		]),
+		[]
+	);
+	assert_eq!(text("caf\u{e9}/bar"), "caf\u{e9}/bar");
+}

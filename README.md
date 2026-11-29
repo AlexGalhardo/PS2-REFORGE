@@ -44,7 +44,7 @@ Versions follow SemVer. REFORGEON is in `0.x`: a minor release may break the com
 
 ## Contributing
 
-To build from source you need [rustup](https://rustup.rs/); the pinned toolchain in `rust-toolchain.toml` is installed on first use. The task runner is [Task](https://taskfile.dev/): `task check` runs formatting, lint and tests. Read the [contribution guide](CONTRIBUTING.md) to get started, [`REVIEW.md`](REVIEW.md) for how changes are reviewed and [`AGENTS.md`](AGENTS.md) for how the team of agents works. The planning documents (requirements, decisions, specifications and epics) are in [docs/](docs/README.md).
+To build from source you need [rustup](https://rustup.rs/); the pinned toolchain in `rust-toolchain.toml` is installed on first use. The task runner is [Task](https://taskfile.dev/): `task check` runs formatting, lint and tests, then the unit tests of the smoke script and the old-names check (these two need Python 3). Read the [contribution guide](CONTRIBUTING.md) to get started, [`REVIEW.md`](REVIEW.md) for how changes are reviewed and [`AGENTS.md`](AGENTS.md) for how the team of agents works. The planning documents (requirements, decisions, specifications and epics) are in [docs/](docs/README.md).
 
 ## Code of conduct
 

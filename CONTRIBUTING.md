@@ -68,7 +68,7 @@ cargo test --workspace
 cargo deny check
 ```
 
-`task check` runs the first three. Documentation changes are checked with markdownlint using [`.markdownlint.jsonc`](.markdownlint.jsonc).
+`task check` runs the first three, then the unit tests of the smoke script and the old-names check; those two need Python 3 as `python`. Documentation changes are checked with markdownlint using [`.markdownlint.jsonc`](.markdownlint.jsonc).
 
 Code rules in short: `unsafe` is forbidden unless an ADR allows it; no `unwrap`, `expect` or `panic!` on paths that handle external data; no silent failures, stub implementations or tests that cannot fail. Every bug fix and every non-trivial logic change comes with a test.
 

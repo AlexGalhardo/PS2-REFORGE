@@ -381,7 +381,7 @@ dependencies = [
 
 [[package]]
 name = "reforgeon-analysis"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -390,7 +390,7 @@ dependencies = [
 
 [[package]]
 name = "reforgeon-core"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "reforgeon-analysis",
  "reforgeon-disc",
@@ -404,7 +404,7 @@ dependencies = [
 
 [[package]]
 name = "reforgeon-disc"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "chd",
  "sha2",
@@ -412,7 +412,7 @@ dependencies = [
 
 [[package]]
 name = "reforgeon-engine"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "reforgeon-disc",
  "serde",

@@ -3753,7 +3753,7 @@ dependencies = [
 
 [[package]]
 name = "reforgeon-analysis"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "proptest",
  "reforgeon-analysis",
@@ -3764,7 +3764,7 @@ dependencies = [
 
 [[package]]
 name = "reforgeon-app"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "i-slint-backend-testing",
  "reforgeon-analysis",
@@ -3777,7 +3777,7 @@ dependencies = [
 
 [[package]]
 name = "reforgeon-cli"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "reforgeon-core",
  "serde",
@@ -3787,7 +3787,7 @@ dependencies = [
 
 [[package]]
 name = "reforgeon-core"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "proptest",
  "reforgeon-analysis",
@@ -3804,7 +3804,7 @@ dependencies = [
 
 [[package]]
 name = "reforgeon-disc"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "chd",
  "proptest",
@@ -3815,7 +3815,7 @@ dependencies = [
 
 [[package]]
 name = "reforgeon-engine"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "proptest",
  "reforgeon-disc",
@@ -3829,7 +3829,7 @@ dependencies = [
 
 [[package]]
 name = "reforgeon-oracle"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "proptest",
  "reforgeon-oracle",

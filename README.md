@@ -10,7 +10,7 @@
 <p align="center">
   <a href="https://github.com/AlexGalhardo/reforgeon/actions/workflows/ci.yml"><img src="https://github.com/AlexGalhardo/reforgeon/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/status-experimental-orange" alt="Status: experimental">
-  <a href="https://github.com/AlexGalhardo/reforgeon/releases/tag/v0.6.0"><img src="https://img.shields.io/badge/release-v0.6.0-blue" alt="Release: v0.6.0"></a>
+  <a href="https://github.com/AlexGalhardo/reforgeon/releases/tag/v0.7.0"><img src="https://img.shields.io/badge/release-v0.7.0-blue" alt="Release: v0.7.0"></a>
   <img src="https://img.shields.io/badge/target-Windows%2010%2F11%20x64-informational" alt="Target platform: Windows 10/11 x64">
   <a href="LICENSE.md"><img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-green" alt="License: MIT OR Apache-2.0"></a>
   <img src="https://img.shields.io/badge/rust-1.100.1-b7410e" alt="Rust toolchain 1.100.1">

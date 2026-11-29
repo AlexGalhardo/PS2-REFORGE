@@ -1,4 +1,4 @@
-//! The two looks of GameTile, ListRow, StageList and Dialog (EPIC-030 TASK-603). With no new
+//! The two looks of `GameTile`, `ListRow`, `StageList` and `Dialog` (EPIC-030 TASK-603). With no new
 //! property each one is what the screens use today; with `v2` set it follows the version 2 design
 //! (`docs/design/design-system-b.md`, `launcher-reforgeon.md` section 7.4).
 

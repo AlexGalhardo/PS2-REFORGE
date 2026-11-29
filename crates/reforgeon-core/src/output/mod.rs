@@ -2,10 +2,24 @@
 //!
 //! `target` decides where the new game folder may be made: it screens and resolves the folder
 //! the user chose, refuses what the runner cannot live in, and picks a name that is not taken.
-//! Nothing here creates, writes, renames or removes anything.
+//! `select` chooses the files to export and `copy` writes them through a staging folder.
+//! `target` and `space` create nothing; `copy` creates, renames and removes only its own
+//! staging folder.
 
+pub mod copy;
+pub mod select;
 pub mod space;
 pub mod target;
+
+pub use copy::{
+	COPY_CHUNK, ExportFailure, ExportInput, ExportOps, Exported, MARKER_NAME, RENAME_RETRIES,
+	RENAME_WAIT, RealOps, STAGING_PREFIX, Sink, Source, export_tree, export_tree_with,
+	find_leftovers,
+};
+pub use select::{
+	Caps, Entry, EntryKind, FileFacts, ListedFile, MAX_DEPTH, MAX_FILE_BYTES, MAX_FILES,
+	MAX_FOLDERS, MAX_TOTAL_BYTES, Selection, SourceFile, Unsafe, listed_files, select, select_with,
+};
 
 pub use space::{
 	DOWNLOAD_CACHE_ESTIMATE_BYTES, ENGINE_FOLDER_ESTIMATE_BYTES, FsSpaceProbe, SpaceEstimate,

@@ -135,6 +135,28 @@ pub fn resolve_output_folder(
 	})
 }
 
+/// The chosen folder, looked at again just before the rename of an export: still a plain
+/// folder (not a link) that resolves to the same plain path as before, and still accepted.
+///
+/// # Errors
+/// `RF-OUT-001`: "link" when the folder is or resolves through a link now; the reasons of
+/// [`resolve_output_folder`] otherwise.
+pub(crate) fn recheck_folder(folder: &Path) -> Result<(), CoreError> {
+	let meta = fs::symlink_metadata(folder).map_err(|e| lookup_error(&e))?;
+	if crate::output::select::is_link_like(&meta) {
+		return Err(Reason::Link.error());
+	}
+	if !meta.is_dir() {
+		return Err(Reason::NotAFolder.error());
+	}
+	let resolved = fs::canonicalize(folder).map_err(|e| lookup_error(&e))?;
+	let plain = accept_resolved(&resolved)?;
+	if plain != folder {
+		return Err(Reason::Link.error());
+	}
+	Ok(())
+}
+
 /// Only a path that cannot name anything is missing: any other failure says nothing about it.
 fn lookup_error(err: &std::io::Error) -> CoreError {
 	use std::io::ErrorKind;
@@ -212,7 +234,11 @@ pub fn choose_name(folder: &Path, id: &GameId) -> Result<String, CoreError> {
 		} else {
 			format!("{serial} ({number})")
 		};
-		if !taken.contains(&name.to_lowercase()) {
+		// The exact path too: a file system may treat two different spellings as one name
+		// (two Unicode forms on macOS), which a comparison of the listed names cannot see.
+		let exists = taken.contains(&name.to_lowercase())
+			|| fs::symlink_metadata(folder.join(&name)).is_ok();
+		if !exists {
 			return Ok(name);
 		}
 	}

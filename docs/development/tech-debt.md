@@ -339,7 +339,7 @@ Each entry has these fields.
 - Description: found by the runtime review of `TASK-571` and of the first part of `TASK-572` (EPIC-029). The facts about the runner come from reading its pinned source. They were not observed in a run.
   - **Metal on macOS (MEDIUM).** The engine half refuses the `metal` back end, but the runner chooses the graphics API itself on macOS. A future macOS user with `metal` saved could not start a game. The likely change is to pass nothing to the runner for `metal` there. No macOS build of a game exists yet.
   - **Other back ends per system (LOW).** The engine half does not refuse `dx12` outside Windows or `vulkan` on macOS. Today only the settings check of the core does.
-  - **Back end not passed yet (LOW, planned).** The choice between Vulkan and DirectX 12 does not reach the runner until it gets `PS2_GPU_BACKEND` (second part of `TASK-572`).
+  - **Back end on real hardware (LOW).** The choice between Vulkan and DirectX 12 reaches the runner as `PS2_GPU_BACKEND` (tests with a fake runner). That the real runner starts with each back end was not observed, and `config` keeps its "not yet applied" mark until the core part of `TASK-572` lands.
   - **Scale (LOW).** The runner limits the scale to 4, but the settings allow up to 8. The source also suggests that a negative value can end up as 4. The core part of `TASK-572` decides which values are accepted.
   - **Real runner (LOW).** The tests use a fake runner, so they do not prove that the real one starts in full screen. `TASK-574` can observe it.
 - Impact: a saved `metal` choice would stop a future macOS game from starting, and some choices have no effect or less effect than the setting says.

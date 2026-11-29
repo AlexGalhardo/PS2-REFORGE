@@ -11,7 +11,7 @@ How the pinned runner (`ps2run`) accepts the graphics back end, full screen and 
 
 Notes:
 
-- The launcher's process starts the runner with a cleared environment and a short list of allowed variables; `PS2_SCALE` is on it, `PS2_GPU_BACKEND` is not, so today the back end cannot reach the runner.
+- The launcher's process starts the runner with a cleared environment and a short list of allowed variables; `PS2_SCALE` and `PS2_GPU_BACKEND` are on it. The launcher sets `PS2_GPU_BACKEND` only from its typed back end (`dx12` or `vulkan`); the automatic choice sets nothing, and a value in the user's own environment is removed.
 - A back end the runner does not know (`metal`) is not an error in the runner; the launcher must refuse it before the start.
 - The log line `[gpu] NVIDIA ... on Direct3D 12` names the API actually used, and `(asked for by PS2_GPU_BACKEND)` appears only when a value was accepted.
 

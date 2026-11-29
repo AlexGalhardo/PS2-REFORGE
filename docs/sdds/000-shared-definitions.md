@@ -84,7 +84,7 @@ Every compatibility record and every build manifest carries the full `EngineRef`
 
 ### 3.1 Game states
 
-The GUI and the CLI shall use exactly these names. The state of a game is stored in `library.json` and recomputed from the files on disk when the library is opened.
+The GUI and the CLI shall use exactly these names. One exception, approved on 2026-11-28: the launcher's library tiles, rows and game page header may show the plain words of `docs/design/launcher-reforgeon.md` section 7.9, with the canonical name in Details and in the accessible description. The state of a game is stored in `library.json` and recomputed from the files on disk when the library is opened.
 
 | State | Meaning |
 | --- | --- |

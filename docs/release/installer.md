@@ -11,13 +11,13 @@
 
 | Item | Value |
 | --- | --- |
-| Folder | `%LOCALAPPDATA%\Programs\ps2-reforge` (the user may pick another folder) |
-| Files | Exactly the files of the portable archive, one by one: `reforge.exe`, `reforge-app.exe`, `README-PORTABLE.txt`, the licence files, `THIRD_PARTY_NOTICES.md`, `THIRD_PARTY_LICENSES.txt`, `SBOM.cdx.json`, `MANIFEST.json`, plus the uninstaller `unins000.exe` and `unins000.dat` that Inno Setup writes |
-| Start menu | One entry for `reforge-app.exe` |
+| Folder | `%LOCALAPPDATA%\Programs\reforgeon` (the user may pick another folder) |
+| Files | Exactly the files of the portable archive, one by one: `reforgeon.exe`, `reforgeon-app.exe`, `README-PORTABLE.txt`, the licence files, `THIRD_PARTY_NOTICES.md`, `THIRD_PARTY_LICENSES.txt`, `SBOM.cdx.json`, `MANIFEST.json`, plus the uninstaller `unins000.exe` and `unins000.dat` that Inno Setup writes |
+| Start menu | One entry for `reforgeon-app.exe` |
 | Uninstall entry | Per user (`HKCU`), written by Inno Setup |
 | Rights | `PrivilegesRequired=lowest`, no override allowed, so there is no elevation prompt and no machine-wide change |
 | Not included | The engine snapshot and the toolchain archives (downloaded at prepare time, ADR-0005), game data, BIOS, keys, a network step |
-| Data directory | `%LOCALAPPDATA%\ps2-reforge` by default. Install and uninstall never create, change or remove it. The earlier idea of an uninstall box that deletes it was dropped: the data directory can be moved with `--data-dir`, and the installer cannot know where it is |
+| Data directory | `%LOCALAPPDATA%\reforgeon` by default. Install and uninstall never create, change or remove it. The earlier idea of an uninstall box that deletes it was dropped: the data directory can be moved with `--data-dir`, and the installer cannot know where it is |
 | Updates | An installed copy reports "updates are not available for this installation" (ADR-0012, D-14). Install a newer release to update |
 
 ## How it is built
@@ -25,7 +25,7 @@
 `tools/release/build_installer.py`:
 
 1. `plan` (safe anywhere, executes nothing but the content check): checks the portable zip with `check_content.py`, writes exactly its layout to a payload folder, checks the payload against `MANIFEST.json` and with `check_content.py` again, verifies a given Inno Setup download against the pin and prints the commands.
-2. `build` (refuses unless `GITHUB_ACTIONS=true`): downloads the pinned Inno Setup installer, verifies the size and SHA-256 before use and again right before running it, installs the compiler per user into a work folder, then compiles `tools/release/installer/ps2-reforge.iss`. The compiler runs as a list of arguments, never through a shell.
+2. `build` (refuses unless `GITHUB_ACTIONS=true`): downloads the pinned Inno Setup installer, verifies the size and SHA-256 before use and again right before running it, installs the compiler per user into a work folder, then compiles `tools/release/installer/reforgeon.iss`. The compiler runs as a list of arguments, never through a shell.
 
 `tools/release/verify_installer.py` (also refuses outside the runner) installs the built setup silently per user, compares the installed tree with the payload (names, sizes, SHA-256, only the uninstaller files may be extra), checks the per-user uninstall entry and the absence of a machine-wide one, checks a sentinel file in the data directory, uninstalls, and checks that everything it wrote is gone and the sentinel is intact.
 
@@ -64,16 +64,16 @@ Do this on a **clean standard-user profile of Windows 11 x64** (a new local stan
 
 1. Get the installer: open the latest green `release-check` run of the branch and download the artefact `release-check-installer`. Record the SHA-256 of the setup file (`Get-FileHash <file> -Algorithm SHA256`) in the test record.
 2. Before installing, as the standard user:
-   - Create `%LOCALAPPDATA%\ps2-reforge\sentinel.txt` with the text `sentinel` and note its SHA-256.
+   - Create `%LOCALAPPDATA%\reforgeon\sentinel.txt` with the text `sentinel` and note its SHA-256.
    - Export the registry: `reg export HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall before-hkcu.reg` and `reg export HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall before-hklm.reg`.
 3. Double-click the setup. Check, and record pass or fail for each:
    - No elevation (UAC) prompt appears. A SmartScreen warning is expected because the file is unsigned; choose "More info", then "Run anyway".
    - The first page says the installer is unsigned and per user, and shows the non-affiliation sentence.
-   - The default folder is `%LOCALAPPDATA%\Programs\ps2-reforge`. Finish with the defaults.
+   - The default folder is `%LOCALAPPDATA%\Programs\reforgeon`. Finish with the defaults.
 4. After installing:
    - The folder holds the 11 files of the portable archive plus `unins000.exe` and `unins000.dat`. Compare each file with `MANIFEST.json` (`Get-FileHash`).
-   - A Start menu entry "REFORGEON" exists and starts `reforge-app.exe`.
-   - `reforge.exe --version` prints the release version; `reforge.exe --help` works.
+   - A Start menu entry "REFORGEON" exists and starts `reforgeon-app.exe`.
+   - `reforgeon.exe --version` prints the release version; `reforgeon.exe --help` works.
    - Settings, then Apps, then Installed apps lists REFORGEON for this user only.
    - Export both registry keys again (`after-hkcu.reg`, `after-hklm.reg`). Only the HKCU file may differ from its `before` file, by one `_is1` key. The HKLM files must be identical.
    - `sentinel.txt` is unchanged.

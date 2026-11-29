@@ -2,16 +2,16 @@
 
 Status of every download in one place. Only Windows x64 has been released and used. **The other five are experimental and untested on real hardware**: an automated runner of the same system and CPU builds and tests them, and builds the archive, but nobody has used them yet. Nothing here is a promise.
 
-Two things are separate: whether the launcher (`reforge-app`) and the command line (`reforge`) run, and whether the engine can build games (`reforge engine prepare`, `build`, `run`). **A launcher that opens does not mean that games can be built.** The engine is available on Windows x64 only; elsewhere `engine prepare` is expected to refuse with `RF-ENGINE-001` (a planned crate patch, `TASK-466` of `docs/plans/024-macos-support.md`).
+Two things are separate: whether the launcher (`reforgeon-app`) and the command line (`reforgeon`) run, and whether the engine can build games (`reforgeon engine prepare`, `build`, `run`). **A launcher that opens does not mean that games can be built.** The engine is available on Windows x64 only; elsewhere `engine prepare` is expected to refuse with `RF-ENGINE-001` (a planned crate patch, `TASK-466` of `docs/plans/024-macos-support.md`).
 
 | System and CPU | Asset | Oldest system | Signing | Status |
 | --- | --- | --- | --- | --- |
-| Windows x64 | `ps2-reforge-X.Y.Z-windows-x64-portable.zip` | Windows 10 | unsigned | released |
-| Windows ARM64 | `ps2-reforge-X.Y.Z-windows-arm64-portable.zip` | Windows 11 on ARM64 (the build runner); an OpenGL driver is needed and not guaranteed | unsigned | experimental, untested on real hardware |
-| Linux x64 | `ps2-reforge-X.Y.Z-linux-x64-portable.tar.gz` | glibc 2.35 | not signed | experimental, untested on real hardware |
-| Linux ARM64 | `ps2-reforge-X.Y.Z-linux-arm64-portable.tar.gz` | glibc 2.35 | not signed | experimental, untested on real hardware |
-| macOS Apple Silicon | `ps2-reforge-X.Y.Z-macos-arm64-portable.zip` | macOS 11 | ad hoc, not notarised | experimental, untested on real hardware |
-| macOS Intel | `ps2-reforge-X.Y.Z-macos-x64-portable.zip` | macOS 11 | ad hoc, not notarised | experimental, untested on real hardware |
+| Windows x64 | `reforgeon-X.Y.Z-windows-x64-portable.zip` | Windows 10 | unsigned | released |
+| Windows ARM64 | `reforgeon-X.Y.Z-windows-arm64-portable.zip` | Windows 11 on ARM64 (the build runner); an OpenGL driver is needed and not guaranteed | unsigned | experimental, untested on real hardware |
+| Linux x64 | `reforgeon-X.Y.Z-linux-x64-portable.tar.gz` | glibc 2.35 | not signed | experimental, untested on real hardware |
+| Linux ARM64 | `reforgeon-X.Y.Z-linux-arm64-portable.tar.gz` | glibc 2.35 | not signed | experimental, untested on real hardware |
+| macOS Apple Silicon | `reforgeon-X.Y.Z-macos-arm64-portable.zip` | macOS 11 | ad hoc, not notarised | experimental, untested on real hardware |
+| macOS Intel | `reforgeon-X.Y.Z-macos-x64-portable.zip` | macOS 11 | ad hoc, not notarised | experimental, untested on real hardware |
 
 ## Check any download
 
@@ -20,7 +20,7 @@ Compare the SHA-256 of the file with the `SHA256SUMS` file of the release: `sha2
 ## System-specific pages
 
 - macOS: `docs/release/macos.md` (opening a not-notarised app the way Apple documents, building from source, uninstalling) and the owner's session `docs/release/macos-test-checklist.md`.
-- Linux: the archive is a folder you extract and run, with no root and nothing installed. It needs glibc 2.35 or newer, a graphical session with OpenGL for the launcher, and the data directory is `~/.local/share/ps2-reforge` (or `$XDG_DATA_HOME/ps2-reforge`).
+- Linux: the archive is a folder you extract and run, with no root and nothing installed. It needs glibc 2.35 or newer, a graphical session with OpenGL for the launcher, and the data directory is `~/.local/share/reforgeon` (or `$XDG_DATA_HOME/reforgeon`).
 - Windows ARM64: the same folder layout as Windows x64; the recompilation engine is not tested on ARM64 and its pinned tools are x64 programs.
 
 The plan with the evidence, the runner labels and the owner questions is `docs/plans/024-macos-support.md`.

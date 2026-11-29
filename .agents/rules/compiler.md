@@ -1,6 +1,6 @@
 # Compiler and recompilation
 
-Applies to analysis code now and to the planned own-engine crates (`reforge-ir`, `reforge-translate`) later. The gate to start an own engine is measured criteria, not preference.
+Applies to analysis code now and to the planned own-engine crates (`reforgeon-ir`, `reforgeon-translate`) later. The gate to start an own engine is measured criteria, not preference.
 
 - Correctness before performance. Compiling is not correctness; reaching a menu is not "playable"; a fallback to an emulator is not a successful static recompilation.
 - Every instruction implementation is derived from hardware specifications or permissive sources and has tests for: register semantics, endianness, overflow, sign extension, delay slots, alignment, floating point and SIMD where relevant.

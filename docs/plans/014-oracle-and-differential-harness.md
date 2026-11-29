@@ -2,7 +2,7 @@
 
 ## Summary
 
-- Not scheduled for the first autonomous session. Wave B spare slot: it starts only if a senior slot is free while EPIC-007 delivery 2 runs; otherwise it moves to a later wave. It creates a new crate, `reforge-oracle`, and touches nothing else, so it can run beside any other epic.
+- Not scheduled for the first autonomous session. Wave B spare slot: it starts only if a senior slot is free while EPIC-007 delivery 2 runs; otherwise it moves to a later wave. It creates a new crate, `reforgeon-oracle`, and touches nothing else, so it can run beside any other epic.
 - Delivers a read-only client for the PINE protocol of a reference emulator, a state-source abstraction, a checkpoint definition, a bounded diff engine and a harness that reports the first divergence between a reference state and a recompiled-game state at fixed checkpoints.
 - The oracle runs as a separate process and is never shipped; reports contain addresses, lengths and counts only, never memory contents.
 - Thirteen tasks (`TASK-120` to `TASK-132`), one commit each, tested against an in-process fake PINE server and synthetic state dumps. No emulator is started and nothing is downloaded.
@@ -21,7 +21,7 @@
 | Owner role | Senior, Rust systems (protocols, test infrastructure) |
 | Status | `TODO` |
 | Depends on | `EPIC-001` (done); no other epic |
-| Crates touched | `crates/reforge-oracle/` (new crate, directory created by this epic) |
+| Crates touched | `crates/reforgeon-oracle/` (new crate, directory created by this epic) |
 | Branch | `epic/014-oracle-harness` |
 | Target release | `v0.2.0` (planned); `v0.1.0` only if the commit count of the release branch stays under the cap (roadmap section 1) |
 | Wave | B (spare slot) |
@@ -60,7 +60,7 @@ Provides the oracle half of differential testing for compiler correctness, the f
 
 ### 5.3 File scope
 
-- May create and edit: everything under `crates/reforge-oracle/`. The workspace picks the crate up through `members = ["crates/*"]`.
+- May create and edit: everything under `crates/reforgeon-oracle/`. The workspace picks the crate up through `members = ["crates/*"]`.
 - Root `Cargo.toml` is never edited. `Cargo.lock` changes only through `cargo` when adding `serde`, `serde_json` and `toml` (dependencies) and `proptest` and `tempfile` (dev-dependencies) to the new manifest; list them in the hand-off.
 - The crate depends on no other workspace crate and no workspace crate depends on it.
 - Not allowed: any other crate or shared file.
@@ -83,10 +83,10 @@ Layout planned: `error.rs`, `wire.rs`, `transport.rs`, `client.rs`, `fake.rs` (f
 
 ## 7. Public contracts
 
-Later epics (the runtime and performance work, the compatibility lab) rely on exactly these items, exported from `reforge_oracle` (updated at integration to the implemented names: `validate`, `validate_name`, `runs_omitted`, `MAX_MASK_RANGES`):
+Later epics (the runtime and performance work, the compatibility lab) rely on exactly these items, exported from `reforgeon_oracle` (updated at integration to the implemented names: `validate`, `validate_name`, `runs_omitted`, `MAX_MASK_RANGES`):
 
 ```rust
-// planned; crate reforge-oracle
+// planned; crate reforgeon-oracle
 pub enum OracleError { /* transport, protocol, limit, source, mismatch-setup variants; Display without host paths */ }
 pub struct MemoryRange { pub address: u32, pub length: u32 }                    // MemoryRange::validate() (non-empty, per-range cap, inside 32 bits)
 pub struct Checkpoint { pub name: String, pub ranges: Vec<MemoryRange> }
@@ -116,19 +116,19 @@ Every task is one commit with the trailer `Refs: EPIC-014 TASK-NNN`.
 
 | Task | Objective | Files | Verify (exact command) | Expected result |
 | --- | --- | --- | --- | --- |
-| `TASK-120` | Create the crate: manifest with workspace package fields and lints, `lib.rs`, `OracleError` with `Display`, the feature `test-support`, and a smoke test | `crates/reforge-oracle/Cargo.toml`, `src/lib.rs`, `src/error.rs` | `cargo test -p reforge-oracle` and `cargo clippy -p reforge-oracle --all-targets -- -D warnings` | Smoke test passes; clippy clean; `cargo metadata --no-deps` lists six packages |
-| `TASK-121` | Implement the PINE wire codec (D-1, D-2): request encoding, reply decoding, opcode table documented with its source, batch encoding, size caps | `src/wire.rs` | `cargo test -p reforge-oracle wire` | Tests pass on literal byte vectors for every opcode used; a reply whose size field exceeds the cap is rejected before allocation; truncated and extra-byte replies are rejected |
-| `TASK-122` | Implement transports and endpoint resolution (D-4): TCP loopback with timeouts, Unix socket with timeouts, `default_endpoint` as a pure function over an injected environment and platform, refusal of non-loopback addresses | `src/transport.rs` | `cargo test -p reforge-oracle transport` | Tests pass: default endpoints for Windows, Linux, macOS from fake environments; a non-loopback address is refused; a connect timeout against a closed port returns an error within the configured time |
-| `TASK-123` | Implement `FakePineServer` (feature `test-support`): an in-process thread on loopback TCP serving a configurable memory image, version, status, title and game id, with scripted faults (close mid-reply, oversized size field, wrong opcode result, delay) | `src/fake.rs` | `cargo test -p reforge-oracle --features test-support fake` | Tests pass: the server answers each opcode with the codec's expected bytes; each scripted fault is observable by a raw client in the test |
-| `TASK-124` | Implement the read-only `PineClient` (D-3): `read8` to `read64`, `read_block` split into batched requests under the size cap, `version`, `status`, `title`, `game_id`; public-method name guard test | `src/client.rs` | `cargo test -p reforge-oracle --features test-support client` | Tests pass against the fake server: values match the memory image; a 1 MiB block read returns the exact bytes; the method-name guard test finds no write or state-load method |
-| `TASK-125` | Add hostile-reply defences and tests: oversized size fields, short reads, failure result codes, wrong reply for the request, timeout on silence, a server that sends endless data | `src/client.rs`, `tests/hostile_reply.rs` | `cargo test -p reforge-oracle --features test-support --test hostile_reply` | Tests pass: every case returns an error without panic, within the timeout, with allocation bounded by the cap (asserted by a size counter) |
-| `TASK-126` | Implement `MemoryRange`, `Checkpoint` and `CheckpointFile::from_toml` with the caps of D-5, rejection of overlapping ranges in one checkpoint, empty names, duplicate names and addresses that overflow; add `toml` and `serde` | `Cargo.toml`, `src/checkpoint.rs` | `cargo test -p reforge-oracle checkpoint` | Tests pass for valid files and for each rejection and cap boundary (at the cap passes, above fails) |
-| `TASK-127` | Implement `StateSource`, `PineSource` and `SnapshotFileSource` with the snapshot format of D-6 (implemented as `RFSNAP1`, replaced by `RFSNAP2` in TD-027) (writer for tests, reader with caps and bounds checks) | `src/source.rs`, `src/snapshot.rs` | `cargo test -p reforge-oracle --features test-support source` | Tests pass: snapshot round trip; truncated or oversized snapshot is rejected; `PineSource` over the fake server returns the image bytes; a range outside the snapshot returns a source error |
-| `TASK-128` | Implement `diff_ranges`: first differing address, count of differing bytes, runs of differences capped at `max_runs`, ignore masks, output bounded independent of range size | `src/diff.rs` | `cargo test -p reforge-oracle diff` | Tests pass: identical inputs give no difference; one-byte difference reports the exact address; masked differences are ignored; a 16 MiB all-different input returns at most `max_runs` runs |
-| `TASK-129` | Implement `Harness`: iterate checkpoints, advance both sides through `Stepper`, read the ranges through both sources, diff, stop at the first divergence, produce `HarnessReport`; tests with fake steppers and sources | `src/harness.rs` | `cargo test -p reforge-oracle --features test-support harness` | Tests pass: equal sources compare all checkpoints; a divergence planted at checkpoint 3 stops there with the right address; a stepper failure is reported as an error, not as a divergence |
-| `TASK-130` | Add `HarnessReport::to_json` and the privacy test: scan the serialised report for byte arrays, long strings and non-printable names; names capped at 64 printable characters | `src/report.rs`, `tests/privacy.rs` | `cargo test -p reforge-oracle --test privacy` | Tests pass; a report built from sources full of recognisable byte patterns contains none of them |
-| `TASK-131` | Add property tests with `proptest`: wire round trips for generated requests and replies, the codec never panics on random bytes, `diff_ranges` is symmetric in count and position, bounded in output, and checkpoint parsing never panics on random text | `Cargo.toml`, `tests/properties.rs` | `cargo test -p reforge-oracle --features test-support --test properties` | Pass with at least 256 cases per property |
-| `TASK-132` | Freeze the contract: document every public item, add `tests/contract.rs` using only the items of section 7 end to end (fake server, snapshot, harness, report), run the documentation build | `src/lib.rs`, `tests/contract.rs` | `cargo doc -p reforge-oracle --no-deps` and `cargo test -p reforge-oracle --features test-support --test contract` | Docs build without warnings; contract test passes |
+| `TASK-120` | Create the crate: manifest with workspace package fields and lints, `lib.rs`, `OracleError` with `Display`, the feature `test-support`, and a smoke test | `crates/reforgeon-oracle/Cargo.toml`, `src/lib.rs`, `src/error.rs` | `cargo test -p reforgeon-oracle` and `cargo clippy -p reforgeon-oracle --all-targets -- -D warnings` | Smoke test passes; clippy clean; `cargo metadata --no-deps` lists six packages |
+| `TASK-121` | Implement the PINE wire codec (D-1, D-2): request encoding, reply decoding, opcode table documented with its source, batch encoding, size caps | `src/wire.rs` | `cargo test -p reforgeon-oracle wire` | Tests pass on literal byte vectors for every opcode used; a reply whose size field exceeds the cap is rejected before allocation; truncated and extra-byte replies are rejected |
+| `TASK-122` | Implement transports and endpoint resolution (D-4): TCP loopback with timeouts, Unix socket with timeouts, `default_endpoint` as a pure function over an injected environment and platform, refusal of non-loopback addresses | `src/transport.rs` | `cargo test -p reforgeon-oracle transport` | Tests pass: default endpoints for Windows, Linux, macOS from fake environments; a non-loopback address is refused; a connect timeout against a closed port returns an error within the configured time |
+| `TASK-123` | Implement `FakePineServer` (feature `test-support`): an in-process thread on loopback TCP serving a configurable memory image, version, status, title and game id, with scripted faults (close mid-reply, oversized size field, wrong opcode result, delay) | `src/fake.rs` | `cargo test -p reforgeon-oracle --features test-support fake` | Tests pass: the server answers each opcode with the codec's expected bytes; each scripted fault is observable by a raw client in the test |
+| `TASK-124` | Implement the read-only `PineClient` (D-3): `read8` to `read64`, `read_block` split into batched requests under the size cap, `version`, `status`, `title`, `game_id`; public-method name guard test | `src/client.rs` | `cargo test -p reforgeon-oracle --features test-support client` | Tests pass against the fake server: values match the memory image; a 1 MiB block read returns the exact bytes; the method-name guard test finds no write or state-load method |
+| `TASK-125` | Add hostile-reply defences and tests: oversized size fields, short reads, failure result codes, wrong reply for the request, timeout on silence, a server that sends endless data | `src/client.rs`, `tests/hostile_reply.rs` | `cargo test -p reforgeon-oracle --features test-support --test hostile_reply` | Tests pass: every case returns an error without panic, within the timeout, with allocation bounded by the cap (asserted by a size counter) |
+| `TASK-126` | Implement `MemoryRange`, `Checkpoint` and `CheckpointFile::from_toml` with the caps of D-5, rejection of overlapping ranges in one checkpoint, empty names, duplicate names and addresses that overflow; add `toml` and `serde` | `Cargo.toml`, `src/checkpoint.rs` | `cargo test -p reforgeon-oracle checkpoint` | Tests pass for valid files and for each rejection and cap boundary (at the cap passes, above fails) |
+| `TASK-127` | Implement `StateSource`, `PineSource` and `SnapshotFileSource` with the snapshot format of D-6 (implemented as `RFSNAP1`, replaced by `RFSNAP2` in TD-027) (writer for tests, reader with caps and bounds checks) | `src/source.rs`, `src/snapshot.rs` | `cargo test -p reforgeon-oracle --features test-support source` | Tests pass: snapshot round trip; truncated or oversized snapshot is rejected; `PineSource` over the fake server returns the image bytes; a range outside the snapshot returns a source error |
+| `TASK-128` | Implement `diff_ranges`: first differing address, count of differing bytes, runs of differences capped at `max_runs`, ignore masks, output bounded independent of range size | `src/diff.rs` | `cargo test -p reforgeon-oracle diff` | Tests pass: identical inputs give no difference; one-byte difference reports the exact address; masked differences are ignored; a 16 MiB all-different input returns at most `max_runs` runs |
+| `TASK-129` | Implement `Harness`: iterate checkpoints, advance both sides through `Stepper`, read the ranges through both sources, diff, stop at the first divergence, produce `HarnessReport`; tests with fake steppers and sources | `src/harness.rs` | `cargo test -p reforgeon-oracle --features test-support harness` | Tests pass: equal sources compare all checkpoints; a divergence planted at checkpoint 3 stops there with the right address; a stepper failure is reported as an error, not as a divergence |
+| `TASK-130` | Add `HarnessReport::to_json` and the privacy test: scan the serialised report for byte arrays, long strings and non-printable names; names capped at 64 printable characters | `src/report.rs`, `tests/privacy.rs` | `cargo test -p reforgeon-oracle --test privacy` | Tests pass; a report built from sources full of recognisable byte patterns contains none of them |
+| `TASK-131` | Add property tests with `proptest`: wire round trips for generated requests and replies, the codec never panics on random bytes, `diff_ranges` is symmetric in count and position, bounded in output, and checkpoint parsing never panics on random text | `Cargo.toml`, `tests/properties.rs` | `cargo test -p reforgeon-oracle --features test-support --test properties` | Pass with at least 256 cases per property |
+| `TASK-132` | Freeze the contract: document every public item, add `tests/contract.rs` using only the items of section 7 end to end (fake server, snapshot, harness, report), run the documentation build | `src/lib.rs`, `tests/contract.rs` | `cargo doc -p reforgeon-oracle --no-deps` and `cargo test -p reforgeon-oracle --features test-support --test contract` | Docs build without warnings; contract test passes |
 
 ## 9. Test strategy
 
@@ -157,12 +157,12 @@ Every task is one commit with the trailer `Refs: EPIC-014 TASK-NNN`.
 | AC-1 | Formatting is clean | `cargo fmt --all --check` | Exit code 0 |
 | AC-2 | No lint warnings | `cargo clippy --workspace --all-targets -- -D warnings` | Exit code 0 |
 | AC-3 | Workspace passes | `cargo test --workspace` | Exit code 0; the 28 foundation tests still pass; no ignored test |
-| AC-4 | Crate tests pass | `cargo test -p reforge-oracle --features test-support` | Exit code 0 |
-| AC-5 | Read-only client | `cargo test -p reforge-oracle --features test-support client` | Passes, including the method-name guard |
-| AC-6 | Hostile replies and privacy | `cargo test -p reforge-oracle --features test-support --test hostile_reply --test privacy` | Pass |
-| AC-7 | Isolated crate | `cargo tree -p reforge-oracle --depth 1` and `cargo tree -i reforge-oracle` | No `reforge-*` dependency; no workspace crate depends on it; normal dependencies `serde`, `serde_json`, `toml`; dev `proptest`, `tempfile`; exact pinned versions |
-| AC-8 | Only this crate changed | `git diff --stat <branch point>..HEAD` | Paths limited to `crates/reforge-oracle/` and `Cargo.lock` |
-| AC-9 | Contract and docs | `cargo test -p reforge-oracle --features test-support --test contract` and `cargo doc -p reforge-oracle --no-deps` | Pass; no warnings |
+| AC-4 | Crate tests pass | `cargo test -p reforgeon-oracle --features test-support` | Exit code 0 |
+| AC-5 | Read-only client | `cargo test -p reforgeon-oracle --features test-support client` | Passes, including the method-name guard |
+| AC-6 | Hostile replies and privacy | `cargo test -p reforgeon-oracle --features test-support --test hostile_reply --test privacy` | Pass |
+| AC-7 | Isolated crate | `cargo tree -p reforgeon-oracle --depth 1` and `cargo tree -i reforgeon-oracle` | No `reforgeon-*` dependency; no workspace crate depends on it; normal dependencies `serde`, `serde_json`, `toml`; dev `proptest`, `tempfile`; exact pinned versions |
+| AC-8 | Only this crate changed | `git diff --stat <branch point>..HEAD` | Paths limited to `crates/reforgeon-oracle/` and `Cargo.lock` |
+| AC-9 | Contract and docs | `cargo test -p reforgeon-oracle --features test-support --test contract` and `cargo doc -p reforgeon-oracle --no-deps` | Pass; no warnings |
 | AC-10 | No `unsafe`, no emulator launched | search for `unsafe` and `Command::new` in the crate | No match |
 
 ## 14. Required evidence
@@ -172,7 +172,7 @@ Outputs of AC-1 to AC-10 (summarised), test counts, dependency list with exact v
 ## 15. Definition of done
 
 - All thirteen tasks committed one by one, each green on its own; all acceptance criteria pass.
-- Only `crates/reforge-oracle/` and `Cargo.lock` changed; the crate is isolated.
+- Only `crates/reforgeon-oracle/` and `Cargo.lock` changed; the crate is isolated.
 - Section 7 contract exists with exactly those names.
 - No process left running.
 - The hand-off proposes: an SDD for the oracle if wanted, the dependency review for savestate reading (blocker B-4), a CHANGELOG entry.
@@ -190,7 +190,7 @@ Outputs of AC-1 to AC-10 (summarised), test counts, dependency list with exact v
 Stop and report (reason, attempts, options, recommendation) when:
 
 - The protocol description cannot be consulted read-only, or it contradicts the planned layout in a way that changes the codec design.
-- A dependency outside the allow-list (for example a zip or decompression crate) or a change outside `crates/reforge-oracle/` would be needed.
+- A dependency outside the allow-list (for example a zip or decompression crate) or a change outside `crates/reforgeon-oracle/` would be needed.
 - Starting an emulator or opening a non-loopback socket would be needed to pass a test.
 - A test would have to be disabled or weakened.
 

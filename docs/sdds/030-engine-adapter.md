@@ -1,9 +1,9 @@
-# SDD-030: Engine contract and the native-recomp adapter (`reforge-engine`)
+# SDD-030: Engine contract and the native-recomp adapter (`reforgeon-engine`)
 
 ## Summary
 
 - Status: Proposed. Nothing in this document is implemented; every interface is planned.
-- `reforge-engine` defines the `Engine` trait and one implementation, `NativeRecompEngine`, which drives the project's fork of the MIT-licensed native recompilation engine through its command-line scripts as child processes. The engine's graphical app, self-update and automatic patch lookup are never used.
+- `reforgeon-engine` defines the `Engine` trait and one implementation, `NativeRecompEngine`, which drives the project's fork of the MIT-licensed native recompilation engine through its command-line scripts as child processes. The engine's graphical app, self-update and automatic patch lookup are never used.
 - Preparing the engine means placing a pinned source snapshot and a pinned toolchain under `engine/<commit>/` with every archive checked against a pinned SHA-256. Nothing is installed system-wide; no administrator rights are needed.
 - Building runs the engine's port script with the native-only option, turns its six `== [n/6]` stage lines into events, keeps the log and writes `build-manifest.json`.
 - The user's disc image is never handed to the engine. The engine hard-links disc images on Windows; the chosen mitigation is a private, read-only copy owned by the project (for CHD, a decoded plain ISO) that the engine receives instead (section 6).
@@ -61,7 +61,7 @@ Anything else the adapter needs but has not been read (the fetch scripts' pins, 
 ## 4. Public interface (planned)
 
 ```rust
-// planned: reforge-engine public API (EngineRef, BuildId, GameId: SDD-000)
+// planned: reforgeon-engine public API (EngineRef, BuildId, GameId: SDD-000)
 
 pub trait Engine: Send + Sync {
     fn reference(&self) -> EngineRef;
@@ -129,7 +129,7 @@ pub struct BuildOutcome {
 }
 ```
 
-`EngineEvent` is the adapter's own event type; core maps it to the shared JSON Lines events (`build.stage`, `engine.download.progress`, `engine.verify.result`, `run.started`, `run.exited`, `job.log`, `job.progress`) defined in SDD-000. This keeps `reforge-engine` free of the application's event schema.
+`EngineEvent` is the adapter's own event type; core maps it to the shared JSON Lines events (`build.stage`, `engine.download.progress`, `engine.verify.result`, `run.started`, `run.exited`, `job.log`, `job.progress`) defined in SDD-000. This keeps `reforgeon-engine` free of the application's event schema.
 
 The registry used by core to pick an engine:
 
@@ -209,7 +209,7 @@ On Windows the engine's stage 1 hard-links the source image to `games/<name>/dis
 
 1. Compute the image's SHA-256 (already known from import) and check `cache/disc/<sha256>.iso`.
 2. If absent: create it with `DiscImage::export_iso` ([SDD-010](010-disc.md)) into a temporary name in `cache/disc/`, hashing while writing; flush and synchronise; rename into place; set the read-only attribute (Windows) or mode `0444` (Unix). For an ISO source the copy is byte-identical; for a CHD source the copy is the decoded plain ISO (decision: the adapter, not the engine, decodes CHD; open question O-3 compares speeds). During the copy the original is held open read-only, with a sharing mode that denies writers where the platform allows it, and its size and modification time are compared before and after (RF-DISC-006 on change).
-3. Before each build or run, check that the private copy exists with the recorded size and modification time. A full re-hash happens on `engine verify`, in `reforge doctor`, and after any failed build.
+3. Before each build or run, check that the private copy exists with the recorded size and modification time. A full re-hash happens on `engine verify`, in `reforgeon doctor`, and after any failed build.
 4. Remove any existing `games/<GameId>/disc.iso` in the engine root (removing a link name never touches its target) and create a new hard link to the private copy; if the link cannot be created, copy the private copy instead. This pre-seeded file makes the engine's stage 1 take its "already in place" branch, so it never links, unpacks or converts anything and never sees the original.
 5. Pass the private copy's path as the script's source argument (the script requires the argument to exist).
 
@@ -267,7 +267,7 @@ All children are started through one function from a `ProcessSpec`:
 | --- | --- |
 | Program and arguments | Built by the adapter; never through a shell string; paths passed as separate arguments |
 | Working directory | The engine root for build (script requirement), the build directory for run |
-| Environment | Cleared, then a short allow-list: system root and temp variables as the OS requires, `PATH` built from the toolchain directories only, `HOME` and temp directories pointing to a per-job scratch directory under `cache/`, `PS2APP_NO_UPDATE_CHECK=1`, `PS2_JOBS` from `engine.jobs`, `PS2_SCALE` from `run.scale`, `REFORGE_SETTINGS_SNAPSHOT` from `RunRequest::settings_snapshot` (a run only). The user's own `PS2_*` variables and proxy variables are not forwarded |
+| Environment | Cleared, then a short allow-list: system root and temp variables as the OS requires, `PATH` built from the toolchain directories only, `HOME` and temp directories pointing to a per-job scratch directory under `cache/`, `PS2APP_NO_UPDATE_CHECK=1`, `PS2_JOBS` from `engine.jobs`, `PS2_SCALE` from `run.scale`, `REFORGEON_SETTINGS_SNAPSHOT` from `RunRequest::settings_snapshot` (a run only). The user's own `PS2_*` variables and proxy variables are not forwarded |
 | Standard input | Null |
 | Standard output and error | Two reader threads; lines capped at 64 KiB (excess truncated with a marker); log file capped (default 64 MiB, then truncated with a marker) |
 | Windows | Creation flags for no console window and a new process group |
@@ -374,7 +374,7 @@ Command (working directory: `builds/<GameId>/<BuildId>/game`):
 <runner> [<elf>] --disc <private-iso> --window --game-dir <game dir> --memcard <memory card> [--widescreen] [--patches <file>]
 ```
 
-with `PS2_SCALE` from `run.scale`. The optional `<elf>` argument is present only when the build used a patched or pre-extracted executable, taken from facts in the manifest and cross-checked in tests against the command line the script prints at the end of a build. Backend selection (`run.backend`) and fullscreen (`run.fullscreen`) have no confirmed command-line equivalent in the files read; they are open questions (O-10), and until confirmed the adapter does not pass them and `reforge config` reports them as "not yet applied".
+with `PS2_SCALE` from `run.scale`. The optional `<elf>` argument is present only when the build used a patched or pre-extracted executable, taken from facts in the manifest and cross-checked in tests against the command line the script prints at the end of a build. Backend selection (`run.backend`) and fullscreen (`run.fullscreen`) have no confirmed command-line equivalent in the files read; they are open questions (O-10), and until confirmed the adapter does not pass them and `reforgeon config` reports them as "not yet applied".
 
 Behaviour: emit `RunStarted` with the process id; stream output into `logs/run-<JobId>.log` (capped); wait for exit; `RunExited { exit_code, duration_ms }`. Exit zero is success; non-zero is RF-ENGINE-021 (exit 22); termination requested by the caller is cancellation (exit 40). One run per memory card at a time (the engine allows only one user of a card file); core enforces it with the per-game lock. The runner may write beside the card (backup and quarantine copies); [SDD-040](040-core.md) accounts for them.
 
@@ -386,7 +386,7 @@ For `run`, standard output and standard error stream to `logs/run-<JobId>.log` a
 
 In every other line, on both streams, the token is replaced by `<redacted>` before the log and the `job.log` events, and so is a first part of it (8 characters or more) at the end of a line cut at the length limit. This stops an accidental echo. It cannot stop a process that splits or encodes the token on purpose: the token is valid for one run only, and the keys it can change are limited (SDD-000 section 9.1). The `paused_ms` of the run record is never more than the duration of the run.
 
-The snapshot `games/<GameId>/runtime-settings.json` (schema 1: the game id, a 128-bit token and the effective values with their source, no path and no game content) is written by the core before each run, created exclusively with owner-only permissions where the platform supports them, and removed when the run ends. Its absolute path reaches the runner only through the environment variable `REFORGE_SETTINGS_SNAPSHOT`, set from the typed request field; the runner ignores it unless it supports the in-game menu. The variable name is open question O-2 of EPIC-021 until the engine fork confirms it.
+The snapshot `games/<GameId>/runtime-settings.json` (schema 1: the game id, a 128-bit token and the effective values with their source, no path and no game content) is written by the core before each run, created exclusively with owner-only permissions where the platform supports them, and removed when the run ends. Its absolute path reaches the runner only through the environment variable `REFORGEON_SETTINGS_SNAPSHOT`, set from the typed request field; the runner ignores it unless it supports the in-game menu. The variable name is open question O-2 of EPIC-021 until the engine fork confirms it.
 
 ## 11. What is never used
 

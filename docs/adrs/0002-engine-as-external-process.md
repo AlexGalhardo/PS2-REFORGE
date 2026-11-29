@@ -23,7 +23,7 @@ The engine needs a C++ toolchain, processes untrusted input (a disc image) and c
 
 ## Decision
 
-1. The engine runs as a separate child process. `reforge-engine` contains the `Engine` trait and the `NativeRecompEngine` adapter; the adapter prepares the toolchain, builds and runs through child processes and parses engine output into the events defined in [`../sdds/000-shared-definitions.md`](../sdds/000-shared-definitions.md).
+1. The engine runs as a separate child process. `reforgeon-engine` contains the `Engine` trait and the `NativeRecompEngine` adapter; the adapter prepares the toolchain, builds and runs through child processes and parses engine output into the events defined in [`../sdds/000-shared-definitions.md`](../sdds/000-shared-definitions.md).
 2. The contract is owned by this project and versioned (`engine_contract_version`, starting at 1). It is recorded in every `build-manifest.json`.
 3. There is no FFI with C++ in the first phases. No engine code is linked into a project crate.
 4. The adapter never uses the engine's graphical application or self-update. It sets `PS2APP_NO_UPDATE_CHECK=1` for child processes and drives the command-line scripts only.
@@ -57,7 +57,7 @@ The engine needs a C++ toolchain, processes untrusted input (a disc image) and c
 
 ## Consequences
 
-- `reforge-engine` and the contract are in scope of EPIC-004; engine fork maintenance is EPIC-016.
+- `reforgeon-engine` and the contract are in scope of EPIC-004; engine fork maintenance is EPIC-016.
 - A conformance suite for the contract is needed before an own engine can be considered (gate criterion G1 in the architecture overview).
 - Cancellation, limits and staging are the adapter's responsibility, not the engine's.
 - Platform support for the engine is as strong as the engine's own; nothing is claimed as supported until proven by a real test.

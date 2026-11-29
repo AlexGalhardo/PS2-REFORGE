@@ -29,7 +29,7 @@ The project is bring-your-own-disc. Its most damaging possible mistake is shippi
 | Q-5 | Update policy | Superseded by EPIC-023 (launcher auto-update, ADR-0012 and `docs/release/update-design.md`, written by EPIC-023 `TASK-430`). Nothing about updates is decided or built here |
 | Q-6 | Signature primitive for updates | Superseded by EPIC-023 (a minisign signature verified by an approved crate). Nothing is decided here |
 | Q-7 | SBOM | Own generator from `cargo metadata --locked`, CycloneDX 1.5 JSON. No `cargo-cyclonedx` |
-| Q-8 | Portable data location | Keep the `%LOCALAPPDATA%\ps2-reforge` default and document `--data-dir` and `REFORGE_DATA_DIR`. A mode that keeps data next to the executable would be a core change and is not part of this decision |
+| Q-8 | Portable data location | Keep the `%LOCALAPPDATA%\reforgeon` default and document `--data-dir` and `REFORGEON_DATA_DIR`. A mode that keeps data next to the executable would be a core change and is not part of this decision |
 
 Release rules that follow:
 

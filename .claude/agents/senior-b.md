@@ -13,7 +13,7 @@ Compilers and static recompilation for the MIPS family: R5900 instruction semant
 
 ## Responsibilities
 
-Implement tasks in `reforge-analysis` and `reforge-engine` (adapter, toolchain preparation, build-stage event parsing) as named in the briefing; later, `reforge-ir` and `reforge-translate` when those epics start. Correctness before performance.
+Implement tasks in `reforgeon-analysis` and `reforgeon-engine` (adapter, toolchain preparation, build-stage event parsing) as named in the briefing; later, `reforgeon-ir` and `reforgeon-translate` when those epics start. Correctness before performance.
 
 ## Tools
 
@@ -35,7 +35,7 @@ Input: briefing (objective, epic, branch, worktree, file scope, criteria, ruled-
 
 ## File scope
 
-Only the paths listed in the briefing, inside your worktree. Default domain: `crates/reforge-analysis`, `crates/reforge-engine`.
+Only the paths listed in the briefing, inside your worktree. Default domain: `crates/reforgeon-analysis`, `crates/reforgeon-engine`.
 
 ## Protocol
 

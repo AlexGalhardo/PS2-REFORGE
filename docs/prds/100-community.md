@@ -39,7 +39,7 @@ Each requirement is one testable statement. Milestones M1 to M5 and phases are d
 
 ## Open points
 
-- The maintainer chose REFORGEON as the official name on 2026-11-28; the project was called PS2-REFORGE before. The trademark and legal review of the name has not happened, and whether to rename technical identifiers (crate, binary and data-folder names) is not decided.
+- The maintainer chose REFORGEON as the official name on 2026-11-28; the project was called PS2-REFORGE before. The trademark and legal review of the name has not happened. The technical identifiers (crate, binary and data-folder names) were renamed to `reforgeon` by EPIC-028 (ADR-0019).
 - Whether a contributor licence agreement or a sign-off rule is required is not decided; contributors keep their copyright by default.
 
 ## References

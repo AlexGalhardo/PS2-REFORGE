@@ -66,7 +66,7 @@
 
 | Term | Meaning |
 | --- | --- |
-| REFORGEON | Official name of the project, chosen by the maintainer on 2026-11-28. The project was called PS2-REFORGE before. Crate, binary and data-folder names still use the old name; renaming them and the trademark and legal review are open |
+| REFORGEON | Official name of the project, chosen by the maintainer on 2026-11-28. The project was called PS2-REFORGE before. Crate, binary and data-folder names use `reforgeon` since EPIC-028 (ADR-0019); the trademark and legal review is open |
 | Platform | The project's own Rust code: library, jobs, settings, reports, CLI and GUI |
 | Guest | The console a game comes from, for example PlayStation 2. Decided by ADR-0015 |
 | Host | The machine and operating system on which REFORGEON itself runs |

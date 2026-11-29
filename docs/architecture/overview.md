@@ -47,12 +47,12 @@ Crates at foundation, with the layering that governs them.
 
 ```mermaid
 flowchart TB
-    app[reforge-app<br/>Slint GUI<br/>created after design gate]
-    cli[reforge-cli<br/>binary reforge]
-    core[reforge-core<br/>library, jobs, settings, reports, storage]
-    disc[reforge-disc<br/>ISO, CHD, identify, SHA-256]
-    analysis[reforge-analysis<br/>ELF metadata, C2 evidence]
-    eng[reforge-engine<br/>Engine trait, NativeRecompEngine]
+    app[reforgeon-app<br/>Slint GUI<br/>created after design gate]
+    cli[reforgeon-cli<br/>binary reforgeon]
+    core[reforgeon-core<br/>library, jobs, settings, reports, storage]
+    disc[reforgeon-disc<br/>ISO, CHD, identify, SHA-256]
+    analysis[reforgeon-analysis<br/>ELF metadata, C2 evidence]
+    eng[reforgeon-engine<br/>Engine trait, NativeRecompEngine]
     ext[[Engine process<br/>external, C++]]
 
     app --> core
@@ -65,14 +65,14 @@ flowchart TB
 
 | Component | Responsibility |
 | --- | --- |
-| `reforge-disc` | Open ISO and CHD images, read ISO 9660, parse `SYSTEM.CNF`, identify the game, hash the image by streaming |
-| `reforge-analysis` | Metadata of the boot executable: ELF headers, sections, segments, instruction-class counts, IOP module list; evidence for level C2 |
-| `reforge-engine` | The `Engine` trait and the first adapter; prepares the toolchain, builds and runs through child processes, parses engine output into events |
-| `reforge-core` | The only application logic: library, jobs and state machines, settings, saves, patches, mods, compatibility reports, storage layout |
-| `reforge-cli` | Command-line interface over `reforge-core` with JSON output |
-| `reforge-app` | GUI over `reforge-core`; created only after the GUI design gate |
+| `reforgeon-disc` | Open ISO and CHD images, read ISO 9660, parse `SYSTEM.CNF`, identify the game, hash the image by streaming |
+| `reforgeon-analysis` | Metadata of the boot executable: ELF headers, sections, segments, instruction-class counts, IOP module list; evidence for level C2 |
+| `reforgeon-engine` | The `Engine` trait and the first adapter; prepares the toolchain, builds and runs through child processes, parses engine output into events |
+| `reforgeon-core` | The only application logic: library, jobs and state machines, settings, saves, patches, mods, compatibility reports, storage layout |
+| `reforgeon-cli` | Command-line interface over `reforgeon-core` with JSON output |
+| `reforgeon-app` | GUI over `reforgeon-core`; created only after the GUI design gate |
 
-`reforge-app` and `reforge-oracle` exist since `v0.5.0` and `v0.2.0`. Planned and not created: `reforge-mcp`, and the crates of the layers below. Crate names change to `reforgeon-*` with EPIC-028 (ADR-0019). Public interfaces are in section 13 of the shared definitions.
+`reforgeon-app` and `reforgeon-oracle` exist since `v0.5.0` and `v0.2.0`. Planned and not created: `reforgeon-mcp`, and the crates of the layers below. Crate names change to `reforgeon-*` with EPIC-028 (ADR-0019). Public interfaces are in section 13 of the shared definitions.
 
 ### Universal platform layers
 
@@ -128,11 +128,11 @@ Rules that come with the layers:
 
 ### Layering rule
 
-1. `reforge-app` and `reforge-cli` depend only on `reforge-core`.
-2. `reforge-core` depends on `reforge-disc`, `reforge-analysis` and `reforge-engine`.
-3. `reforge-disc`, `reforge-analysis` and `reforge-engine` do not depend on each other or on `reforge-core`.
+1. `reforgeon-app` and `reforgeon-cli` depend only on `reforgeon-core`.
+2. `reforgeon-core` depends on `reforgeon-disc`, `reforgeon-analysis` and `reforgeon-engine`.
+3. `reforgeon-disc`, `reforgeon-analysis` and `reforgeon-engine` do not depend on each other or on `reforgeon-core`.
 4. Nothing depends upward. A new dependency edge needs an ADR.
-5. The GUI and the CLI contain no business logic; anything both need goes to `reforge-core`, so a future MCP server is a thin wrapper over the same API.
+5. The GUI and the CLI contain no business logic; anything both need goes to `reforgeon-core`, so a future MCP server is a thin wrapper over the same API.
 
 ## 3. Deployment
 
@@ -141,8 +141,8 @@ Where each part lives on a user's machine. Windows 11 x86-64 is the first target
 ```mermaid
 flowchart TB
     subgraph install[Application install, GPL-3.0 distribution]
-        cliexe[reforge]
-        appexe[reforge-app]
+        cliexe[reforgeon]
+        appexe[reforgeon-app]
     end
     subgraph datadir[Data directory, per user]
         cfg[config.toml, library.json]
@@ -170,17 +170,17 @@ Rules:
 
 ## 4. Sequence: import, identify, analyse, build, run, report
 
-The end-to-end flow of the first milestone (M1), as the CLI would drive it. The GUI issues the same operations through `reforge-core`.
+The end-to-end flow of the first milestone (M1), as the CLI would drive it. The GUI issues the same operations through `reforgeon-core`.
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor U as User
     participant C as CLI or GUI
-    participant K as reforge-core
-    participant D as reforge-disc
-    participant A as reforge-analysis
-    participant E as reforge-engine
+    participant K as reforgeon-core
+    participant D as reforgeon-disc
+    participant A as reforgeon-analysis
+    participant E as reforgeon-engine
     participant P as Engine process
     participant G as Built game
 
@@ -225,11 +225,11 @@ What data moves where, and what is deliberately excluded from sharing.
 
 ```mermaid
 flowchart LR
-    img[(Disc image)] -->|read-only| disc[reforge-disc]
+    img[(Disc image)] -->|read-only| disc[reforgeon-disc]
     disc -->|identity| idj[identity.json]
-    disc -->|boot executable bytes| ana[reforge-analysis]
+    disc -->|boot executable bytes| ana[reforgeon-analysis]
     ana -->|counts and names only| anj[analysis.json]
-    img -->|staged private copy| eng[reforge-engine]
+    img -->|staged private copy| eng[reforgeon-engine]
     eng --> proc[Engine process]
     proc -->|generated code and executable| bld[builds/ never shared]
     proc -->|log, stage timings| man[build-manifest.json]
@@ -258,7 +258,7 @@ Game data and automated contributors: tools and agents working on the project se
 
 | Process | Trust | Isolation |
 | --- | --- | --- |
-| `reforge` / `reforge-app` | Trusted project code | Runs as the standard user; forbids `unsafe` at foundation |
+| `reforgeon` / `reforgeon-app` | Trusted project code | Runs as the standard user; forbids `unsafe` at foundation |
 | Engine (build) | Processes untrusted input (a disc) and runs a compiler on generated code | Separate child process in a dedicated working directory under the data directory; job object (Windows) or process group for cancellation; limits on time, memory and disk; no system-wide install, no administrator rights; engine self-update disabled |
 | Built game | Executes a translation of untrusted code | Separate child process; same cancellation and limits; saves limited to the per-game directory |
 | Reference emulator (oracle) | Third-party, copyleft | Separate process, used by tests only; never linked |
@@ -276,7 +276,7 @@ Disc images, ELF files, CHD files, mods and patch files are all untrusted input:
 | Save, patch and mod management | `saves/`, `patches/`, `mods/` of that game |
 | Compatibility reporting logic | Reports and the per-game criteria for C9 |
 
-Rule: universal code never contains per-game logic. A special case for one title is expressed as a data file in that game's directory (or in a compatibility page), never as an `if` on a serial in code. A defect that needs game-specific handling in the engine is fixed in the engine fork or recorded as a compatibility issue, not worked around in `reforge-core`.
+Rule: universal code never contains per-game logic. A special case for one title is expressed as a data file in that game's directory (or in a compatibility page), never as an `if` on a serial in code. A defect that needs game-specific handling in the engine is fixed in the engine fork or recorded as a compatibility issue, not worked around in `reforgeon-core`.
 
 ## 8. Project code versus the engine fork
 
@@ -296,7 +296,7 @@ The fork is a separate repository, not a directory inside the workspace. Its att
 
 Scope since ADR-0015: this gate applies to **replacing the PlayStation 2 engine or one of its modules** with Rust, together with the parity rule of ADR-0014. It does not apply to the PlayStation Portable runtime, which is new code under ADR-0016 and replaces nothing. "Phase 4" below refers to the previous roadmap; the current order is in `docs/plans/00-roadmap.md`.
 
-The own engine (`reforge-ir`, `reforge-translate`, `reforge-runtime`, Phase 4) is not started on enthusiasm. Research shows the first phase is close to demonstrated with an existing engine, that the bottleneck is likely the renderer rather than the CPU translation, and that generic recompilation needs a run-time fallback in any case ([`../research/compiler-architecture.md`](../research/compiler-architecture.md)).
+The own engine (`reforgeon-ir`, `reforgeon-translate`, `reforgeon-runtime`, Phase 4) is not started on enthusiasm. Research shows the first phase is close to demonstrated with an existing engine, that the bottleneck is likely the renderer rather than the CPU translation, and that generic recompilation needs a run-time fallback in any case ([`../research/compiler-architecture.md`](../research/compiler-architecture.md)).
 
 Status: **Proposed**. The criteria below are the project's proposal for the gate; the gate is fixed by an ADR that the maintainers must approve.
 

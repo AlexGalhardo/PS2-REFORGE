@@ -19,11 +19,11 @@
 | `serde` | Serialisation of stored files and events | runtime |
 | `serde_json` | JSON files and JSON Lines | runtime |
 | `toml` | `config.toml` and `settings.toml` | runtime |
-| `clap` | Command-line parsing in `reforge-cli` | runtime |
+| `clap` | Command-line parsing in `reforgeon-cli` | runtime |
 | `sha2` | SHA-256 for images and downloads | runtime |
 | `thiserror` | Typed error enums | runtime |
 | `ulid` | `JobId` generation | runtime |
-| `chd` | Reading CHD disc images in `reforge-disc` | runtime |
+| `chd` | Reading CHD disc images in `reforgeon-disc` | runtime |
 | `proptest` | Property tests | dev-only |
 | `tempfile` | Temporary directories in tests | dev-only |
 

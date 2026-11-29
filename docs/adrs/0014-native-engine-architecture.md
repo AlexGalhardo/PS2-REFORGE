@@ -31,17 +31,17 @@ Gate G1 to G8 in `docs/architecture/overview.md` still applies to a new engine. 
 
 ## Context
 
-These facts were checked with git on the fork's `reforge/base` at `955a125`:
+These facts were checked with git on the fork's `reforgeon/base` at `955a125`:
 
 - It has 319 commits, 33 of them merges, under 10 author names. Some names may belong to the same person. 22 commits are signed.
 - It has 316 tracked files. The `.cpp` and `.hpp` files total 76,216 lines: 44,290 in `runtime/src`, 4,117 in `runtime/include`, 6,988 in `recomp`, 7,536 in `host` and 13,285 in `tests`. Another 2,678 lines are WGSL shaders.
 - CMake has 66 `EXCLUDE_FROM_ALL` executables, a mix of tests and tools. None is registered with CTest. The fork's CI builds on Linux x86-64 and macOS arm64 and runs some of the disc-free tests. It has no Windows job.
 - Five C++ files contain x86 intrinsics, and at least some of that code is behind compiler checks. The fork also builds on arm64 in CI. That does not show that a game runs there.
 - The runtime can start a compiler for code it first meets during play, then load the resulting library (`runtime/src/live_build.cpp`). ADR-0008 records that this path has not been measured. A prebuilt runtime library therefore does not remove the need for a compiler.
-- Two branches are not merged: `reforge/attribution` (`e3d07ac`, two commits) and `reforge/fix-vuregtest` (`28dd251`, one commit).
+- Two branches are not merged: `reforge/attribution` (`e3d07ac`, two commits) and `reforgeon/fix-vuregtest` (`28dd251`, one commit).
 - The fork's history contains `docs/urban-reign/AE4BEBD3.pnach`, a patch file for one game that was later deleted. Checking only the current files does not find it.
 
-The current adapter limits run time and log size, cleans the child's environment and can end the whole process tree. It has **no Windows job object and no memory limit**, as `crates/reforge-engine/src/lib.rs` says (roadmap blocker B-6). If the launcher crashes, child processes can keep running.
+The current adapter limits run time and log size, cleans the child's environment and can end the whole process tree. It has **no Windows job object and no memory limit**, as `crates/reforgeon-engine/src/lib.rs` says (roadmap blocker B-6). If the launcher crashes, child processes can keep running.
 
 ## Decision
 
@@ -97,7 +97,7 @@ No effort estimate is given, because no pilot has been measured.
 
 ### 7. History, pin and fork
 
-- **Source commit.** Before the import, a new reviewed commit in the fork combines `e3d07ac`, `28dd251` and the notice corrections required by EPIC-026. It gets a new tag. `reforge/base` is never rewritten and existing tags never move.
+- **Source commit.** Before the import, a new reviewed commit in the fork combines `e3d07ac`, `28dd251` and the notice corrections required by EPIC-026. It gets a new tag. `reforgeon/base` is never rewritten and existing tags never move.
 - **Content.** The check covers every file version the import would bring in, not only the current files. Game patches, unlicensed files and other disallowed content stay out.
 - **Method.** EPIC-026 section 6.5 compares the methods. The maintainer chose **one import commit** (2026-11-28): it adds the files and notices under `engine/`, lists every author of the fork's history and links to the source commit. Line-by-line history stays in the unchanged fork and its backup bundle. The import commit is never described as the original authorship of the code.
 - **Landing.** The import commit goes through the normal release branch with linear history. The history-preserving methods (`git filter-branch`, `git filter-repo`) and their one-time merge commit are not used.

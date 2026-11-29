@@ -35,11 +35,11 @@ Lower layers are fast and shall run on every change; upper layers are slower and
 
 | Crate | Unit tests | Property tests (`proptest`, dev-only) |
 | --- | --- | --- |
-| `reforge-disc` | `SYSTEM.CNF` parsing (prefix, backslash, `;1` suffix, case, missing `VER`); serial canonicalisation and rejection (`RF-DISC-006`); region table; ISO 9660 descriptor and directory reading; limits (`RF-DISC-007`); CHD error mapping (`RF-DISC-005`) | Canonical serial is idempotent and always matches `^[A-Z]{4}-[0-9]{5}$`; parsing never panics on arbitrary bytes; reads never exceed the configured limits; streaming SHA-256 equals one-shot SHA-256 for any chunking |
-| `reforge-analysis` | ELF header, program header and section validation (`RF-ELF-001` to `RF-ELF-005`); instruction-class counting on hand-built words; IOP module list | Counts sum to the total; truncation at any offset yields an error code, never a panic; output contains only counts and names (no code bytes) |
-| `reforge-engine` | Parsing of `== [n/6]` stage lines; manifest and event construction; SHA-256 verification of archives; refusal of a hard link to the user's image (`RF-ENGINE-009`) | Stage parser accepts valid sequences and rejects unknown ones with `RF-ENGINE-005`; cancellation at any point leaves no running child process |
-| `reforge-core` | State machines of SDD-000 sections 3.2 and 3.3 (every listed transition, and invalid ones rejected with `RF-LIB-006`); atomic writes; schema migration and `.bak.v<N>` copies; settings precedence; offline rule; exit-code mapping | Any sequence of events keeps the library state valid; every path from user input stays inside its root (`RF-IO-004`); JSON round trips preserve all fields |
-| `reforge-cli` | Argument parsing; `--verbose` with `--quiet` is `RF-CFG-004`; `--json` never mixes human text with events | Output with `--json` is valid JSON Lines for any sequence of events |
+| `reforgeon-disc` | `SYSTEM.CNF` parsing (prefix, backslash, `;1` suffix, case, missing `VER`); serial canonicalisation and rejection (`RF-DISC-006`); region table; ISO 9660 descriptor and directory reading; limits (`RF-DISC-007`); CHD error mapping (`RF-DISC-005`) | Canonical serial is idempotent and always matches `^[A-Z]{4}-[0-9]{5}$`; parsing never panics on arbitrary bytes; reads never exceed the configured limits; streaming SHA-256 equals one-shot SHA-256 for any chunking |
+| `reforgeon-analysis` | ELF header, program header and section validation (`RF-ELF-001` to `RF-ELF-005`); instruction-class counting on hand-built words; IOP module list | Counts sum to the total; truncation at any offset yields an error code, never a panic; output contains only counts and names (no code bytes) |
+| `reforgeon-engine` | Parsing of `== [n/6]` stage lines; manifest and event construction; SHA-256 verification of archives; refusal of a hard link to the user's image (`RF-ENGINE-009`) | Stage parser accepts valid sequences and rejects unknown ones with `RF-ENGINE-005`; cancellation at any point leaves no running child process |
+| `reforgeon-core` | State machines of SDD-000 sections 3.2 and 3.3 (every listed transition, and invalid ones rejected with `RF-LIB-006`); atomic writes; schema migration and `.bak.v<N>` copies; settings precedence; offline rule; exit-code mapping | Any sequence of events keeps the library state valid; every path from user input stays inside its root (`RF-IO-004`); JSON round trips preserve all fields |
+| `reforgeon-cli` | Argument parsing; `--verbose` with `--quiet` is `RF-CFG-004`; `--json` never mixes human text with events | Output with `--json` is valid JSON Lines for any sequence of events |
 
 Synthetic fixtures are built in code or from small generated files. A minimal ISO image generator and a minimal valid MIPS ELF generator live in a test-support module and are shared by the crates; they carry no game data.
 
@@ -88,7 +88,7 @@ A separate, local-only smoke test drives the real engine on the control title; i
 
 ## 7. Differential testing with an emulator as oracle
 
-Planned (EPIC-014, crate `reforge-oracle`, not created yet). The oracle is the reference emulator run as a separately installed program, pinned to a stable release. Nothing of it is linked or copied (see [ADR-0001](../adrs/0001-project-license.md)).
+Planned (EPIC-014, crate `reforgeon-oracle`, not created yet). The oracle is the reference emulator run as a separately installed program, pinned to a stable release. Nothing of it is linked or copied (see [ADR-0001](../adrs/0001-project-license.md)).
 
 What its interfaces can observe, from the [emulator research](../research/emulators.md):
 
@@ -117,7 +117,7 @@ The lab turns the six titles into level records.
 2. `identify` (C1), `analyze` (C2), `build` (C3): record the manifest.
 3. `run` and record frame statistics and exit status (C4). A person or a scripted input sequence confirms C5 and C6.
 4. Where applicable, compare against the oracle (section 7) and record the first difference with its subsystem.
-5. Write the report with `reforge report`; update the title's page and the [matrix](../compatibility/matrix.md).
+5. Write the report with `reforgeon report`; update the title's page and the [matrix](../compatibility/matrix.md).
 6. For a failure, create a `BUG-NNN` with the first failing level and the suspected subsystem, add the smallest synthetic test that captures it, then fix the engine fork or the adapter. Fixes land in the fork; upstream contributions need maintainer approval.
 7. Re-run and keep both records; do not overwrite a level record from a different `EngineRef`.
 

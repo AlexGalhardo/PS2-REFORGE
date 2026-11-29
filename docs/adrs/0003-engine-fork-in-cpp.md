@@ -31,7 +31,7 @@ The provenance audit of the pinned commit, and the licensing research ([`../rese
 5. The project writes and keeps a **synchronisation plan** with the upstream: a documented cadence for reviewing upstream commits, a rule for what is merged, and a record of the upstream commit each fork release is based on.
 6. **Upstream contributions** remain possible case by case, with maintainer approval for each one. Nothing is sent upstream automatically.
 7. The provenance of each pinned commit is audited before it is used, and the audit result is recorded with the pin.
-8. Per-game logic in the fork follows the rule of the architecture overview: a defect needing game-specific handling is fixed in the fork or recorded as a compatibility issue, never worked around in `reforge-core`.
+8. Per-game logic in the fork follows the rule of the architecture overview: a defect needing game-specific handling is fixed in the fork or recorded as a compatibility issue, never worked around in `reforgeon-core`.
 
 ## Decision drivers
 

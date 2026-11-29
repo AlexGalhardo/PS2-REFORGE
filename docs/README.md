@@ -56,7 +56,7 @@ Some of the folders marked "Being written" may not exist yet while the documents
 | --- | --- |
 | `rfcs/` | The project has few contributors and decisions are recorded as ADRs. RFCs are introduced when an outside contribution process exists |
 | `api/` | There is no library API to publish. The crate interfaces are specified in the shared definitions; a rendered API reference follows the first implementation |
-| `mcp/` | The MCP server is a later, thin wrapper over the same API as the CLI (EPIC-019). Nothing to specify before the CLI and `reforge-core` exist |
+| `mcp/` | The MCP server is a later, thin wrapper over the same API as the CLI (EPIC-019). Nothing to specify before the CLI and `reforgeon-core` exist |
 | `modding/` | Mods arrive with milestone M5. The mod format is not decided; documenting it now would be speculation |
 | `deployment/` | Packaging, signing and distribution belong to the distribution epic. The data-directory layout and deployment diagram are already in the overview |
 | `troubleshooting/` | Needs real failures to document. The initial error-code registry in the shared definitions is the reference until then |

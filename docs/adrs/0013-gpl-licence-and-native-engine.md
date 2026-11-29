@@ -3,7 +3,7 @@
 ## Summary
 
 - The maintainers chose GPL-3.0 for the project so that the MIT engine can become native code and parts of PCSX2 can be ported. A Rust rewrite of PCSX2 code is treated as a derivative work.
-- They did not choose between "version 3 only" and "version 3 or later". This ADR proposes **GPL-3.0-or-later** for project code and keeps `reforge-app` **GPL-3.0-only** because it uses Slint's GPL option.
+- They did not choose between "version 3 only" and "version 3 or later". This ADR proposes **GPL-3.0-or-later** for project code and keeps `reforgeon-app` **GPL-3.0-only** because it uses Slint's GPL option.
 - No notice or author credit is removed. Versions already published keep their licences.
 - The first delivery of EPIC-026 imports the engine without PCSX2 code or a licence switch. It does not depend on this ADR.
 - This ADR switches nothing by itself. ADR-0001, including rule 5, applies until the maintainers accept this ADR and complete the switch.
@@ -15,7 +15,7 @@ This is an engineering record, not legal advice. Questions for a lawyer are list
 
 **Accepted in part** on 2026-11-28 (maintainer, planning interview).
 
-- **Accepted:** the move to the GPL; the variant of section 1 (`GPL-3.0-or-later` for project code, `GPL-3.0-only` for `reforge-app`); every project crate and `extensions/gh3` move together; the provenance rules of section 4.
+- **Accepted:** the move to the GPL; the variant of section 1 (`GPL-3.0-or-later` for project code, `GPL-3.0-only` for `reforgeon-app`); every project crate and `extensions/gh3` move together; the provenance rules of section 4.
 - **Accepted with one added limit:** reimplementation from specifications and permissively licensed sources stays the default. Code under the GPL is ported only as an approved pilot: one named unit per task, at a fixed commit, with its provenance record. This limit also applies after the switch.
 - **Still Proposed:** the date of the switch and whether legal advice comes first (decision 7 of `docs/plans/026-decisions.md`), and the start of the first pilot (decision 8).
 
@@ -33,7 +33,7 @@ From the date of the switch, this ADR supersedes only these parts:
 
 ## Context
 
-- On `release/v0.6.0`, the workspace and `extensions/gh3` use `MIT OR Apache-2.0`, while `reforge-app` uses `GPL-3.0-only`. Its git history has one author name. That does not prove who owns every contribution.
+- On `release/v0.6.0`, the workspace and `extensions/gh3` use `MIT OR Apache-2.0`, while `reforgeon-app` uses `GPL-3.0-only`. Its git history has one author name. That does not prove who owns every contribution.
 - The fork's `LICENSE` is MIT, "Copyright (c) 2026 Samir Nuri" and "Copyright (c) 2026 exoteric33". Its README says that it builds on the MIT project `snuri00/ps2-web-recomp`. Its history has 10 author names.
 - The fork also credits third-party material. The unmerged branch `reforge/attribution` (`e3d07ac`) records it.
 - A game executable includes the engine runtime and a translation of the user's game. The licence of the runtime therefore matters to every game build.
@@ -74,7 +74,7 @@ Upstream sources were read through public pages or APIs on 2026-11-28. PCSX2 was
 
 ### 1. Project licence
 
-1. From the switch, project crates, the engine, tools and `extensions/gh3` use `GPL-3.0-or-later`. `reforge-app` stays `GPL-3.0-only`. Third-party material keeps its own terms.
+1. From the switch, project crates, the engine, tools and `extensions/gh3` use `GPL-3.0-or-later`. `reforgeon-app` stays `GPL-3.0-only`. Third-party material keeps its own terms.
 2. "Or later" lets recipients also use our code under a later GPL version. "Only" keeps our code on version 3. Both can be used with Slint's GPL-3.0 option. The proposal uses "or later" because it fits most checked PCSX2 headers and keeps more choices open. The maintainers must choose.
 3. A component that contains GPL-3.0-only material can be distributed only under version 3, whatever our own files say. Such material needs separate approval.
 4. The dependency policy does not become a general permission for GPL crates. `deny.toml` keeps its permissive list and uses exact per-crate exceptions. Workspace crates and the separate `extensions/gh3` workspace are checked separately.

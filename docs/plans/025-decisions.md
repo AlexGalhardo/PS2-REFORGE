@@ -7,16 +7,16 @@ Status after the review of 2026-11-28. Details and evidence are in `025-simple-b
 | Id | Decision |
 | --- | --- |
 | D-1 | The first version saves a **game folder with a start file**. It works only on this computer, depends on the launcher's data and is for the user's own use. A separate, later epic (`EPIC-027`, planning label, plan section 6.12) tests the one-file pack and ships it only if it works; it never blocks EPIC-025. The maintainer was told that one file holding the disc holds the whole game, that it is for the user's own use only, and that the project never distributes it. Every text in the application states the folder's limits |
-| D-3 | `rfd` `=0.18.0` (MIT), `reforge-app` only, Windows first, Linux only after its backend is reviewed. Checked: latest stable, MIT, Rust 1.92, three new lock packages, no advisory, no `deny.toml` change |
-| D-4 | Slint feature `unstable-winit-030` on `slint` `=1.19.1`, in `reforge-app` only. Checked: no new package, **one added dependency line** in the `slint` entry of `Cargo.lock`, the layering test must allow this one name |
-| D-5 | `fs4` `=1.1.0` (`MIT OR Apache-2.0`), `reforge-core` only; the function is `fs4::available_space`. Checked: latest stable, Rust 1.75, one new lock package |
+| D-3 | `rfd` `=0.18.0` (MIT), `reforgeon-app` only, Windows first, Linux only after its backend is reviewed. Checked: latest stable, MIT, Rust 1.92, three new lock packages, no advisory, no `deny.toml` change |
+| D-4 | Slint feature `unstable-winit-030` on `slint` `=1.19.1`, in `reforgeon-app` only. Checked: no new package, **one added dependency line** in the `slint` entry of `Cargo.lock`, the layering test must allow this one name |
+| D-5 | `fs4` `=1.1.0` (`MIT OR Apache-2.0`), `reforgeon-core` only; the function is `fs4::available_space`. Checked: latest stable, Rust 1.75, one new lock package |
 
 ## Adopted by the orchestrator (reversible)
 
 | Id | Decision | Note from the review |
 | --- | --- | --- |
 | D-2 | The saved folder has its own `saves/`; same card name and format, so the Saves screen can import it | Unchanged |
-| D-6 | Downloads turned off in settings: the dialog offers a one-run permission, "Download this time and build". `--offline` and `REFORGE_OFFLINE` always win | **Changed from the recommendation** (which wrote the setting): the setting is no longer shown anywhere in the launcher, so a permanent change by a click could not be undone there. The click is now informed and one-run; nothing is stored |
+| D-6 | Downloads turned off in settings: the dialog offers a one-run permission, "Download this time and build". `--offline` and `REFORGEON_OFFLINE` always win | **Changed from the recommendation** (which wrote the setting): the setting is no longer shown anywhere in the launcher, so a permanent change by a click could not be undone there. The click is now informed and one-run; nothing is stored |
 | D-7 | The per-game settings screen is kept as it is | Unchanged |
 | D-8 | Home is the first screen; Engine and Jobs move under "Details" | Unchanged |
 | D-9 | "Start the game" is offered on a finished build, never labelled "Play", with the sentence that playing was not checked; nothing suggests the game is playable | The text also says it starts from REFORGEON with its own saves, not from the saved folder |
@@ -41,4 +41,4 @@ Status after the review of 2026-11-28. Details and evidence are in `025-simple-b
 ## Not a decision, but needed
 
 - Approve the merge of the SDD edits of `025-sdd-edits.md` before `TASK-472`, the two rows of `.agents/rules/dependencies.md` and the four notice rows of plan section 6.5.4.
-- Confirm the planning labels `EPIC-027` (one-file pack, from `TASK-530`) and the order "EPIC-021, then EPIC-023 core tasks, then EPIC-025 core" for `reforge-core`.
+- Confirm the planning labels `EPIC-027` (one-file pack, from `TASK-530`) and the order "EPIC-021, then EPIC-023 core tasks, then EPIC-025 core" for `reforgeon-core`.

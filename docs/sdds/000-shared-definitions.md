@@ -288,7 +288,7 @@ Every event has these fields.
 | --- | --- | --- |
 | `job.started` | `kind` (job kind), `args` (object, sanitised, no secrets) | A job moved to `running` |
 | `job.progress` | `percent` (number 0-100 or null when unknown), `message` (short string), `current` (integer or null), `total` (integer or null) | Generic progress |
-| `job.log` | `level` (`error`, `warn`, `info`, `debug`), `message` (string), `source` (`reforge`, `engine`; the value `reforge` is kept for the core's own lines so that the event contract does not change, ADR-0019 rule 1) | A log line. Engine output is forwarded with `source: "engine"` |
+| `job.log` | `level` (`error`, `warn`, `info`, `debug`), `message` (string), `source` (`reforgeon`, `engine`; the value `reforgeon` is kept for the core's own lines so that the event contract does not change, ADR-0019 rule 1) | A log line. Engine output is forwarded with `source: "engine"` |
 | `job.finished` | `state` (`succeeded` or `cancelled`), `duration_ms`, `result` (object or null; the same object printed as the command result) | Terminal event for a job that did not fail |
 | `job.failed` | `code` (`RF-<AREA>-NNN`), `message` (string), `exit_code` (integer), `duration_ms`, `detail` (object or null; no game content) | Terminal event for a failed job |
 | `engine.download.progress` | `artifact` (name of the pinned archive), `bytes_done`, `bytes_total` (integer or null), `index`, `count` | One archive of the toolchain or snapshot is downloading |
@@ -457,7 +457,7 @@ Planned extensions (not keys yet): audio, input mapping, mods, cheats. Each is a
 
 The engine adapter sets, for child processes only, `PS2APP_NO_UPDATE_CHECK=1`. That variable belongs to the engine, is not a project setting, and is never read from the user's environment.
 
-The old names `REFORGE_DATA_DIR`, `REFORGE_OFFLINE`, `REFORGE_REDUCED_MOTION` and `REFORGE_LOG` are still read when the new name is unset, with a warning, and are removed in the second minor version after EPIC-028 (ADR-0019).
+The old names `REFORGEON_DATA_DIR`, `REFORGEON_OFFLINE`, `REFORGEON_REDUCED_MOTION` and `REFORGEON_LOG` are still read when the new name is unset, with a warning, and are removed in the second minor version after EPIC-028 (ADR-0019).
 
 Offline rule: `--offline` or `REFORGEON_OFFLINE` wins over `network.allow_toolchain_download`. With offline set and no engine prepared, `engine prepare` fails with exit code 50.
 
@@ -498,7 +498,7 @@ Rules:
 
 Default: `%LOCALAPPDATA%\reforgeon` (Windows), `$XDG_DATA_HOME/reforgeon` or `~/.local/share/reforgeon` (Linux), `~/Library/Application Support/reforgeon` (macOS). Overridden by `--data-dir` or `REFORGEON_DATA_DIR`. The directory is created with user-only permissions where the platform supports them. Nothing is written outside it, except by the user's explicit request (for example exporting a report).
 
-On first start, when the directory `reforgeon` does not exist and the old directory `ps2-reforge` in the same parent does, the old one is renamed (never copied or deleted). If the rename fails, the old directory keeps being used and the reason is reported; if both exist, `reforgeon` is used and `doctor` reports the old one. An explicit `--data-dir` or `REFORGEON_DATA_DIR` never triggers a migration.
+On first start, when the directory `reforgeon` does not exist and the old directory `reforgeon` in the same parent does, the old one is renamed (never copied or deleted). If the rename fails, the old directory keeps being used and the reason is reported; if both exist, `reforgeon` is used and `doctor` reports the old one. An explicit `--data-dir` or `REFORGEON_DATA_DIR` never triggers a migration.
 
 ### 11.2 Layout
 

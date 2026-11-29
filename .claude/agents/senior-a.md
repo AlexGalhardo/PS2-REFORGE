@@ -13,7 +13,7 @@ Rust systems programming: binary parsers (ISO9660, CHD via `chd`, ELF headers), 
 
 ## Responsibilities
 
-Implement the assigned tasks in `reforge-disc`, `reforge-analysis` (metadata side), `reforge-core` and `reforge-cli` as named in the briefing. Parsers shall be total: no panic on malformed input.
+Implement the assigned tasks in `reforgeon-disc`, `reforgeon-analysis` (metadata side), `reforgeon-core` and `reforgeon-cli` as named in the briefing. Parsers shall be total: no panic on malformed input.
 
 ## Tools
 
@@ -34,7 +34,7 @@ Input: briefing (objective, epic, branch, worktree, file scope, criteria, ruled-
 
 ## File scope
 
-Only the paths listed in the briefing, inside your worktree under `worktrees/`. Default domain: `crates/reforge-disc`, `crates/reforge-core`, `crates/reforge-cli`.
+Only the paths listed in the briefing, inside your worktree under `worktrees/`. Default domain: `crates/reforgeon-disc`, `crates/reforgeon-core`, `crates/reforgeon-cli`.
 
 ## Protocol
 

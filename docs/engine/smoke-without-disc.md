@@ -6,7 +6,7 @@ The program is four instructions long and is written by the commands below. Noth
 
 ## 1. Prerequisites
 
-- `reforge engine prepare` finished for the pinned commit (`docs/engine/pin-record.md` section 6), so that `<engine>` below, the folder `engine/955a12562134` of the data directory, holds the engine tree and its portable toolchain.
+- `reforgeon engine prepare` finished for the pinned commit (`docs/engine/pin-record.md` section 6), so that `<engine>` below, the folder `engine/955a12562134` of the data directory, holds the engine tree and its portable toolchain.
 - A graphics device: the runner opens a window-less Direct3D 12 or Vulkan device even when it draws nothing.
 - `<work>` is any empty folder. Nothing is written outside `<engine>` and `<work>`.
 

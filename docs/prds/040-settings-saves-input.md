@@ -10,7 +10,7 @@
 
 ## Configuration keys
 
-`paths.library_dirs`, `engine.kind`, `engine.commit`, `engine.jobs`, `network.allow_toolchain_download` (default true until an offline installer exists), `network.allow_patch_lookup` (default false), `run.backend` (`dx12`, `vulkan`, `metal`, `auto`), `run.scale`, `run.fullscreen`, `ui.language`, `ui.theme`. Environment variables: `REFORGE_DATA_DIR`, `REFORGE_OFFLINE`, `REFORGE_LOG`.
+`paths.library_dirs`, `engine.kind`, `engine.commit`, `engine.jobs`, `network.allow_toolchain_download` (default true until an offline installer exists), `network.allow_patch_lookup` (default false), `run.backend` (`dx12`, `vulkan`, `metal`, `auto`), `run.scale`, `run.fullscreen`, `ui.language`, `ui.theme`. Environment variables: `REFORGEON_DATA_DIR`, `REFORGEON_OFFLINE`, `REFORGEON_LOG`.
 
 ## Out of scope
 
@@ -23,7 +23,7 @@ Each requirement is one testable statement. Milestones M1 to M5 and phases are d
 
 | ID | Requirement | Milestone | Priority | Epics | Acceptance criterion |
 | --- | --- | --- | --- | --- | --- |
-| `FR-SET-001` | The CLI shall provide `config get`, `set` and `list` over `config.toml`, and shall reject an unknown key with exit code 2. | M1 | must | EPIC-009, EPIC-005 | `reforge config set engine.jobs 2` followed by `get` returns 2; `config set nonsense 1` returns exit code 2 and changes nothing. |
+| `FR-SET-001` | The CLI shall provide `config get`, `set` and `list` over `config.toml`, and shall reject an unknown key with exit code 2. | M1 | must | EPIC-009, EPIC-005 | `reforgeon config set engine.jobs 2` followed by `get` returns 2; `config set nonsense 1` returns exit code 2 and changes nothing. |
 | `FR-SET-002` | The platform shall validate every setting against its type and range and shall report an invalid value with an `RF-CFG-NNN` code without changing the file. | M1 | must | EPIC-009 | Setting `run.backend` to an unknown name returns an `RF-CFG-NNN` code and the file hash is unchanged. |
 | `FR-SET-003` | The platform shall resolve each setting by the precedence command-line flag, environment variable, per-game setting, global setting, default, and shall report the source of the effective value. | M2 | must | EPIC-009 | A table-driven test sets a value at each level and checks the effective value and its reported source. |
 | `FR-SET-004` | The platform shall store per-game overrides in `games/<GameId>/settings.toml` and shall limit them to the keys declared overridable in the shared definitions. | M2 | must | EPIC-009 | Writing a non-overridable key into a per-game file is rejected with an `RF-CFG-NNN` code. |

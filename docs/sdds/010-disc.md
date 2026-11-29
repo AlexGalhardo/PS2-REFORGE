@@ -1,9 +1,9 @@
-# SDD-010: Disc image reading and identification (`reforge-disc`)
+# SDD-010: Disc image reading and identification (`reforgeon-disc`)
 
 ## Summary
 
 - Status: Proposed. Nothing in this document is implemented; every interface is planned.
-- `reforge-disc` is the only crate that opens a user's disc image. It reads ISO and CHD images, parses ISO9660 and `SYSTEM.CNF`, derives the `GameId`, and computes the streaming SHA-256 of the image file.
+- `reforgeon-disc` is the only crate that opens a user's disc image. It reads ISO and CHD images, parses ISO9660 and `SYSTEM.CNF`, derives the `GameId`, and computes the streaming SHA-256 of the image file.
 - The crate is `#![forbid(unsafe_code)]`, opens every image read-only, and treats every byte of an image as hostile: all sizes, offsets, counts and depths are bounded before use.
 - It can also copy an image, byte for byte, into a private location (ISO) or decode it into a plain ISO (CHD); the engine adapter uses this so that the engine never receives the user's original (see [SDD-030](030-engine-adapter.md)).
 - Shared names (`GameId`, `EngineRef`, error-code registry, exit codes) are defined in [SDD-000](000-shared-definitions.md); this document does not redefine them.
@@ -42,7 +42,7 @@ Areas are cited, not numbers; numbers are assigned in the requirements document.
 | FR-IMPORT | Accept ISO and CHD; identify the title; reject non-PS2 discs and unsupported formats with stable codes and exit codes 10, 11, 12 |
 | FR-LIB | Provide `GameId`, `disc_version`, region, image hash and size for the library entry |
 | FR-COMPAT | Produce the C1 evidence record (`identity.json`) |
-| FR-CLI | Back `reforge identify` (see [SDD-050](050-cli.md)) |
+| FR-CLI | Back `reforgeon identify` (see [SDD-050](050-cli.md)) |
 | NFR-SEC | Never modify the image; bounded parsing; no panics on hostile input; no `unsafe` |
 | NFR-PRIV | No file listings, no disc content, and no paths outside the identity record leave the crate |
 | NFR-PERF | Identification without hashing in milliseconds; hashing at storage speed |
@@ -59,7 +59,7 @@ image file bytes --> streaming SHA-256 --> Sha256Digest (independent pass, same 
 
 The format is chosen by content (magic bytes), never by extension. A file named `.iso` that holds a CHD is read as a CHD; the extension is only a hint for error messages.
 
-Layering: `reforge-disc` depends on no other workspace crate. Cancellation and progress use standard-library primitives only (`&AtomicBool` and `&mut dyn FnMut(u64, u64)`), so no shared helper crate is needed.
+Layering: `reforgeon-disc` depends on no other workspace crate. Cancellation and progress use standard-library primitives only (`&AtomicBool` and `&mut dyn FnMut(u64, u64)`), so no shared helper crate is needed.
 
 Candidate dependencies (all from the project allow-list; each addition is subject to the project's dependency review): `sha2` (hashing), `chd` (CHD container, pure Rust per [rust-ecosystem.md](../research/rust-ecosystem.md)), `thiserror` (error type), `serde` and `serde_json` (identity record serialisation).
 
@@ -68,7 +68,7 @@ An own ISO9660 parser is used because the published ISO9660 crates are unmaintai
 ## 4. Public interface (planned)
 
 ```rust
-// planned: reforge-disc public API (names of shared types follow SDD-000)
+// planned: reforgeon-disc public API (names of shared types follow SDD-000)
 
 pub enum ImageFormat { Iso, Chd }
 
@@ -260,7 +260,7 @@ Stable codes and their exit codes are registered in SDD-000 section 8.1, which w
 
 Directory records named `.`, `..`, or containing `:`, `/` or `\` are not returned as entries, and neither are Windows reserved device names (`CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`, `CLOCK$`, `COM` and `LPT` followed by `0` to `9`, `¹`, `²` or `³`; the same list as the engine's archive member check, kept in step by a parity test in each crate; compared case-insensitively on the stem before the first dot with trailing dots and spaces removed), on every platform. Such a file is also not reachable through `read_file` or as a boot executable, because lookup goes through the same listing (TD-017). `DirEntry` names are never safe as host path components.
 
-As implemented (TD-017): `DiscImage::open` first lowers every byte-size field of `DiscLimits` to a hard ceiling (`reforge_disc::ceiling`: logical size 1 TiB, directory extent 64 MiB, `SYSTEM.CNF` 1 MiB, file read 4 GiB, CHD hunk 64 MiB, CHD cache 4 GiB) through `DiscLimits::clamped()`, so no caller-supplied limit reaches the CHD pre-parse or the `chd` crate unbounded; the defaults are below every ceiling and unchanged.
+As implemented (TD-017): `DiscImage::open` first lowers every byte-size field of `DiscLimits` to a hard ceiling (`reforgeon_disc::ceiling`: logical size 1 TiB, directory extent 64 MiB, `SYSTEM.CNF` 1 MiB, file read 4 GiB, CHD hunk 64 MiB, CHD cache 4 GiB) through `DiscLimits::clamped()`, so no caller-supplied limit reaches the CHD pre-parse or the `chd` crate unbounded; the defaults are below every ceiling and unchanged.
 
 `DiscError` carries the code, a short message without host paths, and the byte offset of the failing structure when known. Panics are bugs: the crate is written without indexing that can panic on untrusted input (checked slicing helpers, `get(..)`), arithmetic uses checked or saturating operations, and release builds enable overflow checks ([security.md](../research/security.md), section 1).
 

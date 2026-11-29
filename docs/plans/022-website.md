@@ -115,7 +115,7 @@ Source: `stuarty/site` (Astro 7.4.7), repository `AlexGalhardo/stuarty`, licence
 | `components/toc.tsx` | `site/src/components/toc.tsx` | Unchanged apart from imports |
 | `components/search-dialog.tsx`, `lib/search-rank.ts`, `lib/fold.ts` | same names | Index path and strings only |
 | `components/logo.tsx` | `site/src/components/logo.tsx` | The project logo (light and dark images); one component |
-| `components/link.tsx`, `lib/site.ts`, `lib/trailing-slash.ts` | same names | Base path `/ps2-reforge`; repository URL |
+| `components/link.tsx`, `lib/site.ts`, `lib/trailing-slash.ts` | same names | Base path `/reforgeon`; repository URL |
 | `components/doc-article.tsx` | `site/src/components/DocArticle.astro` | Rewritten as an Astro component over Astro's own Markdown rendering; the Stuarty MDX pipeline is not copied |
 | `src/layouts/Base.astro`, `src/components/DocPage.astro` | `site/src/layouts/` | Smaller: no release lookup, no landing variants, no Markdown twins |
 | `content/navigation.ts` | `site/src/lib/navigation.ts` | One list of categories and pages |
@@ -241,7 +241,7 @@ The build runs on Linux (CI) and on Windows (local). Scripts use `node:path` and
 ## 13. Acceptance criteria
 
 1. `cd site && bun install --frozen-lockfile && bun run build` exits 0 and writes `site/dist/index.html` and one HTML file per documentation page.
-2. `bun run check:built` exits 0: no internal `href` or `src` without `/ps2-reforge/`, no external host other than the declared `github.com` links.
+2. `bun run check:built` exits 0: no internal `href` or `src` without `/reforgeon/`, no external host other than the declared `github.com` links.
 3. `bunx astro check` reports 0 errors, 0 warnings and 0 hints.
 4. `bun run check:tokens` exits 0.
 5. `bunx markdownlint-cli2@0.24.2 --config .markdownlint.jsonc docs/plans/022-website.md docs/plans/00-roadmap.md "site/content/**/*.md"` reports 0 errors.

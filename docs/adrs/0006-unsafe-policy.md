@@ -2,7 +2,7 @@
 
 ## Summary
 
-- `#![forbid(unsafe_code)]` applies to all current crates: `reforge-disc`, `reforge-analysis`, `reforge-engine`, `reforge-core`, `reforge-cli` (and `reforge-app` when created).
+- `#![forbid(unsafe_code)]` applies to all current crates: `reforgeon-disc`, `reforgeon-analysis`, `reforgeon-engine`, `reforgeon-core`, `reforgeon-cli` (and `reforgeon-app` when created).
 - Future own-engine crates that manage emulated memory, executable memory or FFI may use isolated `unsafe` with `// SAFETY:` invariants, tests and specialist review. That part is **Proposed**.
 - Generated code has its own policy, because it is not Rust.
 - The policy differs from methodologies that forbid `unsafe` everywhere.
@@ -21,9 +21,9 @@ The `migrate-to-rust` methodology reviewed in the research ([`../research/testin
 
 ## Decision
 
-1. **Current crates.** Every crate in the foundation workspace has `#![forbid(unsafe_code)]` at the crate root: `reforge-disc`, `reforge-analysis`, `reforge-engine`, `reforge-core`, `reforge-cli`, and `reforge-app` when it is created. A change to this rule needs a new ADR.
+1. **Current crates.** Every crate in the foundation workspace has `#![forbid(unsafe_code)]` at the crate root: `reforgeon-disc`, `reforgeon-analysis`, `reforgeon-engine`, `reforgeon-core`, `reforgeon-cli`, and `reforgeon-app` when it is created. A change to this rule needs a new ADR.
 2. **Dependencies** may contain `unsafe`; the rule covers the project's own code. New dependencies are listed with their licence and reviewed (see [ADR-0001](0001-project-license.md)).
-3. **Future own-engine crates (Proposed).** `reforge-ir`, `reforge-translate` and `reforge-runtime`: the IR and translator front-end keep `forbid(unsafe_code)`. Only the crate or module that manages emulated guest memory, executable memory or FFI may use `unsafe`, under these conditions:
+3. **Future own-engine crates (Proposed).** `reforgeon-ir`, `reforgeon-translate` and `reforgeon-runtime`: the IR and translator front-end keep `forbid(unsafe_code)`. Only the crate or module that manages emulated guest memory, executable memory or FFI may use `unsafe`, under these conditions:
    - the crate uses `deny(unsafe_code)` and each exception is a narrow `#[allow(unsafe_code)]` on the smallest item possible;
    - every `unsafe` block carries a `// SAFETY:` comment stating the invariant it relies on;
    - the unsafe surface is isolated behind a small safe API;
@@ -57,7 +57,7 @@ The `migrate-to-rust` methodology reviewed in the research ([`../research/testin
 ## Consequences
 
 - CI shall check that the five current crates contain `#![forbid(unsafe_code)]` (and the app crate once it exists).
-- The `reforge-oracle` and `reforge-mcp` crates, when created, follow rule 1 unless an ADR says otherwise.
+- The `reforgeon-oracle` and `reforgeon-mcp` crates, when created, follow rule 1 unless an ADR says otherwise.
 - The Proposed part is part of the own-engine gate; the gate cannot pass without an Accepted version of it.
 - Miri and specialist review are costs of the future engine, to be budgeted at the gate.
 

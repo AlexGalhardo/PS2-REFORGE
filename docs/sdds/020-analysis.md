@@ -1,9 +1,9 @@
-# SDD-020: Boot executable analysis (`reforge-analysis`)
+# SDD-020: Boot executable analysis (`reforgeon-analysis`)
 
 ## Summary
 
 - Status: Proposed. Nothing in this document is implemented; every interface is planned.
-- `reforge-analysis` takes the bytes of a game's boot executable (and optional IOP module files) and produces `analysis.json`: ELF32 MIPS headers, segments, sections, instruction-class statistics, syscall stub detection, an IOP module inventory and candidate VU microcode regions.
+- `reforgeon-analysis` takes the bytes of a game's boot executable (and optional IOP module files) and produces `analysis.json`: ELF32 MIPS headers, segments, sections, instruction-class statistics, syscall stub detection, an IOP module inventory and candidate VU microcode regions.
 - The output is metadata only: addresses, sizes, counts, short names. It never contains code bytes, instruction words, disassembly or file contents.
 - It is the evidence that moves a game from compatibility level C1 to C2 (executable analysed); it does not discover functions, translate code or replace the engine's own code discovery.
 - The crate is `#![forbid(unsafe_code)]`, depends on no other workspace crate, parses with an own bounds-checked reader, and enforces size and count limits on every table it reads.
@@ -39,7 +39,7 @@ Give the project, and the people and tools that work on a title, a cheap, determ
 | --- | --- |
 | FR-RECOMP | Provide the structural facts the translation stage relies on (executable ranges, entry point, call-stub evidence) in a stable file |
 | FR-COMPAT | Produce the C2 evidence record with explicit criteria |
-| FR-CLI | Back `reforge analyze` ([SDD-050](050-cli.md)) |
+| FR-CLI | Back `reforgeon analyze` ([SDD-050](050-cli.md)) |
 | NFR-SEC | Hostile-input safe: no panics, no unbounded allocation, no `unsafe` |
 | NFR-PRIV | Output limited to metadata; no code leaves the process in any form |
 | NFR-PERF | Analysis of a typical executable in well under a second |
@@ -57,14 +57,14 @@ module files from disc (bytes, supplied by core) -----------------+--> IopInvent
 all of the above --> AnalysisReport --> analysis.json (core writes it atomically)
 ```
 
-Layering: the crate does not read discs. Core obtains the boot executable and candidate module files from `reforge-disc` and passes bytes in. This keeps parsing separate from I/O and makes every entry point a pure function over `&[u8]`, which is what fuzzing and tests need.
+Layering: the crate does not read discs. Core obtains the boot executable and candidate module files from `reforgeon-disc` and passes bytes in. This keeps parsing separate from I/O and makes every entry point a pure function over `&[u8]`, which is what fuzzing and tests need.
 
 Candidate dependencies (from the project allow-list; each addition subject to the project's dependency review): `serde` and `serde_json` (output), `thiserror` (errors), `sha2` (module fingerprints). ELF parsing uses an own reader: the executables are ELF32 little-endian MIPS only, the format is small, and an own reader keeps the unsafe-free, bounds-checked surface fully under the project's control. General ELF crates discussed in [rust-ecosystem.md](../research/rust-ecosystem.md) are not on the allow-list and would need review.
 
 ## 4. Public interface (planned)
 
 ```rust
-// planned: reforge-analysis public API
+// planned: reforgeon-analysis public API
 
 pub struct AnalysisLimits {
     pub max_elf_bytes: u64,            // 64 MiB
@@ -79,7 +79,7 @@ pub struct AnalysisLimits {
 }
 
 pub struct AnalysisInput<'a> {
-    pub game_id: GameId,                       // from reforge-disc, defined in SDD-000
+    pub game_id: GameId,                       // from reforgeon-disc, defined in SDD-000
     pub boot_name: &'a str,                    // file name on the disc, as identified
     pub executable: &'a [u8],
     pub modules: &'a [ModuleFile<'a>],         // optional files supplied by the caller

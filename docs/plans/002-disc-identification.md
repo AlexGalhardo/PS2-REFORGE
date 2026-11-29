@@ -2,7 +2,7 @@
 
 ## Summary
 
-- Wave A, parallel with 003, 004, 005 and 007. Crate touched: `reforge-disc` only.
+- Wave A, parallel with 003, 004, 005 and 007. Crate touched: `reforgeon-disc` only.
 - Delivers the only code that opens a user's disc image: ISO and CHD reading, ISO 9660, `SYSTEM.CNF`, the `Identity` record (serial, region, version, boot executable), streaming SHA-256 and a bounded, cancellable export to a plain ISO.
 - Every byte of an image is hostile: all sizes, counts, depths and offsets are bounded before use, nothing panics, nothing is written next to the source.
 - Fifteen tasks (`TASK-010` to `TASK-024`), each one commit, tests with or before the code, synthetic fixtures built in test code only.
@@ -21,7 +21,7 @@
 | Owner role | Senior, Rust systems (parsers, hostile input) |
 | Status | `TODO` |
 | Depends on | `EPIC-001` (done) |
-| Crates touched | `crates/reforge-disc/` only |
+| Crates touched | `crates/reforgeon-disc/` only |
 | Branch | `epic/002-disc-identification` |
 | Target release | `v0.1.0` |
 | Wave | A |
@@ -29,11 +29,11 @@
 
 ## 2. Objective
 
-After this epic, `reforge-disc` can take a path, decide by content (never by extension) whether it is a plain ISO or a CHD, walk the ISO 9660 structure under hard limits, parse `SYSTEM.CNF`, return an `Identity` with a validated `GameId`, hash the file by streaming with progress and cancellation, and write the logical disc as a plain ISO to any `Write`. All of it is proven against synthetic images produced by test-support builders and against a catalogue of malformed images.
+After this epic, `reforgeon-disc` can take a path, decide by content (never by extension) whether it is a plain ISO or a CHD, walk the ISO 9660 structure under hard limits, parse `SYSTEM.CNF`, return an `Identity` with a validated `GameId`, hash the file by streaming with progress and cancellation, and write the logical disc as a plain ISO to any `Write`. All of it is proven against synthetic images produced by test-support builders and against a catalogue of malformed images.
 
 ## 3. Value
 
-Closes the C1 evidence path (disc identified) and supplies the two primitives that Wave B needs: `identify` for `reforge identify` and `library add`, and `export_iso` for the private, read-only disc copy that keeps the user's original away from the engine.
+Closes the C1 evidence path (disc identified) and supplies the two primitives that Wave B needs: `identify` for `reforgeon identify` and `library add`, and `export_iso` for the private, read-only disc copy that keeps the user's original away from the engine.
 
 ## 4. Requirements covered
 
@@ -67,8 +67,8 @@ Closes the C1 evidence path (disc identified) and supplies the two primitives th
 
 ### 5.3 File scope
 
-- May edit: everything under `crates/reforge-disc/` (sources, tests, `Cargo.toml`).
-- Root `Cargo.toml` is never edited. `Cargo.lock` changes only through `cargo` when adding `sha2` and `chd` (dependencies) and `proptest` and `tempfile` (dev-dependencies) to `crates/reforge-disc/Cargo.toml`; list them in the hand-off.
+- May edit: everything under `crates/reforgeon-disc/` (sources, tests, `Cargo.toml`).
+- Root `Cargo.toml` is never edited. `Cargo.lock` changes only through `cargo` when adding `sha2` and `chd` (dependencies) and `proptest` and `tempfile` (dev-dependencies) to `crates/reforgeon-disc/Cargo.toml`; list them in the hand-off.
 - Not allowed: any other crate, including adding `features = ["test-support"]` to another crate's manifest (Wave B does that).
 
 ## 6. Design
@@ -83,7 +83,7 @@ Follow SDD-010 for structure, limits and algorithms. Where sources disagree, the
 | D-4 | `GameId::parse` (SDD-000) versus the existing `GameId::new` and `GameId::from_serial` | Keep the existing API; do not rename. `serial_to_game_id` and `canonical_serial` are not added; `GameId::from_serial` is the canonical conversion |
 | D-5 | `parse_system_cnf(&[u8])` (SDD-010) versus the existing `SystemCnf::parse(&str)` | Keep `SystemCnf::parse(&str)` and add the free function `parse_system_cnf(bytes: &[u8]) -> Result<SystemCnf, DiscError>` that enforces the caps and calls it |
 | D-6 | The traits for cancellation and progress | `&AtomicBool` and `&mut dyn FnMut(u64, u64)` as in SDD-010; no `CancelToken` type |
-| D-7 | Errors | Hand-written enum and `Display`, as the existing crates do; no `thiserror` in this epic. `DiscError::code()` returns `Option<&'static str>`; `None` only for `Cancelled`, which has no code (SDD-000 section 8.2 rule 4). The mapping from code to exit code lives in `reforge-core` (EPIC-007), not here |
+| D-7 | Errors | Hand-written enum and `Display`, as the existing crates do; no `thiserror` in this epic. `DiscError::code()` returns `Option<&'static str>`; `None` only for `Cancelled`, which has no code (SDD-000 section 8.2 rule 4). The mapping from code to exit code lives in `reforgeon-core` (EPIC-007), not here |
 
 Error code mapping (SDD-000 code, when it is raised):
 
@@ -104,10 +104,10 @@ Dependencies (exact versions, recorded in `Cargo.lock`; verify the version is th
 
 ## 7. Public contracts
 
-Wave B (EPIC-007 wiring, EPIC-004 staging in core, EPIC-005 `identify`) relies on exactly these items, exported from `reforge_disc`:
+Wave B (EPIC-007 wiring, EPIC-004 staging in core, EPIC-005 `identify`) relies on exactly these items, exported from `reforgeon_disc`:
 
 ```rust
-// planned; crate reforge-disc
+// planned; crate reforgeon-disc
 pub enum ImageFormat { Iso, Chd }
 pub enum Region { NtscU, Pal, NtscJ, NtscK, Unknown }          // as_str(): "NTSC-U", "PAL", "NTSC-J", "NTSC-K", "unknown"
 pub enum Media { Cd, Dvd }                                       // as_str(): "cd", "dvd"
@@ -151,21 +151,21 @@ Every task is one commit with the trailer `Refs: EPIC-002 TASK-NNN`. Commands ru
 
 | Task | Objective | Files | Verify (exact command) | Expected result |
 | --- | --- | --- | --- | --- |
-| `TASK-010` | Add `DiscError` with the code mapping of section 6, `code()` and host-path-free `Display`; add a test that every variant maps to a code string present in SDD-000 section 8.1 and that `Cancelled` maps to `None` | `src/error.rs`, `src/lib.rs` | `cargo test -p reforge-disc error` | New tests pass; no dependency added yet |
-| `TASK-011` | Add the `test-support` feature and `IsoBuilder` producing a valid image (primary volume descriptor, root directory, `SYSTEM.CNF`, boot file with deterministic bytes, optional extra files); `write_to` uses only the standard library, no dependency is added in this task | `Cargo.toml` (feature only), `src/test_support.rs` | `cargo test -p reforge-disc --features test-support test_support` | Builder tests pass: sector 16 holds `CD001`, root directory parses back with a trivial reader inside the test |
-| `TASK-012` | Add `DiscLimits` (defaults of SDD-010), the `SectorSource` trait, a plain-ISO file source with bounded reads, content-based format detection (CHD magic, `CD001`, raw-dump sync pattern) and `DiscImage::open` for ISO with read-only options (and the Windows deny-writer share mode when available, falling back with no error); add `tempfile` as a dev-dependency | `Cargo.toml`, `src/limits.rs`, `src/source.rs`, `src/image.rs` | `cargo test -p reforge-disc --features test-support open` | Tests pass: an `.iso`-named CHD is read as CHD detection result, a raw-dump fixture gives `RF-DISC-002`, a missing file gives `RF-DISC-001`, a file larger than `max_logical_bytes` (sparse) gives `RF-DISC-007` |
-| `TASK-013` | Parse the volume descriptor sequence and the primary volume descriptor with the both-endian agreement check, block size 2048 and the `max_volume_descriptors` bound | `src/iso9660.rs` | `cargo test -p reforge-disc --features test-support iso9660::pvd` | Tests pass for: valid image; both-endian mismatch (`RF-DISC-004`); block size 4096 (`RF-DISC-004`); missing terminator within the bound; no type 1 descriptor (`RF-DISC-003`) |
-| `TASK-014` | Parse directory records and implement bounded `list_dir` and `read_file` (extent range check, per-directory and per-image entry caps, depth cap, visited-extent cycle detection, name sanitising, `;1` suffix removal, case-insensitive match) | `src/iso9660.rs`, `src/image.rs` | `cargo test -p reforge-disc --features test-support iso9660::dir` | Tests pass for: lookup by path; directory loop (`RF-DISC-004`); extent beyond end (`RF-DISC-004`); a million-entry directory stopped by the cap (`RF-DISC-007`); names with separators or control bytes not returned; `read_file` over `max_len` fails before allocating (`RF-DISC-007`) |
-| `TASK-015` | Add `parse_system_cnf(bytes)` with the size cap, 64-line cap, 1,024-byte line cap and the failure mapping (`BOOT` only and missing file give `RF-DISC-003`, wildcard or path characters give `RF-DISC-006`); keep `SystemCnf::parse(&str)` behaviour and its tests | `src/system_cnf.rs`, `src/lib.rs` | `cargo test -p reforge-disc system_cnf` | Existing tests still pass plus new cases: CRLF, LF, CR, BOM, tabs, lowercase keys, `BOOT` only, wildcard, 2,000-byte line, binary garbage, 17 KiB file |
-| `TASK-016` | Add `Region` (table in `src/identity.rs` as data), `Media`, `BootExecutable`, `Identity` and `DiscImage::identify` for ISO: read `SYSTEM.CNF` from the root only, derive the identity, look up the boot executable in the root and check its extent | `src/identity.rs`, `src/image.rs`, `src/lib.rs` | `cargo test -p reforge-disc --features test-support identify` | Tests pass: serial, region, version, video mode, boot size from the builder; renaming the image file changes nothing; unknown prefix gives `Region::Unknown`; boot file absent gives `RF-DISC-003`; invalid serial gives `RF-DISC-006`; the table test asserts each prefix of SDD-000 section 2.2 |
-| `TASK-017` | Add `Sha256Hex` and `DiscImage::sha256`: 4 MiB buffer, progress at most every 100 ms and always at the end, cancellation checked between buffers, read error gives `RF-DISC-008`, cancel gives `Cancelled`; add `sha2` | `Cargo.toml`, `src/hash.rs`, `src/image.rs` | `cargo test -p reforge-disc --features test-support hash` | Tests pass: digest of an empty file and of a known literal match published SHA-256 vectors written in the test; a 3 MiB file hashes to the same value as an independent in-test accumulation; cancel mid-hash returns within one buffer; progress ends at `done == total` |
-| `TASK-018` | Add the read-only guarantee tests: for every public call (success and failure paths) record size, modification time and content hash of the source before and after, and assert no sibling file appears in the directory | `src/image.rs` (tests), `tests/read_only.rs` | `cargo test -p reforge-disc --features test-support --test read_only` | Test passes for `open`, `identify`, `list_dir`, `read_file`, `sha256`, and for each corrupt builder variant |
-| `TASK-019` | Add `DiscImage::export_iso` for ISO: sequential copy to the `Write`, hashing the written bytes, size and modification time compared before and after (`RF-DISC-001` on change), cancellation, progress | `src/export.rs`, `src/image.rs` | `cargo test -p reforge-disc --features test-support export` | Tests pass: output equals the source byte for byte; `ExportReport.sha256` equals `sha256()`; a writer that fails midway returns an I/O error mapped to `RF-DISC-001`; a source modified during the copy (by a second handle in the test) is detected |
-| `TASK-020` | Add `ChdWriter` (test-support, version 5, no parent, uncompressed hunks wrapping an `IsoBuilder` image; corrupt variants: bad hunk size, impossible map, parent set) and the CHD source for DVD-style images, with header checks against `max_chd_hunk_bytes` and `max_logical_bytes` before any hunk is decoded; add `chd`. If the crate demands header checksums, compute them inside `ChdWriter` | `Cargo.toml`, `src/chd.rs`, `src/source.rs`, `src/test_support.rs` | `cargo test -p reforge-disc --features test-support chd` | Tests pass: identification through a CHD yields the same `Identity` as the plain ISO (apart from format and size); parent gives `RF-DISC-002`; oversize hunk gives `RF-DISC-007`; corrupt hunk gives `RF-DISC-005` |
-| `TASK-021` | Support CD-style CHD frames (2352 data bytes plus 96 subcode; data cut at offset 16 for mode 1 and 24 for mode 2 form 1; track metadata), a bounded least-recently-used hunk cache (`chd_cache_bytes`) and CHD `export_iso` (plain ISO output) | `src/chd.rs`, `src/test_support.rs` | `cargo test -p reforge-disc --features test-support chd_cd` | Tests pass: CD-style synthetic CHD identifies; `export_iso` of a CHD equals the source ISO bytes; cache never exceeds its bound (asserted through a test counter) |
-| `TASK-022` | Add the limits matrix: one test at each `DiscLimits` bound (passes) and one above (fails with `RF-DISC-007`), plus the truncated-image and zero-length-record-storm cases | `tests/limits.rs` | `cargo test -p reforge-disc --features test-support --test limits` | One passing test per bound pair; runtime of the file under 10 seconds in a debug build |
-| `TASK-023` | Add property tests with `proptest`: `GameId::from_serial` accepts every generated valid serial and its canonical form round-trips; `IsoBuilder` output with random serial and version identifies back to the same values; random bytes written to a temporary file never panic `DiscImage::open`, `identify`, `list_dir` or `parse_system_cnf` | `tests/properties.rs`, `Cargo.toml` | `cargo test -p reforge-disc --features test-support --test properties` | Tests pass; at least 256 cases per property; no panic |
-| `TASK-024` | Freeze the contract: document every public item, add `tests/contract.rs` that uses only the items of section 7 end to end (open, identify, sha256, export) on a builder image, and run the documentation build | `src/lib.rs`, `tests/contract.rs` | `cargo doc -p reforge-disc --no-deps` and `cargo test -p reforge-disc --features test-support --test contract` | Documentation builds without warnings; contract test passes |
+| `TASK-010` | Add `DiscError` with the code mapping of section 6, `code()` and host-path-free `Display`; add a test that every variant maps to a code string present in SDD-000 section 8.1 and that `Cancelled` maps to `None` | `src/error.rs`, `src/lib.rs` | `cargo test -p reforgeon-disc error` | New tests pass; no dependency added yet |
+| `TASK-011` | Add the `test-support` feature and `IsoBuilder` producing a valid image (primary volume descriptor, root directory, `SYSTEM.CNF`, boot file with deterministic bytes, optional extra files); `write_to` uses only the standard library, no dependency is added in this task | `Cargo.toml` (feature only), `src/test_support.rs` | `cargo test -p reforgeon-disc --features test-support test_support` | Builder tests pass: sector 16 holds `CD001`, root directory parses back with a trivial reader inside the test |
+| `TASK-012` | Add `DiscLimits` (defaults of SDD-010), the `SectorSource` trait, a plain-ISO file source with bounded reads, content-based format detection (CHD magic, `CD001`, raw-dump sync pattern) and `DiscImage::open` for ISO with read-only options (and the Windows deny-writer share mode when available, falling back with no error); add `tempfile` as a dev-dependency | `Cargo.toml`, `src/limits.rs`, `src/source.rs`, `src/image.rs` | `cargo test -p reforgeon-disc --features test-support open` | Tests pass: an `.iso`-named CHD is read as CHD detection result, a raw-dump fixture gives `RF-DISC-002`, a missing file gives `RF-DISC-001`, a file larger than `max_logical_bytes` (sparse) gives `RF-DISC-007` |
+| `TASK-013` | Parse the volume descriptor sequence and the primary volume descriptor with the both-endian agreement check, block size 2048 and the `max_volume_descriptors` bound | `src/iso9660.rs` | `cargo test -p reforgeon-disc --features test-support iso9660::pvd` | Tests pass for: valid image; both-endian mismatch (`RF-DISC-004`); block size 4096 (`RF-DISC-004`); missing terminator within the bound; no type 1 descriptor (`RF-DISC-003`) |
+| `TASK-014` | Parse directory records and implement bounded `list_dir` and `read_file` (extent range check, per-directory and per-image entry caps, depth cap, visited-extent cycle detection, name sanitising, `;1` suffix removal, case-insensitive match) | `src/iso9660.rs`, `src/image.rs` | `cargo test -p reforgeon-disc --features test-support iso9660::dir` | Tests pass for: lookup by path; directory loop (`RF-DISC-004`); extent beyond end (`RF-DISC-004`); a million-entry directory stopped by the cap (`RF-DISC-007`); names with separators or control bytes not returned; `read_file` over `max_len` fails before allocating (`RF-DISC-007`) |
+| `TASK-015` | Add `parse_system_cnf(bytes)` with the size cap, 64-line cap, 1,024-byte line cap and the failure mapping (`BOOT` only and missing file give `RF-DISC-003`, wildcard or path characters give `RF-DISC-006`); keep `SystemCnf::parse(&str)` behaviour and its tests | `src/system_cnf.rs`, `src/lib.rs` | `cargo test -p reforgeon-disc system_cnf` | Existing tests still pass plus new cases: CRLF, LF, CR, BOM, tabs, lowercase keys, `BOOT` only, wildcard, 2,000-byte line, binary garbage, 17 KiB file |
+| `TASK-016` | Add `Region` (table in `src/identity.rs` as data), `Media`, `BootExecutable`, `Identity` and `DiscImage::identify` for ISO: read `SYSTEM.CNF` from the root only, derive the identity, look up the boot executable in the root and check its extent | `src/identity.rs`, `src/image.rs`, `src/lib.rs` | `cargo test -p reforgeon-disc --features test-support identify` | Tests pass: serial, region, version, video mode, boot size from the builder; renaming the image file changes nothing; unknown prefix gives `Region::Unknown`; boot file absent gives `RF-DISC-003`; invalid serial gives `RF-DISC-006`; the table test asserts each prefix of SDD-000 section 2.2 |
+| `TASK-017` | Add `Sha256Hex` and `DiscImage::sha256`: 4 MiB buffer, progress at most every 100 ms and always at the end, cancellation checked between buffers, read error gives `RF-DISC-008`, cancel gives `Cancelled`; add `sha2` | `Cargo.toml`, `src/hash.rs`, `src/image.rs` | `cargo test -p reforgeon-disc --features test-support hash` | Tests pass: digest of an empty file and of a known literal match published SHA-256 vectors written in the test; a 3 MiB file hashes to the same value as an independent in-test accumulation; cancel mid-hash returns within one buffer; progress ends at `done == total` |
+| `TASK-018` | Add the read-only guarantee tests: for every public call (success and failure paths) record size, modification time and content hash of the source before and after, and assert no sibling file appears in the directory | `src/image.rs` (tests), `tests/read_only.rs` | `cargo test -p reforgeon-disc --features test-support --test read_only` | Test passes for `open`, `identify`, `list_dir`, `read_file`, `sha256`, and for each corrupt builder variant |
+| `TASK-019` | Add `DiscImage::export_iso` for ISO: sequential copy to the `Write`, hashing the written bytes, size and modification time compared before and after (`RF-DISC-001` on change), cancellation, progress | `src/export.rs`, `src/image.rs` | `cargo test -p reforgeon-disc --features test-support export` | Tests pass: output equals the source byte for byte; `ExportReport.sha256` equals `sha256()`; a writer that fails midway returns an I/O error mapped to `RF-DISC-001`; a source modified during the copy (by a second handle in the test) is detected |
+| `TASK-020` | Add `ChdWriter` (test-support, version 5, no parent, uncompressed hunks wrapping an `IsoBuilder` image; corrupt variants: bad hunk size, impossible map, parent set) and the CHD source for DVD-style images, with header checks against `max_chd_hunk_bytes` and `max_logical_bytes` before any hunk is decoded; add `chd`. If the crate demands header checksums, compute them inside `ChdWriter` | `Cargo.toml`, `src/chd.rs`, `src/source.rs`, `src/test_support.rs` | `cargo test -p reforgeon-disc --features test-support chd` | Tests pass: identification through a CHD yields the same `Identity` as the plain ISO (apart from format and size); parent gives `RF-DISC-002`; oversize hunk gives `RF-DISC-007`; corrupt hunk gives `RF-DISC-005` |
+| `TASK-021` | Support CD-style CHD frames (2352 data bytes plus 96 subcode; data cut at offset 16 for mode 1 and 24 for mode 2 form 1; track metadata), a bounded least-recently-used hunk cache (`chd_cache_bytes`) and CHD `export_iso` (plain ISO output) | `src/chd.rs`, `src/test_support.rs` | `cargo test -p reforgeon-disc --features test-support chd_cd` | Tests pass: CD-style synthetic CHD identifies; `export_iso` of a CHD equals the source ISO bytes; cache never exceeds its bound (asserted through a test counter) |
+| `TASK-022` | Add the limits matrix: one test at each `DiscLimits` bound (passes) and one above (fails with `RF-DISC-007`), plus the truncated-image and zero-length-record-storm cases | `tests/limits.rs` | `cargo test -p reforgeon-disc --features test-support --test limits` | One passing test per bound pair; runtime of the file under 10 seconds in a debug build |
+| `TASK-023` | Add property tests with `proptest`: `GameId::from_serial` accepts every generated valid serial and its canonical form round-trips; `IsoBuilder` output with random serial and version identifies back to the same values; random bytes written to a temporary file never panic `DiscImage::open`, `identify`, `list_dir` or `parse_system_cnf` | `tests/properties.rs`, `Cargo.toml` | `cargo test -p reforgeon-disc --features test-support --test properties` | Tests pass; at least 256 cases per property; no panic |
+| `TASK-024` | Freeze the contract: document every public item, add `tests/contract.rs` that uses only the items of section 7 end to end (open, identify, sha256, export) on a builder image, and run the documentation build | `src/lib.rs`, `tests/contract.rs` | `cargo doc -p reforgeon-disc --no-deps` and `cargo test -p reforgeon-disc --features test-support --test contract` | Documentation builds without warnings; contract test passes |
 
 ## 9. Test strategy
 
@@ -201,23 +201,23 @@ Every task is one commit with the trailer `Refs: EPIC-002 TASK-NNN`. Commands ru
 | AC-1 | Formatting is clean | `cargo fmt --all --check` | Exit code 0 |
 | AC-2 | No lint warnings | `cargo clippy --workspace --all-targets -- -D warnings` | Exit code 0 |
 | AC-3 | Workspace passes | `cargo test --workspace` | Exit code 0; the 28 foundation tests still pass; no ignored test |
-| AC-4 | Crate tests with fixtures pass | `cargo test -p reforge-disc --features test-support` | Exit code 0 |
-| AC-5 | No `unsafe` and no forbidden lint override | `cargo clippy -p reforge-disc --all-targets --features test-support -- -D warnings` and a search for `unsafe` and `allow(clippy::unwrap_used` outside `#[cfg(test)]` | Exit code 0; search finds nothing in non-test code |
-| AC-6 | Only allowed dependencies | `cargo tree -p reforge-disc --depth 1` | Normal dependencies: `sha2`, `chd`; dev: `proptest`, `tempfile`; each with an exact pinned version in `Cargo.toml` |
-| AC-7 | Only this crate changed | `git diff --stat <branch point>..HEAD` | Paths limited to `crates/reforge-disc/` and `Cargo.lock` |
-| AC-8 | Contract present | `cargo test -p reforge-disc --features test-support --test contract` | Passes and compiles against the items of section 7 only |
-| AC-9 | Read-only guarantee | `cargo test -p reforge-disc --features test-support --test read_only` | Passes for every public call |
-| AC-10 | Docs build | `cargo doc -p reforge-disc --no-deps` | No warnings |
+| AC-4 | Crate tests with fixtures pass | `cargo test -p reforgeon-disc --features test-support` | Exit code 0 |
+| AC-5 | No `unsafe` and no forbidden lint override | `cargo clippy -p reforgeon-disc --all-targets --features test-support -- -D warnings` and a search for `unsafe` and `allow(clippy::unwrap_used` outside `#[cfg(test)]` | Exit code 0; search finds nothing in non-test code |
+| AC-6 | Only allowed dependencies | `cargo tree -p reforgeon-disc --depth 1` | Normal dependencies: `sha2`, `chd`; dev: `proptest`, `tempfile`; each with an exact pinned version in `Cargo.toml` |
+| AC-7 | Only this crate changed | `git diff --stat <branch point>..HEAD` | Paths limited to `crates/reforgeon-disc/` and `Cargo.lock` |
+| AC-8 | Contract present | `cargo test -p reforgeon-disc --features test-support --test contract` | Passes and compiles against the items of section 7 only |
+| AC-9 | Read-only guarantee | `cargo test -p reforgeon-disc --features test-support --test read_only` | Passes for every public call |
+| AC-10 | Docs build | `cargo doc -p reforgeon-disc --no-deps` | No warnings |
 
 ## 14. Required evidence
 
-Outputs of AC-1 to AC-10 (summarised), test counts for `reforge-disc` before (8) and after, the dependency list with exact versions and the `Cargo.lock` diff summary, a note on which CHD codecs the pinned `chd` crate handled in `ChdWriter` tests (SDD-010 O-1), and the list of limits with their tested boundary values. Metadata only.
+Outputs of AC-1 to AC-10 (summarised), test counts for `reforgeon-disc` before (8) and after, the dependency list with exact versions and the `Cargo.lock` diff summary, a note on which CHD codecs the pinned `chd` crate handled in `ChdWriter` tests (SDD-010 O-1), and the list of limits with their tested boundary values. Metadata only.
 
 ## 15. Definition of done
 
 - All fifteen tasks committed, one commit each, each green on its own.
 - All acceptance criteria pass on the final commit.
-- No file outside `crates/reforge-disc/` and `Cargo.lock` changed.
+- No file outside `crates/reforgeon-disc/` and `Cargo.lock` changed.
 - Section 7 contract exists with exactly those names.
 - Hand-off written; no process left running.
 - The hand-off proposes: SDD-010 section 7 update (D-1), a CHANGELOG entry under `[Unreleased] / Added`.
@@ -237,7 +237,7 @@ Stop and report (reason, attempts, options, recommendation) when:
 
 - The `chd` crate rejects the synthetic CHD after three reasoned attempts, or its licence or `unsafe` use conflicts with ADR-0001 or ADR-0006.
 - A required behaviour needs a dependency outside the allow-list.
-- A change outside `crates/reforge-disc/` would be needed.
+- A change outside `crates/reforgeon-disc/` would be needed.
 - Real disc data would be needed for a test.
 - A test would have to be disabled or weakened.
 
@@ -247,7 +247,7 @@ Discard the branch before integration. After integration, the orchestrator rever
 
 ## 19. Parallelisation
 
-Runs with EPIC-003, 004, 005 and 007. The file scope is disjoint: no other Wave A epic edits `crates/reforge-disc/`. EPIC-004 keeps its existing dependency on `reforge-disc` for `GameId` only; this epic does not rename `GameId` or change `GameId::new`, `from_serial`, `as_str`. EPIC-007 re-exports `GameId` and relies on it staying in this crate. Wave B waits for this epic: `identify`, `library add` and the private disc copy.
+Runs with EPIC-003, 004, 005 and 007. The file scope is disjoint: no other Wave A epic edits `crates/reforgeon-disc/`. EPIC-004 keeps its existing dependency on `reforgeon-disc` for `GameId` only; this epic does not rename `GameId` or change `GameId::new`, `from_serial`, `as_str`. EPIC-007 re-exports `GameId` and relies on it staying in this crate. Wave B waits for this epic: `identify`, `library add` and the private disc copy.
 
 ## 20. Hand-off for review
 

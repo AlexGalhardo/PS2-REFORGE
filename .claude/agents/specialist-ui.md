@@ -13,7 +13,7 @@ Slint UI review, design-system conformance, keyboard and gamepad navigation, foc
 
 ## Responsibilities
 
-Review against `.agents/rules/slint.md`, the epic and `docs/design/`. Check tokens are used, states exist, navigation works without a mouse, logic stays in `reforge-core`, and the licensing split is respected.
+Review against `.agents/rules/slint.md`, the epic and `docs/design/`. Check tokens are used, states exist, navigation works without a mouse, logic stays in `reforgeon-core`, and the licensing split is respected.
 
 ## Tools
 

@@ -22,11 +22,11 @@ The product values working without a network, and has no telemetry. The first pr
 ## Decision
 
 1. **Pinned toolchain.** The toolchain is a list of archives, each with a name, a version, a source and a SHA-256, kept in a toolchain manifest. The SHA-256 of that manifest is part of `EngineRef` (`toolchain_manifest_sha256`).
-2. **Download on first use.** `reforge engine prepare` places the pinned engine snapshot, downloads the toolchain archives, verifies every SHA-256 and unpacks inside `engine/<commit>/`. A failed check fails the job with `RF-ENGINE-002` and the archive is discarded.
-3. **Local cache.** Verified archives are cached in the data directory. `reforge engine verify` re-verifies every file hash.
+2. **Download on first use.** `reforgeon engine prepare` places the pinned engine snapshot, downloads the toolchain archives, verifies every SHA-256 and unpacks inside `engine/<commit>/`. A failed check fails the job with `RF-ENGINE-002` and the archive is discarded.
+3. **Local cache.** Verified archives are cached in the data directory. `reforgeon engine verify` re-verifies every file hash.
 4. **No system-wide install.** Nothing is written outside the data directory; no administrator rights are needed.
 5. **Offline-first restated.** "Offline-first" means that after the initial preparation nothing needs the network: building, running, reports and the library work without it. It does not mean that the first preparation works offline.
-6. **Offline control.** `--offline`, `REFORGE_OFFLINE` or configuration forbids network access and wins over `network.allow_toolchain_download`. With offline set and no engine prepared, `engine prepare` fails with exit code 50 and `RF-NET-001`. `network.allow_toolchain_download` defaults to true until an offline installer exists.
+6. **Offline control.** `--offline`, `REFORGEON_OFFLINE` or configuration forbids network access and wins over `network.allow_toolchain_download`. With offline set and no engine prepared, `engine prepare` fails with exit code 50 and `RF-NET-001`. `network.allow_toolchain_download` defaults to true until an offline installer exists.
 7. **Patch lookup** against a third-party server is separate: off by default and opt-in per game, because it sends the game serial and executable CRC.
 8. **Proposed, not decided:** whether the public phase ships a fully offline installer carrying the pinned archives. This is decided at the public phase, together with the redistribution-licence review of each archive.
 

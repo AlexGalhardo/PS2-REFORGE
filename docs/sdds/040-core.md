@@ -1,13 +1,13 @@
-# SDD-040: Application logic (`reforge-core`)
+# SDD-040: Application logic (`reforgeon-core`)
 
 ## Summary
 
 - Status: Proposed. Nothing in this document is implemented; every interface is planned.
-- `reforge-core` is the single application layer under both the CLI and the future GUI. It owns the library, the job scheduler, settings (global and per game), saves, patches and mods management, compatibility report generation, and the storage layout of the data directory.
+- `reforgeon-core` is the single application layer under both the CLI and the future GUI. It owns the library, the job scheduler, settings (global and per game), saves, patches and mods management, compatibility report generation, and the storage layout of the data directory.
 - Per-game files (`identity.json`, `analysis.json`, `settings.toml`, reports) are the source of truth; `library.json` is a derived index that can be rebuilt after damage.
 - Concurrency uses plain threads, channels and advisory file locks (no async runtime): one heavy job at a time, light jobs in parallel, one active run per game, and cross-process safety between a CLI and a GUI on the same data directory.
 - Every file written is replaced atomically (temporary file, flush, rename), carries `schema_version`, and migrates forward through tested, reversible-by-backup steps.
-- Core depends on `reforge-disc`, `reforge-analysis` and `reforge-engine`, and re-exports what the CLI and GUI need so that they depend on core only.
+- Core depends on `reforgeon-disc`, `reforgeon-analysis` and `reforgeon-engine`, and re-exports what the CLI and GUI need so that they depend on core only.
 - Shared names (`GameId`, `JobId`, states, levels, events, error codes) are defined in [SDD-000](000-shared-definitions.md). Requirement areas: FR-LIB, FR-IMPORT, FR-RECOMP, FR-RUN, FR-COMPAT, FR-SET, FR-SAVE, FR-CHEAT, FR-MOD, FR-CLI, NFR-SEC, NFR-PRIV, NFR-PERF.
 
 ## 1. Purpose and scope
@@ -55,14 +55,14 @@ Hold all behaviour that is not specific to a disc format, an executable format, 
 
 ```text
 CLI / GUI
-   |  (only dependency: reforge-core)
+   |  (only dependency: reforgeon-core)
    v
 Core facade ---- Library store ---- GameDir files (identity, analysis, settings, reports)
    |                |
    |                +-- Settings resolver (defaults < config.toml < settings.toml < env < flags)
    +-- Scheduler ---+-- Event bus --> subscribers (renderers, log file)
    |      |
-   |      +-- workers --> reforge-disc / reforge-analysis / reforge-engine
+   |      +-- workers --> reforgeon-disc / reforgeon-analysis / reforgeon-engine
    +-- Saves, Patches, Mods managers
    +-- Report generator
    +-- Storage (DataDir, atomic writer, locks, migrations)
@@ -73,7 +73,7 @@ Candidate dependencies (from the project allow-list; each addition subject to th
 ### 3.1 Facade
 
 ```rust
-// planned: reforge-core public API (types named in SDD-000 are not redefined here)
+// planned: reforgeon-core public API (types named in SDD-000 are not redefined here)
 
 pub struct Core { /* data dir, config, library, scheduler, event bus */ }
 
@@ -124,7 +124,7 @@ pub enum JobRequest {
 
 ### 4.1 Layout
 
-Data directory resolution: `--data-dir`, then `REFORGE_DATA_DIR`, then the platform default (`%LOCALAPPDATA%\ps2-reforge`, `$XDG_DATA_HOME/ps2-reforge`, `~/Library/Application Support/ps2-reforge`). Layout from the project brief, with the sub-structure core adds inside the free-form folders:
+Data directory resolution: `--data-dir`, then `REFORGEON_DATA_DIR`, then the platform default (`%LOCALAPPDATA%\reforgeon`, `$XDG_DATA_HOME/reforgeon`, `~/Library/Application Support/reforgeon`). Both programs choose the directory through `reforgeon_core::data_dir::resolve`. An explicit `--data-dir` or `REFORGEON_DATA_DIR` is used as given and never migrated. For the default location only, when `reforgeon` does not exist and the old `ps2-reforge` does, the old directory is renamed (never copied, never deleted; a link or reparse point is refused; if the rename fails the old directory keeps being used and the reason is reported; if both exist the new one wins and `doctor` reports the old one). Stored absolute paths that point into the old directory (`image_path` of `library.json`, `paths.library_dirs` of `config.toml`) are rewritten with the atomic writer; a marker file inside the directory lets the next start finish an interrupted migration. The engine directory is renamed as a whole: the toolchain the engine's own scripts installed may hold absolute paths of the old location that the migration cannot rewrite, so run `reforgeon engine verify` after the first start and `reforgeon engine prepare` if it reports a problem. Layout from the project brief, with the sub-structure core adds inside the free-form folders:
 
 ```text
 config.toml
@@ -139,7 +139,7 @@ games/<GameId>/reports/report-<UTC>.json, .md, runs.jsonl
 engine/<commit>/
 builds/<GameId>/<BuildId>/
 cache/disc/ cache/downloads/ cache/locks/ cache/scratch/<JobId>/
-logs/reforge-<date>.log, logs/<JobId>.jsonl, logs/run-<JobId>.log
+logs/reforgeon-<date>.log, logs/<JobId>.jsonl, logs/run-<JobId>.log
 diagnostics/
 ```
 
@@ -306,9 +306,9 @@ Whether some keys have an effect depends on the engine (for example `run.backend
 
 ### 7.2 Resolution and files
 
-Precedence, lowest to highest: built-in default, `config.toml`, per-game `settings.toml`, environment (`REFORGE_OFFLINE` forces `--offline` semantics; `REFORGE_DATA_DIR`, `REFORGE_LOG` are not settings), command-line flags. `config get` and `config list` report the winning source (`default`, `global`, `game`, `env`, `flag`).
+Precedence, lowest to highest: built-in default, `config.toml`, per-game `settings.toml`, environment (`REFORGEON_OFFLINE` forces `--offline` semantics; `REFORGEON_DATA_DIR`, `REFORGEON_LOG` are not settings), command-line flags. `config get` and `config list` report the winning source (`default`, `global`, `game`, `env`, `flag`).
 
-`config.toml` and `settings.toml` are not versioned and reject unknown keys with `RF-CFG-001`, on `set` and on load (SDD-000 section 10 wins over the earlier draft, which versioned them and preserved unknown keys on load; forward compatibility of these files is open question D-033 of the workers session). `config set` parses the value according to the key's type, validates, and writes atomically under the settings lock. Offline mode (`--offline` or `REFORGE_OFFLINE`) overrides every network permission to false for the process.
+`config.toml` and `settings.toml` are not versioned and reject unknown keys with `RF-CFG-001`, on `set` and on load (SDD-000 section 10 wins over the earlier draft, which versioned them and preserved unknown keys on load; forward compatibility of these files is open question D-033 of the workers session). `config set` parses the value according to the key's type, validates, and writes atomically under the settings lock. Offline mode (`--offline` or `REFORGEON_OFFLINE`) overrides every network permission to false for the process.
 
 ## 8. Saves, patches and mods
 

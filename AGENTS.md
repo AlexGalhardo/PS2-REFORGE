@@ -7,7 +7,7 @@ Primary instruction file for any coding agent working in this repository. Read i
 - REFORGEON is a desktop platform that turns a console disc image the user legitimately owns into a native program on the user's own machine, and manages those programs (library, settings, saves, patches, compatibility reports). It is a universal recompilation platform by architecture, not by promise (ADR-0015).
 - Order of work, fixed by ADR-0015: PlayStation 2 on Windows (milestone M-A: one title playable through the launcher), then the in-game menu and the launcher update, then PlayStation 2 on Linux and macOS, then PlayStation 2 as an Android build target (ADR-0018), then PlayStation Portable (ADR-0016). No other console is planned, documented or tested. The active queue is `docs/plans/00-roadmap.md`.
 - Terms: the **guest** is the console a game comes from, the **host** is the machine REFORGEON runs on, the **target** is the system a game is built for. Android is only ever a target.
-- The maintainer chose REFORGEON as the official name on 2026-11-28; the project was called PS2-REFORGE before. Crate, binary, data-folder and file names still use the old name until EPIC-028 renames them all to `reforgeon` (ADR-0019). Trademark and legal review are still open (`docs/development/tech-debt.md`, TD-013).
+- The maintainer chose REFORGEON as the official name on 2026-11-28; the project was called PS2-REFORGE before. Crate, binary, data-folder and file names use `reforgeon` since EPIC-028 (ADR-0019); published versions, the changelog history and the engine fork keep the names they had. The trademark and legal review of the name is still open.
 - Written in Rust with a Slint GUI. Rust is the default for all new code; the exceptions are listed in ADR-0017 (the PlayStation 2 engine in C++, generated C game code, and one FFI crate each for SDL3 and FFmpeg). Recompilation runs in an engine process behind a contract owned by this project; the first engine is a maintained fork of an MIT-licensed C++ recompiler, to be imported under `engine/` by EPIC-026 (ADR-0014).
 - The project never distributes disc images, BIOS, firmware, keys, game assets, generated game code or recompiled binaries. Decryption keys always come from the user (ADR-0016).
 - Nothing is implemented unless code and tests exist. Documents say "shall" for requirements and "planned" for the rest.
@@ -17,7 +17,7 @@ Primary instruction file for any coding agent working in this repository. Read i
 
 | Path | Content |
 | --- | --- |
-| `crates/` | Rust workspace members (`reforge-disc`, `reforge-analysis`, `reforge-engine`, `reforge-core`, `reforge-cli`, `reforge-app`, `reforge-oracle`); renamed to `reforgeon-*` by EPIC-028 |
+| `crates/` | Rust workspace members (`reforgeon-disc`, `reforgeon-analysis`, `reforgeon-engine`, `reforgeon-core`, `reforgeon-cli`, `reforgeon-app`, `reforgeon-oracle`); named `reforgeon-*` (ADR-0019) |
 | `engine/` | Planned: the imported PlayStation 2 engine in C++ (EPIC-026). Does not exist until that import |
 | `extensions/` | Optional extensions with their own workspace (`gh3`) |
 | `docs/` | Public documentation: architecture, PRDs, ADRs, SDDs, plans (roadmap and epics), research, testing, security |
@@ -27,7 +27,7 @@ Primary instruction file for any coding agent working in this repository. Read i
 | `worktrees/` | One git worktree per senior (local, ignored) |
 | `games/`, `bios/`, `references/`, `development/` | Local-only, ignored; see non-negotiables |
 
-Layering: `reforge-app` and `reforge-cli` depend only on `reforge-core`; `reforge-core` depends on `reforge-disc`, `reforge-analysis`, `reforge-engine`; nothing depends upward. Per-game logic never lives in universal code.
+Layering: `reforgeon-app` and `reforgeon-cli` depend only on `reforgeon-core`; `reforgeon-core` depends on `reforgeon-disc`, `reforgeon-analysis`, `reforgeon-engine`; nothing depends upward. Per-game logic never lives in universal code.
 
 ## Commands
 

@@ -37,7 +37,7 @@ Out of scope: an attacker who already has the user's account, and the user attac
 
 ## 3. Trust boundaries
 
-1. The disc image and anything read from it are untrusted. `reforge-disc` and `reforge-analysis` are the first boundary: they read bytes and return typed results or error codes.
+1. The disc image and anything read from it are untrusted. `reforgeon-disc` and `reforgeon-analysis` are the first boundary: they read bytes and return typed results or error codes.
 2. The data directory is trusted only if created with user-only permissions; everything inside `builds/`, `cache/` and `games/*/mods/` is treated as untrusted when it is loaded or executed.
 3. The engine process is a separate trust domain: it receives a staged copy of the image and a working directory, and nothing else. Its output is parsed, never executed by the adapter.
 4. The built game is native code derived from an untrusted disc: it runs as a child process, not in the platform's process.
@@ -51,7 +51,7 @@ S spoofing, T tampering, R repudiation, I information disclosure, D denial of se
 
 | # | Threat | STRIDE | Mitigation | Specified in |
 | --- | --- | --- | --- | --- |
-| 1 | Malformed ISO 9660 (bad descriptor, extent out of range, directory loop) | D, T | Bounds-checked reads, extent validation against image size, depth and entry caps, typed errors; fuzzing; no `unsafe` in `reforge-disc` | SDD-000 section 8 (`RF-DISC-003`, `RF-DISC-004`, `RF-DISC-007`), section 13.1; [test strategy](../testing/strategy.md) section 5 |
+| 1 | Malformed ISO 9660 (bad descriptor, extent out of range, directory loop) | D, T | Bounds-checked reads, extent validation against image size, depth and entry caps, typed errors; fuzzing; no `unsafe` in `reforgeon-disc` | SDD-000 section 8 (`RF-DISC-003`, `RF-DISC-004`, `RF-DISC-007`), section 13.1; [test strategy](../testing/strategy.md) section 5 |
 | 2 | Malformed or hostile CHD (corrupt hunk, huge hunk count, missing parent, decompression bomb) | D | Output size and hunk-count caps checked before allocation; errors mapped to codes; decoding through the allowed `chd` crate only | `RF-DISC-002`, `RF-DISC-005`, `RF-DISC-007`; [policies](../development/policies.md) |
 | 3 | Malformed ELF (truncated headers, segments outside the file or overlapping, wrong machine) | D, T | Validation before use; analysis returns counts and names only, never code bytes; limits on segment and section counts | `RF-ELF-001` to `RF-ELF-005`; SDD-000 section 13.2 |
 | 4 | Integer overflow or panic in bounds arithmetic | D, E | Checked arithmetic in parsers, overflow checks kept in release where affordable, `panic` behaviour decided in an ADR (Proposed); property tests and fuzzing | [test strategy](../testing/strategy.md) sections 3 and 5 |

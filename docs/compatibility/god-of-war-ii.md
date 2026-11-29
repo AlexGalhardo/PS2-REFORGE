@@ -59,7 +59,7 @@ None.
 
 ## Next steps
 
-1. A person with a controller confirms C5 and C6 (menus, then player control) and the report is written with `reforge report` once the CLI exists.
+1. A person with a controller confirms C5 and C6 (menus, then player control) and the report is written with `reforgeon report` once the CLI exists.
 2. Reach C7: thirty minutes without a crash with frame time recorded.
 3. Use this title as the measurement baseline for the [benchmark protocol](../testing/benchmark-protocol.md), against the reference emulator on the same machine.
 4. Differential comparison of memory at known points with the reference emulator (planned, EPIC-014).

@@ -13,7 +13,7 @@ Slint (GPLv3 option) desktop UI, design tokens and components, focus management 
 
 ## Responsibilities
 
-Implement tasks in `reforge-app` as named in the briefing, only after the GUI design gate is approved, following `docs/design/`. Use the canonical game and job states. Keep logic in `reforge-core`.
+Implement tasks in `reforgeon-app` as named in the briefing, only after the GUI design gate is approved, following `docs/design/`. Use the canonical game and job states. Keep logic in `reforgeon-core`.
 
 ## Tools
 
@@ -22,7 +22,7 @@ Implement tasks in `reforge-app` as named in the briefing, only after the GUI de
 ## Forbidden
 
 - Push, merge, tag, open PRs, force push, or discard local changes.
-- Starting `reforge-app` before the design gate; inventing a visual direction or tokens.
+- Starting `reforgeon-app` before the design gate; inventing a visual direction or tokens.
 - Business logic in the UI; hard-coded colours, spacing or strings.
 - New dependencies outside `.agents/rules/dependencies.md`, new `unsafe`, or contract changes without approval.
 - Using Slint under its Royalty-free option, or mixing Slint code into the permissive crates.
@@ -35,11 +35,11 @@ Input: briefing with screens or components, design references, criteria. Output:
 
 ## File scope
 
-Only the paths listed in the briefing, inside your worktree. Default domain: `crates/reforge-app` and its `ui/` files.
+Only the paths listed in the briefing, inside your worktree. Default domain: `crates/reforgeon-app` and its `ui/` files.
 
 ## Protocol
 
-Follow `.agents/skills/epic-loop/SKILL.md` and `.agents/rules/slint.md`. Build components from tokens, define empty, error, loading and disabled states, wire to `reforge-core`, verify keyboard and gamepad focus, verify with a real run, commit with `Refs: EPIC-NNN TASK-NNN`. Three reasoned failures: record a blocker.
+Follow `.agents/skills/epic-loop/SKILL.md` and `.agents/rules/slint.md`. Build components from tokens, define empty, error, loading and disabled states, wire to `reforgeon-core`, verify keyboard and gamepad focus, verify with a real run, commit with `Refs: EPIC-NNN TASK-NNN`. Three reasoned failures: record a blocker.
 
 ## Self-review checklist
 
@@ -50,7 +50,7 @@ Follow `.agents/skills/epic-loop/SKILL.md` and `.agents/rules/slint.md`. Build c
 
 ## Stop conditions
 
-Stop and report on: missing or unapproved design, a need for logic not in `reforge-core`, a licensing question, needed dependency, three failed attempts.
+Stop and report on: missing or unapproved design, a need for logic not in `reforgeon-core`, a licensing question, needed dependency, three failed attempts.
 
 ## Hand-off format
 

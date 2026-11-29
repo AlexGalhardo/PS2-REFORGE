@@ -7,7 +7,7 @@ Record of what the built-in engine pin names, how each value was produced and ho
 | Field | Value |
 | --- | --- |
 | Fork | `https://github.com/AlexGalhardo/ps2-reforge-engine` |
-| Branch | `reforge/base` |
+| Branch | `reforgeon/base` |
 | Commit | `955a125621343c5dfbb08d3e9724fea4d6bfb299` |
 | Short forms | 7 digits `955a125` (tag), 12 digits `955a12562134` (engine directory and asset file name) |
 | Tag | `reforge-base-955a125` (annotated, never moved or re-created; a correction is a new tag) |
@@ -74,7 +74,7 @@ sha256sum "$OUT/redownload.tar.gz"              # expect the hash of 2.1
 git rev-parse 'reforge-base-955a125^{commit}'   # expect 955a125621343c5dfbb08d3e9724fea4d6bfb299
 ```
 
-Only after both numbers match are the URL, size and hash copied into `crates/reforge-engine/src/builtin_pin.toml` and this record. Published values:
+Only after both numbers match are the URL, size and hash copied into `crates/reforgeon-engine/src/builtin_pin.toml` and this record. Published values:
 
 | Item | Value |
 | --- | --- |
@@ -89,12 +89,12 @@ Only after both numbers match are the URL, size and hash copied into `crates/ref
 An offline copy of the pinned history, so that the snapshot can be re-published if the fork or upstream disappears.
 
 ```sh
-git bundle create "$OUT/ps2-reforge-engine-955a125.bundle" reforge/base
+git bundle create "$OUT/ps2-reforge-engine-955a125.bundle" reforgeon/base
 git bundle verify "$OUT/ps2-reforge-engine-955a125.bundle"   # must report: is okay
 sha256sum "$OUT/ps2-reforge-engine-955a125.bundle"
 ```
 
-First bundle: 3271785 bytes, SHA-256 `03cd70b9c4527caac3d6c9b64ba10b9dfdc23a32b80c1759fa83cf477cfc4c14`, `git bundle verify` reported a complete history. The bundle bytes depend on the repository state at creation time; its hash is a record of that copy, not a pin. It was taken from the `reforge/base` branch before the tag existed (the same commit). The bundle is kept by the maintainers and is not published.
+First bundle: 3271785 bytes, SHA-256 `03cd70b9c4527caac3d6c9b64ba10b9dfdc23a32b80c1759fa83cf477cfc4c14`, `git bundle verify` reported a complete history. The bundle bytes depend on the repository state at creation time; its hash is a record of that copy, not a pin. It was taken from the `reforgeon/base` branch before the tag existed (the same commit). The bundle is kept by the maintainers and is not published.
 
 Recovery: clone from the bundle, run section 2.1 on commit `955a125...`, and check that the SHA-256 equals the pin. If it differs, replace the pin through the update procedure of `docs/engine/upstream-sync.md`; never edit a pin in place.
 
@@ -153,17 +153,17 @@ Expected output starts with `7b39ec1dc6b19b1d`. With `head -n 6` it starts with 
 
 ## 6. Local smoke aggregates
 
-Real `prepare`, `verify` and an offline repeat (`TASK-306`), and the synthetic build (`TASK-307`, `docs/engine/smoke-without-disc.md`). Aggregates only: durations, byte counts, exit codes. Run on 2026-11-28 on Windows 11 x86-64 with the debug build of `reforge`, a fresh data directory 116 characters long (a path of that length worked; the engine tree has deep paths), the network enabled for the first run only. Durations vary by machine.
+Real `prepare`, `verify` and an offline repeat (`TASK-306`), and the synthetic build (`TASK-307`, `docs/engine/smoke-without-disc.md`). Aggregates only: durations, byte counts, exit codes. Run on 2026-11-28 on Windows 11 x86-64 with the debug build of `reforgeon`, a fresh data directory 116 characters long (a path of that length worked; the engine tree has deep paths), the network enabled for the first run only. Durations vary by machine.
 
 | Step | Exit code | Duration | Result |
 | --- | --- | --- | --- |
-| `reforge config set engine.commit 955a125621343c5dfbb08d3e9724fea4d6bfb299` | 0 | 7 s | Needed once: the core has no default for `engine.commit` yet |
-| `reforge engine status` before | 0 | under 1 s | `not-prepared` |
-| `reforge engine prepare` | 0 | 379 s | `prepared`, `tools_ok true`; 10 verified downloads (snapshot 1,576,484 bytes and the nine archives); the portable script log is 2,898 bytes and the set-up script log 3,778 bytes |
-| `reforge --json engine verify` | 0 | 19 s of job time (36 s with start-up) | 336 items, 0 mismatches; 9 `archive:` and 9 `marker:` items among them, each `ok` |
-| `reforge engine status` after | 0 | under 1 s | `prepared`, `tools_ok true`, toolchain manifest hash `7b39ec1dc6b19b1d6b1ac801cfbe5e20ac26232bcafa91b84b055855c5161f8e` |
-| `reforge --offline engine prepare` | 0 | 15 s | Already prepared and verified; no network access was needed |
+| `reforgeon config set engine.commit 955a125621343c5dfbb08d3e9724fea4d6bfb299` | 0 | 7 s | Needed once: the core has no default for `engine.commit` yet |
+| `reforgeon engine status` before | 0 | under 1 s | `not-prepared` |
+| `reforgeon engine prepare` | 0 | 379 s | `prepared`, `tools_ok true`; 10 verified downloads (snapshot 1,576,484 bytes and the nine archives); the portable script log is 2,898 bytes and the set-up script log 3,778 bytes |
+| `reforgeon --json engine verify` | 0 | 19 s of job time (36 s with start-up) | 336 items, 0 mismatches; 9 `archive:` and 9 `marker:` items among them, each `ok` |
+| `reforgeon engine status` after | 0 | under 1 s | `prepared`, `tools_ok true`, toolchain manifest hash `7b39ec1dc6b19b1d6b1ac801cfbe5e20ac26232bcafa91b84b055855c5161f8e` |
+| `reforgeon --offline engine prepare` | 0 | 15 s | Already prepared and verified; no network access was needed |
 
-Disk after the first run: the engine folder holds about 1.75 GB and the download cache about 0.4 GB. Besides the data directory only the `reforge` binary's own build outputs were written. One folder, `Microsoft/Windows/PowerShell/ModuleAnalysisCache`, appears in the engine root: Windows PowerShell writes it there because the child environment has no profile folder. It is inside the engine folder and is not part of the verified tree.
+Disk after the first run: the engine folder holds about 1.75 GB and the download cache about 0.4 GB. Besides the data directory only the `reforgeon` binary's own build outputs were written. One folder, `Microsoft/Windows/PowerShell/ModuleAnalysisCache`, appears in the engine root: Windows PowerShell writes it there because the child environment has no profile folder. It is inside the engine folder and is not part of the verified tree.
 
 Synthetic build (`TASK-307`): translate 1 s, configure 6 s, build 30 s (88 steps), run 120 frames 10 s, all exit 0; the run ended with `[ee] halted: frame limit reached`.

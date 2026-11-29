@@ -34,7 +34,7 @@ PlayStation 2 is the first console and the only one with any code today. The pla
 
 ## Install
 
-REFORGEON is experimental and nothing is playable yet. For Windows x64 there is a portable archive with the desktop launcher and the `reforge` command line on the [releases page](https://github.com/AlexGalhardo/reforgeon/releases). It is unsigned and has not been tested on a clean Windows profile yet. There is no installer; you can also build from source. See the [installation guide](https://alexgalhardo.github.io/reforgeon/docs/install/) and the [command line reference](https://alexgalhardo.github.io/reforgeon/docs/cli/).
+REFORGEON is experimental and nothing is playable yet. For Windows x64 there is a portable archive with the desktop launcher and the `reforgeon` command line on the [releases page](https://github.com/AlexGalhardo/reforgeon/releases). It is unsigned and has not been tested on a clean Windows profile yet. There is no installer; you can also build from source. See the [installation guide](https://alexgalhardo.github.io/reforgeon/docs/install/) and the [command line reference](https://alexgalhardo.github.io/reforgeon/docs/cli/).
 
 New here? Start with the [introduction](https://alexgalhardo.github.io/reforgeon/docs/introduction/) and the [getting started guide](https://alexgalhardo.github.io/reforgeon/docs/getting-started/).
 

@@ -4,9 +4,9 @@ How the project keeps its engine fork in step with the upstream project it was f
 
 ## 1. Rules in one place
 
-- The fork is `github.com/AlexGalhardo/ps2-reforge-engine`. The built-in pin names a full commit of the fork and the SHA-256 of a release asset of the fork (`docs/engine/pin-record.md`). Nothing in `reforge engine prepare` contacts the upstream.
+- The fork is `github.com/AlexGalhardo/ps2-reforge-engine`. The built-in pin names a full commit of the fork and the SHA-256 of a release asset of the fork (`docs/engine/pin-record.md`). Nothing in `reforgeon engine prepare` contacts the upstream.
 - No contact with the upstream project is made or planned (ADR-0007). Contributions, if any, are decided case by case by the maintainers.
-- `reforge/base` is never rebased and never force-pushed. Upstream changes enter by merge or cherry-pick commits, so every pinned commit stays reachable.
+- `reforgeon/base` is never rebased and never force-pushed. Upstream changes enter by merge or cherry-pick commits, so every pinned commit stays reachable.
 - A tag `reforge-base-<commit7>` is never moved or re-created. A correction is a new tag.
 - A pin is never edited in place. A change is a new pin entry made through the procedure of section 5, and the previous entry stays so that prepared directories stay valid.
 - Only the orchestrator or a maintainer pushes branches, tags and release assets.
@@ -85,7 +85,7 @@ Each step is written in the audit record.
 3. The orchestrator tags and uploads the asset (section 2.2 of the pin record).
 4. Download the asset anonymously over HTTPS and compare size and SHA-256 with step 2 (section 2.3 of the pin record).
 5. If a data line of the fork's scripts changed, update the nine toolchain archives from the scripts, compare each new digest with the vendor page, update the drift fixtures, and recompute the toolchain manifest hash with the shell procedure of section 5.1 of the pin record, then with the independent test writer.
-6. Add the new entry to `crates/reforge-engine/src/builtin_pin.toml` and run `cargo test -p reforge-engine --test builtin_pin --test drift`.
+6. Add the new entry to `crates/reforgeon-engine/src/builtin_pin.toml` and run `cargo test -p reforgeon-engine --test builtin_pin --test drift`.
 7. Keep the previous pin entry so that prepared directories stay valid.
 
 ## 6. When something disappears

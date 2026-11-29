@@ -55,7 +55,7 @@ Spike S1 showed a concrete need: the Guitar Hero III stall appears right after a
 
 ## Consequences
 
-- Analysis scripts return JSON metadata (functions, call graph, unresolved jumps), not code. `reforge-analysis` never returns instruction text or code bytes ([shared definitions](../sdds/000-shared-definitions.md), section 13.2).
+- Analysis scripts return JSON metadata (functions, call graph, unresolved jumps), not code. `reforgeon-analysis` never returns instruction text or code bytes ([shared definitions](../sdds/000-shared-definitions.md), section 13.2).
 - A `reverse-engineering` skill or equivalent describes the limits and what never to do.
 - The log of exception excerpts is kept by the maintainers and reviewed when an investigation ends.
 - Contributors using agents on the project follow this rule in addition to [ADR-0007](0007-ai-assisted-contributions.md).

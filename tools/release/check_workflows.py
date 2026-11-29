@@ -14,6 +14,7 @@ Rules that name jobs (`publish`, `attest`, `sign`) are written so that a job
 """
 
 import argparse
+import functools
 import pathlib
 import re
 import sys
@@ -42,6 +43,7 @@ class YamlError(Exception):
 	pass
 
 
+@functools.lru_cache(maxsize=None)
 def strip_comment(line):
 	out, quote = [], None
 	for i, ch in enumerate(line):

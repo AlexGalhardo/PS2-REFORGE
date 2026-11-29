@@ -8,6 +8,16 @@ name: Release
 # on a commit that is an ancestor of origin/main (check_version.py --git-checks).
 # No cache is restored here, so a cache written by another run cannot reach a
 # release binary.
+#
+# Trust limit (read before relying on the attestation): `attest` and `publish`
+# take each archive only by exact name and target, and compare its SHA-256 with
+# the value the build job of that target reports as a job output. That stops
+# one job from replacing another job's file. It does NOT stop a compromised
+# build job from uploading a file and reporting the matching hash for its own
+# target: the attestation then proves that this workflow staged these bytes, not
+# that the bytes are honest. The owner's check of the draft is the last gate.
+# A future `sign` job is the only job check_workflows.py does not compare
+# step by step (it only forbids write permissions and non-MINISIGN secrets).
 on:
   push:
     tags: ["v*.*.*"]

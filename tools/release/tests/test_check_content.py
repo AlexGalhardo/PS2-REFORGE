@@ -10,6 +10,7 @@ import unittest
 import zipfile
 from unittest import mock
 
+from exe_fixtures import make_pe
 from helpers import RELEASE_DIR, git, load
 
 cc = load("check_content")
@@ -19,8 +20,8 @@ PE = b"MZ" + b"\x90\x00" * 20
 TEXT = b"plain text\n"
 
 GOOD = {
-	"reforgeon.exe": PE,
-	"reforgeon-app.exe": PE,
+	"reforgeon.exe": make_pe(gui=False),
+	"reforgeon-app.exe": make_pe(gui=True),
 	"README-PORTABLE.txt": TEXT,
 	"LICENSE.md": TEXT,
 	"LICENSE-MIT": TEXT,
@@ -140,6 +141,18 @@ class Forbidden(ContentCase):
 	def test_listed_executable_not_pe(self):
 		members = self.good_plus(**{"reforgeon.exe": TEXT})
 		self.assertFails(self.run_zip(build_zip(members)), "not a PE file")
+
+	def test_the_launcher_must_be_a_graphical_program_and_the_command_line_a_console_one(self):
+		# EPIC-040 TASK-843: a launcher built for the console would open a terminal on a double click.
+		self.assertFails(self.run_zip(build_zip(self.good_plus(**{"reforgeon-app.exe": make_pe(gui=False)}))),
+			"reforgeon-app.exe", "subsystem is console, expected gui")
+		self.assertFails(self.run_zip(build_zip(self.good_plus(**{"reforgeon.exe": make_pe(gui=True)}))),
+			"reforgeon.exe", "subsystem is gui, expected console")
+
+	def test_a_listed_executable_with_a_broken_pe_header_is_a_finding(self):
+		for name, data in (("short", b"MZ" + b"\x90\x00" * 20), ("arm64 in the x64 archive", make_pe(machine=0xAA64))):
+			with self.subTest(name):
+				self.assertFails(self.run_zip(build_zip(self.good_plus(**{"reforgeon.exe": data}))), "reforgeon.exe")
 
 	def test_extension_case_insensitive(self):
 		self.assertFails(self.run_zip(build_zip(self.good_plus(**{"GAME.ISO": TEXT}))), "GAME.ISO")

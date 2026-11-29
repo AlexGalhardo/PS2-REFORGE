@@ -7,6 +7,7 @@ import tempfile
 import unittest
 import zipfile
 
+from exe_fixtures import make_pe
 from helpers import REPO_ROOT, RELEASE_DIR, load
 
 nt = load("notes")
@@ -55,7 +56,7 @@ class NotesCase(unittest.TestCase):
 	def make_zip(self, name="reforgeon-1.2.3-windows-x64-portable.zip"):
 		with zipfile.ZipFile(self.dist / name, "w", zipfile.ZIP_DEFLATED) as zf:
 			zf.writestr(ROOT + "/", b"")
-			for n, data in (("reforgeon.exe", PE), ("LICENSE.md", b"text\n"), ("MANIFEST.json", b"{}")):
+			for n, data in (("reforgeon.exe", make_pe(gui=False)), ("LICENSE.md", b"text\n"), ("MANIFEST.json", b"{}")):
 				zf.writestr(f"{ROOT}/{n}", data)
 
 	def notes(self, **kw):

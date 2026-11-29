@@ -12,6 +12,7 @@ import tempfile
 import unittest
 import zipfile
 
+from exe_fixtures import make_pe
 from helpers import RELEASE_DIR, REPO_ROOT, load
 
 pw = load("package_windows")
@@ -51,8 +52,8 @@ class PackageCase(unittest.TestCase):
 		self.dir = pathlib.Path(self.tmp.name)
 		self.target = self.dir / "target"
 		self.target.mkdir()
-		(self.target / "reforgeon.exe").write_bytes(PE + b"cli")
-		(self.target / "reforgeon-app.exe").write_bytes(PE + b"app")
+		(self.target / "reforgeon.exe").write_bytes(make_pe(gui=False))
+		(self.target / "reforgeon-app.exe").write_bytes(make_pe(gui=True))
 		self.out = self.dir / "dist"
 
 	def tearDown(self):

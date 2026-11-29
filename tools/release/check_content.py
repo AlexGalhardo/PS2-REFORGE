@@ -3,7 +3,7 @@
 check_content.py <zip-or-directory> [--allowlist FILE] [--kind portable|tree]
 
 Allow-list first and fail closed. The archive is never extracted: the entry
-list, the first 16 bytes of each entry and a byte count are read. The sizes of
+list, the first 4 KiB of each entry (the program header is read from it) and a byte count are read. The sizes of
 the zip directory are not trusted: every file entry is decompressed in memory
 in chunks, never written to disk, and counted up to the per-file cap, so a zip
 that lies about its sizes is caught. Exit 0 on pass,
@@ -12,6 +12,7 @@ that lies about its sizes is caught. Exit 0 on pass,
 
 import argparse
 import copy
+import importlib.util
 import os
 import pathlib
 import re
@@ -23,7 +24,9 @@ import unicodedata
 import zipfile
 import zlib
 
-HEAD_BYTES = 16
+HERE = pathlib.Path(__file__).resolve().parent
+# Enough for the header of a program (the PE header lies in the first KiB); the magic checks only read the start.
+HEAD_BYTES = 4096
 CHUNK = 1 << 16
 RESERVED_DEVICES = {"con", "prn", "aux", "nul", "conin$", "conout$"} | {f"com{i}" for i in range(1, 10)} | {
 	f"lpt{i}" for i in range(1, 10)
@@ -41,6 +44,19 @@ MAGICS = [
 	(b"BZh", "nested bzip2"),
 ]
 FILE_ATTRIBUTE_REPARSE_POINT = 0x400
+
+
+def _load(name):
+	spec = importlib.util.spec_from_file_location(f"release_{name}", HERE / f"{name}.py")
+	module = importlib.util.module_from_spec(spec)
+	sys.modules[spec.name] = module
+	spec.loader.exec_module(module)
+	return module
+
+
+ef = _load("exe_formats")
+# The graphical programs (no terminal on a double click); every other listed program is a console one.
+GUI_PROGRAMS = {"reforgeon-app.exe"}
 
 
 class Entry:
@@ -175,6 +191,25 @@ def magic_reason(head):
 	return None
 
 
+def program_problems(lower_name, head):
+	"""The header of a listed Windows program: a usable x64 image, graphical only for the launcher.
+
+	The launcher is a graphical program (no terminal on a double click) and the command line is a
+	console program (EPIC-040 TASK-843); a release build that loses either is a finding.
+	"""
+	try:
+		image = ef.parse_pe(head)
+	except ef.FormatError as err:
+		return [f"not a usable PE program: {err}"]
+	found = []
+	if image.cpu != "x64":
+		found.append(f"built for {image.cpu}, this archive is for x64")
+	want = "gui" if lower_name in GUI_PROGRAMS else "console"
+	if image.detail != want:
+		found.append(f"subsystem is {image.detail}, expected {want}")
+	return found
+
+
 def check_entries(entries, allow):
 	"""Return findings for a list of entries in the portable layout."""
 	limits = allow["limits"]
@@ -253,6 +288,8 @@ def check_entries(entries, allow):
 		if parts[1].lower() in executables:
 			if not head.startswith(b"MZ"):
 				findings.append(f"{name!r}: listed executable is not a PE file")
+			else:
+				findings.extend(f"{name!r}: {p}" for p in program_problems(parts[1].lower(), head))
 			magic = magic_reason(head)
 			if magic:
 				findings.append(f"{name!r}: {magic}")

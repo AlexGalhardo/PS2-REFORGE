@@ -292,6 +292,20 @@ class CheckCase(Base):
 				self.assertFinding(name, lambda e: put(e, f"{ROOT}/LICENSE-MIT", b"PK\x03\x04" + b"\x00" * 40), "nested zip")
 				self.assertFinding(name, lambda e: put(e, f"{ROOT}/SBOM.cdx.json", b"{}"), "CycloneDX")
 
+	def test_the_launcher_is_graphical_and_the_command_line_is_a_console_program_on_windows(self):
+		# EPIC-040 TASK-843: a console launcher opens a terminal on a double click.
+		for name in (n for n in self.good if TARGETS[n]["exe_kind"] == "pe"):
+			with self.subTest(name):
+				def put(e, path, data):
+					next(x for x in e if x[0] == path)[1] = data
+
+				cpu = TARGETS[name]["cpu"]
+				machine = 0xAA64 if cpu == "arm64" else 0x8664
+				self.assertFinding(name, lambda e: put(e, f"{ROOT}/reforgeon-app.exe", make_pe(machine=machine, gui=False)),
+					"subsystem is console, expected gui")
+				self.assertFinding(name, lambda e: put(e, f"{ROOT}/reforgeon.exe", make_pe(machine=machine, gui=True)),
+					"subsystem is gui, expected console")
+
 	def test_the_readme_and_the_manifest(self):
 		for name in self.good:
 			with self.subTest(name):

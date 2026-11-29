@@ -210,6 +210,10 @@ def check_items(items, allow, spec, target, name, extra_findings=()):
 				continue
 			if image.cpu != target["cpu"]:
 				findings.append(f"{fname!r}: built for {image.cpu}, the target is {target['cpu']}")
+			if target["exe_kind"] == "pe":
+				want = "gui" if fname in cc.GUI_PROGRAMS else "console"
+				if image.detail != want:
+					findings.append(f"{fname!r}: subsystem is {image.detail}, expected {want}")
 			continue
 		for magic, label in ccm.EXEC_MAGICS:
 			if data.startswith(magic):

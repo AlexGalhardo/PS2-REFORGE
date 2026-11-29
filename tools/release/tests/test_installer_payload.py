@@ -13,6 +13,7 @@ import unittest
 import zipfile
 from unittest import mock
 
+from exe_fixtures import make_pe
 from helpers import REPO_ROOT, RELEASE_DIR, load
 
 bi = load("build_installer")
@@ -22,7 +23,6 @@ cs = load("check_statements")
 VERSION = "1.2.3"
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 EPOCH = "1795887025"
-PE = b"MZ" + b"\x90\x00" * 64
 ZIP_NAME = f"reforgeon-{VERSION}-windows-x64-portable.zip"
 GITHUB = {"GITHUB_ACTIONS": "true"}
 
@@ -38,8 +38,8 @@ class Base(unittest.TestCase):
 		base = pathlib.Path(cls.base.name)
 		target = base / "target"
 		target.mkdir()
-		(target / "reforgeon.exe").write_bytes(PE + b"cli")
-		(target / "reforgeon-app.exe").write_bytes(PE + b"app")
+		(target / "reforgeon.exe").write_bytes(make_pe(gui=False))
+		(target / "reforgeon-app.exe").write_bytes(make_pe(gui=True))
 		(base / "SBOM.cdx.json").write_text("{}\n", encoding="utf-8")
 		(base / "THIRD_PARTY_LICENSES.txt").write_text("licences\n", encoding="utf-8")
 		cls.zip = pw.package(VERSION, target, base / "built", base / "SBOM.cdx.json", base / "THIRD_PARTY_LICENSES.txt", COMMIT, EPOCH, "rustc test", "", REPO_ROOT)

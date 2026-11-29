@@ -9,6 +9,7 @@ import tempfile
 import unittest
 import zipfile
 
+from exe_fixtures import make_pe
 from helpers import REPO_ROOT, load
 
 gm = load("gen_update_manifest")
@@ -47,8 +48,8 @@ class Base(unittest.TestCase):
 		base = pathlib.Path(cls.base.name)
 		target = base / "target"
 		target.mkdir()
-		(target / "reforgeon.exe").write_bytes(PE + b"cli")
-		(target / "reforgeon-app.exe").write_bytes(PE + b"app")
+		(target / "reforgeon.exe").write_bytes(make_pe(gui=False))
+		(target / "reforgeon-app.exe").write_bytes(make_pe(gui=True))
 		(base / "SBOM.cdx.json").write_text("{}\n", encoding="utf-8")
 		(base / "THIRD_PARTY_LICENSES.txt").write_text("licences\n", encoding="utf-8")
 		out = base / "built"
@@ -236,7 +237,7 @@ class Refusals(Base):
 
 	def test_inner_manifest_not_the_trust_source(self):
 		# a tampered executable with a matching inner manifest is still measured as it is
-		layout = dict(self.layout, **{"reforgeon.exe": PE + b"tampered"})
+		layout = dict(self.layout, **{"reforgeon.exe": make_pe(gui=False) + b"tampered"})
 		inner = json.loads(self.layout["MANIFEST.json"])
 		for f in inner["files"]:
 			if f["path"] == "reforgeon.exe":

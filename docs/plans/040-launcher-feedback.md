@@ -61,7 +61,7 @@ A serial such as `SLUS-00000` does not tell a person which game it is, and a ter
 - Any change to the published v0.6.0.
 - The icon of the `.exe` file in Explorer: it needs a Windows resource and probably a new crate, and nobody asked for it. Ask the maintainer if it is wanted.
 - An audit of the progress shown while an image is identified: nobody asked for it, and the "Checking" state with its progress bar belongs to EPIC-025 (`TASK-483`). `TASK-844` is dropped; the number is not reused.
-- Running the new subsystem check in the CI and release workflows. `tools/release/check_exe.py` runs in `ci.yml` only for the Windows ARM64 job; wiring the new check is a follow-up for `specialist-release` after EPIC-028 is integrated, because `.github/` is not in section 5.3.
+- Running `check_exe.py --subsystem` as its own step in the CI and release workflows (`.github/` is not in section 5.3). The release path is covered without a new step: the content checks that `release.yml`, `release-check.yml`, the installer build and the Windows ARM64 packaging dry run already run (`check_content.py`, `check_content_portable.py`) read the subsystem of both Windows programs and fail on a console launcher or a graphical command line.
 
 ### 5.3 File scope
 

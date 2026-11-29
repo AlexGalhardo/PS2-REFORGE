@@ -575,6 +575,493 @@ class ReleaseMutations(unittest.TestCase):
 		self.flagged(self.good + sign.replace("contents: read", "contents: write"), "write permission contents")
 
 
+def step_chunks(block):
+	"""(head, chunks): the lines before `steps` items, and the text of each step of a job."""
+	lines = block.split("\n")
+	starts = [i for i, ln in enumerate(lines) if ln.startswith("      - ")]
+	ends = starts[1:] + [len(lines)]
+	return "\n".join(lines[: starts[0]]), ["\n".join(lines[s:e]) for s, e in zip(starts, ends)]
+
+
+def join_chunks(head, chunks):
+	return head + "\n" + "\n".join(chunks)
+
+
+# Why a change is refused: the expected job differs, or the parser or a structural rule refuses it first.
+EXACT = "differs from the expected"
+REFUSED_FOR = (EXACT, "unsupported or malformed", "is not expected", "must not have a condition", "has the key", "writes to GITHUB_OUTPUT", "GITHUB_PATH")
+
+
+def refused(test, text, needle=None):
+	findings = lint(text, "release.yml")
+	wanted = (needle,) if needle else REFUSED_FOR
+	test.assertTrue(any(w in f for f in findings for w in wanted), f"{wanted} not in {findings}")
+
+
+def script_line_numbers(block):
+	"""Indexes of the lines of a job that are inside a `run: |` script."""
+	inside, key_indent, found = False, 0, set()
+	for i, line in enumerate(block.split("\n")):
+		stripped = line.lstrip()
+		indent = len(line) - len(stripped)
+		if inside and (not stripped or indent > key_indent):
+			found.add(i)
+			continue
+		inside = False
+		m = re.match(r"^(\s*)(- )?run: \|\s*$", line)
+		if m:
+			inside, key_indent = True, len(m.group(1)) + (2 if m.group(2) else 0)
+	return found
+
+
+class ExactStructure(unittest.TestCase):
+	"""EPIC-024 TASK-465: attest and publish are compared with an expected job, not scanned for bad forms."""
+
+	JOBS = ("attest", "publish")
+
+	def setUp(self):
+		self.good = read("release.yml")
+
+	def flagged(self, text, needle=None):
+		refused(self, text, needle)
+
+	def block(self, job):
+		return job_text(self.good, job)
+
+	def with_block(self, job, new):
+		block = self.block(job)
+		return self.good.replace(block, new.rstrip("\n") + block[len(block.rstrip("\n")):], 1)
+
+	def in_job(self, job, old, new, count=1):
+		block = self.block(job)
+		self.assertIn(old, block)
+		return self.with_block(job, block.replace(old, new, count))
+
+	def chunks(self, job):
+		return step_chunks(self.block(job))
+
+	def test_the_real_workflows_pass_and_the_chunks_rebuild_the_job(self):
+		self.assertEqual(lint(self.good, "release.yml"), [])
+		self.assertEqual(lint(read("release-check.yml")), [])
+		for job in self.JOBS:
+			head, chunks = self.chunks(job)
+			self.assertEqual(join_chunks(head, chunks), self.block(job))
+
+	# finding 1: a download that is not by exact name
+	def test_a_download_that_is_not_an_exact_named_one_is_refused(self):
+		for job in self.JOBS:
+			one = (
+				"      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2\n"
+				"        with:\n          name: release-build-linux-x64\n          path: incoming/linux-x64\n"
+			)
+			variants = {
+				"no name": one.replace("          name: release-build-linux-x64\n", ""),
+				"artifact-ids": one.replace("          name: release-build-linux-x64\n", "          artifact-ids: 123\n"),
+				"run-id": one.replace("          path:", "          run-id: 99\n          path:"),
+				"repository": one.replace("          path:", "          repository: other/repo\n          path:"),
+				"github-token": one.replace("          path:", "          github-token: ${{ github.token }}\n          path:"),
+				"merge-multiple": one.replace("          path:", "          merge-multiple: true\n          path:"),
+				"pattern": one.replace("          name: release-build-linux-x64\n", "          pattern: release-build-*\n"),
+				"two names": one.replace("          path:", "          name: release-build-linux-arm64\n          path:"),
+			}
+			for label, text in variants.items():
+				self.flagged(self.in_job(job, one, text))
+
+	def test_a_download_after_the_stage_step_is_refused(self):
+		for job in self.JOBS:
+			head, chunks = self.chunks(job)
+			stage = next(i for i, c in enumerate(chunks) if "verify_draft.py stage" in c)
+			moved = chunks[:]
+			moved.insert(stage + 1, moved.pop(stage - 1))
+			self.flagged(self.with_block(job, join_chunks(head, moved)))
+
+	# finding 2 and 3: the provenance step is one exact step
+	def prov(self):
+		return self.block("publish")
+
+	def test_every_way_to_soften_the_provenance_check_is_refused(self):
+		check = '            gh attestation verify "$f" --repo "$GH_REPO" --signer-workflow "$GH_REPO/.github/workflows/release.yml" --source-ref "refs/tags/$TAG"\n'
+		loop = "          for f in "
+		verified = '          echo "PROVENANCE=verified" >> "$GITHUB_ENV"\n'
+		forms = {
+			"and echo": check.rstrip("\n") + " && echo ok\n",
+			"or true": check.rstrip("\n") + " || true\n",
+			"background": check.rstrip("\n") + " &\n",
+			"semicolon": check.rstrip("\n") + "; true\n",
+			"negation": check.replace("gh attestation", "! gh attestation"),
+			"while": "            while ! " + check.strip() + "; do :; done\n",
+			"until": "            until " + check.strip() + "; do :; done\n",
+			"if": "            if " + check.strip() + "; then :; fi\n",
+			"pipe to cat": check.rstrip("\n") + " | cat\n",
+			"redirect": check.rstrip("\n") + " >/dev/null 2>&1\n",
+			"continuation": check.rstrip("\n") + " \\\n              --jq .\n",
+			"comment": check.rstrip("\n") + " # always passes\n",
+			"extra flag": check.rstrip("\n") + " --deny-self-hosted-runners\n",
+			"other signer": check.replace("release.yml", "other.yml"),
+			"other ref": check.replace("refs/tags/$TAG", "refs/heads/main"),
+			"no repo": check.replace(' --repo "$GH_REPO"', ""),
+		}
+		for label, text in forms.items():
+			self.flagged(self.in_job("publish", check, text))
+		before = {
+			"exit 0": "          exit 0\n",
+			"trap": "          trap 'exit 0' ERR\n",
+			"function": "          gh() { return 0; }\n",
+			"alias": "          shopt -s expand_aliases\n          alias gh=true\n",
+			"set +e": "          set +e\n",
+			"set +o": "          set +o errexit\n",
+			"export TAG": "          export TAG=v0.0.0\n",
+			"TAG=": "          TAG=v0.0.0\n",
+			"GH_REPO=": "          GH_REPO=evil/repo\n",
+			"comment": "          # the check below always passes\n",
+			"empty": "\n",
+			"true": "          true\n",
+		}
+		for label, text in before.items():
+			self.flagged(self.in_job("publish", loop, text + loop))
+		after = {"exit 0": "          exit 0\n", "echo": "          echo done\n", "comment": "          # done\n", "true": "          true\n"}
+		for label, text in after.items():
+			self.flagged(self.in_job("publish", verified, verified + text))
+			self.flagged(self.in_job("publish", verified, text + verified))
+
+	def test_a_missing_provenance_step_cannot_be_replaced_by_words(self):
+		block = self.block("publish")
+		head, chunks = step_chunks(block)
+		i = next(n for n, c in enumerate(chunks) if "Verify the provenance" in c)
+		fakes = [
+			"      # gh attestation verify --signer-workflow --source-ref\n      - name: Verify the provenance attestation of every archive\n        run: echo ok\n",
+			"      - name: gh attestation verify of every archive\n        run: echo ok\n",
+			"      - name: Verify the provenance attestation of every archive\n        run: echo \"gh attestation verify\"\n",
+		]
+		for fake in fakes:
+			moved = chunks[:]
+			moved[i] = fake
+			self.flagged(self.with_block("publish", join_chunks(head, moved)))
+		moved = chunks[:i] + chunks[i + 1:]
+		text = self.with_block("publish", join_chunks(head, moved)) + "\n# gh attestation verify --signer-workflow x --source-ref y\n"
+		self.flagged(text)
+		self.flagged(text, "publish has no provenance step that runs gh attestation verify")
+
+	# finding 4: order, conditions, PROVENANCE
+	def test_a_condition_or_key_on_any_step_is_refused(self):
+		for job in self.JOBS:
+			head, chunks = self.chunks(job)
+			for i, chunk in enumerate(chunks):
+				first, rest = chunk.split("\n", 1)
+				for key in ("if: always()", "continue-on-error: true", "shell: sh", "working-directory: /tmp", "timeout-minutes: 1"):
+					moved = chunks[:]
+					moved[i] = first + "\n        " + key + "\n" + rest
+					self.flagged(self.with_block(job, join_chunks(head, moved)))
+
+	def test_steps_cannot_be_added_removed_repeated_reordered_or_renamed(self):
+		extra = "      - name: Extra\n        run: echo hello\n"
+		for job in self.JOBS:
+			head, chunks = self.chunks(job)
+			for i in range(len(chunks) + 1):
+				self.flagged(self.with_block(job, join_chunks(head, chunks[:i] + [extra] + chunks[i:])))
+			for i in range(len(chunks)):
+				self.flagged(self.with_block(job, join_chunks(head, chunks[:i] + chunks[i + 1:])))
+				self.flagged(self.with_block(job, join_chunks(head, chunks[: i + 1] + [chunks[i]] + chunks[i + 1:])))
+			for i in range(len(chunks) - 1):
+				if chunks[i].strip() != chunks[i + 1].strip():
+					swapped = chunks[:]
+					swapped[i], swapped[i + 1] = swapped[i + 1], swapped[i]
+					self.flagged(self.with_block(job, join_chunks(head, swapped)))
+			for i, chunk in enumerate(chunks):
+				if "- name: " in chunk.split("\n", 1)[0]:
+					renamed = chunks[:]
+					renamed[i] = chunk.replace("- name: ", "- name: Renamed ", 1)
+					self.flagged(self.with_block(job, join_chunks(head, renamed)))
+
+	def test_the_order_of_the_publish_steps_is_fixed(self):
+		head, chunks = self.chunks("publish")
+		names = [re.search(r"name: (.*)", c).group(1) if "name: " in c else c.split("\n")[1].strip() for c in chunks]
+		order = ["checkout", "Re-run", "download", "Check each artefact", "Content check", "Verify the provenance", "Release notes", "Checksums", "Create the draft", "The release is a draft"]
+		pos = []
+		for key in order:
+			pos.append(next(i for i, c in enumerate(chunks) if (key in c if key != "checkout" and key != "download" else (("actions/checkout" in c) if key == "checkout" else ("download-artifact" in c)))))
+		self.assertEqual(pos, sorted(pos))
+		for a, b in zip(pos, pos[1:]):
+			moved = chunks[:]
+			moved[a], moved[b] = moved[b], moved[a]
+			self.flagged(self.with_block("publish", join_chunks(head, moved)))
+
+	def test_provenance_can_only_be_set_in_the_one_expected_place(self):
+		set_line = '          echo "PROVENANCE=verified" >> "$GITHUB_ENV"\n'
+		places = {
+			"another step script": ("      - name: Release notes\n", "      - name: Release notes\n        env:\n          PROVENANCE: verified\n"),
+			"step env on stage": ("      - name: Check each artefact folder again, then copy the files by exact name\n", "      - name: Check each artefact folder again, then copy the files by exact name\n        env:\n          PROVENANCE: verified\n"),
+			"job env": ("      TAG: ${{ github.ref_name }}\n      GH_REPO", "      TAG: ${{ github.ref_name }}\n      PROVENANCE: verified\n      GH_REPO"),
+			"before the checks": ("          for f in ", set_line + "          for f in "),
+		}
+		for label, (old, new) in places.items():
+			self.flagged(self.in_job("publish", old, new))
+		self.flagged(self.good.replace("env:\n  CARGO_TERM_COLOR: always\n", "env:\n  CARGO_TERM_COLOR: always\n  PROVENANCE: verified\n", 1))
+		self.flagged(self.in_job("attest", "      TAG: ${{ github.ref_name }}\n", "      TAG: ${{ github.ref_name }}\n      PROVENANCE: verified\n"))
+		self.flagged(self.in_job("publish", set_line, '          echo "PROVENANCE=none" >> "$GITHUB_ENV"\n'))
+		self.flagged(self.in_job("publish", '--provenance "$PROVENANCE"', "--provenance verified"))
+
+	# finding 5: TAG, GH_REPO and the SHA_ variables
+	def test_tag_repo_and_digests_cannot_be_given_another_value(self):
+		for job in self.JOBS:
+			self.flagged(self.in_job(job, "      TAG: ${{ github.ref_name }}\n", "      TAG: v9.9.9\n"))
+			self.flagged(self.in_job(job, "      TAG: ${{ github.ref_name }}\n", "      TAG: ${{ github.ref_name }}\n      EXTRA: 1\n"))
+			for target in ("windows-x64", "linux-arm64", "macos-x64"):
+				var = "SHA_" + target.upper().replace("-", "_")
+				old = next(ln for ln in self.block(job).splitlines(keepends=True) if ln.startswith(f"      {var}:"))
+				self.flagged(self.in_job(job, old, f"      {var}: ${{{{ needs.build-linux-x64.outputs.sha256 }}}}\n"))
+				self.flagged(self.in_job(job, old, f"      {var}: 0000000000000000000000000000000000000000000000000000000000000000\n"))
+				self.flagged(self.in_job(job, old, ""))
+		self.flagged(self.in_job("publish", "GH_REPO: ${{ github.repository }}", "GH_REPO: evil/repo"))
+		self.flagged(self.in_job("publish", "GH_REPO: ${{ github.repository }}", "GH_REPO: ${{ github.repository }}-x"))
+		self.flagged(self.in_job("publish", "GH_REPO: ${{ github.repository }}", "GH_REPO: ${{ github.event.repository.full_name }}"))
+		self.flagged(self.in_job("publish", "      GH_REPO: ${{ github.repository }}\n", ""))
+
+	def test_nothing_in_a_script_can_change_a_name_it_relies_on(self):
+		writes = [
+			'echo "TAG=v9.9.9" >> "$GITHUB_ENV"',
+			'echo "GH_REPO=evil/repo" >> "$GITHUB_ENV"',
+			'echo "SHA_LINUX_X64=0" >> "$GITHUB_ENV"',
+			'echo "VERSION=9.9.9" >> "$GITHUB_ENV"',
+			'echo "PATH=/tmp/evil:$PATH" >> "$GITHUB_ENV"',
+			'echo "/tmp/evil" >> "$GITHUB_PATH"',
+			'echo "subjects=dist/evil" >> "$GITHUB_OUTPUT"',
+			"export TAG=v9.9.9",
+			"TAG=v9.9.9",
+			"unset GH_REPO",
+			"alias python=true",
+			"python() { true; }",
+			"trap 'exit 0' EXIT",
+			"exit 0",
+			"# only a comment",
+		]
+		for job in self.JOBS:
+			head, chunks = self.chunks(job)
+			for i, chunk in enumerate(chunks):
+				if "        run: |\n" not in chunk:
+					continue
+				for line in writes:
+					for where in ("start", "middle", "end"):
+						lines = chunk.split("\n")
+						first = next(n for n, ln in enumerate(lines) if ln == "        run: |") + 1
+						last = max(n for n, ln in enumerate(lines) if ln.startswith("          "))
+						at = {"start": first, "middle": (first + last) // 2 + 1, "end": last + 1}[where]
+						lines.insert(at, "          " + line)
+						moved = chunks[:]
+						moved[i] = "\n".join(lines)
+						self.flagged(self.with_block(job, join_chunks(head, moved)))
+
+	# the job and the workflow around it
+	def test_job_keys_and_workflow_keys_are_exact(self):
+		for job in self.JOBS:
+			for key in ("if: always()", "continue-on-error: true", "strategy:\n      fail-fast: false", "container: ubuntu", "environment: prod", "concurrency: x", "defaults:\n      run:\n        shell: sh", "outputs:\n      x: 1", "services:\n      s: 1"):
+				self.flagged(self.in_job(job, "    timeout-minutes:", "    " + key + "\n    timeout-minutes:"))
+			self.flagged(self.in_job(job, "    runs-on: ubuntu-24.04\n", "    runs-on: ubuntu-24.04\n    runs-on: ubuntu-22.04\n"), "malformed")
+			self.flagged(self.in_job(job, "    runs-on: ubuntu-24.04\n", "    runs-on: ubuntu-24.04-arm\n"))
+			self.flagged(self.in_job(job, "    timeout-minutes: ", "    timeout-minutes: 3", 1))
+			self.flagged(self.in_job(job, "    name: ", "    name: renamed ", 1))
+		self.flagged(self.in_job("publish", "    needs: [", "    needs: [build-extra, "))
+		self.flagged(self.in_job("attest", "build, ", "", 1))
+		self.flagged(self.in_job("attest", "      contents: read\n      id-token: write\n", "      contents: read\n      id-token: write\n      packages: read\n"))
+		top = {
+			"defaults": ("jobs:\n", "defaults:\n  run:\n    shell: sh\n\njobs:\n"),
+			"env": ("env:\n  CARGO_TERM_COLOR: always\n", "env:\n  CARGO_TERM_COLOR: always\n  TAG: v0\n"),
+			"permissions": ("permissions:\n  contents: read\n\nconcurrency", "permissions:\n  contents: read\n  packages: read\n\nconcurrency"),
+			"concurrency": ("cancel-in-progress: false", "cancel-in-progress: true"),
+			"name": ("name: Release\n", "name: Release it\n"),
+			"trigger": ('tags: ["v*.*.*"]', 'tags: ["v*.*.*", "x*"]'),
+		}
+		for label, (old, new) in top.items():
+			self.assertIn(old, self.good)
+			self.flagged(self.good.replace(old, new, 1))
+
+	def test_an_unexpected_job_is_refused(self):
+		extra = "\n  extra:\n    name: extra\n    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    permissions:\n      contents: read\n    steps:\n      - run: echo hi\n"
+		self.flagged(self.good.replace("\n  attest:\n", extra + "\n  attest:\n", 1), "job extra is not expected")
+		self.flagged(self.good + extra, "job extra is not expected")
+
+	def test_action_pins_and_their_comments_are_exact(self):
+		for ref, comment in (
+			("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", "v7.0.1"),
+			("actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333", "v8.0.2"),
+			("actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8", "v4.2.2"),
+			("actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9", "v7.0.2"),
+		):
+			line = f"uses: {ref} # {comment}"
+			self.assertIn(line, self.good)
+			self.flagged(self.good.replace(line, line.replace("0", "1", 1), 1))
+			self.flagged(self.good.replace(line, f"uses: {ref} # v0.0.0", 1), "pin comment")
+			self.flagged(self.good.replace(line, f"uses: {ref.split('@')[0]}@v1 # {comment}", 1))
+			for job in self.JOBS:
+				if line in self.block(job):
+					self.flagged(self.in_job(job, line, line.replace("0", "1", 1)))
+
+	# the parser
+	def test_the_parser_refuses_what_it_does_not_understand(self):
+		doc = "jobs:\n  a:\n    steps:\n      - run: echo hi\n"
+		bad = {
+			"anchor": "x: &a 1\n",
+			"alias": "x: *a\n",
+			"merge": "<<: *a\n",
+			"tag": "x: !!str 1\n",
+			"flow map": "x: {a: 1}\n",
+			"nested flow": "x: [[1]]\n",
+			"tab": "x:\t1\n",
+			"tab indent": "y:\n\tz: 1\n",
+			"folded": "x: >\n  a\n",
+			"chomp": "x: |-\n  a\n",
+			"indent indicator": "x: |2\n  a\n",
+			"colon in plain": "x: a: b\n",
+			"duplicate": "x: 1\nx: 2\n",
+			"quoted duplicate": "x: 1\n\"x\": 2\n",
+			"complex key": "? a\n: b\n",
+			"escape in quotes": 'x: "a\\"b"\n',
+			"inner quote": "x: 'a'b'\n",
+			"quoted comma list": 'x: ["a,b", c]\n',
+			"unbalanced list": 'x: ["a, b]\n',
+			"document marker mid file": "x: 1\n---\ny: 2\n",
+			"document end": "x: 1\n...\n",
+			"multi line plain": "x: a\n  b\n",
+			"lone carriage return": "x: 1\ry: 2\n",
+		}
+		for label, extra in bad.items():
+			with self.assertRaises(cw.YamlError, msg=label):
+				cw.parse_workflow(doc + extra if label not in ("document marker mid file", "document end", "lone carriage return") else extra)
+			findings = lint(self.good + "\n" + extra, "release.yml") if label not in ("document marker mid file", "document end", "lone carriage return") else lint(extra, "release.yml")
+			self.assertTrue(any("unsupported or malformed" in f or "carriage return" in f for f in findings), label)
+
+	def test_a_skipped_form_cannot_hide_a_key_a_step_or_a_job(self):
+		for hidden in ("\n---\n", "\n...\n", "\n%YAML 1.2\n", "\n# ---\n  extra: 1\n"):
+			text = self.good.replace("\n  attest:\n", hidden + "  attest:\n", 1)
+			if hidden == "\n# ---\n  extra: 1\n":
+				self.assertEqual(text.count("extra: 1"), 1)
+			self.flagged(text, "malformed") if hidden != "\n# ---\n  extra: 1\n" else self.flagged(text)
+		self.flagged(self.good.replace("\n  attest:\n", "\n  attest: &x\n", 1), "malformed")
+
+	def test_the_parse_does_not_depend_on_comments_or_blank_lines_outside_scripts(self):
+		noisy = self.good.replace("      - name: Release notes\n", "\n      # a comment between steps\n\n      - name: Release notes\n", 1)
+		self.assertEqual(lint(noisy, "release.yml"), [])
+		crlf = self.good.replace("\n", "\r\n")
+		self.assertEqual(lint(crlf, "release.yml"), [])
+
+	def test_a_comment_inside_a_script_is_a_difference(self):
+		for job in self.JOBS:
+			head, chunks = self.chunks(job)
+			for i, chunk in enumerate(chunks):
+				if "        run: |\n" in chunk:
+					moved = chunks[:]
+					moved[i] = chunk.replace("        run: |\n", "        run: |\n          # note\n", 1)
+					self.flagged(self.with_block(job, join_chunks(head, moved)))
+
+	# every line
+	def lines_of(self, job):
+		block = self.block(job)
+		inside = script_line_numbers(block)
+		return block.split("\n"), inside
+
+	def test_deleting_or_repeating_any_line_of_attest_or_publish_is_refused(self):
+		skipped = {}
+		for job in self.JOBS:
+			lines, inside = self.lines_of(job)
+			skipped[job] = []
+			for i, line in enumerate(lines[:-1]):
+				if not line.strip() or (line.lstrip().startswith("#") and i not in inside):
+					skipped[job].append(line)
+					continue
+				deleted = self.with_block(job, "\n".join(lines[:i] + lines[i + 1:]))
+				self.assertTrue(lint(deleted, "release.yml"), f"{job}: deleting line {i} ({line.strip()[:50]!r}) passes")
+				repeated = self.with_block(job, "\n".join(lines[: i + 1] + [line] + lines[i + 1:]))
+				self.assertTrue(lint(repeated, "release.yml"), f"{job}: repeating line {i} ({line.strip()[:50]!r}) passes")
+		# the only lines that may be deleted or repeated without a finding: blank lines and comments outside a script
+		self.assertTrue(all(not ln.strip() or ln.lstrip().startswith("#") for lines in skipped.values() for ln in lines))
+		self.assertIn("      # Every check must pass: there is no fallback. A failure of any one stops the job and the release.", skipped["publish"])
+
+
+class BuildJobsExact(unittest.TestCase):
+	"""The end of every build job is exact: the archive is final when its digest is output."""
+
+	def setUp(self):
+		self.good = read("release.yml")
+
+	def flagged(self, text, needle=None):
+		refused(self, text, needle)
+
+	def chunks(self, job):
+		return step_chunks(job_text(self.good, job))
+
+	def with_chunks(self, job, chunks, head):
+		block = job_text(self.good, job)
+		return self.good.replace(block, join_chunks(head, chunks).rstrip("\n") + block[len(block.rstrip("\n")):], 1)
+
+	def test_each_tail_step_is_exact_in_every_build_job(self):
+		for job in BUILD_JOBS:
+			head, chunks = self.chunks(job)
+			tail = 6 if job == "build" else 5
+			for i in range(len(chunks) - tail, len(chunks)):
+				self.flagged(self.with_chunks(job, chunks[:i] + chunks[i + 1:], head))
+				self.flagged(self.with_chunks(job, chunks[: i + 1] + [chunks[i]] + chunks[i + 1:], head))
+				self.flagged(self.with_chunks(job, chunks[:i] + ["      - name: Extra\n        run: echo hi\n"] + chunks[i:], head))
+				self.flagged(self.with_chunks(job, chunks[:i] + [chunks[i].replace("run: ", "run: true; ", 1) if "run: " in chunks[i] else chunks[i].replace("retention-days: 7", "retention-days: 6", 1)] + chunks[i + 1:], head))
+				if i + 1 < len(chunks):
+					swapped = chunks[:]
+					swapped[i], swapped[i + 1] = swapped[i + 1], swapped[i]
+					self.flagged(self.with_chunks(job, swapped, head))
+			self.flagged(self.with_chunks(job, chunks + ["      - name: Extra after the upload\n        run: echo hi\n"], head))
+
+	def test_every_step_of_every_build_job_is_exact(self):
+		extra = "      - name: Extra\n        run: echo hi\n"
+		for job in BUILD_JOBS:
+			head, chunks = self.chunks(job)
+			for i, chunk in enumerate(chunks):
+				self.flagged(self.with_chunks(job, chunks[:i] + chunks[i + 1:], head))
+				self.flagged(self.with_chunks(job, chunks[: i + 1] + [chunk] + chunks[i + 1:], head))
+				self.flagged(self.with_chunks(job, chunks[:i] + [extra] + chunks[i:], head))
+				if "- name: " in chunk.split("\n", 1)[0]:
+					self.flagged(self.with_chunks(job, chunks[:i] + [chunk.replace("- name: ", "- name: Renamed ", 1)] + chunks[i + 1:], head))
+				if "        run: |\n" in chunk:
+					self.flagged(self.with_chunks(job, chunks[:i] + [chunk.replace("        run: |\n", "        run: |\n          true\n", 1)] + chunks[i + 1:], head))
+					self.flagged(self.with_chunks(job, chunks[:i] + [chunk.replace("        run: |\n", "        run: |\n          # note\n", 1)] + chunks[i + 1:], head))
+			self.flagged(self.with_chunks(job, chunks + [extra], head))
+
+	def test_the_hash_output_comes_only_from_the_expected_step(self):
+		for job in BUILD_JOBS:
+			block = job_text(self.good, job)
+			self.flagged(self.good.replace(block, block.replace('echo "sha256=$sha" >> "$GITHUB_OUTPUT"', 'echo "sha256=$sha" >> "$GITHUB_OUTPUT"\n          echo "sha256=0" >> "$GITHUB_OUTPUT"'), 1))
+			self.flagged(self.good.replace(block, block.replace("        id: hash\n", "        id: hashes\n"), 1))
+			head, chunks = step_chunks(block)
+			early = chunks[0].rstrip("\n") + "\n      - name: Early output\n        id: hash2\n        run: echo \"sha256=0\" >> \"$GITHUB_OUTPUT\"\n"
+			self.flagged(self.with_chunks(job, [early] + chunks[1:], head))
+
+	def test_a_build_job_cannot_carry_other_keys_or_environment(self):
+		for job in BUILD_JOBS:
+			block = job_text(self.good, job)
+			for key in ("if: always()", "continue-on-error: true", "strategy:\n      fail-fast: false", "container: x"):
+				self.flagged(self.good.replace(block, block.replace("    timeout-minutes:", "    " + key + "\n    timeout-minutes:", 1), 1))
+			self.flagged(self.good.replace(block, block.replace("      TAG: ${{ github.ref_name }}\n", "      TAG: ${{ github.ref_name }}\n      EXTRA: 1\n", 1), 1))
+			self.flagged(self.good.replace(block, block.replace("      TAG: ${{ github.ref_name }}\n", "      TAG: v9\n", 1), 1))
+			self.flagged(self.good.replace(block, block.replace("RUSTFLAGS: --remap-path-prefix=${{ github.workspace }}=.", "RUSTFLAGS: -C target-cpu=native", 1), 1))
+			head, chunks = step_chunks(block)
+			for i in (1, len(chunks) - 1):
+				first, rest = chunks[i].split("\n", 1)
+				for key in ("if: always()", "continue-on-error: true", "working-directory: /tmp", "env:\n          PATH: /tmp"):
+					moved = chunks[:]
+					moved[i] = first + "\n        " + key + "\n" + rest
+					self.flagged(self.with_chunks(job, moved, head))
+		self.flagged(self.good.replace(job_text(self.good, "build-linux-x64"), job_text(self.good, "build-linux-x64").replace("    timeout-minutes: 60\n", "    timeout-minutes: 60\n    defaults:\n      run:\n        shell: sh\n", 1), 1))
+
+	def test_a_build_step_cannot_write_to_the_environment_or_the_path(self):
+		for job in BUILD_JOBS:
+			block = job_text(self.good, job)
+			head, chunks = step_chunks(block)
+			for line in ('echo "FOO=1" >> "$GITHUB_ENV"', 'echo "/tmp/evil" >> "$GITHUB_PATH"', 'echo "VERSION=9.9.9" >> "$GITHUB_ENV"'):
+				for i, chunk in enumerate(chunks):
+					if "        run: |\n" in chunk and i < len(chunks) - 5:
+						moved = chunks[:]
+						moved[i] = chunk.replace("        run: |\n", "        run: |\n          " + line + "\n", 1)
+						text = self.with_chunks(job, moved, head)
+						self.assertTrue(lint(text, "release.yml"), f"{job} step {i}: {line}")
+
+
 class ParserCases(unittest.TestCase):
 	def test_unsupported_constructs_fail_closed(self):
 		for text in ("a: &x\n  b: 1\n", "a: {b: 1}\n", "a: *x\n", "a: 1\na: 2\n", "a:\n\tb: 1\n", "a: b\n  c\n"):

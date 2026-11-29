@@ -73,20 +73,55 @@ def scalar(text):
 		inner = text[1:-1].strip()
 		if "[" in inner or "{" in inner:
 			raise YamlError("nested flow collections are not supported")
-		return [scalar(p) for p in inner.split(",")] if inner else []
+		return [scalar(p) for p in split_flow(inner)] if inner else []
+	if text.startswith("["):
+		raise YamlError(f"unbalanced flow list: {text[:30]!r}")
 	if text.startswith("{") and not text.startswith("${{"):
 		if text == "{}":
 			return {}
 		raise YamlError(f"flow mappings are not supported: {text[:30]!r}")
+	if text[0] in "\"'":
+		if len(text) < 2 or text[-1] != text[0] or text[0] in text[1:-1] or "\\" in text:
+			raise YamlError(f"a quoted value with an escape, an inner quote or no closing quote: {text[:30]!r}")
+	elif re.search(r":(\s|$)", text):
+		raise YamlError(f"a plain value that holds ': ' can be read in two ways: {text[:30]!r}")
 	text = unquote(text)
 	if re.fullmatch(r"[0-9]+", text):
 		return int(text)
 	return text
 
 
+def split_flow(inner):
+	"""Items of a flat flow list; a quote that is not closed, or a comma inside quotes, is refused."""
+	items, current, quote = [], [], None
+	for ch in inner:
+		if quote:
+			if ch == quote:
+				quote = None
+			elif ch == ",":
+				raise YamlError("a comma inside a quoted flow item can be read in two ways")
+			current.append(ch)
+		elif ch in "\"'":
+			quote = ch
+			current.append(ch)
+		elif ch == ",":
+			items.append("".join(current))
+			current = []
+		else:
+			current.append(ch)
+	if quote:
+		raise YamlError("a quote that is not closed in a flow list")
+	items.append("".join(current))
+	return items
+
+
 class Parser:
 	def __init__(self, text):
 		self.lines = []
+		self.started = False
+		text = text.replace("\r\n", "\n")
+		if "\r" in text:
+			raise YamlError("a carriage return that is not part of a line end")
 		for no, raw in enumerate(text.split("\n"), 1):
 			if "\t" in raw[: len(raw) - len(raw.lstrip())]:
 				raise YamlError(f"line {no}: tab indentation")
@@ -97,9 +132,18 @@ class Parser:
 		while self.pos < len(self.lines):
 			no, raw = self.lines[self.pos]
 			body = strip_comment(raw)
-			if body.strip() == "" or body.strip() == "---":
+			if body.strip() == "":
 				self.pos += 1
 				continue
+			if body.strip() == "---" and not self.started:
+				self.pos += 1
+				self.started = True
+				continue
+			if body.strip() in ("---", "...") or body.lstrip().startswith("%"):
+				raise YamlError(f"line {no}: a document marker or directive after the start")
+			if "\t" in body:
+				raise YamlError(f"line {no}: a tab")
+			self.started = True
 			return no, len(body) - len(body.lstrip()), body.strip()
 		return None
 
@@ -161,8 +205,8 @@ class Parser:
 				raise YamlError(f"line {no}: duplicate key {key!r}")
 			self.pos += 1
 			if value[:1] in ("|", ">"):
-				if not re.fullmatch(r"[|>][+-]?[0-9]?", value):
-					raise YamlError(f"line {no}: unsupported block scalar header {value!r}")
+				if value != "|":
+					raise YamlError(f"line {no}: only a plain | block scalar is supported, not {value!r}")
 				result[key] = self.block_scalar(indent)
 				continue
 			if value == "":
@@ -362,6 +406,545 @@ def check_uses(uses, step, job, add):
 			add(f"upload-artifact needs retention-days between 1 and {MAX_RETENTION_DAYS}", job)
 
 
+# ---------------------------------------------------------------------------------------------
+# The exact structure of release.yml (EPIC-024 TASK-465).
+#
+# attest and publish, and every build job, are compared with an expected job built here from
+# targets.toml and the fixed texts below: every key, `needs`, `env`, `permissions`, `outputs`,
+# `defaults`, step in order, step key, action reference, `with` key and value, and run script
+# (a comment or a blank line inside a script counts as a difference; one outside a script does not).
+# The workflow-level keys are compared too. A job that is not expected is refused.
+#
+# This is a text check of what is written, not proof of what GitHub runs. A person who changes both
+# release.yml and this file can still pass it, so every change to either file needs a review of both.
+# When the workflow changes on purpose, change the expected text here in the same commit.
+# ---------------------------------------------------------------------------------------------
+
+PINS = {
+	"actions/checkout": ("3d3c42e5aac5ba805825da76410c181273ba90b1", "v7.0.1"),
+	"actions/upload-artifact": ("cf430e030ddbb5b0abf93d22962f4752f3646cd9", "v7.0.2"),
+	"actions/download-artifact": ("9000827ccba6bdab643e8b6fd33ac0654aef8333", "v8.0.2"),
+	"actions/attest-build-provenance": ("4d101475d8b20a2381f78447822ac1eab6504dd8", "v4.2.2"),
+}
+EXPECTED_JOBS_OTHER = {"attest", "publish"}
+ALLOWED_ENV_WRITES = (
+	'echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"',
+	'echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"',
+	'echo "MACOSX_DEPLOYMENT_TARGET=$target" >> "$GITHUB_ENV"',
+	'echo "PY=$py" >> "$GITHUB_ENV"',
+)
+BUILD_STEP_KEYS = {"name", "id", "uses", "with", "run", "shell"}
+
+
+def use(action):
+	return f"{action}@{PINS[action][0]}"
+
+
+def sha_var(target):
+	return "SHA_" + target.upper().replace("-", "_")
+
+
+def asset_of(spec):
+	return spec["asset"].replace("{version}", "$VERSION")
+
+
+def sums_of(target):
+	return "dist/build.sha256" if target == "windows-x64" else f"dist/build-{target}.sha256"
+
+
+def expect_args(targets):
+	args = [f'--expect {t}="${sha_var(t)}"' for t in targets]
+	return " ".join(args) + ' --expect-file windows-x64/SBOM.cdx.json="$SHA_WINDOWS_X64_SBOM"'
+
+
+def consumer_env(targets, with_repo):
+	env = {"TAG": "${{ github.ref_name }}"}
+	if with_repo:
+		env["GH_REPO"] = "${{ github.repository }}"
+	for t in targets:
+		env[sha_var(t)] = "${{ needs." + build_job_name(t) + ".outputs.sha256 }}"
+	env["SHA_WINDOWS_X64_SBOM"] = "${{ needs.build.outputs.sbom_sha256 }}"
+	return env
+
+
+def checkout_step():
+	return {"uses": use("actions/checkout"), "with": {"fetch-depth": 0, "persist-credentials": "false"}}
+
+
+def download_steps(targets):
+	return [{"uses": use("actions/download-artifact"), "with": {"name": artefact_name(build_job_name(t)), "path": f"incoming/{t}"}} for t in targets]
+
+
+VERSION_SCRIPT = (
+	'git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"\n'
+	'python -I tools/release/check_version.py --tag "$TAG" --git-checks\n'
+	'echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"\n'
+)
+
+
+def expected_attest(targets, builds):
+	stage = (
+		"python -I tools/release/verify_draft.py stage --version \"$VERSION\" --incoming incoming --out dist --subjects-out subjects.txt "
+		+ expect_args(targets)
+		+ "\n{\n  echo \"subjects<<SUBJECTS_END\"\n  cat subjects.txt\n  echo \"SUBJECTS_END\"\n} >> \"$GITHUB_OUTPUT\"\n"
+	)
+	return {
+		"name": "attest (build provenance)",
+		"needs": list(builds),
+		"runs-on": "ubuntu-24.04",
+		"timeout-minutes": 10,
+		"permissions": {"contents": "read", "id-token": "write", "attestations": "write"},
+		"env": consumer_env(targets, False),
+		"steps": [
+			checkout_step(),
+			{"name": "Version agreement with the tag", "run": VERSION_SCRIPT},
+			*download_steps(targets),
+			{"name": "Check each artefact folder, then copy the files by exact name", "id": "stage", "run": stage},
+			{
+				"name": "Attest the provenance of the six portable archives (not a signature)",
+				"uses": use("actions/attest-build-provenance"),
+				"with": {"subject-path": "${{ steps.stage.outputs.subjects }}"},
+			},
+		],
+	}
+
+
+def expected_publish(targets, builds):
+	quoted = " ".join(f'"dist/{asset_of(s)}"' for s in targets.values())
+	checks = []
+	for target, spec in targets.items():
+		asset = asset_of(spec)
+		if spec["packager"] == "package_windows.py":
+			checks.append(f'python -I tools/release/check_content.py "dist/{asset}"')
+		elif spec["packager"] == "package_portable.py":
+			checks.append(f'python -I tools/release/check_content_portable.py "dist/{asset}" --target {target}')
+		else:
+			arch = " --arch x86_64" if spec["cpu"] == "x64" else ""
+			checks.append(f'python -I tools/release/check_content_macos.py "dist/{asset}"{arch} --require-seal')
+	provenance = (
+		f"for f in {quoted}; do\n"
+		'  gh attestation verify "$f" --repo "$GH_REPO" --signer-workflow "$GH_REPO/.github/workflows/release.yml" --source-ref "refs/tags/$TAG"\n'
+		"done\n"
+		'echo "PROVENANCE=verified" >> "$GITHUB_ENV"\n'
+	)
+	assets = "".join(f' \\\n  --asset "{asset_of(s)}"' for s in targets.values())
+	token = {"GH_TOKEN": "${{ secrets.GITHUB_TOKEN }}"}
+	return {
+		"name": "publish (draft only)",
+		"needs": [*builds, "attest"],
+		"runs-on": "ubuntu-24.04",
+		"timeout-minutes": 20,
+		"permissions": {"contents": "write"},
+		"env": consumer_env(targets, True),
+		"steps": [
+			checkout_step(),
+			{"name": "Re-run the version and content checks", "run": VERSION_SCRIPT},
+			*download_steps(targets),
+			{
+				"name": "Check each artefact folder again, then copy the files by exact name",
+				"run": 'python -I tools/release/verify_draft.py stage --version "$VERSION" --incoming incoming --out dist ' + expect_args(targets),
+			},
+			{"name": "Content check of every archive", "run": "\n".join(checks) + "\n"},
+			{"name": "Verify the provenance attestation of every archive", "shell": "bash", "env": dict(token), "run": provenance},
+			{
+				"name": "Release notes",
+				"run": 'python -I tools/release/notes.py --version "$VERSION" --dist dist/ --targets all --provenance "$PROVENANCE" --out dist/RELEASE_NOTES.md',
+			},
+			{
+				"name": "Checksums over the final files",
+				"run": (
+					f"python -I tools/release/write_checksums.py {quoted} dist/SBOM.cdx.json dist/RELEASE_NOTES.md --out dist/SHA256SUMS\n"
+					"python -I tools/release/verify_checksums.py dist/SHA256SUMS\n"
+					"cd dist && sha256sum --check SHA256SUMS\n"
+				),
+			},
+			{
+				"name": "Create the draft release",
+				"env": dict(token),
+				"run": (
+					'gh release create "$TAG" --draft --verify-tag --title "$TAG" --notes-file dist/RELEASE_NOTES.md \\\n'
+					f"  {quoted} dist/SBOM.cdx.json dist/RELEASE_NOTES.md dist/SHA256SUMS\n"
+				),
+			},
+			{
+				"name": "The release is a draft with the expected files",
+				"env": dict(token),
+				"run": (
+					'gh release view "$TAG" --json tagName,isDraft,assets > release-view.json\n'
+					'python -I tools/release/verify_draft.py release-view.json --tag "$TAG" --version "$VERSION"' + assets + " \\\n"
+					"  --asset SBOM.cdx.json --asset RELEASE_NOTES.md --asset SHA256SUMS\n"
+				),
+			},
+		],
+	}
+
+
+BUILD_TIMEOUT = {"windows-arm64": 90}
+
+
+def expected_build_env(target, spec):
+	env = {"TAG": "${{ github.ref_name }}", "RUSTFLAGS": "--remap-path-prefix=${{ github.workspace }}=."}
+	if spec["os"] == "linux":
+		env["CPU"] = spec["cpu"]
+	elif target == "windows-arm64":
+		env["PY"] = "python"
+	elif spec["os"] == "macos":
+		env["PY"] = "python3"
+	return env
+
+
+TPL_CHECKOUT = """      - uses: actions/checkout@@@SHA_CHECKOUT@@
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+"""
+TPL_TAG = """      - name: Tag, version and changelog agreement, annotated tag on main
+        run: |
+          # checkout may leave a lightweight ref in place of an annotated tag
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          "$PY" -I tools/release/check_version.py --tag "$TAG" --git-checks
+          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+"""
+TPL_BUILD = """      - name: Build the release binaries
+        run: |
+          packages="-p reforgeon-cli"
+          if [ -d crates/reforgeon-app ]; then packages="$packages -p reforgeon-app"; fi
+          cargo build --release --locked $packages
+"""
+TPL_VERSION = """      - name: Built binaries print the tagged version
+        run: |
+          app=""
+          if [ -f target/release/reforgeon-app@EXT@ ]; then app="--app target/release/reforgeon-app@EXT@"; fi
+          "$PY" -I tools/release/check_version.py --tag "$TAG" --bin target/release/reforgeon@EXT@ $app
+"""
+TPL_STATEMENTS = """      - name: Statements, notices and repository tree
+        run: |
+          "$PY" -I tools/release/check_statements.py
+          "$PY" -I tools/release/check_notices.py
+          "$PY" -I tools/release/check_content.py . --kind tree
+"""
+TPL_WINDOWS_X64 = """      - name: Tag, version and changelog agreement, annotated tag on main
+        shell: bash
+        run: |
+          # checkout may leave a lightweight ref in place of an annotated tag
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          python -I tools/release/check_version.py --tag "$TAG" --git-checks
+          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+      - name: Install toolchain from rust-toolchain.toml
+        run: rustup toolchain install --profile minimal
+      - name: Build the release binaries
+        shell: bash
+        run: |
+          packages="-p reforgeon-cli"
+          if [ -d crates/reforgeon-app ]; then packages="$packages -p reforgeon-app"; fi
+          cargo build --release --locked $packages
+      - name: Built binaries print the tagged version
+        shell: bash
+        run: |
+          app=""
+          if [ -f target/release/reforgeon-app.exe ]; then app="--app target/release/reforgeon-app.exe"; fi
+          python -I tools/release/check_version.py --tag "$TAG" --bin target/release/reforgeon.exe $app
+      - name: Statements, notices and repository tree
+        shell: bash
+        run: |
+          python -I tools/release/check_statements.py
+          python -I tools/release/check_notices.py
+          python -I tools/release/check_content.py . --kind tree
+"""
+TPL_WINDOWS_ARM64 = """      - name: Machine
+        run: |
+          echo "RUNNER_ARCH=$RUNNER_ARCH PROCESSOR_ARCHITECTURE=$PROCESSOR_ARCHITECTURE"
+          test "$RUNNER_ARCH" = ARM64
+@TAG@      - name: Install toolchain from rust-toolchain.toml
+        run: |
+          rustup toolchain install --profile minimal
+          rustc -vV
+          rustc -vV | grep -q '^host: aarch64-pc-windows-msvc'
+@BUILD@@VERSION@      - name: PE header says ARM64
+        run: python -I tools/release/check_exe.py --kind pe --cpu arm64 target/release/reforgeon.exe target/release/reforgeon-app.exe
+@STATEMENTS@"""
+TPL_LINUX = """      - name: Machine
+        run: |
+          uname -m
+          cat /etc/os-release
+          ldd --version | head -1
+          test "$(uname -m)" = @UNAME@
+      - name: Python of the image's tool cache
+        run: |
+          py=$(ls -d /opt/hostedtoolcache/Python/3.14.*/*/bin/python3 | sort -V | tail -1)
+          test -x "$py"
+          echo "PY=$py" >> "$GITHUB_ENV"
+@TAG@      - name: Install toolchain from rust-toolchain.toml
+        run: rustup toolchain install --profile minimal
+      - name: Install the window-stack packages reforgeon-app links on Linux (EPIC-008)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libxcb1-dev libxcursor-dev libxrandr-dev libxi-dev libegl1-mesa-dev libgl1-mesa-dev
+@BUILD@@VERSION@      - name: ELF header, libraries it needs, and the glibc floor
+        run: |
+          "$PY" -I tools/release/check_exe.py --kind elf --cpu "$CPU" target/release/reforgeon target/release/reforgeon-app
+          floor=$(tr -d '[:space:]' < tools/release/linux-glibc-minimum.txt)
+          for bin in reforgeon reforgeon-app; do
+            f="target/release/$bin"
+            file "$f"
+            echo "== libraries $bin"
+            readelf -d "$f" | grep NEEDED || true
+            max=$(objdump -T "$f" | grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/^GLIBC_//' | sort -V | tail -1)
+            echo "$bin needs glibc $max at most; the recorded floor is $floor"
+            test -n "$max"
+            top=$(printf '%s\\n%s\\n' "$max" "$floor" | sort -V | tail -1)
+            test "$top" = "$floor"
+          done
+@STATEMENTS@"""
+TPL_MACOS = """      - name: Machine
+        run: |
+          uname -m
+          sw_vers
+          xcodebuild -version
+          test "$(uname -m)" = @UNAME@
+      - name: Deployment target from its one file
+        run: |
+          target=$(tr -d '[:space:]' < tools/release/macos-deployment-target.txt)
+          case "$target" in
+            [0-9]*.[0-9]*) ;;
+            *) echo "bad deployment target: $target"; exit 1 ;;
+          esac
+          echo "MACOSX_DEPLOYMENT_TARGET=$target" >> "$GITHUB_ENV"
+@TAG@      - name: Install toolchain from rust-toolchain.toml
+        run: |
+          rustup toolchain install --profile minimal
+@HOST@@BUILD@@VERSION@@APPLE@@STATEMENTS@"""
+TPL_APPLE_ARM64 = """      - name: Mach-O architecture, minimum macOS and ad-hoc signature (Apple's tools)
+        run: |
+          for bin in reforgeon reforgeon-app; do
+            f="target/release/$bin"
+            echo "== $f"
+            file "$f"
+            file "$f" | grep -q "Mach-O 64-bit executable arm64"
+            codesign --verify --strict --verbose=2 "$f"
+            codesign -dv "$f" 2> sig.txt || { cat sig.txt; exit 1; }
+            cat sig.txt
+            grep -q "Signature=adhoc" sig.txt
+            minos=$(otool -l "$f" | awk '/LC_BUILD_VERSION/{seen=1} seen && $1=="minos"{print $2; exit}')
+            echo "minos=$minos expected=$MACOSX_DEPLOYMENT_TARGET"
+            test "$minos" = "$MACOSX_DEPLOYMENT_TARGET"
+          done
+      - name: Mach-O facts again with the project's own reader
+        run: python3 -I tools/release/check_macho.py target/release/reforgeon target/release/reforgeon-app
+"""
+TPL_APPLE_X64 = """      - name: Mach-O architecture and minimum macOS (Apple tools and the project reader)
+        run: |
+          for bin in reforgeon reforgeon-app; do
+            f="target/release/$bin"
+            file "$f"
+            file "$f" | grep -q "Mach-O 64-bit executable x86_64"
+            minos=$(otool -l "$f" | awk '/LC_BUILD_VERSION/{seen=1} seen && $1=="minos"{print $2; exit}')
+            echo "minos=$minos expected=$MACOSX_DEPLOYMENT_TARGET"
+            test "$minos" = "$MACOSX_DEPLOYMENT_TARGET"
+          done
+          python3 -I tools/release/check_macho.py --cpu x86_64 --no-signature-required target/release/reforgeon target/release/reforgeon-app
+"""
+
+
+def expected_build_head(target, spec):
+	"""The steps before the SBOM step, parsed from the fixed templates above (checkout included)."""
+	checkout = TPL_CHECKOUT.replace("@@SHA_CHECKOUT@@", PINS["actions/checkout"][0])
+	if target == "windows-x64":
+		text = checkout + TPL_WINDOWS_X64
+	else:
+		ext = ".exe" if spec["os"] == "windows" else ""
+		body = {"windows-arm64": TPL_WINDOWS_ARM64, "linux-x64": TPL_LINUX, "linux-arm64": TPL_LINUX}.get(target, TPL_MACOS)
+		uname = {"linux-x64": "x86_64", "linux-arm64": "aarch64", "macos-arm64": "arm64", "macos-x64": "x86_64"}.get(target, "")
+		host = "          rustc -vV | grep -q '^host: x86_64-apple-darwin'\n" if target == "macos-x64" else ""
+		apple = TPL_APPLE_X64 if target == "macos-x64" else TPL_APPLE_ARM64
+		text = checkout + body
+		for token, value in (("@TAG@", TPL_TAG), ("@BUILD@", TPL_BUILD), ("@VERSION@", TPL_VERSION), ("@STATEMENTS@", TPL_STATEMENTS), ("@APPLE@", apple), ("@HOST@", host)):
+			text = text.replace(token, value)
+		text = text.replace("@EXT@", ext).replace("@UNAME@", uname)
+	steps = Parser(text).parse()
+	return steps if isinstance(steps, list) else []
+
+
+def expected_build_tail(target, spec):
+	"""The last steps of a build job, from the SBOM to the upload."""
+	asset = asset_of(spec)
+	sums = sums_of(target)
+	hash_run = (
+		f'sha=$(grep -F "  {asset}" {sums} | cut -d\' \' -f1)\n'
+		'test "${#sha}" = 64\n'
+		'echo "sha256=$sha" >> "$GITHUB_OUTPUT"\n'
+	)
+	if target == "windows-x64":
+		hash_run += (
+			'sbom=$(grep -F "  SBOM.cdx.json" dist/build.sha256 | cut -d\' \' -f1)\n'
+			'test "${#sbom}" = 64\n'
+			'echo "sbom_sha256=$sbom" >> "$GITHUB_OUTPUT"\n'
+		)
+	upload = {
+		"name": "Upload the build output for the later jobs",
+		"uses": use("actions/upload-artifact"),
+		"with": {"name": artefact_name(build_job_name(target)), "path": "dist/", "retention-days": 7, "if-no-files-found": "error"},
+	}
+	hashed = {"name": "Output the SHA-256 of the archive for the later jobs", "id": "hash", "shell": "bash", "run": hash_run}
+	if target == "windows-x64":
+		return [
+			{"name": "SBOM", "shell": "bash", "run": "python -I tools/release/gen_sbom.py --out dist/SBOM.cdx.json"},
+			{"name": "Third-party licence texts", "shell": "bash", "run": "python -I tools/release/gen_licenses.py --out dist/THIRD_PARTY_LICENSES.txt"},
+			{
+				"name": "Package the portable archive and check its content",
+				"shell": "bash",
+				"run": (
+					'python -I tools/release/package_windows.py --version "$VERSION" --target-dir target/release --out dist/\n'
+					f'python -I tools/release/check_content.py "dist/{asset}"\n'
+				),
+			},
+			{
+				"name": "Record the hashes of what the build produced",
+				"shell": "bash",
+				"run": (
+					f'python -I tools/release/write_checksums.py "dist/{asset}" dist/SBOM.cdx.json --out dist/build.sha256\n'
+					"python -I tools/release/verify_checksums.py dist/build.sha256\n"
+				),
+			},
+			hashed,
+			upload,
+		]
+	stage_files = {
+		"name": "SBOM and third-party licence texts (inside the archive only, not uploaded)",
+		"run": '"$PY" -I tools/release/gen_sbom.py --out stage/SBOM.cdx.json\n"$PY" -I tools/release/gen_licenses.py --out stage/THIRD_PARTY_LICENSES.txt\n',
+	}
+	files = "--sbom stage/SBOM.cdx.json --licenses stage/THIRD_PARTY_LICENSES.txt"
+	if spec["packager"] == "package_portable.py":
+		package = {
+			"name": "Package the portable archive and check its content",
+			"run": (
+				f'"$PY" -I tools/release/package_portable.py --target {target} --version "$VERSION" --target-dir target/release --out dist/ {files}\n'
+				f'"$PY" -I tools/release/check_content_portable.py "dist/{asset}" --target {target}\n'
+			),
+		}
+	else:
+		arch = "--arch x86_64 " if spec["cpu"] == "x64" else ""
+		package = {
+			"name": "Package the macOS archive (ad hoc signed, not notarised) and check its content",
+			"run": (
+				f'"$PY" -I tools/release/package_macos.py --version "$VERSION" {arch}--target-dir target/release --out dist/ {files} --adhoc-sign\n'
+				f'"$PY" -I tools/release/check_content_macos.py "dist/{asset}" {arch}--require-seal\n'
+			),
+		}
+	record = {
+		"name": "Record the hash of what the build produced",
+		"run": f'"$PY" -I tools/release/write_checksums.py "dist/{asset}" --out dist/build-{target}.sha256\n"$PY" -I tools/release/verify_checksums.py dist/build-{target}.sha256\n',
+	}
+	return [stage_files, package, record, hashed, upload]
+
+
+def differences(expected, actual, path, limit=4):
+	"""Where `actual` differs from `expected` (dicts by key, lists in order), at most `limit` places."""
+	found = []
+
+	def walk(e, a, where):
+		if len(found) >= limit:
+			return
+		if isinstance(e, dict) and isinstance(a, dict):
+			for key in sorted(set(e) | set(a), key=str):
+				if key not in a:
+					found.append(f"{where}.{key}: expected {e[key]!r}, missing")
+				elif key not in e:
+					found.append(f"{where}.{key}: not expected, found {a[key]!r}")
+				else:
+					walk(e[key], a[key], f"{where}.{key}")
+		elif isinstance(e, list) and isinstance(a, list):
+			for i in range(max(len(e), len(a))):
+				if i >= len(a):
+					found.append(f"{where}[{i}]: expected {str(e[i])[:60]!r}, missing")
+				elif i >= len(e):
+					found.append(f"{where}[{i}]: not expected, found {str(a[i])[:60]!r}")
+				else:
+					walk(e[i], a[i], f"{where}[{i}]")
+		elif e != a or type(e) is not type(a):
+			found.append(f"{where}: expected {str(e)[:70]!r}, found {str(a)[:70]!r}")
+
+	walk(expected, actual, path)
+	return found
+
+
+def lint_exact(wf, jobs, text, add):
+	try:
+		targets = load_targets()
+	except (OSError, tomllib.TOMLDecodeError, KeyError):
+		return
+	builds = [build_job_name(t) for t in targets]
+	expected_top = {
+		"name": "Release",
+		"on": {"push": {"tags": ["v*.*.*"]}},
+		"permissions": {"contents": "read"},
+		"concurrency": {"group": "release-${{ github.ref }}", "cancel-in-progress": "false"},
+		"env": {"CARGO_TERM_COLOR": "always"},
+	}
+	actual_top = {k: v for k, v in wf.items() if k != "jobs"}
+	if "on" not in actual_top and True in actual_top:
+		actual_top["on"] = actual_top.pop(True)
+	for place in differences(expected_top, actual_top, "workflow"):
+		add(f"the workflow {EXACT_WORDS}: {place}")
+	for name in jobs:
+		if name not in builds and name not in EXPECTED_JOBS_OTHER and name != "sign":
+			add(f"job {name} is not expected: release.yml has the six build jobs, attest and publish", name)
+	for name, expected in (("attest", expected_attest(targets, builds)), ("publish", expected_publish(targets, builds))):
+		job = jobs.get(name)
+		if isinstance(job, dict):
+			for place in differences(expected, job, name):
+				add(f"{name} {EXACT_WORDS}: {place}", name)
+	for target, spec in targets.items():
+		name = build_job_name(target)
+		job = jobs.get(name)
+		if isinstance(job, dict):
+			lint_exact_build(name, target, spec, job, add)
+	allowed = {ref: comment for ref, (_, comment) in PINS.items()}
+	for no, line in enumerate(text.split("\n"), 1):
+		m = re.match(r"^\s*(?:-\s+)?uses:\s*(\S+?)@(\S+)\s*(?:#\s*(.*?))?\s*$", line)
+		if m:
+			action, sha, comment = m.groups()
+			if action not in PINS or sha != PINS[action][0] or comment != allowed[action]:
+				add(f"line {no}: the pin comment or reference of {action} {EXACT_WORDS} pin {PINS.get(action, ('?', '?'))[1]}")
+	if re.search(r"GITHUB_PATH", text):
+		add("release.yml must not write to GITHUB_PATH")
+
+
+def lint_exact_build(name, target, spec, job, add):
+	allowed_keys = {"name", "runs-on", "timeout-minutes", "permissions", "env", "outputs", "steps"} | ({"defaults"} if target == "windows-arm64" else set())
+	for key in sorted(set(job) - allowed_keys):
+		add(f"{name} has the key {key}, which a build job does not have", name)
+	if (job.get("env") or {}) != expected_build_env(target, spec):
+		add(f"{name} env {EXACT_WORDS}: expected {expected_build_env(target, spec)!r}", name)
+	if job.get("timeout-minutes") != BUILD_TIMEOUT.get(target, 60):
+		add(f"{name} timeout-minutes {EXACT_WORDS}", name)
+	if job.get("name") != f"build ({target} portable)":
+		add(f"{name} name {EXACT_WORDS}", name)
+	if target == "windows-arm64" and job.get("defaults") != {"run": {"shell": "bash"}}:
+		add(f"{name} defaults {EXACT_WORDS}", name)
+	outputs = {"sha256": "${{ steps.hash.outputs.sha256 }}"}
+	if target == "windows-x64":
+		outputs["sbom_sha256"] = "${{ steps.hash.outputs.sbom_sha256 }}"
+	if job.get("outputs") != outputs:
+		add(f"{name} outputs {EXACT_WORDS}: expected {outputs!r}", name)
+	steps = [s for s in as_list(job.get("steps"))]
+	if not all(isinstance(s, dict) for s in steps):
+		add(f"{name} has a step that is not a mapping", name)
+		return
+	for i, step in enumerate(steps):
+		extra = set(step) - BUILD_STEP_KEYS
+		if extra:
+			add(f"{name} step {i} has the keys {sorted(extra)}, which a build step does not have", name)
+	expected = expected_build_head(target, spec) + expected_build_tail(target, spec)
+	for place in differences(expected, steps, f"{name}.steps"):
+		add(f"{name} {EXACT_WORDS}: {place}", name)
+	if any(isinstance(s.get("run"), str) and "GITHUB_OUTPUT" in s["run"] for s in steps[:-1] if s.get("id") != "hash"):
+		add(f"{name} writes to GITHUB_OUTPUT outside the hash step", name)
+
+
+EXACT_WORDS = "differs from the expected job"
+
+
 # The files besides the archive that verify_draft.py stage copies (its COPIED_EXTRA); a test keeps them equal.
 STAGE_EXTRA_FILES = {"windows-x64": ("SBOM.cdx.json",)}
 UNVERIFIED_INSTALLER_WORDS = ("setup.exe", "build_installer", "verify_installer", "reforgeon.iss", "innosetup", "ISCC")
@@ -461,6 +1044,7 @@ def lint_release(wf, jobs, text, add):
 			if isinstance(uses, str) and uses.split("@")[0] in ("Swatinem/rust-cache", "actions/cache"):
 				add("no cache may be restored in a release workflow", name)
 	lint_targets(jobs, text, add)
+	lint_exact(wf, jobs, text, add)
 	if re.search(r"update-manifest-(?!windows-x64\b)[A-Za-z0-9]", text) or re.search(r"gen_update_manifest\.py[^\n]*--platform\s+(?!windows-x64\b)\S", text):
 		add("update manifest of another platform: only Windows x64 may be offered to the updater (EPIC-023)")
 
@@ -676,6 +1260,8 @@ def lint_publish(jobs, targets, add):
 	env = publish.get("env") if isinstance(publish.get("env"), dict) else {}
 	if env.get("TAG") != "${{ github.ref_name }}":
 		add("publish must set TAG from github.ref_name", "publish")
+	if prov_idx is None:
+		add("publish has no provenance step that runs gh attestation verify", "publish")
 	if prov_idx is not None:
 		step = steps[prov_idx]
 		prov = run_text(step)

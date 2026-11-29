@@ -4,8 +4,9 @@
 //! (`docs/engine/runner-options.md`, section "Sound"). Only those exact forms are read. A game's
 //! own text can reach the same stream byte for byte (the runner echoes what the game writes to
 //! its standard output), so the runner's text cannot be told from the game's. The first decisive
-//! line wins, only the start-up lines are looked at (the window opens before the game runs), and
-//! a missing line is `Unknown`, never `Opened`.
+//! line wins and only the first lines are looked at (the window opens before the game runs). No
+//! decisive line gives `Unknown`. A forged line can still win when the real line is missing or
+//! cannot be read, so the result is a hint and never a proof. The watch keeps no text of a line.
 
 use crate::events::LogStream;
 
@@ -15,9 +16,9 @@ pub enum AudioState {
 	/// No decisive line was seen. Never means that sound works.
 	#[default]
 	Unknown,
-	/// The runner printed that it opened a sound device.
+	/// A line had the form of the runner's line for an opened sound device.
 	Opened,
-	/// The runner printed that it has no sound device.
+	/// A line had the form of the runner's line for no sound device.
 	Failed,
 }
 
@@ -95,7 +96,12 @@ fn classify_audio_line(line: &str) -> Option<AudioState> {
 		return None;
 	}
 	let (rate, channels) = tail.split_once(" Hz, ")?;
-	let rate: u32 = rate.parse().ok()?;
-	let channels: u32 = channels.strip_suffix(" channels")?.parse().ok()?;
-	((1..=1_000_000).contains(&rate) && (1..=64).contains(&channels)).then_some(AudioState::Opened)
+	let channels = channels.strip_suffix(" channels")?;
+	(is_number(rate, 1_000_000) && is_number(channels, 64)).then_some(AudioState::Opened)
+}
+
+/// A number from 1 to `max` as the runner prints it. `parse` alone also takes a plus sign and
+/// zeros in front.
+fn is_number(text: &str, max: u32) -> bool {
+	text.starts_with(|c| matches!(c, '1'..='9')) && text.parse::<u32>().is_ok_and(|n| n <= max)
 }

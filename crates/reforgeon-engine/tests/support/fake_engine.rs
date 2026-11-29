@@ -307,6 +307,17 @@ fn audio_lines(case: &str) -> bool {
 			let _ = writeln!(e, "{b}");
 			let _ = e.flush();
 		}
+		"invalid-utf8" | "invalid-utf8-long" => {
+			let count = if case == "invalid-utf8" { 2 } else { 150 };
+			let mut line = b"[audio] sound device ".to_vec();
+			line.extend(std::iter::repeat_n(0xff_u8, count));
+			line.extend_from_slice(
+				b" (wasapi): 48000 Hz, 2 channels; the game's sound is 48000 Hz stereo\n",
+			);
+			let mut e = std::io::stderr();
+			let _ = e.write_all(&line);
+			let _ = e.flush();
+		}
 		"lookalikes" => {
 			for line in [
 				" [audio] no sound device: x",

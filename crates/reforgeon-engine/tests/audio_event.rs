@@ -163,6 +163,8 @@ fn audio_event_every_case_delivers_the_lines_it_prints() {
 		("split", 2, 0),
 		("crlf", 3, 0),
 		("lookalikes", 14, 0),
+		("invalid-utf8", 2, 0),
+		("invalid-utf8-long", 2, 0),
 	] {
 		let seen = run_case(case);
 		assert_eq!(
@@ -200,4 +202,120 @@ fn audio_event_a_line_split_across_writes_is_read_once_whole() {
 #[test]
 fn audio_event_lookalike_lines_are_not_read() {
 	assert_eq!(watch("lookalikes"), (AudioState::Unknown, vec![]));
+}
+
+/// What a new watch makes of one error line.
+fn decide(line: &str) -> Option<AudioState> {
+	AudioWatch::new().observe(LogStream::Stderr, line)
+}
+
+fn named(name: &str, rate: &str, channels: &str) -> String {
+	format!(
+		"[audio] sound device {name} (wasapi): {rate} Hz, {channels} channels; the game's sound is 48000 Hz stereo"
+	)
+}
+
+#[test]
+fn audio_event_numbers_that_the_runner_never_prints_are_not_read() {
+	assert_eq!(
+		decide(&named("Speakers", "1000000", "64")),
+		Some(AudioState::Opened)
+	);
+	let read: Vec<_> = [
+		("+48000", "2"),
+		("048000", "2"),
+		("48000", "+2"),
+		("48000", "02"),
+		("0", "2"),
+		("48000", "0"),
+		("1000001", "2"),
+		("48000", "65"),
+		("-1", "2"),
+		("", "2"),
+		("48000", ""),
+		("4294967297", "2"),
+		("\u{0664}\u{0668}", "2"),
+	]
+	.into_iter()
+	.filter(|(rate, channels)| decide(&named("Speakers", rate, channels)).is_some())
+	.collect();
+	assert_eq!(read, []);
+}
+
+#[test]
+fn audio_event_the_line_limit_is_512_bytes_and_counts_bytes() {
+	let empty = named("", "48000", "2").len();
+	for (filler, width) in [("x", 1), ("\u{e9}", 2)] {
+		let room = 512 - empty;
+		let name = format!(
+			"{}{}",
+			filler.repeat(room / width),
+			"x".repeat(room % width)
+		);
+		let line = named(&name, "48000", "2");
+		assert_eq!(line.len(), 512);
+		assert_eq!(decide(&line), Some(AudioState::Opened), "{filler}");
+		let longer = named(&format!("{name}x"), "48000", "2");
+		assert_eq!(decide(&longer), None, "{filler}");
+	}
+}
+
+#[test]
+fn audio_event_only_the_first_256_error_lines_are_read() {
+	let failed = "[audio] no sound device: x";
+	for (before, expected) in [(255, Some(AudioState::Failed)), (256, None)] {
+		let mut audio = AudioWatch::new();
+		for n in 0..before {
+			// Lines of the standard output do not count. Lines that are too long do.
+			assert_eq!(audio.observe(LogStream::Stdout, failed), None);
+			let line = if n % 2 == 0 { "x" } else { &"x".repeat(600) };
+			assert_eq!(audio.observe(LogStream::Stderr, line), None);
+		}
+		assert_eq!(
+			audio.observe(LogStream::Stderr, failed),
+			expected,
+			"{before}"
+		);
+		assert_eq!(audio.state(), expected.unwrap_or_default(), "{before}");
+	}
+}
+
+/// Why the result is only a hint. The real line can be there and still not be read.
+#[test]
+fn audio_event_a_forged_line_wins_when_the_real_line_cannot_be_read() {
+	for real in [
+		format!("[audio] no sound device: {}", "y".repeat(600)),
+		"[audio] no sound device: \t".to_owned(),
+	] {
+		let mut audio = AudioWatch::new();
+		assert_eq!(audio.observe(LogStream::Stderr, &real), None);
+		let forged = named("Speakers", "48000", "2");
+		assert_eq!(
+			audio.observe(LogStream::Stderr, &forged),
+			Some(AudioState::Opened)
+		);
+	}
+}
+
+#[test]
+fn audio_event_invalid_text_is_read_without_a_failure() {
+	assert_eq!(
+		watch("invalid-utf8"),
+		(AudioState::Opened, vec![AudioState::Opened])
+	);
+	// 150 invalid bytes fit in 512 bytes, but not the 450 bytes of their replacement.
+	assert_eq!(watch("invalid-utf8-long"), (AudioState::Unknown, vec![]));
+}
+
+/// The watch can keep no text of a line, so it cannot show a device name.
+#[test]
+fn audio_event_the_watch_keeps_no_text() {
+	let mut audio = AudioWatch::new();
+	audio.observe(
+		LogStream::Stderr,
+		&named("Private Headphones", "48000", "2"),
+	);
+	assert!(!format!("{audio:?}").contains("Private"));
+	assert!(!std::mem::needs_drop::<AudioWatch>());
+	assert!(size_of::<AudioWatch>() <= 2 * size_of::<usize>());
 }

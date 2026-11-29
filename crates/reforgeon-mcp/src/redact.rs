@@ -607,6 +607,21 @@ fn follows_flag(chars: &[char], i: usize) -> bool {
 	k + 1 < i && chars[k] == '-' && is_boundary(k.checked_sub(1).map(|p| chars[p]))
 }
 
+/// Whether an encoded separator starts at the `%` at `i`: `%2F` or `%5C`, or `%3A` before a plain
+/// separator. The `%` itself may be encoded any number of times (`%252F`).
+fn encoded_start(chars: &[char], i: usize) -> bool {
+	let mut k = i + 1;
+	while chars.get(k) == Some(&'2') && chars.get(k + 1) == Some(&'5') {
+		step();
+		k += 2;
+	}
+	match (chars.get(k), chars.get(k + 1)) {
+		(Some('2'), Some('f' | 'F')) | (Some('5'), Some('c' | 'C')) => true,
+		(Some('3'), Some('a' | 'A')) => chars.get(k + 2).copied().is_some_and(is_separator),
+		_ => false,
+	}
+}
+
 /// Whether a path-like token starts at `i`.
 ///
 /// A drive form (`C:\`), a UNC or device form (`\\`, `//`, `\??\`) is recognised after any
@@ -619,6 +634,9 @@ fn starts_path(chars: &[char], i: usize, terminal: bool) -> bool {
 	let first = chars[i];
 	if first.is_ascii_alphabetic() {
 		return at(1) == Some(':') && at(2).is_some_and(is_separator);
+	}
+	if first == '%' {
+		return encoded_start(chars, i);
 	}
 	let second = at(1);
 	if is_separator(first) && second.is_some_and(is_separator) {

@@ -85,3 +85,28 @@ fn a_path_after_a_letter_that_is_not_ascii_is_hidden() {
 	);
 	assert_eq!(text("caf\u{e9}/bar"), "caf\u{e9}/bar");
 }
+
+#[test]
+fn a_path_with_encoded_separators_is_hidden() {
+	assert_eq!(
+		shown(&[
+			"C%3A%5CUsers%5CQsecret",
+			"c%3a%5cQsecret",
+			"%2Fhome%2FQsecret",
+			"x%2fhome%2fQsecret",
+			"C%3A/Users/Qsecret",
+			"%252Fhome%252FQsecret",
+			"%25255CUsers%25255CQsecret",
+			"file:///C:/Qsecret",
+			"file:/home/Qsecret/x",
+			"file://Qsecret/x",
+			r"C:\\Users\\Qsecret",
+			r"C:/Users\Qsecret/x\y",
+		]),
+		[]
+	);
+	for kept in ["100% done", "50%2", "%25", "%", "5%25 of 2F"] {
+		assert_eq!(text(kept), kept, "{kept}");
+	}
+	assert_eq!(text(r"C:\Data\RF\a%2F..%2FQsecret"), "<path>");
+}

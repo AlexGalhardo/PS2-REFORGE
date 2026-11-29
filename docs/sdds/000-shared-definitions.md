@@ -5,7 +5,7 @@
 - This document is the single source of truth for names, identifiers, states, commands, events, error codes, configuration keys, environment variables, file formats, versioning rules and public crate interfaces of REFORGEON.
 - Every other document (PRDs, ADRs, SDDs, plans, tests) shall use these definitions and shall not invent a local alternative. A document that needs a new name adds it here first.
 - No code exists yet. Everything described here is planned. "Shall" marks a requirement on the future implementation; interface sketches are pseudocode, not code.
-- REFORGEON is the official name, chosen by the maintainer on 2026-11-28; the project was called PS2-REFORGE before. The technical identifiers defined here (crate, binary, data-folder, file and environment names) keep the old spelling until the maintainer decides to rename them; trademark and legal review of the name are open.
+- REFORGEON is the official name, chosen by the maintainer on 2026-11-28; the project was called PS2-REFORGE before. The technical identifiers defined here (crate, binary, data-folder, file and environment names) use `reforgeon` since EPIC-028 (ADR-0019). Trademark and legal review of the name are open.
 - Decisions taken by the maintainers (see the ADRs) are binding; items marked "Proposed" still need maintainer approval.
 - Research behind the decisions is in [`../research/`](../research/index.md); the licence decision is in [`../adrs/0001-project-license.md`](../adrs/0001-project-license.md).
 
@@ -23,14 +23,14 @@
 
 | Thing | Convention | Example |
 | --- | --- | --- |
-| Crate | `reforge-<role>`, kebab-case | `reforge-disc` |
+| Crate | `reforgeon-<role>`, kebab-case | `reforgeon-disc` |
 | Rust items | Standard Rust style (`snake_case`, `CamelCase`) | `DiscImage`, `identify` |
-| Binaries | `reforge` (CLI), `reforge-app` (GUI) | |
+| Binaries | `reforgeon` (CLI), `reforgeon-app` (GUI) | |
 | CLI commands and flags | kebab-case, lowercase | `--data-dir` |
 | JSON object keys | `snake_case` | `schema_version` |
 | Event names | lowercase, dot separated, `<area>.<verb>` | `build.stage` |
 | Configuration keys | lowercase, dot separated, `snake_case` segments | `network.allow_toolchain_download` |
-| Environment variables | `REFORGE_` prefix, upper case | `REFORGE_DATA_DIR` |
+| Environment variables | `REFORGEON_` prefix, upper case | `REFORGEON_DATA_DIR` |
 | Error codes | `RF-<AREA>-NNN`, three digits, never reused | `RF-DISC-001` |
 | Enumerated string values | lowercase kebab-case, except serials, regions and compatibility levels | `analysis-pending`, `NTSC-U`, `C4` |
 | Timestamps | RFC 3339, UTC, `Z` suffix | `2026-11-28T14:03:07Z` |
@@ -66,7 +66,7 @@
 
 The boot entry of `SYSTEM.CNF` has the form `cdrom0:\SLUS_216.72;1`. The canonical `GameId` is obtained by taking the file name, replacing `_` with `-`, and removing the dot: `SLUS_216.72` becomes `SLUS-21672`. The parser shall tolerate the `cdrom0:` prefix, a leading backslash or slash, the `;1` version suffix, and upper or lower case.
 
-Region is derived from the serial prefix; the table is data inside `reforge-disc` and can be extended without changing the schema.
+Region is derived from the serial prefix; the table is data inside `reforgeon-disc` and can be extended without changing the schema.
 
 | Prefix | `region` value |
 | --- | --- |
@@ -191,20 +191,20 @@ Rules:
 
 ## 6. Command-line interface
 
-Binary: `reforge`. Planned.
+Binary: `reforgeon`. Planned.
 
 ### 6.1 Global flags
 
 | Flag | Meaning |
 | --- | --- |
 | `--json` | Machine-readable output. Results are one JSON document on stdout; events are JSON Lines on stdout (section 7). Logs stay on stderr |
-| `--data-dir <path>` | Data directory (section 11). Overrides `REFORGE_DATA_DIR` and the default |
-| `--offline` | Forbid all network access. Overrides `REFORGE_OFFLINE` and configuration. A command that needs the network fails with exit code 50 and `RF-NET-001` |
+| `--data-dir <path>` | Data directory (section 11). Overrides `REFORGEON_DATA_DIR` and the default |
+| `--offline` | Forbid all network access. Overrides `REFORGEON_OFFLINE` and configuration. A command that needs the network fails with exit code 50 and `RF-NET-001` |
 | `--verbose` | More diagnostic output on stderr |
 | `--quiet` | Only errors on stderr; no progress rendering. Does not suppress `--json` output |
 | `--version`, `--help` | Standard; `--version` prints the application version and, with `--json`, the schema versions it reads and writes |
 
-The desktop application `reforge-app` (EPIC-008) takes no subcommand and accepts only three options: `--data-dir <path>` and `--offline`, with the same meaning and precedence as above, and `--reduced-motion`, which turns off non-essential animation (also set by `REFORGE_REDUCED_MOTION`, section 9.2). `--version` on its own prints `reforge-app <version>` and exits with code 0 without opening the data directory or a window. Any other argument is a usage error.
+The desktop application `reforgeon-app` (EPIC-008) takes no subcommand and accepts only three options: `--data-dir <path>` and `--offline`, with the same meaning and precedence as above, and `--reduced-motion`, which turns off non-essential animation (also set by `REFORGEON_REDUCED_MOTION`, section 9.2). `--version` on its own prints `reforgeon-app <version>` and exits with code 0 without opening the data directory or a window. Any other argument is a usage error.
 
 `--verbose` and `--quiet` together are a usage error (`RF-CFG-004`, exit code 2). Without `--json`, output is for humans and is not a stable contract; with `--json` the shapes in this document are stable within a `schema_version`.
 
@@ -212,38 +212,38 @@ The desktop application `reforge-app` (EPIC-008) takes no subcommand and accepts
 
 | Command | Purpose | Job kind | Result in `--json` mode |
 | --- | --- | --- | --- |
-| `reforge identify <image>` | Read the disc; print serial, region, version, boot executable and image hash. Writes nothing | `identify` | The `identity` object (section 11.3) |
-| `reforge analyze <image\|GameId>` | Produce `analysis.json` (level C2 evidence). For a path, the game shall already be in the library or the command fails with `RF-LIB-001`; analysis never adds a game implicitly | `analyze` | The `analysis` object |
-| `reforge library add <image>` | Identify and add a game; copy nothing, store the image path | `identify` | The library entry |
-| `reforge library list` | List games with state and compatibility level | none | Array of entries |
-| `reforge library show <GameId>` | Show one entry with the latest build and report | none | Entry plus summaries |
-| `reforge library remove <GameId> [--everything]` | Remove the game from the library. Never touches the disc image. Asks for confirmation unless `--json` or `--quiet` is given together with an explicit `--yes`. Saves are kept; with `--everything` it also deletes the game's saves, patches, mods, settings and reports (needs `--yes`) | none | `{ "removed": "<GameId>", "everything": <bool> }` |
-| `reforge library scan` | Scan the directories listed in `paths.library_dirs` (not recursive) and add the disc images found; never writes into those directories | `scan` | `{ added: [{ game_id, file }], skipped: [{ file, reason, code }], missing_directories: [string], link_directories: [string], truncated: boolean, counts: { directories, examined, added, skipped, not_examined } }` |
-| `reforge engine status` | Show the pinned engine, whether it is present, and toolchain state | none | `{ engine_ref, prepared, toolchain_ok }` |
-| `reforge engine prepare` | Download and verify the pinned snapshot and toolchain, unpack inside `engine/<commit>/` | `engine-prepare` | `{ engine_ref, prepared }` |
-| `reforge engine verify` | Re-verify every file hash of the prepared engine and toolchain | `engine-prepare` | `{ engine_ref, ok, mismatches }` |
-| `reforge build <GameId>` | Recompile through the engine; emits stage events | `build` | The build manifest |
-| `reforge run <GameId> [--build <BuildId>]` | Start the built game; the latest successful build when `--build` is absent | `run` | `{ build_id, exit_status }` |
-| `reforge report <GameId>` | Write the compatibility report (`.json` and `.md`) from the recorded evidence | `report` | The `compat-report` object |
-| `reforge config get <key>` | Print one setting | none | `{ key, value, source, not_applied }` |
-| `reforge config set <key> <value>` | Validate and store a setting; per-game with `--game <GameId>` | none | `{ key, value, source, not_applied }` |
-| `reforge config unset <key>` | Remove a stored value so the key resolves from the next lower level; per-game with `--game <GameId>`, otherwise from `config.toml`. Succeeds when nothing was stored | none | `{ key, value, source, not_applied }` (the value that applies after the reset) |
-| `reforge config list` | Print all settings with defaults and sources | none | Array of `{ key, value, source, not_applied }` |
-| `reforge doctor` | Diagnose the environment and write a local diagnostic bundle under `diagnostics/` | none | `{ checks, bundle_path }` |
-| `reforge patch list <GameId>` | List the game's patches with status and the unregistered files in its patch directory | none | `{ game_id, patches, unregistered, ignored, patch_set_sha256 }` |
-| `reforge patch show <GameId> <name>` | Show one patch | none | The patch object |
-| `reforge patch add <GameId> <file> [--description <text>] [--author <text>]` | Validate a user-supplied file and store a copy, disabled | none | The patch object |
-| `reforge patch enable <GameId> <name>` | Enable a patch for the game | none | The patch object |
-| `reforge patch disable <GameId> <name>` | Disable a patch for the game | none | The patch object |
-| `reforge patch remove <GameId> <name> --yes` | Delete a stored patch and its record | none | `{ game_id, removed }` |
-| `reforge patch export <GameId> <name> <destination>` | Copy the stored patch to a new file; never overwrites | none | `{ game_id, name, bytes }` |
-| `reforge patch lookup <GameId> --yes` | Ask the configured patch provider for candidates; needs the global opt-in, the explicit per-game opt-in and a network | none | `{ game_id, stored, rejected }` |
-| `reforge saves list <GameId>` | List the card, other save files and backups with size and modification time | none | `{ game_id, quick_saves, entries, skipped, truncated }` |
-| `reforge saves backup <GameId>` | Back up every save file now | none | `{ backup_id, reason, created_at, files, pruned }` |
-| `reforge saves export <GameId> <name> <destination> [--overwrite]` | Copy one save file out to a path the user chose | none | `{ name, destination, size, sha256 }` |
-| `reforge saves import <GameId> <source>` | Replace the card with a file the user chose, after backing up the current files | none | `{ name, size, sha256, previous_backup, pruned }` |
-| `reforge saves restore <GameId> <BackupId> --yes` | Restore a backup over the current files, after backing up the current files; files not in the backup are kept | none | `{ backup_id, restored, kept, previous_backup, pruned }` |
-| `reforge saves delete <GameId> <name> --yes` | Delete one save file (backed up first) or one backup (`backups/<BackupId>`) | none | `{ deleted, backup }` |
+| `reforgeon identify <image>` | Read the disc; print serial, region, version, boot executable and image hash. Writes nothing | `identify` | The `identity` object (section 11.3) |
+| `reforgeon analyze <image\|GameId>` | Produce `analysis.json` (level C2 evidence). For a path, the game shall already be in the library or the command fails with `RF-LIB-001`; analysis never adds a game implicitly | `analyze` | The `analysis` object |
+| `reforgeon library add <image>` | Identify and add a game; copy nothing, store the image path | `identify` | The library entry |
+| `reforgeon library list` | List games with state and compatibility level | none | Array of entries |
+| `reforgeon library show <GameId>` | Show one entry with the latest build and report | none | Entry plus summaries |
+| `reforgeon library remove <GameId> [--everything]` | Remove the game from the library. Never touches the disc image. Asks for confirmation unless `--json` or `--quiet` is given together with an explicit `--yes`. Saves are kept; with `--everything` it also deletes the game's saves, patches, mods, settings and reports (needs `--yes`) | none | `{ "removed": "<GameId>", "everything": <bool> }` |
+| `reforgeon library scan` | Scan the directories listed in `paths.library_dirs` (not recursive) and add the disc images found; never writes into those directories | `scan` | `{ added: [{ game_id, file }], skipped: [{ file, reason, code }], missing_directories: [string], link_directories: [string], truncated: boolean, counts: { directories, examined, added, skipped, not_examined } }` |
+| `reforgeon engine status` | Show the pinned engine, whether it is present, and toolchain state | none | `{ engine_ref, prepared, toolchain_ok }` |
+| `reforgeon engine prepare` | Download and verify the pinned snapshot and toolchain, unpack inside `engine/<commit>/` | `engine-prepare` | `{ engine_ref, prepared }` |
+| `reforgeon engine verify` | Re-verify every file hash of the prepared engine and toolchain | `engine-prepare` | `{ engine_ref, ok, mismatches }` |
+| `reforgeon build <GameId>` | Recompile through the engine; emits stage events | `build` | The build manifest |
+| `reforgeon run <GameId> [--build <BuildId>]` | Start the built game; the latest successful build when `--build` is absent | `run` | `{ build_id, exit_status }` |
+| `reforgeon report <GameId>` | Write the compatibility report (`.json` and `.md`) from the recorded evidence | `report` | The `compat-report` object |
+| `reforgeon config get <key>` | Print one setting | none | `{ key, value, source, not_applied }` |
+| `reforgeon config set <key> <value>` | Validate and store a setting; per-game with `--game <GameId>` | none | `{ key, value, source, not_applied }` |
+| `reforgeon config unset <key>` | Remove a stored value so the key resolves from the next lower level; per-game with `--game <GameId>`, otherwise from `config.toml`. Succeeds when nothing was stored | none | `{ key, value, source, not_applied }` (the value that applies after the reset) |
+| `reforgeon config list` | Print all settings with defaults and sources | none | Array of `{ key, value, source, not_applied }` |
+| `reforgeon doctor` | Diagnose the environment and write a local diagnostic bundle under `diagnostics/` | none | `{ checks, bundle_path }` |
+| `reforgeon patch list <GameId>` | List the game's patches with status and the unregistered files in its patch directory | none | `{ game_id, patches, unregistered, ignored, patch_set_sha256 }` |
+| `reforgeon patch show <GameId> <name>` | Show one patch | none | The patch object |
+| `reforgeon patch add <GameId> <file> [--description <text>] [--author <text>]` | Validate a user-supplied file and store a copy, disabled | none | The patch object |
+| `reforgeon patch enable <GameId> <name>` | Enable a patch for the game | none | The patch object |
+| `reforgeon patch disable <GameId> <name>` | Disable a patch for the game | none | The patch object |
+| `reforgeon patch remove <GameId> <name> --yes` | Delete a stored patch and its record | none | `{ game_id, removed }` |
+| `reforgeon patch export <GameId> <name> <destination>` | Copy the stored patch to a new file; never overwrites | none | `{ game_id, name, bytes }` |
+| `reforgeon patch lookup <GameId> --yes` | Ask the configured patch provider for candidates; needs the global opt-in, the explicit per-game opt-in and a network | none | `{ game_id, stored, rejected }` |
+| `reforgeon saves list <GameId>` | List the card, other save files and backups with size and modification time | none | `{ game_id, quick_saves, entries, skipped, truncated }` |
+| `reforgeon saves backup <GameId>` | Back up every save file now | none | `{ backup_id, reason, created_at, files, pruned }` |
+| `reforgeon saves export <GameId> <name> <destination> [--overwrite]` | Copy one save file out to a path the user chose | none | `{ name, destination, size, sha256 }` |
+| `reforgeon saves import <GameId> <source>` | Replace the card with a file the user chose, after backing up the current files | none | `{ name, size, sha256, previous_backup, pruned }` |
+| `reforgeon saves restore <GameId> <BackupId> --yes` | Restore a backup over the current files, after backing up the current files; files not in the backup are kept | none | `{ backup_id, restored, kept, previous_backup, pruned }` |
+| `reforgeon saves delete <GameId> <name> --yes` | Delete one save file (backed up first) or one backup (`backups/<BackupId>`) | none | `{ deleted, backup }` |
 
 Additional flags are limited to those in the table (`--build`, `--game`, `--yes`, `--description`, `--author`, `--overwrite`, `--everything`). `--overwrite` is valid only for `saves export` and `--everything` only for `library remove`; `--yes` also confirms `saves restore` ("confirm the restore; the current files are backed up first") and `saves delete` ("confirm deleting the save file or backup; a save file is backed up first"). The `--yes` help text is per command: for `patch remove` "confirm deleting the stored patch"; for `patch lookup` "confirm sending the game serial and executable CRC to the provider named in the disclosure". A new command or flag is added to this table before it is implemented.
 
@@ -268,7 +268,7 @@ When several errors apply, the first one that stopped the job decides the exit c
 
 ## 7. Events
 
-Events are emitted as JSON Lines (one JSON object per line) on stdout when `--json` is set, and are the same objects the GUI receives from `reforge-core`. Planned.
+Events are emitted as JSON Lines (one JSON object per line) on stdout when `--json` is set, and are the same objects the GUI receives from `reforgeon-core`. Planned.
 
 ### 7.1 Envelope
 
@@ -288,7 +288,7 @@ Every event has these fields.
 | --- | --- | --- |
 | `job.started` | `kind` (job kind), `args` (object, sanitised, no secrets) | A job moved to `running` |
 | `job.progress` | `percent` (number 0-100 or null when unknown), `message` (short string), `current` (integer or null), `total` (integer or null) | Generic progress |
-| `job.log` | `level` (`error`, `warn`, `info`, `debug`), `message` (string), `source` (`reforge`, `engine`) | A log line. Engine output is forwarded with `source: "engine"` |
+| `job.log` | `level` (`error`, `warn`, `info`, `debug`), `message` (string), `source` (`reforge`, `engine`; the value `reforge` is kept for the core's own lines so that the event contract does not change, ADR-0019 rule 1) | A log line. Engine output is forwarded with `source: "engine"` |
 | `job.finished` | `state` (`succeeded` or `cancelled`), `duration_ms`, `result` (object or null; the same object printed as the command result) | Terminal event for a job that did not fail |
 | `job.failed` | `code` (`RF-<AREA>-NNN`), `message` (string), `exit_code` (integer), `duration_ms`, `detail` (object or null; no game content) | Terminal event for a failed job |
 | `engine.download.progress` | `artifact` (name of the pinned archive), `bytes_done`, `bytes_total` (integer or null), `index`, `count` | One archive of the toolchain or snapshot is downloading |
@@ -359,7 +359,7 @@ Format `RF-<AREA>-NNN`. Areas: `DISC`, `ELF`, `ENGINE`, `LIB`, `SAVE`, `CFG`, `I
 | `RF-IO-005` | Atomic write of a data file failed | 30 |
 | `RF-IO-006` | Data directory missing and cannot be created, or not writable | 30 |
 | `RF-IO-007` | A save or memory-card file failed validation (not a regular file, a link or special file, over the size cap, empty on import, or a size the card policy does not accept) | 30 |
-| `RF-NET-001` | The operation needs the network but it is disabled (`--offline`, `REFORGE_OFFLINE` or configuration) | 50 |
+| `RF-NET-001` | The operation needs the network but it is disabled (`--offline`, `REFORGEON_OFFLINE` or configuration) | 50 |
 | `RF-NET-002` | Network request failed (DNS, connection, timeout, HTTP error) | 1 |
 | `RF-NET-003` | Server certificate or TLS validation failed | 1 |
 | `RF-PATCH-001` | A patch file was rejected by validation (size, line count, line length, encoding, control character, empty file); the detail names the file and the first offending line | 1 |
@@ -442,7 +442,7 @@ File `config.toml` in the data directory (global) and `games/<GameId>/settings.t
 
 The `overlay.*`, `video.*` and `audio.*` keys belong to the in-game menu of [EPIC-021](../plans/021-in-game-menu.md), whose runtime half does not exist yet. No engine reads them: they can be stored, `config list` marks them `not applied`, and no menu opens in a game. The descriptions above say what they will do. The game process can change only those of them that have a per-game value, plus `run.backend`, `run.scale` and `run.fullscreen`, and only for its own game. Every other key is refused, including the per-game `network.allow_patch_lookup` (a consent) and `saves.*` (they protect user data). Values sent together are checked together: one that breaks a cross-key rule is tried again after the others.
 
-`reforge config unset` removes a stored value; the `scan` of `paths.library_dirs` runs only on an explicit `reforge library scan` or from the GUI, never as a side effect of another command.
+`reforgeon config unset` removes a stored value; the `scan` of `paths.library_dirs` runs only on an explicit `reforgeon library scan` or from the GUI, never as a side effect of another command.
 
 Planned extensions (not keys yet): audio, input mapping, mods, cheats. Each is added here with type, default and meaning before it is implemented.
 
@@ -450,14 +450,16 @@ Planned extensions (not keys yet): audio, input mapping, mods, cheats. Each is a
 
 | Variable | Type | Meaning | Equivalent |
 | --- | --- | --- | --- |
-| `REFORGE_DATA_DIR` | path | Data directory | `--data-dir` |
-| `REFORGE_OFFLINE` | `1`, `true`, `0`, `false` | Forbid network access | `--offline` |
-| `REFORGE_REDUCED_MOTION` | any value; empty or `0` means off | Reduced motion in `reforge-app` | `--reduced-motion` (`reforge-app` only) |
-| `REFORGE_LOG` | filter string (`error`, `warn`, `info`, `debug`, `trace`, or per-target directives) | Log verbosity and targets on stderr and in `logs/` | `--verbose` raises it to `debug` |
+| `REFORGEON_DATA_DIR` | path | Data directory | `--data-dir` |
+| `REFORGEON_OFFLINE` | `1`, `true`, `0`, `false` | Forbid network access | `--offline` |
+| `REFORGEON_REDUCED_MOTION` | any value; empty or `0` means off | Reduced motion in `reforgeon-app` | `--reduced-motion` (`reforgeon-app` only) |
+| `REFORGEON_LOG` | filter string (`error`, `warn`, `info`, `debug`, `trace`, or per-target directives) | Log verbosity and targets on stderr and in `logs/` | `--verbose` raises it to `debug` |
 
 The engine adapter sets, for child processes only, `PS2APP_NO_UPDATE_CHECK=1`. That variable belongs to the engine, is not a project setting, and is never read from the user's environment.
 
-Offline rule: `--offline` or `REFORGE_OFFLINE` wins over `network.allow_toolchain_download`. With offline set and no engine prepared, `engine prepare` fails with exit code 50.
+The old names `REFORGE_DATA_DIR`, `REFORGE_OFFLINE`, `REFORGE_REDUCED_MOTION` and `REFORGE_LOG` are still read when the new name is unset, with a warning, and are removed in the second minor version after EPIC-028 (ADR-0019).
+
+Offline rule: `--offline` or `REFORGEON_OFFLINE` wins over `network.allow_toolchain_download`. With offline set and no engine prepared, `engine prepare` fails with exit code 50.
 
 ## 10. Versioning
 
@@ -494,7 +496,9 @@ Rules:
 
 ### 11.1 Location
 
-Default: `%LOCALAPPDATA%\ps2-reforge` (Windows), `$XDG_DATA_HOME/ps2-reforge` or `~/.local/share/ps2-reforge` (Linux), `~/Library/Application Support/ps2-reforge` (macOS). Overridden by `--data-dir` or `REFORGE_DATA_DIR`. The directory is created with user-only permissions where the platform supports them. Nothing is written outside it, except by the user's explicit request (for example exporting a report).
+Default: `%LOCALAPPDATA%\reforgeon` (Windows), `$XDG_DATA_HOME/reforgeon` or `~/.local/share/reforgeon` (Linux), `~/Library/Application Support/reforgeon` (macOS). Overridden by `--data-dir` or `REFORGEON_DATA_DIR`. The directory is created with user-only permissions where the platform supports them. Nothing is written outside it, except by the user's explicit request (for example exporting a report).
+
+On first start, when the directory `reforgeon` does not exist and the old directory `ps2-reforge` in the same parent does, the old one is renamed (never copied or deleted). If the rename fails, the old directory keeps being used and the reason is reported; if both exist, `reforgeon` is used and `doctor` reports the old one. An explicit `--data-dir` or `REFORGEON_DATA_DIR` never triggers a migration.
 
 ### 11.2 Layout
 
@@ -672,9 +676,9 @@ Written last into `games/<GameId>/saves/backups/<BackupId>/`; a backup directory
 
 ## 13. Public interfaces between crates
 
-All signatures below are planned pseudocode, not code. They fix names and responsibilities; exact types may be refined in the owning SDD without changing the names. Layering: `reforge-app` and `reforge-cli` depend only on `reforge-core`; `reforge-core` depends on `reforge-disc`, `reforge-analysis` and `reforge-engine`; nothing depends upward. All crates forbid `unsafe` at foundation. Public functions return a typed error that carries an `ErrorCode` (13.6).
+All signatures below are planned pseudocode, not code. They fix names and responsibilities; exact types may be refined in the owning SDD without changing the names. Layering: `reforgeon-app` and `reforgeon-cli` depend only on `reforgeon-core`; `reforgeon-core` depends on `reforgeon-disc`, `reforgeon-analysis` and `reforgeon-engine`; nothing depends upward. All crates forbid `unsafe` at foundation. Public functions return a typed error that carries an `ErrorCode` (13.6).
 
-### 13.1 `reforge-disc` (planned)
+### 13.1 `reforgeon-disc` (planned)
 
 ```rust
 // pseudocode, planned
@@ -703,7 +707,7 @@ pub fn parse_system_cnf(bytes: &[u8]) -> Result<SystemCnf, DiscError>;
 pub fn canonical_serial(boot_entry: &str) -> Result<GameId, DiscError>;
 ```
 
-### 13.2 `reforge-analysis` (planned)
+### 13.2 `reforgeon-analysis` (planned)
 
 ```rust
 // pseudocode, planned
@@ -713,14 +717,14 @@ pub struct Analysis {
 }
 pub fn analyze_boot_executable(
     elf_bytes: &[u8],
-    iop_module_names: &dyn IopModuleSource, // supplied by reforge-disc through the core
+    iop_module_names: &dyn IopModuleSource, // supplied by reforgeon-disc through the core
     limits: &AnalysisLimits,
 ) -> Result<Analysis, ElfError>;
 ```
 
 The crate reads bytes and returns counts and names. It never returns instruction text or code bytes.
 
-### 13.3 `reforge-engine` (planned)
+### 13.3 `reforgeon-engine` (planned)
 
 ```rust
 // pseudocode, planned
@@ -752,7 +756,7 @@ Contract (`engine_contract_version = 1`):
 - `EventSink` receives the event structs of section 7; `CancelToken` is checked by the adapter, which terminates the child process tree on cancellation.
 - A different engine (including a future own Rust engine) implements the same trait and the same contract version, or a documented newer one.
 
-### 13.4 `reforge-core` (planned)
+### 13.4 `reforgeon-core` (planned)
 
 ```rust
 // pseudocode, planned
@@ -777,12 +781,12 @@ pub struct LibraryEntry { /* fields of section 11.7 */ }
 
 `Core::saves() -> SavesApi` lists, backs up, exports, imports, restores and deletes the save files and backups of a game (`list`, `backup`, `export`, `import`, `restore`, `delete`, `check_card`).
 
-`reforge-core` owns the state machines (sections 3.2 and 3.3), the storage layout and the atomic writes, the per-game job lock and the compatibility level logic. Saves, patch, mod and cheat management are added here by later epics and are not part of the foundation interface. The CLI and the GUI call only these functions; neither contains business logic.
+`reforgeon-core` owns the state machines (sections 3.2 and 3.3), the storage layout and the atomic writes, the per-game job lock and the compatibility level logic. Saves, patch, mod and cheat management are added here by later epics and are not part of the foundation interface. The CLI and the GUI call only these functions; neither contains business logic.
 
-### 13.5 `reforge-cli` and `reforge-app` (planned)
+### 13.5 `reforgeon-cli` and `reforgeon-app` (planned)
 
-- `reforge-cli` (binary `reforge`): parses arguments (section 6), calls `Core`, renders human output or JSON, maps `ErrorCode` to exit code (section 6.3). It exposes no public library API.
-- `reforge-app` (binary `reforge-app`): Slint GUI over `Core`; created only after the GUI design gate. It uses `Core::subscribe` for live state and issues the same operations as the CLI.
+- `reforgeon-cli` (binary `reforgeon`): parses arguments (section 6), calls `Core`, renders human output or JSON, maps `ErrorCode` to exit code (section 6.3). It exposes no public library API.
+- `reforgeon-app` (binary `reforgeon-app`): Slint GUI over `Core`; created only after the GUI design gate. It uses `Core::subscribe` for live state and issues the same operations as the CLI.
 
 ### 13.6 Error type shared by all crates
 
@@ -792,15 +796,15 @@ pub struct ErrorCode(&'static str);          // "RF-DISC-001"
 pub trait HasErrorCode { fn code(&self) -> ErrorCode; fn exit_code(&self) -> i32; }
 ```
 
-Each crate defines its own error enum (`DiscError`, `ElfError`, `EngineError`, `CoreError`) implementing `HasErrorCode`. The mapping from code to exit code is the table in section 8.1; it lives in one place, `reforge-core`.
+Each crate defines its own error enum (`DiscError`, `ElfError`, `EngineError`, `CoreError`) implementing `HasErrorCode`. The mapping from code to exit code is the table in section 8.1; it lives in one place, `reforgeon-core`.
 
 ### 13.7 Planned, not created
 
 | Crate | Role | Note |
 | --- | --- | --- |
-| `reforge-oracle` | PCSX2 PINE client and savestate reader for differential tests | Oracle runs as a separate process |
-| `reforge-mcp` | MCP server, a thin wrapper over the same `Core` API | After the CLI |
-| `reforge-ir`, `reforge-translate`, `reforge-runtime` | Own Rust engine | Behind the gate described in [`../architecture/overview.md`](../architecture/overview.md); may need isolated, justified `unsafe`, policy in an ADR |
+| `reforgeon-oracle` | PCSX2 PINE client and savestate reader for differential tests | Oracle runs as a separate process |
+| `reforgeon-mcp` | MCP server, a thin wrapper over the same `Core` API | After the CLI |
+| `reforgeon-ir`, `reforgeon-translate`, `reforgeon-runtime` | Own Rust engine | Behind the gate described in [`../architecture/overview.md`](../architecture/overview.md); may need isolated, justified `unsafe`, policy in an ADR |
 
 ## 14. Planned documents that depend on this one
 

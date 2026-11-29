@@ -198,7 +198,9 @@ impl Reader for FsReader {
 	}
 }
 
-/// One worker thread. It ends when the executor is dropped.
+/// One worker thread. Dropping the executor does not wait for it: a read on a drive that does not
+/// answer cannot be interrupted, and the program must still be able to end. The thread stops by
+/// itself once its queue is empty and closed.
 pub struct ThreadExecutor {
 	tx: Option<Sender<Job>>,
 	thread: Option<JoinHandle<()>>,
@@ -240,9 +242,7 @@ impl Executor for ThreadExecutor {
 impl Drop for ThreadExecutor {
 	fn drop(&mut self) {
 		self.tx = None;
-		if let Some(t) = self.thread.take() {
-			let _ = t.join();
-		}
+		drop(self.thread.take());
 	}
 }
 
@@ -324,7 +324,22 @@ fn clean(text: &str) -> &str {
 	text.trim().trim_matches('"').trim()
 }
 
+/// The root of a local drive (`C:\`) and nothing else: it names no user-chosen item, so it can be
+/// listed even though the core screen wants a name under a drive. A network, device or verbatim
+/// form is not a plain drive prefix and never passes.
+fn is_drive_root(path: &Path) -> bool {
+	use std::path::{Component, Prefix};
+	let mut parts = path.components();
+	matches!(
+		(parts.next(), parts.next(), parts.next()),
+		(Some(Component::Prefix(p)), Some(Component::RootDir), None) if matches!(p.kind(), Prefix::Disk(_))
+	)
+}
+
 fn screened(path: &Path) -> Option<PathBuf> {
+	if cfg!(windows) && is_drive_root(path) {
+		return Some(path.to_path_buf());
+	}
 	screen_user_path(path, PathUse::Read).ok()
 }
 

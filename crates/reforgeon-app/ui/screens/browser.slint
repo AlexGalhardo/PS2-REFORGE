@@ -16,6 +16,12 @@ export component BrowserDialog inherits Dialog {
 	property <int> focus-index: 3;
 	property <length> row-height: Metrics.size-control-height;
 	property <int> selected: Ui.browser-selected;
+	// What the folder field must show. A binding on the field would end at the first key the
+	// user types, and the field would then stop following the folder, so it is set from here.
+	property <string> folder-text: Ui.browser-path;
+	changed folder-text => {
+		path.text = self.folder-text;
+	}
 	title: @tr("Choose a disc image");
 	panel-width: Metrics.size-dialog-width-lg;
 	dismissed => {
@@ -55,7 +61,7 @@ export component BrowserDialog inherits Dialog {
 		: p == BrowserPhase.cut ? @tr("Only the first 5,000 items are shown. Type a folder path to see another one.")
 		: p == BrowserPhase.missing ? @tr("This folder is not there any more.")
 		: p == BrowserPhase.unreadable ? @tr("This folder cannot be opened.")
-		: p == BrowserPhase.refused ? @tr("That path cannot be used. Type the full path of a folder on this computer.")
+		: p == BrowserPhase.refused ? @tr("That path cannot be used. Type the full path of a folder on a drive of this computer.")
 		: p == BrowserPhase.changed ? @tr("That file is not there any more or cannot be used. Choose another one.")
 		: p == BrowserPhase.no-text ? @tr("That name cannot be used as a path. Choose another one.")
 		: ""
@@ -67,7 +73,8 @@ export component BrowserDialog inherits Dialog {
 			// A long folder path must not push the button out of the panel.
 			min-width: Metrics.size-tile-width;
 			preferred-width: Metrics.size-tile-width * 2;
-			placeholder: @tr("Folder");
+			label: @tr("Folder");
+			placeholder: @tr("Type a folder path to look in another drive");
 			text: Ui.browser-path;
 			accepted(t) => {
 				Ui.browser-go(t);

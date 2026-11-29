@@ -17,7 +17,7 @@ use std::sync::Arc;
 use common::TempDir;
 use common::fake_browser::{Call, FakeReader, Manual};
 use reforgeon_app::browser::{
-	Browser, CAP, Entry, FsReader, Mode, Phase, ReadError, Reader, ThreadExecutor,
+	Browser, CAP, Entry, Executor, FsReader, Mode, Phase, ReadError, Reader, ThreadExecutor,
 };
 
 struct Rig {
@@ -633,6 +633,61 @@ fn browser_real_threads_answer_and_the_layer_closes_without_waiting() {
 	drop(browser);
 }
 
+#[cfg(windows)]
+#[test]
+fn browser_lists_the_root_of_a_drive_and_up_from_a_first_level_folder_reaches_it() {
+	let drive = PathBuf::from(r"C:\");
+	let mut r = rig(&[]);
+	r.reader.folder(&drive, &["Games/"]);
+	r.reader.folder(&drive.join("Games"), &["a.iso"]);
+	r.browser.open(Mode::File, r"C:\Games");
+	r.step();
+	assert_eq!(r.names(), ["a.iso"]);
+	r.browser.up();
+	r.step();
+	assert_eq!(r.browser.phase(), Phase::Ready, "the parent is the drive");
+	assert_eq!(r.names(), ["Games"]);
+	// A drive typed by itself works, and a network, device or verbatim form still does not.
+	let mut r = rig(&[]);
+	r.reader.folder(&drive, &["Games/"]);
+	r.browser.open(Mode::File, r"C:\");
+	r.step();
+	assert_eq!(r.names(), ["Games"]);
+	assert_eq!(r.reader.calls(), [Call::List(drive)]);
+	for refused in [r"\\server\share\", r"\\?\C:\", r"\\.\C:\"] {
+		let mut r = rig(&[]);
+		r.browser.open(Mode::File, refused);
+		r.jobs.run_all();
+		r.browser.poll();
+		assert!(
+			!r.reader.calls().iter().any(|c| matches!(c, Call::List(_))),
+			"{refused}: no read"
+		);
+	}
+}
+
+#[test]
+fn browser_the_end_of_the_program_never_waits_for_a_read_that_is_stuck() {
+	let exec = ThreadExecutor::new();
+	let (hold, held) = std::sync::mpsc::channel::<()>();
+	let (started_tx, started) = std::sync::mpsc::channel::<()>();
+	exec.run(Box::new(move || {
+		let _ = started_tx.send(());
+		let _ = held.recv();
+	}));
+	started
+		.recv_timeout(std::time::Duration::from_secs(10))
+		.expect("the read started");
+	let (done_tx, done) = std::sync::mpsc::channel::<()>();
+	std::thread::spawn(move || {
+		drop(exec);
+		let _ = done_tx.send(());
+	});
+	let ended = done.recv_timeout(std::time::Duration::from_secs(2)).is_ok();
+	drop(hold);
+	assert!(ended, "dropping the worker waited for a stuck read");
+}
+
 // ---- the import dialog and the browser, in the real window -------------------------------
 
 mod flow {
@@ -1073,5 +1128,51 @@ mod flow {
 		assert!(!app.ui().get_browser_open());
 		assert!(rows(&app).is_empty());
 		assert!(app.ui().get_import_open());
+	}
+
+	#[test]
+	fn browser_the_folder_field_follows_the_folder_even_after_the_user_typed_in_it() {
+		let app = App::new(true, false);
+		let root = app.dir.path().join("follow");
+		app.browser_reader.folder(&root, &["a/", "b.iso"]);
+		app.browser_reader.folder(&root.join("a"), &["c.iso"]);
+		open_chooser(&app, &text(&root));
+		app.browser_jobs.run_all();
+		app.settle();
+		let field = one(&app.window, "Folder", AccessibleRole::TextInput);
+		assert_eq!(
+			field.accessible_value().as_deref(),
+			Some(text(&root).as_str())
+		);
+		// Up, three times, from the list: Parent folder, Go to folder, the field.
+		for _ in 0..3 {
+			press(app.window.window(), Key::UpArrow);
+			app.settle();
+		}
+		assert_eq!(focus_name(&app.window), "Folder");
+		crate::common::type_text(app.window.window(), "x");
+		app.settle();
+		app.ui().invoke_browser_activate(0);
+		app.settle();
+		app.browser_jobs.run_all();
+		app.settle();
+		assert_eq!(
+			field.accessible_value().as_deref(),
+			Some(text(&root.join("a")).as_str()),
+			"the field shows the folder that is open, not what was typed before"
+		);
+	}
+
+	#[test]
+	fn browser_the_folder_field_tells_how_to_reach_another_drive() {
+		let app = App::new(true, false);
+		open_chooser(&app, "");
+		app.browser_jobs.run_all();
+		app.settle();
+		let field = one(&app.window, "Folder", AccessibleRole::TextInput);
+		assert_eq!(
+			field.accessible_placeholder_text().as_deref(),
+			Some("Type a folder path to look in another drive")
+		);
 	}
 }

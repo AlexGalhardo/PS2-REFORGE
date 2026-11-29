@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from screens_b2_common import Ctx, ensure_brand  # noqa: E402
 
-MODULES = ["screens_b2_flow", "screens_b2_library"]
+MODULES = ["screens_b2_flow", "screens_b2_library", "screens_b2_setup"]
 
 # Screens repeated in high contrast: the focus ring, the primary action and a dense screen.
 HC_IDS = ("F05", "F09", "L01")

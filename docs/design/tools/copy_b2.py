@@ -1,7 +1,8 @@
 """The English text of the REFORGEON launcher, version 2 of model B (EPIC-030).
 
-Every string a screen of `screens_b2*.py` draws comes from here, so the copy deck of
-`launcher-reforgeon.md` can be checked against it (`check_copy.py`). Placeholders in braces are
+Every string of the flow that a screen of `screens_b2*.py` draws comes from here, so the copy deck of
+`launcher-reforgeon.md` can be checked against it (`check_copy.py`). The text behind "Details" and the
+placeholder data (game names, identifiers, sizes) are drawn by the screens themselves. Placeholders in braces are
 filled by the application. Portuguese is left to the localisation epic: the keys are the stable names.
 """
 
@@ -97,7 +98,9 @@ T = {
     "offline.text": "REFORGEON was started in offline mode, so it cannot download its build tools. Start it again without the offline option.",
     "offline.ok": "OK",
     "consent.title": "Download needed",
-    "consent.text": "REFORGEON needs to download its build tools before it can build a game. This happens once. Download size: 361 MB. Disk space used afterwards: about 2.2 GB. Files come from github.com, www.python.org and frippery.org; GitHub files come from GitHub's own download servers. Each file is checked before it is used. Those servers can see your internet address, like any download. Nothing about you or your games is sent.",
+    "consent.text": "REFORGEON needs to download its build tools before it can build a game. This happens once.",
+    "consent.size": "Download size: 361 MB. Disk space used afterwards: about 2.2 GB.",
+    "consent.hosts": "Files come from github.com, www.python.org and frippery.org; GitHub files come from GitHub's own download servers. Each file is checked before it is used. Those servers can see your internet address, like any download. Nothing about you or your games is sent.",
     "consent.list": "What will be downloaded",
     "consent.go": "Download and build",
     "consent.no": "Not now",

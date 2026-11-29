@@ -30,6 +30,7 @@
 | [0017](0017-c-code-in-the-new-runtime.md) | Exceptions to Rust by default: generated C, SDL3 and FFmpeg | Accepted | Rust for all new code; the register of exceptions is the imported C++ engine, generated C game code, and one FFI crate each for SDL3 and FFmpeg |
 | [0018](0018-android-is-a-build-target.md) | Android is a build target, not a launcher platform | Accepted | The desktop launcher cross-builds and exports a package; nothing is compiled or generated on the device; a measured go or no-go comes first |
 | [0019](0019-technical-identifiers.md) | Technical identifiers use the name reforgeon | Accepted; bundle identifier Proposed | Crates, programs, data directory, assets and environment variables are renamed in one mechanical epic with a data-directory migration; published versions keep their names |
+| [0020](0020-rust-engine-by-modules.md) | The PlayStation 2 engine moves to Rust, one module at a time | Proposed | M-A uses the C++ engine; each Rust module needs its own approval and parity, and a tested way to reach the user's computer, before it replaces a C++ one |
 
 ## Deferred decisions
 

@@ -12,10 +12,22 @@
 //!
 //! - A path token may start after any character that is not a letter, a digit or `_`, not only after
 //!   a space, a quote, `(`, `=` or `:`.
-//! - A token ends at a line break, `<`, `>`, `|`, a quote, or a colon that is followed by a space or the
-//!   end of the string. The colon rule is what keeps `failed to open C:\x\y: denied` readable around
-//!   the path. A token that a quote opened ends only at the same quote, so a path with an apostrophe
-//!   is replaced whole. Spaces do not end a token.
+//! - Quotes (a security review changed this; the plan says "up to the next quote"): a quote does not
+//!   end an unquoted path, so `C:\Users\O'Name\x` is hidden whole. A path that starts right after a
+//!   quote ends only at the same quote when a space, a closing punctuation mark or the end of the
+//!   string follows it; with no such quote the rest of the string is hidden.
+//! - Colon (the plan contradicts itself: rule 3 has no colon rule, but the corpus keeps
+//!   `failed to open C:\x\y: denied` readable around the path): an unquoted path ends at its last `: `
+//!   only when what follows, up to a hard delimiter or the end, has no separator, dot, quote or
+//!   colon. In every other case the rest is hidden. This can still show the end of a last segment
+//!   such as `a: b` (it shows ` b`). It is not solved: the reviewer decides. A colon never ends a
+//!   quoted path.
+//! - Rooted paths (`/seg/seg`, `\seg\seg`) may have spaces and quotes inside a segment; the second
+//!   separator is looked for before a hard delimiter (`<`, `>`, `|`, a line break). More text than
+//!   necessary may be hidden.
+//! - The data directory text is accepted only before a separator, the end of the string or a clear
+//!   delimiter (a character that a Windows file name cannot have, or a colon and a space). The
+//!   neighbours `RF backup`, `RF (old)` and `RF+1` are not it, and the path scan hides all of them.
 //! - The data directory text and the user and host names are matched without regard to case on every
 //!   host, and the two separators are the same character.
 
@@ -215,7 +227,7 @@ fn relative_to_data_dir(text: &str, dir: &[char]) -> String {
 			}
 			let rest_is_empty = chars
 				.get(next)
-				.is_none_or(|c| c.is_whitespace() || is_quote(*c) || is_stop(*c));
+				.is_none_or(|c| c.is_whitespace() || is_quote(*c) || is_hard(*c));
 			if rest_is_empty || next == end {
 				out.push('.');
 			}
@@ -229,8 +241,10 @@ fn relative_to_data_dir(text: &str, dir: &[char]) -> String {
 }
 
 /// The end of the data directory text at `start`, when it is there as a whole directory name: it
-/// must be followed by a separator, the end of the string or a character that cannot continue a
-/// name.
+/// must be followed by a separator, the end of the string or a clear delimiter. A clear delimiter
+/// is a character that a file name cannot have on Windows (`"`, `<`, `>`, `|`, `?`, `*`) or a colon
+/// and a space. A space or any other character that a name can have is not one: the neighbour
+/// `RF backup` is another folder, and the path scan hides all of it.
 fn match_data_dir(chars: &[char], start: usize, dir: &[char]) -> Option<usize> {
 	let end = start.checked_add(dir.len())?;
 	let window = chars.get(start..end)?;
@@ -238,10 +252,10 @@ fn match_data_dir(chars: &[char], start: usize, dir: &[char]) -> Option<usize> {
 		return None;
 	}
 	match chars.get(end) {
-		Some(c) if !is_separator(*c) && (c.is_alphanumeric() || matches!(c, '_' | '-' | '.')) => {
-			None
-		}
-		_ => Some(end),
+		None => Some(end),
+		Some(c) if is_separator(*c) || matches!(c, '"' | '<' | '>' | '|' | '?' | '*') => Some(end),
+		Some(':') if chars.get(end + 1).is_none_or(|n| *n == ' ') => Some(end),
+		Some(_) => None,
 	}
 }
 
@@ -249,8 +263,16 @@ fn is_quote(c: char) -> bool {
 	matches!(c, '"' | '\'' | '`')
 }
 
-fn is_stop(c: char) -> bool {
+/// A hard delimiter: `<`, `>` and `|` cannot be in a Windows file name, and a line break is not
+/// one either. An unquoted path ends at one.
+fn is_hard(c: char) -> bool {
 	matches!(c, '<' | '>' | '|' | '\n' | '\r')
+}
+
+/// What may follow the quote that closes a quoted path: a space, or a punctuation mark that ends a
+/// phrase. A letter or a digit after a quote means that the quote is part of a name.
+fn is_closing_delimiter(c: char) -> bool {
+	c.is_whitespace() || matches!(c, ',' | ';' | ':' | ')' | ']' | '}' | '<' | '>' | '|')
 }
 
 /// Whether a path token may start after `previous`.
@@ -258,9 +280,23 @@ fn is_boundary(previous: Option<char>) -> bool {
 	previous.is_none_or(|c| !(c.is_alphanumeric() || c == '_'))
 }
 
-/// A character that may be part of a path segment for the rooted form.
-fn is_segment_char(c: char) -> bool {
-	!is_separator(c) && !c.is_whitespace() && !is_quote(c) && !is_stop(c)
+/// Whether a rooted path with at least two segments starts at `i`, where `chars[i]` is a
+/// separator. A segment may hold spaces and quotes; the second separator must come before a hard
+/// delimiter, and something other than a space must follow it. The search stops at the next
+/// separator, so the scans of all the starts of a string add up to one pass over it.
+fn rooted_path_starts(chars: &[char], i: usize) -> bool {
+	let mut j = i + 1;
+	while chars
+		.get(j)
+		.is_some_and(|c| !is_separator(*c) && !is_hard(*c))
+	{
+		j += 1;
+	}
+	j > i + 1
+		&& chars.get(j).is_some_and(|c| is_separator(*c))
+		&& chars
+			.get(j + 1)
+			.is_some_and(|c| !c.is_whitespace() && !is_hard(*c))
 }
 
 /// Whether a path-like token starts at `i`.
@@ -283,35 +319,49 @@ fn starts_path(chars: &[char], i: usize) -> bool {
 	if first == '\\' && second == Some('?') && at(2) == Some('?') && at(3) == Some('\\') {
 		return true;
 	}
-	// A rooted path with at least two segments: /seg/seg.
-	let mut k = 1;
-	while at(k).is_some_and(is_segment_char) {
-		k += 1;
-	}
-	k > 1 && at(k).is_some_and(is_separator) && at(k + 1).is_some_and(is_segment_char)
+	rooted_path_starts(chars, i)
 }
 
-/// The end of the token that starts at `start`.
+/// The end of the token that starts at `start`. When text is unclear the token is longer.
+///
+/// - After a quote, the token runs to the closing quote, the same quote that a delimiter or the end
+///   of the string follows; with none, to the end of the string. Nothing else ends it.
+/// - Without a quote, a quote does not end the token. It ends at a hard delimiter or at the end of
+///   the string, except that it ends at the last `: ` (a colon and a space) of that stretch when
+///   nothing after it holds a separator, a dot, a quote or a colon: the plain error shape
+///   `<path>: denied`. A name such as `a: b` as the last segment can still show its end that way.
 fn token_end(chars: &[char], start: usize) -> usize {
 	let opener = start
 		.checked_sub(1)
 		.and_then(|p| chars.get(p))
 		.copied()
 		.filter(|c| is_quote(*c));
-	let mut j = start;
-	while let Some(&c) = chars.get(j) {
-		let ends = is_stop(c)
-			|| match opener {
-				Some(q) => c == q,
-				None => is_quote(c),
-			}
-			|| (c == ':' && chars.get(j + 1).is_none_or(|n| *n == ' '));
-		if ends {
-			break;
-		}
-		j += 1;
+	if let Some(quote) = opener {
+		return (start..chars.len())
+			.find(|&j| {
+				chars[j] == quote
+					&& chars
+						.get(j + 1)
+						.is_none_or(|next| is_closing_delimiter(*next))
+			})
+			.unwrap_or(chars.len());
 	}
-	j
+	let stretch_end = (start..chars.len())
+		.find(|&j| is_hard(chars[j]))
+		.unwrap_or(chars.len());
+	let last_colon_space = (start..stretch_end.saturating_sub(1))
+		.rev()
+		.find(|&j| chars[j] == ':' && chars[j + 1] == ' ');
+	match last_colon_space {
+		Some(colon)
+			if chars[colon + 2..stretch_end]
+				.iter()
+				.all(|c| !is_separator(*c) && *c != '.' && !is_quote(*c) && *c != ':') =>
+		{
+			colon
+		}
+		_ => stretch_end,
+	}
 }
 
 /// Replaces every path-like token by `<path>`.

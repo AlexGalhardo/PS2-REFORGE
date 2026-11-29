@@ -411,6 +411,9 @@ fn store_batch(
 /// drains the game's output, and a game must never block on a full pipe (D-18).
 pub const FLUSH_LOCK_WAIT: Duration = Duration::from_millis(250);
 
+/// How often `wait_idle` looks again at the writer thread when no notification came.
+const WRITER_POLL: Duration = Duration::from_millis(50);
+
 #[derive(Debug)]
 struct HandlerState {
 	coalescer: Coalescer,
@@ -588,20 +591,36 @@ impl OverlayHandler {
 		std::mem::take(&mut lock_out(&self.out).fresh)
 	}
 
-	/// Waits until the writer has no batch in flight, at most [`FLUSH_LOCK_WAIT`] times four.
+	/// Waits until the writer has no batch in flight. For tests and for callers that must see what
+	/// was handed over. There is no deadline: the writer's steps end (it waits [`FLUSH_LOCK_WAIT`]
+	/// for the settings lock at most, then does file I/O, which can take seconds on a loaded disk),
+	/// and a deadline that passed while it still worked made the caller read too early and take a
+	/// batch that was stored a moment later for one that was lost (BUG-015). A writer that has
+	/// ended without clearing the flag counts as idle, so this never waits for a thread that is gone.
 	pub fn wait_idle(&self) {
 		let (_, ready) = &*self.out;
-		let mut out = lock_out(&self.out);
-		let deadline = Instant::now() + FLUSH_LOCK_WAIT * 4;
-		while out.busy {
-			let left = deadline.saturating_duration_since(Instant::now());
-			if left.is_zero() {
-				break;
+		loop {
+			{
+				let out = lock_out(&self.out);
+				if !out.busy {
+					return;
+				}
+				// The guard is dropped before the writer is looked at: the state lock comes first
+				// in `flush`, so it is never taken while this one is held.
+				drop(
+					ready
+						.wait_timeout(out, WRITER_POLL)
+						.unwrap_or_else(PoisonError::into_inner),
+				);
 			}
-			out = ready
-				.wait_timeout(out, left)
-				.unwrap_or_else(PoisonError::into_inner)
-				.0;
+			if self
+				.state()
+				.writer
+				.as_ref()
+				.is_some_and(|writer| writer.thread.is_finished())
+			{
+				return;
+			}
 		}
 	}
 
@@ -754,5 +773,80 @@ mod tests {
 		let (report, _) = handler.finish(None);
 		assert_eq!(report.applied, ["audio.volume", "video.vsync"]);
 		assert_eq!(report.dropped(), 0);
+	}
+
+	/// A handler whose writer is a thread that waits for a signal, so that the test decides when
+	/// a batch ends instead of the speed of the disk (BUG-015).
+	fn gated() -> (OverlayHandler, mpsc::Sender<()>, tempfile::TempDir) {
+		let dir = tempfile::tempdir().expect("tempdir");
+		let core = Core::open(crate::CoreOptions {
+			data_dir: dir.path().join("data"),
+			offline: false,
+		})
+		.expect("open");
+		let game = GameId::new("SLUS-21672").expect("id");
+		let token = OverlayToken::from_hex(&"ab".repeat(16)).expect("token");
+		let handler = OverlayHandler::new(token, game, core.settings());
+		let (batches, incoming) = mpsc::sync_channel::<Vec<(String, Value)>>(1);
+		let (unblock, wait_for) = mpsc::channel::<()>();
+		let out = handler.out.clone();
+		let thread = thread::spawn(move || {
+			for batch in incoming {
+				let _ = wait_for.recv();
+				let mut shared = lock_out(&out);
+				shared.fresh.extend(batch.into_iter().map(|(k, _)| k));
+				shared.busy = false;
+				out.1.notify_all();
+			}
+		});
+		batches
+			.send(vec![("audio.volume".to_owned(), Value::from(10))])
+			.expect("batch");
+		lock_out(&handler.out).busy = true;
+		handler.state().writer = Some(Writer { batches, thread });
+		(handler, unblock, dir)
+	}
+
+	#[test]
+	fn wait_idle_does_not_return_while_the_writer_is_still_working() {
+		let (handler, unblock, _dir) = gated();
+		let handler = Arc::new(handler);
+		let (returned, seen) = mpsc::channel::<Vec<String>>();
+		let waiter = {
+			let handler = Arc::clone(&handler);
+			thread::spawn(move || {
+				handler.wait_idle();
+				let _ = returned.send(handler.drain_changed());
+			})
+		};
+		// Longer than the deadline the wait used to have (`FLUSH_LOCK_WAIT` times four): a slow
+		// disk is slower than that, and the wait gave up while the writer still worked.
+		assert!(
+			seen.recv_timeout(FLUSH_LOCK_WAIT * 6).is_err(),
+			"wait_idle returned with the batch still in flight"
+		);
+		unblock.send(()).expect("release");
+		let stored = seen.recv_timeout(Duration::from_secs(60)).expect("returns");
+		assert_eq!(stored, ["audio.volume"], "what the writer stored is there");
+		waiter.join().expect("waiter");
+	}
+
+	#[test]
+	fn wait_idle_does_not_wait_for_a_writer_that_is_gone() {
+		let (handler, unblock, _dir) = gated();
+		// The writer ends without ever clearing the flag.
+		drop(unblock);
+		let handler = Arc::new(handler);
+		let (returned, seen) = mpsc::channel::<()>();
+		let waiter = {
+			let handler = Arc::clone(&handler);
+			thread::spawn(move || {
+				handler.wait_idle();
+				let _ = returned.send(());
+			})
+		};
+		seen.recv_timeout(Duration::from_secs(60))
+			.expect("a writer that is gone counts as idle");
+		waiter.join().expect("waiter");
 	}
 }

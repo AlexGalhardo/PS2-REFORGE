@@ -3,6 +3,11 @@ import { site } from "@/lib/site";
 
 const version = "0.6.0";
 
+/** Releases up to 0.6.0 were published under the old project name and keep it (ADR-0019 rule 4). */
+function assetStem(v: string): string {
+	return Number(v.split(".")[1]) <= 6 ? "ps2-reforge" : "reforgeon";
+}
+
 type Build =
 	| { arch: string; status: "available"; asset: string; kind: string }
 	| { arch: string; status: "not available yet" };
@@ -18,7 +23,7 @@ export const systems: readonly System[] = [
 		name: "Windows",
 		icon: "monitor",
 		builds: [
-			{ arch: "x64", status: "available", asset: `ps2-reforge-${version}-windows-x64-portable.zip`, kind: "portable zip" },
+			{ arch: "x64", status: "available", asset: `${assetStem(version)}-${version}-windows-x64-portable.zip`, kind: "portable zip" },
 			{ arch: "ARM64", status: "not available yet" },
 		],
 	},

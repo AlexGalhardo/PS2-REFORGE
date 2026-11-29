@@ -32,7 +32,7 @@ Levels C0 to C3 are about the build. C4 and C5 are experimental. C6 and above ar
 
 ## Where you see them
 
-`reforge library list` shows the level of each game. `reforge report <serial>` writes a report with the evidence behind it. Per-game compatibility pages are planned for when real results exist.
+`reforgeon library list` shows the level of each game. `reforgeon report <serial>` writes a report with the evidence behind it. Per-game compatibility pages are planned for when real results exist.
 
 ## Next step
 

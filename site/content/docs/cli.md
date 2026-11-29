@@ -1,18 +1,18 @@
 ---
 title: Command line
-description: Every command of the reforge program, its common flags, output modes and exit codes.
+description: Every command of the reforgeon program, its common flags, output modes and exit codes.
 updated: 2026-11-28
 ---
 
-The program is called `reforge`. Every command prints plain text by default and a stable JSON document with `--json`.
+The program is called `reforgeon`. Every command prints plain text by default and a stable JSON document with `--json`.
 
 ## Common flags
 
 | Flag | Meaning |
 | --- | --- |
 | `--json` | Machine-readable output |
-| `--data-dir <path>` | Use another data directory (also `REFORGE_DATA_DIR`) |
-| `--offline` | Forbid all network use (also `REFORGE_OFFLINE`) |
+| `--data-dir <path>` | Use another data directory (also `REFORGEON_DATA_DIR`) |
+| `--offline` | Forbid all network use (also `REFORGEON_OFFLINE`) |
 | `--verbose` | Show log lines and stage details |
 | `--quiet` | Print only results and errors |
 | `--yes` | Confirm a destructive action without a prompt |
@@ -24,27 +24,27 @@ The program is called `reforge`. Every command prints plain text by default and 
 
 | Command | What it does |
 | --- | --- |
-| `reforge identify <image>` | Reads a disc image and prints serial, region, version and boot file. Changes nothing |
-| `reforge analyze <image or serial>` | Analyses the main executable and stores a metadata report |
-| `reforge library add <path>...` | Adds images, or the images found in folders |
-| `reforge library list` | Lists games with state, level and region |
-| `reforge library show <serial>` | Shows one game in detail |
-| `reforge library remove <serial>` | Removes the entry and derived data; add `--everything --yes` to remove saves and settings too |
-| `reforge library scan` | Adds the images found in your configured folders |
-| `reforge engine status` | Shows whether the engine is prepared |
-| `reforge engine prepare` | Downloads and verifies the engine and its tools |
-| `reforge engine verify` | Checks the prepared files again |
-| `reforge build <serial>` | Rebuilds the game as a native program |
-| `reforge run <serial>` | Starts the rebuilt game |
-| `reforge report <serial>` | Writes the compatibility report |
-| `reforge saves list <serial>` | Lists the save files and backups of a game |
-| `reforge saves backup <serial>` | Makes a backup of the saves |
-| `reforge saves export <serial> <name> <file>` | Copies a save file out; add `--overwrite` to replace an existing file |
-| `reforge saves import <serial> <file>` | Adds a save file |
-| `reforge saves restore <serial> <backup> --yes` | Restores a backup; the current files are backed up first |
-| `reforge saves delete <serial> <name or backup> --yes` | Deletes a save file or a backup; a save file is backed up first |
-| `reforge config get`, `set`, `unset`, `list` | Reads and changes settings, globally or per game with `--game <serial>` |
-| `reforge doctor` | Checks the environment |
+| `reforgeon identify <image>` | Reads a disc image and prints serial, region, version and boot file. Changes nothing |
+| `reforgeon analyze <image or serial>` | Analyses the main executable and stores a metadata report |
+| `reforgeon library add <path>...` | Adds images, or the images found in folders |
+| `reforgeon library list` | Lists games with state, level and region |
+| `reforgeon library show <serial>` | Shows one game in detail |
+| `reforgeon library remove <serial>` | Removes the entry and derived data; add `--everything --yes` to remove saves and settings too |
+| `reforgeon library scan` | Adds the images found in your configured folders |
+| `reforgeon engine status` | Shows whether the engine is prepared |
+| `reforgeon engine prepare` | Downloads and verifies the engine and its tools |
+| `reforgeon engine verify` | Checks the prepared files again |
+| `reforgeon build <serial>` | Rebuilds the game as a native program |
+| `reforgeon run <serial>` | Starts the rebuilt game |
+| `reforgeon report <serial>` | Writes the compatibility report |
+| `reforgeon saves list <serial>` | Lists the save files and backups of a game |
+| `reforgeon saves backup <serial>` | Makes a backup of the saves |
+| `reforgeon saves export <serial> <name> <file>` | Copies a save file out; add `--overwrite` to replace an existing file |
+| `reforgeon saves import <serial> <file>` | Adds a save file |
+| `reforgeon saves restore <serial> <backup> --yes` | Restores a backup; the current files are backed up first |
+| `reforgeon saves delete <serial> <name or backup> --yes` | Deletes a save file or a backup; a save file is backed up first |
+| `reforgeon config get`, `set`, `unset`, `list` | Reads and changes settings, globally or per game with `--game <serial>` |
+| `reforgeon doctor` | Checks the environment |
 
 ## Exit codes
 
@@ -68,7 +68,7 @@ A script can rely on these codes.
 ## Example
 
 ```text
-$ reforge library list
+$ reforgeon library list
 GAME ID     TITLE       STATE      LEVEL  REGION
 SCUS-97481  SCUS-97481  built      C3     NTSC-U
 ```

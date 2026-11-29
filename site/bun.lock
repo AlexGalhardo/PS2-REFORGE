@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "ps2-reforge-site",
+      "name": "reforgeon-site",
       "dependencies": {
         "@astrojs/react": "7.1.9",
         "@base-ui/react": "1.9.0",

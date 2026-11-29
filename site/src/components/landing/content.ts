@@ -88,12 +88,12 @@ export const promises = [
 	},
 ] as const;
 
-/** Real output formats (crates/reforge-cli/src/render/human.rs) with made-up serials and values. */
+/** Real output formats (crates/reforgeon-cli/src/render/human.rs) with made-up serials and values. */
 export const commands = [
 	{
 		id: "identify",
 		label: "Identify",
-		command: "reforge identify game.iso",
+		command: "reforgeon identify game.iso",
 		output: [
 			"Image      game.iso  (iso, 4.2 GiB)",
 			"Game ID    SLUS-00001",
@@ -106,13 +106,13 @@ export const commands = [
 	{
 		id: "library",
 		label: "Library",
-		command: "reforge library add game.iso",
+		command: "reforgeon library add game.iso",
 		output: ["Added      SLUS-00001  SLUS-00001  (iso)", "1 added, 0 updated, 0 skipped"],
 	},
 	{
 		id: "analyze",
 		label: "Analyse",
-		command: "reforge analyze SLUS-00001",
+		command: "reforgeon analyze SLUS-00001",
 		output: [
 			"Game ID      SLUS-00001",
 			"Executable   ELF32 little-endian MIPS, entry 0x00100008",
@@ -129,7 +129,7 @@ export const commands = [
 export const commandNotes = [
 	{ icon: "code", title: "Ready for scripts", text: "Add --json for a machine-readable result. Every exit code is documented." },
 	{ icon: "library", title: "The whole flow", text: "Identify, analyse, build, run and report, one command at a time." },
-	{ icon: "doctor", title: "Check your setup", text: "Run reforge doctor to find problems with your environment." },
+	{ icon: "doctor", title: "Check your setup", text: "Run reforgeon doctor to find problems with your environment." },
 ] as const;
 
 export const roadmap = [

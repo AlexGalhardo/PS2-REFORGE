@@ -38,6 +38,6 @@ Laws about copying and circumvention differ by country. This notice is not legal
 
 ## Licence of the code
 
-The libraries are licensed `MIT OR Apache-2.0`; the desktop application (`reforge-app`) is GPL-3.0, because it uses Slint under Slint's GPL-3.0 option. See the [repository](https://github.com/AlexGalhardo/reforgeon) for the licence files.
+The libraries are licensed `MIT OR Apache-2.0`; the desktop application (`reforgeon-app`) is GPL-3.0, because it uses Slint under Slint's GPL-3.0 option. See the [repository](https://github.com/AlexGalhardo/reforgeon) for the licence files.
 
 The open source projects that this software was built with, or learned from, are credited in [CREDITS.md](https://github.com/AlexGalhardo/reforgeon/blob/main/CREDITS.md) in the repository.

@@ -87,7 +87,7 @@ export function renderLicences(packages: ShippedPackage[], lockText: string): st
 	if (problems.length > 0) throw new LicenceError(problems.join("; "));
 
 	const out = [
-		"Third-party licences of the PS2-REFORGE website",
+		"Third-party licences of the REFORGEON website",
 		"==============================================",
 		"",
 		"This file holds the licence and notice files of every third-party package whose code, font or style",
@@ -155,14 +155,14 @@ function walk(dir: string): string[] {
 export function licencesIntegration(): AstroIntegration {
 	const chunks = new Map<string, BundleItem>();
 	return {
-		name: "ps2-reforge-licences",
+		name: "reforgeon-licences",
 		hooks: {
 			"astro:config:setup": ({ updateConfig }) => {
 				updateConfig({
 					vite: {
 						plugins: [
 							{
-								name: "ps2-reforge-record-shipped-modules",
+								name: "reforgeon-record-shipped-modules",
 								apply: "build",
 								generateBundle(_options: unknown, bundle: Record<string, BundleItem>) {
 									for (const [name, item] of Object.entries(bundle)) chunks.set(name, item);

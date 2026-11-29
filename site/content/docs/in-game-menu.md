@@ -4,7 +4,7 @@ description: The planned F1 menu for changing graphics, audio and controls while
 updated: 2026-11-28
 ---
 
-> **Planned.** The F1 menu does not open in games yet, and no screenshot exists. Only the part inside REFORGEON is ready: it stores the menu's settings, and the launcher and `reforge config list` show them as not applied yet. The part inside the game does not exist. The image section below is a placeholder.
+> **Planned.** The F1 menu does not open in games yet, and no screenshot exists. Only the part inside REFORGEON is ready: it stores the menu's settings, and the launcher and `reforgeon config list` show them as not applied yet. The part inside the game does not exist. The image section below is a placeholder.
 
 While a rebuilt game runs, you will be able to press F1 (or hold Select and Start on a gamepad) to open a menu over the game.
 

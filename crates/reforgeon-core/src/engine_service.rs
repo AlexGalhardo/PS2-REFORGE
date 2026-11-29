@@ -27,6 +27,12 @@ use crate::state::JobKind;
 impl Services {
 	/// The engine to use: the one a caller supplied, or the pinned engine of the settings.
 	pub(crate) fn engine(&self) -> Result<Arc<dyn Engine>, CoreError> {
+		self.engine_with_pins(&PinSet::builtin())
+	}
+
+	/// [`Services::engine`] with the pins given by the caller: the plan of the simple flow reads
+	/// the state of the engine of a pin that is not the built-in one in its tests.
+	pub(crate) fn engine_with_pins(&self, pins: &PinSet) -> Result<Arc<dyn Engine>, CoreError> {
 		if let Some(engine) = &self.engine {
 			return Ok(Arc::clone(engine));
 		}
@@ -38,8 +44,13 @@ impl Services {
 				"no engine commit is configured (engine.commit)".into(),
 			)));
 		};
-		let engine = engine_for(kind, commit, &PinSet::builtin()).map_err(|e| from_engine(&e))?;
+		let engine = engine_for(kind, commit, pins).map_err(|e| from_engine(&e))?;
 		Ok(Arc::from(engine))
+	}
+
+	/// The folder where verified archives of the engine are kept between runs.
+	pub(crate) fn downloads_dir(&self) -> std::path::PathBuf {
+		self.layout.cache_dir().join("downloads")
 	}
 
 	/// The directories `engine` works in; `game` selects the builds folder.

@@ -37,6 +37,7 @@ mod scan;
 mod scheduler;
 mod schema;
 mod settings;
+mod simple;
 mod state;
 mod table;
 mod time;
@@ -105,6 +106,9 @@ pub use saves::{
 pub use scheduler::{JobCtx, JobHandle, JobResult, Scheduler};
 pub use schema::{Extra, Migration, SchemaPolicy, read_version, read_versioned, write_versioned};
 pub use settings::{KeyInfo, Platform, ResolvedValue, SettingsStore, Source, registry};
+#[cfg(feature = "test-support")]
+pub use simple::support_for;
+pub use simple::{DownloadBlock, DownloadItem, EngineNeed, SimplePlan, Support};
 pub use state::{
 	GameEvent, GameState, JobKind, JobState, ParseStateError, derive_state, job_transition,
 	next_state,

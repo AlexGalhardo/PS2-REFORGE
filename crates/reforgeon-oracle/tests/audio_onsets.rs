@@ -326,6 +326,38 @@ fn an_extra_chunk_before_the_data_is_skipped() {
 }
 
 #[test]
+fn a_click_below_a_quarter_of_the_loudest_and_a_repeat_within_50_ms_are_not_onsets() {
+	let Some(py) = python() else { return };
+	let dir = workdir();
+	let rate = 22_050_u32;
+	let loud = [500.0, 1_500.0, 2_500.0, 3_500.0, 3_580.0];
+	let mut signal = click_signal(rate, &loud, 5_000.0, 0.0);
+	// A click at 0.15 is below a quarter of the loudest (0.8) and one at 0.3 is above it.
+	for (time, amplitude) in [(1_000.0_f64, 0.15), (1_500.0, 0.3)] {
+		let start = (time * f64::from(rate) / 1000.0).round() as usize;
+		for k in 0..40_usize {
+			let decay = 1.0 - k as f64 / 40.0;
+			let sign = if k % 2 == 0 { 1.0 } else { -1.0 };
+			signal[start + k] = amplitude * decay * sign;
+		}
+	}
+	// A second click 20 ms after the one at 2500 ms: inside the refractory time.
+	let start = (2_520.0 * f64::from(rate) / 1000.0).round() as usize;
+	for k in 0..40_usize {
+		let decay = 1.0 - k as f64 / 40.0;
+		let sign = if k % 2 == 0 { 1.0 } else { -1.0 };
+		signal[start + k] = 0.8 * decay * sign;
+	}
+	let file = put(
+		&dir,
+		"levels.wav",
+		&wav(1, 1, rate, 16, &pcm(16, 1, &signal)),
+	);
+	let found = onsets_of(&run(&py, &[&file]));
+	assert_found_within_5_ms(&found, &[500.0, 1_500.0, 2_500.0, 3_500.0, 3_580.0]);
+}
+
+#[test]
 fn silence_and_very_quiet_noise_give_an_empty_list() {
 	let Some(py) = python() else { return };
 	let dir = workdir();

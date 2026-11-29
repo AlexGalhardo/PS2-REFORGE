@@ -219,6 +219,122 @@ fn a_back_end_this_host_refuses_starts_nothing_and_gives_rf_cfg_002() {
 	assert_eq!(g.engine.runs_started.load(Ordering::SeqCst), before);
 }
 
+/// Settings files that must be refused, with the error code of each. `mark` stands for private
+/// text.
+fn bad_settings(mark: &str) -> Vec<(String, &'static str)> {
+	let value = "RF-CFG-002";
+	let file = "RF-CFG-003";
+	let backend = |v: &str| {
+		format!(
+			"[run]
+backend = {v}
+"
+		)
+	};
+	let mut cases = vec![
+		(backend(&format!("\"dx12 --{mark}\"")), value),
+		(backend(&format!("[\"{mark}\"]")), value),
+		(backend(&format!("\"{}\"", "x".repeat(1 << 19))), value),
+		(backend(&format!("\"{}\"", "x".repeat(1 << 20))), file),
+		(
+			backend(
+				"\"auto\"
+backend = \"dx12\"",
+			),
+			file,
+		),
+		(
+			"[run
+backend = "
+				.to_owned(),
+			file,
+		),
+		(
+			format!(
+				"[run]
+fullscreen = \"{mark}\"
+"
+			),
+			value,
+		),
+		(
+			format!(
+				"[video]
+window_mode = \"{mark}\"
+"
+			),
+			value,
+		),
+		(
+			"[run]
+fullscreen = 1
+"
+			.to_owned(),
+			value,
+		),
+	];
+	cases.extend(["\"DX12\"", "\"\"", "1"].map(|v| (backend(v), value)));
+	cases.extend(["9", "-1", "1.5", "4294967297"].map(|n| {
+		(
+			format!(
+				"[run]
+scale = {n}
+"
+			),
+			value,
+		)
+	}));
+	cases
+}
+
+/// A stored value is untrusted: whatever it holds, it is one of the fixed choices or the run is
+/// refused before a job exists. The errors hold no path and do not repeat the value.
+#[test]
+fn a_damaged_or_very_large_stored_value_starts_no_job_and_is_not_repeated() {
+	let g = Games::new();
+	let a = g.add(A.0, A.1);
+	g.build(&a);
+	let mark = "PRIVATE-MARK";
+	let cases = bad_settings(mark);
+	let data = g.data().to_string_lossy().into_owned();
+	for file in [
+		g.core.layout().config_path(),
+		g.core.layout().settings_path(&a),
+	] {
+		let before = std::fs::read(&file).ok();
+		for (text, code) in &cases {
+			std::fs::write(&file, text).expect("hand-edited file");
+			let short: String = text.chars().take(60).collect();
+			let sub = g.core.subscribe();
+			let runs = g.engine.runs_started.load(Ordering::SeqCst);
+			let Err(err) = g.core.run(&GameRef::Id(a.clone()), None) else {
+				panic!("{short}: the run must be refused before a job starts");
+			};
+			assert_eq!(err.code(), Some(*code), "{short}");
+			let shown = format!("{err:?} {err}");
+			assert!(!shown.contains(mark), "{short}: {shown}");
+			assert!(!shown.contains(&data), "{short}: {shown}");
+			assert!(shown.len() < 2000, "{short}: {} bytes", shown.len());
+			assert_eq!(
+				g.engine.runs_started.load(Ordering::SeqCst),
+				runs,
+				"{short}"
+			);
+			assert!(
+				sub.recv_timeout(std::time::Duration::from_millis(20))
+					.is_none(),
+				"{short}: an event was sent"
+			);
+		}
+		match before {
+			Some(bytes) => std::fs::write(&file, bytes).expect("restore"),
+			None => std::fs::remove_file(&file).expect("restore"),
+		}
+	}
+	// With the files as they were, the same game runs.
+	g.run(&a);
+}
+
 #[test]
 fn back_end_and_full_screen_are_applied_and_the_menu_only_keys_are_not() {
 	let marked: Vec<&str> = registry()

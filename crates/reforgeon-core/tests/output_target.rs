@@ -348,7 +348,123 @@ fn a_folder_outside_onedrive_or_with_a_similar_name_has_no_notice() {
 	);
 }
 
+// Forms of the same folder, and lookups that fail.
+
+#[test]
+fn the_root_of_a_drive_can_be_chosen() {
+	let dir = scratch();
+	let root = dir.path().ancestors().last().expect("a root");
+	let folder = resolve_output_folder(root, &no_env).expect("a drive root is a local folder");
+	assert_eq!(folder.path, root);
+}
+
+#[test]
+fn a_relative_folder_is_made_absolute_and_an_empty_path_is_refused() {
+	let here = std::env::current_dir().expect("current folder");
+	let folder = resolve_output_folder(Path::new("."), &no_env).expect("resolves");
+	assert!(folder.path.is_absolute());
+	assert_eq!(
+		fs::canonicalize(&folder.path).expect("folder"),
+		fs::canonicalize(here).expect("here")
+	);
+	assert_refused(
+		resolve_output_folder(Path::new(""), &no_env),
+		Reason::NotLocal,
+	);
+}
+
+#[test]
+fn a_lookup_that_fails_for_another_reason_is_not_reported_as_missing() {
+	let dir = scratch();
+	let (a, b) = (dir.path().join("a"), dir.path().join("b"));
+	fs::create_dir(&b).expect("create");
+	if !links::link_made_or_skip(links::try_dir_link_quoted(&b, &a)) {
+		return;
+	}
+	fs::remove_dir(&b).expect("remove");
+	if !links::link_made_or_skip(links::try_dir_link_quoted(&a, &b)) {
+		return;
+	}
+	let err = resolve_leaves_unchanged(&a, dir.path()).expect_err("a loop of links");
+	assert_eq!(err.code(), Some("RF-IO-001"), "{err}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_that_must_not_be_looked_at_is_a_permission_error() {
+	use std::os::unix::fs::PermissionsExt;
+	let dir = scratch();
+	let closed = dir.path().join("closed");
+	let inner = closed.join("inner");
+	fs::create_dir_all(&inner).expect("create");
+	let mode = |m| fs::set_permissions(&closed, fs::Permissions::from_mode(m)).expect("chmod");
+	mode(0o000);
+	// Root ignores the mode: the failure cannot be made then.
+	let blocked = fs::symlink_metadata(&inner).is_err();
+	let result = resolve_output_folder(&inner, &no_env);
+	let listed = choose_name(&closed, &id());
+	mode(0o700);
+	if blocked {
+		assert_eq!(result.expect_err("closed").code(), Some("RF-IO-002"));
+		assert_eq!(listed.expect_err("closed").code(), Some("RF-IO-002"));
+	}
+}
+
+// macOS does not accept such a name.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_folder_and_entries_with_names_that_are_not_unicode_work() {
+	use std::os::unix::ffi::OsStrExt;
+	let dir = scratch();
+	let name = |bytes| std::ffi::OsStr::from_bytes(bytes);
+	let folder = dir.path().join(name(b"caf\xe9"));
+	fs::create_dir(&folder).expect("create");
+	fs::write(folder.join(name(b"SLUS-\xff")), b"x").expect("write");
+	let target = plan_output(&folder, &id(), 0, &no_env).expect("plans");
+	assert_eq!(target.folder.file_name(), folder.file_name());
+	assert_eq!(target.name, "SLUS-00000");
+	let refused = dir.path().join(name(b"\xff;"));
+	fs::create_dir(&refused).expect("create");
+	assert_refused(
+		resolve_leaves_unchanged(&refused, dir.path()),
+		Reason::UnsupportedCharacter,
+	);
+}
+
+#[test]
+fn a_serial_holds_only_letters_digits_and_a_dash() {
+	for bad in [
+		"SL/S-00000",
+		"SL\\S-00000",
+		"....-00000",
+		"SLUS;00000",
+		"SLUS-0000.",
+		"SLUS-0000:",
+		"SLUS-0000*",
+		"slus-00000",
+		"NUL",
+		"",
+		"SLUS-00000 ",
+		"../SLUS-00000",
+		"SLUS-00000\0",
+	] {
+		assert!(GameId::new(bad).is_err(), "{bad:?}");
+	}
+}
+
 // Messages never repeat a path.
+
+#[test]
+fn the_debug_text_of_the_results_holds_no_path() {
+	let dir = scratch();
+	let secret = dir.path().join("secret-name");
+	fs::create_dir(&secret).expect("create a folder");
+	let folder = resolve_output_folder(&secret, &no_env).expect("resolves");
+	let target = plan_output(&secret, &id(), 0, &no_env).expect("plans");
+	let text = format!("{folder:?} {target:?}");
+	assert!(!text.contains("secret"), "{text}");
+	assert!(text.contains("synced_online"), "{text}");
+}
 
 #[test]
 fn no_error_text_holds_the_path() {
@@ -424,6 +540,71 @@ mod windows_forms {
 		] {
 			refused_without_touching(raw, Reason::NotLocal);
 		}
+	}
+
+	/// The same forms for a real folder, so that the walk sees what a mistake would touch.
+	#[test]
+	fn bad_forms_of_a_real_folder_are_refused_and_change_nothing_in_it() {
+		let dir = scratch();
+		fs::write(dir.path().join("x"), b"content").expect("write");
+		let real = dir.path().display().to_string();
+		let slashes = real.replace('\\', "/");
+		for raw in [
+			format!("\\\\?\\{real}"),
+			format!("\\\\.\\{real}"),
+			format!("\\??\\{real}"),
+			format!("//?/{slashes}"),
+			format!("//./{slashes}"),
+			format!("/??/{slashes}"),
+			format!("{real}\\NUL"),
+			format!("{real}\\nul.txt"),
+			format!("{real}\\COM1"),
+			format!("{real}\\aux"),
+			format!("{real}\\LPT\u{b9}"),
+			format!("{real}\\NUL\\inside"),
+			format!("{real}\\x:stream"),
+			format!("{real}:stream"),
+			format!("{real}\\a*b"),
+			format!("{real}\\a?b"),
+		] {
+			assert_refused(
+				resolve_leaves_unchanged(Path::new(&raw), dir.path()),
+				Reason::NotLocal,
+			);
+		}
+	}
+
+	#[test]
+	fn a_name_that_windows_does_not_accept_is_missing() {
+		let dir = scratch();
+		assert_refused(
+			resolve_leaves_unchanged(&dir.path().join("a<b"), dir.path()),
+			Reason::Missing,
+		);
+	}
+
+	#[test]
+	fn another_case_and_a_trailing_dot_or_space_give_the_one_real_folder() {
+		let dir = scratch();
+		let real = dir.path().join("Real Folder");
+		fs::create_dir(&real).expect("create");
+		let expected = resolve_output_folder(&real, &no_env)
+			.expect("resolves")
+			.path;
+		for name in ["real folder", "REAL FOLDER", "Real Folder.", "Real Folder "] {
+			let found = resolve_leaves_unchanged(&dir.path().join(name), dir.path());
+			assert_eq!(found.expect(name), expected, "{name:?}");
+		}
+	}
+
+	#[test]
+	fn the_path_length_is_counted_in_the_units_of_windows() {
+		// One character, two UTF-16 units.
+		let folder = format!("C:\\{}", "\u{1f600}".repeat(119));
+		assert!(check_path_length(Path::new(&folder[..]), 0).is_err());
+		let folder = format!("C:\\{}", "\u{1f600}".repeat(118));
+		assert_eq!(folder.encode_utf16().count() + 1, WINDOWS_PATH_LIMIT);
+		assert!(check_path_length(Path::new(&folder[..]), 0).is_ok());
 	}
 
 	#[test]

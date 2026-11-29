@@ -37,7 +37,9 @@ fn walk(dir: &Path, prefix: &str, out: &mut Vec<Entry>) {
 				path,
 				kind: "link",
 				size: 0,
-				sha256: String::new(),
+				// The target as text, so that a link that now leads elsewhere is a change.
+				sha256: fs::read_link(entry.path())
+					.map_or_default(|target| target.to_string_lossy().into_owned()),
 			});
 		} else if meta.is_dir() {
 			out.push(Entry {

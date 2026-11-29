@@ -6,12 +6,15 @@
 //! staging folder (plan section 6.3, "Folders the user cannot write to").
 
 use std::ffi::OsString;
+use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use reforgeon_disc::GameId;
 
 use crate::error::{CoreError, ErrorCode};
+#[cfg(windows)]
+use crate::user_path::is_device_name;
 use crate::user_path::{PathUse, screen_user_path};
 
 /// The longest total path, in characters, that the runner is expected to work with on Windows.
@@ -66,8 +69,8 @@ impl Reason {
 	}
 }
 
-/// A folder the user chose, after screening and resolution.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A folder the user chose, after screening and resolution. Its debug text has no path.
+#[derive(Clone, PartialEq, Eq)]
 pub struct OutputFolder {
 	/// The resolved, absolute folder; the only form to use from now on.
 	pub path: PathBuf,
@@ -75,8 +78,16 @@ pub struct OutputFolder {
 	pub synced_online: bool,
 }
 
-/// Where the new game folder goes.
-#[derive(Debug, Clone, PartialEq, Eq)]
+impl fmt::Debug for OutputFolder {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		f.debug_struct("OutputFolder")
+			.field("synced_online", &self.synced_online)
+			.finish_non_exhaustive()
+	}
+}
+
+/// Where the new game folder goes. Its debug text has no path.
+#[derive(Clone, PartialEq, Eq)]
 pub struct OutputTarget {
 	/// The resolved chosen folder.
 	pub folder: PathBuf,
@@ -86,6 +97,15 @@ pub struct OutputTarget {
 	pub final_dir: PathBuf,
 	/// See [`OutputFolder::synced_online`].
 	pub synced_online: bool,
+}
+
+impl fmt::Debug for OutputTarget {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		f.debug_struct("OutputTarget")
+			.field("name", &self.name)
+			.field("synced_online", &self.synced_online)
+			.finish_non_exhaustive()
+	}
 }
 
 /// Screens and resolves `parent`, the folder the user chose. `env` reads an environment
@@ -102,19 +122,9 @@ pub fn resolve_output_folder(
 	env: &dyn Fn(&str) -> Option<OsString>,
 ) -> Result<OutputFolder, CoreError> {
 	let screened = screen_folder(parent).map_err(|()| Reason::NotLocal.error())?;
-	let resolved = fs::canonicalize(&screened).map_err(|e| match e.kind() {
-		std::io::ErrorKind::PermissionDenied => CoreError::from_io(&e, "resolve the output folder"),
-		_ => Reason::Missing.error(),
-	})?;
-	let plain = plain_form(&resolved).ok_or_else(|| Reason::NotLocal.error())?;
-	screen_folder(&plain).map_err(|()| Reason::NotLocal.error())?;
-	if plain.to_string_lossy().contains(';') {
-		return Err(Reason::UnsupportedCharacter.error());
-	}
-	let meta = fs::metadata(&plain).map_err(|e| match e.kind() {
-		std::io::ErrorKind::PermissionDenied => CoreError::from_io(&e, "read the output folder"),
-		_ => Reason::Missing.error(),
-	})?;
+	let resolved = fs::canonicalize(&screened).map_err(|e| lookup_error(&e))?;
+	let plain = accept_resolved(&resolved)?;
+	let meta = fs::metadata(&plain).map_err(|e| lookup_error(&e))?;
 	if !meta.is_dir() {
 		return Err(Reason::NotAFolder.error());
 	}
@@ -125,19 +135,56 @@ pub fn resolve_output_folder(
 	})
 }
 
-/// The path screening for a folder the user names, plus one rule of this module: a verbatim
-/// drive path (`\\?\C:\x`) is refused even though it names a local drive, because only a plain
-/// drive path is taken as typed (the resolved form is made plain too). The result is the
-/// absolute path.
+/// Only a path that cannot name anything is missing: any other failure says nothing about it.
+fn lookup_error(err: &std::io::Error) -> CoreError {
+	use std::io::ErrorKind;
+	match err.kind() {
+		ErrorKind::NotFound
+		| ErrorKind::NotADirectory
+		| ErrorKind::InvalidFilename
+		| ErrorKind::InvalidInput => Reason::Missing.error(),
+		_ => CoreError::from_io(err, "look up the output folder"),
+	}
+}
+
+/// The checks of a path that `canonicalize` returned; gives its plain form. No file access.
+fn accept_resolved(resolved: &Path) -> Result<PathBuf, CoreError> {
+	let plain = plain_form(resolved).ok_or_else(|| Reason::NotLocal.error())?;
+	screen_folder(&plain).map_err(|()| Reason::NotLocal.error())?;
+	if plain.to_string_lossy().contains(';') {
+		return Err(Reason::UnsupportedCharacter.error());
+	}
+	Ok(plain)
+}
+
+/// The path screening for a folder the user names. What must pass it is the new folder inside
+/// (plan section 6.3), so the root of a drive, which names no file, is accepted. Two rules are
+/// added on Windows: a verbatim drive path (`\\?\C:\x`) is refused even though it names a local
+/// drive, because only a plain drive path is taken as typed (the resolved form is made plain
+/// too), and no folder of the path may have a device name. The result is the absolute path.
 pub(crate) fn screen_folder(raw: &Path) -> Result<PathBuf, ()> {
-	let screened = screen_user_path(raw, PathUse::Create).map_err(|_| ())?;
+	if raw.as_os_str().is_empty() {
+		return Err(());
+	}
+	let screened = screen_user_path(raw, PathUse::Create).or_else(|_| {
+		let inside = screen_user_path(&raw.join("x"), PathUse::Create).map_err(|_| ())?;
+		match inside.parent() {
+			Some(root) if root.parent().is_none() => Ok(root.to_path_buf()),
+			_ => Err(()),
+		}
+	})?;
 	#[cfg(windows)]
 	{
 		use std::path::{Component, Prefix};
-		if let Some(Component::Prefix(prefix)) = screened.components().next()
-			&& matches!(prefix.kind(), Prefix::VerbatimDisk(_))
-		{
-			return Err(());
+		for component in screened.components() {
+			let refused = match component {
+				Component::Prefix(prefix) => matches!(prefix.kind(), Prefix::VerbatimDisk(_)),
+				Component::Normal(name) => is_device_name(&name.to_string_lossy()),
+				_ => false,
+			};
+			if refused {
+				return Err(());
+			}
 		}
 	}
 	Ok(screened)
@@ -173,7 +220,8 @@ pub fn choose_name(folder: &Path, id: &GameId) -> Result<String, CoreError> {
 }
 
 /// Refuses a final path that is too long for the runner: the folder, a separator and the longest
-/// relative path of what will be copied, in characters, above [`WINDOWS_PATH_LIMIT`] on Windows.
+/// relative path of what will be copied, above [`WINDOWS_PATH_LIMIT`] on Windows. Both are
+/// counted in UTF-16 units, as Windows counts characters.
 ///
 /// # Errors
 /// `RF-OUT-002`.
@@ -183,7 +231,7 @@ pub fn check_path_length(final_dir: &Path, longest_relative: usize) -> Result<()
 	}
 	let total = final_dir
 		.to_string_lossy()
-		.chars()
+		.encode_utf16()
 		.count()
 		.saturating_add(1)
 		.saturating_add(longest_relative);
@@ -208,7 +256,8 @@ pub fn plan_output(
 ) -> Result<OutputTarget, CoreError> {
 	let folder = resolve_output_folder(parent, env)?;
 	let name = choose_name(&folder.path, id)?;
-	let final_dir = folder.path.join(&name);
+	let final_dir = screen_user_path(&folder.path.join(&name), PathUse::Create)
+		.map_err(|_| Reason::NotLocal.error())?;
 	check_path_length(&final_dir, longest_relative)?;
 	Ok(OutputTarget {
 		folder: folder.path,
@@ -269,8 +318,7 @@ fn is_synced_online(folder: &Path, env: &dyn Fn(&str) -> Option<OsString>) -> bo
 	})
 }
 
-/// `path` is `root` or below it. Windows and macOS file systems ignore case by default, so the
-/// comparison does on Windows; elsewhere it is exact.
+/// `path` is `root` or below it. The comparison ignores case on Windows and is exact elsewhere.
 fn starts_with(path: &Path, root: &Path) -> bool {
 	let mut inner = path.components();
 	for expected in root.components() {
@@ -288,4 +336,36 @@ fn starts_with(path: &Path, root: &Path) -> bool {
 		}
 	}
 	true
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+	use super::*;
+
+	/// What a junction or a mapped drive resolves to. Real shares are not used in tests.
+	#[test]
+	fn a_resolved_path_is_screened_again() {
+		for (resolved, reason) in [
+			("\\\\?\\UNC\\server\\share\\x", "not local"),
+			("\\\\server\\share\\x", "not local"),
+			(
+				"\\\\?\\Volume{00000000-0000-0000-0000-000000000000}\\x",
+				"not local",
+			),
+			("\\\\.\\C:\\x", "not local"),
+			("\\\\?\\C:\\x\\NUL", "not local"),
+			("\\\\?\\C:\\x\\NUL\\y", "not local"),
+			("\\\\?\\C:\\x.\\y", "not local"),
+			("\\\\?\\C:\\x\\y ", "not local"),
+			("\\\\?\\C:\\x;\\y", "unsupported character"),
+			("\\\\?\\C:\\x\\y;", "unsupported character"),
+		] {
+			let err = accept_resolved(Path::new(resolved)).expect_err(resolved);
+			assert_eq!(err.detail(), Some(reason), "{resolved}");
+		}
+		for (resolved, plain) in [("\\\\?\\C:\\x y\\z", "C:\\x y\\z"), ("\\\\?\\D:\\", "D:\\")] {
+			let found = accept_resolved(Path::new(resolved)).expect(resolved);
+			assert_eq!(found.as_os_str(), plain);
+		}
+	}
 }

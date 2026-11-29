@@ -742,7 +742,8 @@ Planned additions of EPIC-031 delivery 1 (pseudocode; sections 2.4 and `docs/sdd
 pub struct ConsoleId(/* registered string */);       // ConsoleId::PS2 = "ps2"
 pub struct TitleId { /* console: ConsoleId, identifier: String */ }
 pub trait SectorSource: Send { /* logical_sectors, read_sector of 2048 bytes */ }
-pub trait Console { fn id(&self) -> ConsoleId; fn identify(&self, image: &DiscImage) -> Result<TitleId, DiscError>; }
+pub struct Iso9660 { /* an ISO 9660 volume over any SectorSource */ }
+pub trait Console { fn id(&self) -> ConsoleId; fn identify(&self, volume: &Iso9660) -> Result<TitleId, DiscError>; }
 ```
 
 ### 13.2 `reforgeon-analysis` (planned)

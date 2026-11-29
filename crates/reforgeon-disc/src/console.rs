@@ -13,7 +13,7 @@ pub trait Console: Send + Sync {
 	/// The registered console that this implementation serves.
 	fn id(&self) -> ConsoleId;
 
-	/// Identifies the disc by its content.
+	/// Identifies the disc by its content. The console of the title is [`Console::id`].
 	///
 	/// # Errors
 	///

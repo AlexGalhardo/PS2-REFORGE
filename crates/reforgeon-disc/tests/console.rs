@@ -52,7 +52,9 @@ mod suite {
 		Iso9660::open(Box::new(MemSource(builder.build())), &DiscLimits::default()).unwrap()
 	}
 
-	/// What a registry does: asks each console in turn, in the order of the slice.
+	/// A simple stand-in, not the registry (`TASK-614`): the first console that identifies the
+	/// volume wins and every error counts as "no". Which errors mean "not recognised" is open
+	/// (SDD-000 Q-3).
 	fn first_match(
 		consoles: &[Box<dyn Console>],
 		volume: &Iso9660,
@@ -69,7 +71,7 @@ mod suite {
 
 	#[test]
 	fn console_ps2_title_is_the_game_id_of_the_disc_image() {
-		for serial in ["SLUS_216.72", "SCES_500.01", "SLPM_650.00", "SCUS_974.81"] {
+		for serial in ["TEST_000.01", "ABCD_123.45", "ZZZZ_999.99"] {
 			let builder = IsoBuilder::new().serial(serial);
 			let dir = tempfile::tempdir().unwrap();
 			let path = dir.path().join("disc.iso");
@@ -89,7 +91,7 @@ mod suite {
 			IsoBuilder::new().without_system_cnf(),
 			IsoBuilder::new().without_boot_file(),
 			IsoBuilder::new().system_cnf_bytes(Vec::new()),
-			IsoBuilder::new().system_cnf_bytes(b"BOOT = cdrom:\\SLUS_000.01;1\r\n".to_vec()),
+			IsoBuilder::new().system_cnf_bytes(b"BOOT = cdrom:\\TEST_000.01;1\r\n".to_vec()),
 			IsoBuilder::new().system_cnf_bytes(vec![0xff; 300]),
 			IsoBuilder::new().system_cnf_bytes(vec![b'A'; 40_000]),
 			IsoBuilder::new().serial("ABC_1.2"),
@@ -160,7 +162,7 @@ mod suite {
 
 	#[test]
 	fn console_detection_does_not_depend_on_the_file_system() {
-		let builder = IsoBuilder::new().serial("SLES_555.01");
+		let builder = IsoBuilder::new().serial("TEST_000.01");
 		let consoles: Vec<Box<dyn Console>> = vec![Box::new(FakeConsole), Box::new(Ps2Console)];
 		let dir = tempfile::tempdir().unwrap();
 		let mut found = Vec::new();
@@ -182,12 +184,14 @@ mod suite {
 		}
 		let memory = first_match(&consoles, &volume_of(&builder));
 		assert!(found.iter().all(|f| *f == memory), "{found:?}");
-		assert_eq!(memory.unwrap().1.identifier(), "SLES-55501");
+		assert_eq!(memory.unwrap().1.identifier(), "TEST-00001");
 	}
 
 	#[test]
 	fn console_container_api_is_the_same_for_both_formats() {
-		let builder = IsoBuilder::new().file("FAKE.ID", b"FAKE-0002".to_vec());
+		let builder = IsoBuilder::new()
+			.serial("TEST_000.02")
+			.file("FAKE.ID", b"FAKE-0002".to_vec());
 		let dir = tempfile::tempdir().unwrap();
 		let chd = dir.path().join("disc.chd");
 		reforgeon_disc::test_support::ChdWriter::new(builder.build())
@@ -207,7 +211,7 @@ mod suite {
 		);
 		assert_eq!(
 			Ps2Console.identify(&volume).unwrap().identifier(),
-			"SLUS-21672"
+			"TEST-00002"
 		);
 	}
 }

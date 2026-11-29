@@ -409,6 +409,33 @@ mod tests {
 	}
 
 	#[test]
+	fn the_count_is_read_from_the_text_of_the_file_like_the_rest_of_the_project_reads_it() {
+		let read = |text: &str, satisfied: bool| {
+			read_word_count(&serde_json::from_str::<Value>(text).unwrap(), satisfied)
+		};
+		let stats = |n: &str| format!(r#"{{"instruction_stats":{{"words_swept":{n}}}}}"#);
+		assert_eq!(read(&stats("8"), true), Ok(8));
+		// The largest u64 is a whole number; one more is read as a float and is not a count.
+		assert_eq!(read(&stats("18446744073709551615"), true), Ok(u64::MAX));
+		for bad in ["18446744073709551616", "8e0", "8.0", "1E2", "-0", "-1"] {
+			let got = read(&stats(bad), false);
+			// "-0" is the one text here that may read as zero; every other one is not a count.
+			assert!(
+				got == Err(WordCountProblem::NotACount) || bad == "-0",
+				"{bad}: {got:?}"
+			);
+		}
+		// A key that is given twice: the last one counts, as everywhere else the file is read.
+		let twice = r#"{"instruction_stats":{"words_swept":0,"words_swept":12}}"#;
+		assert_eq!(read(twice, true), Ok(12));
+		let twice = r#"{"instruction_stats":{"words_swept":12,"words_swept":0}}"#;
+		assert_eq!(read(twice, true), Err(WordCountProblem::ZeroButSatisfied));
+		// Nesting beyond what the reader accepts never reaches this function.
+		let deep = format!("{}1{}", "[".repeat(300), "]".repeat(300));
+		assert!(serde_json::from_str::<Value>(&deep).is_err());
+	}
+
+	#[test]
 	fn c3_requires_success_six_ok_stages_an_executable_and_no_emulator() {
 		let id = identity();
 		assert!(measure_build(Some(&id), Some(&manifest())).is_ok());

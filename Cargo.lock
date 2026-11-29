@@ -3918,6 +3918,7 @@ dependencies = [
 name = "reforgeon-mcp"
 version = "0.7.0"
 dependencies = [
+ "proptest",
  "rmcp",
  "serde_json",
  "tokio",

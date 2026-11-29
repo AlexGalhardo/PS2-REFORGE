@@ -23,6 +23,10 @@
 
 use std::path::PathBuf;
 
+pub mod redact;
+
+pub use redact::{RedactContext, redact_value};
+
 use rmcp::ServerHandler;
 use rmcp::ServiceExt;
 use rmcp::model::{Implementation, ServerCapabilities, ServerConfig};

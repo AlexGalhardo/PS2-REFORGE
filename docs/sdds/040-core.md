@@ -107,7 +107,7 @@ impl Core {
 
     // simple build flow (EPIC-025)
     pub fn simple_support(&self) -> Support;                                            // no I/O; Windows x86-64 only today
-    pub fn simple_plan(&self, image: &Path) -> Result<SimplePlan, CoreError>;           // no network, no job
+    pub fn simple_plan(&self, image: &Path) -> Result<SimplePlan, CoreError>;           // no connection of ours, no job (Windows may use the local network to read the image)
     pub fn simple_check_output(&self, parent: &Path, image_bytes: u64) -> Result<OutputCheck, CoreError>;
     pub fn simple_build(&self, req: SimpleRequest) -> Result<JobHandle, CoreError>;     // job `simple-build`
 
@@ -133,6 +133,7 @@ pub enum JobRequest {
 Support { Available, UnavailableOnThisSystem }
 OutputCheck { folder, free_bytes (optional), needed_bytes, synced_online }
 DownloadConsent { NotGiven, Given }   Given allows one run to download; it never overrides offline mode
+Planned (D-107, D-122; `docs/plans/025-prepare-first-part.md` section 2): Given(DownloadPermit), an opaque permit made only from a plan, bound to the shown list by a digest, used once, not stored; Core::engine_plan() and Core::engine_prepare_with(consent)
 SimpleRequest { image, output_parent, download }
 DownloadItem { name, file, host, size_bytes, cached }
 DownloadBlock { OfflineFlag, Configuration }
@@ -145,7 +146,7 @@ folder_name, bytes, files, elapsed_ms, start_file, synced_online, leftover (name
 phases (list of { phase, status, duration_ms }).
 ```
 
-Behaviour, in one list: `simple_plan` and `simple_support` never open a connection; `simple_build` without `DownloadConsent::Given` on an unprepared engine fails with `RF-NET-004` before any request; offline mode fails with `RF-NET-001` whatever the consent; the phases are `prepare`, `read`, `check`, `build`, `save`; an existing `RF-LIB-002` (already added) continues; nothing in the chosen folder is replaced or deleted and the only deletion is the job's own staging folder (EPIC-025 section 6.3).
+Behaviour, in one list: `simple_plan` and `simple_support` open no connection of their own (Windows can still use the local network to read an image on a network drive, D-123); `simple_build` without `DownloadConsent::Given` on an unprepared engine fails with `RF-NET-004` before any request; offline mode fails with `RF-NET-001` whatever the consent; the phases are `prepare`, `read`, `check`, `build`, `save`; an existing `RF-LIB-002` (already added) continues; nothing in the chosen folder is replaced or deleted and the only deletion is the job's own staging folder (EPIC-025 section 6.3).
 
 ## 4. Storage layout and atomic writes
 

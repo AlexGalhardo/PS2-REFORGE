@@ -357,6 +357,7 @@ Screens: F06, F07, F08, F17 and step 1 or 2.
 | `folder.toolong` | That folder path is too long. Choose a shorter one, such as a folder near the top of a drive. |
 | `tools.off` | Downloads are turned off in your settings. |
 | `tools.unknown` | This version of REFORGEON does not know the build tools it is set to use. Update REFORGEON and try again. |
+| `tools.space` | There is not enough free space for the build tools. About {needed} is needed on drive {drive}, and {free} is free. This is an estimate and it can be more than is really needed. Free some space and try again. |
 
 ### 6.6 Building and saving
 
@@ -438,7 +439,10 @@ Screens: F15, E01, E02, E03.
 | `consent.title` | Download needed |
 | `consent.text` | REFORGEON needs to download its build tools before it can build a game. This happens once. |
 | `consent.size` | Download size: 361 MB. Disk space used afterwards: about 2.2 GB. |
-| `consent.hosts` | Files come from `github.com`, `www.python.org` and `frippery.org`; GitHub files come from GitHub's own download servers. Each file is checked before it is used. Those servers can see your internet address, like any download. Nothing about you or your games is sent. |
+| `consent.hosts` | These files start from `github.com`, `www.python.org` and `frippery.org`. A site can send a download on to another server. Each file is checked before it is used. The servers can see your internet address, like any download. REFORGEON sends nothing about you or your games with these downloads. |
+| `consent.download` | Download |
+| `consent.once_note` | This permission is only for this download. |
+| `consent.changed` | The list of files changed. Please look at it again. |
 | `consent.list` | What will be downloaded |
 | `consent.go` | Download and build |
 | `consent.no` | Not now |
@@ -447,6 +451,22 @@ Screens: F15, E01, E02, E03.
 | `prepare.next` | Then: unpacking build tools, checking build tools |
 | `prepare.note` | You can stop at any time. Files already downloaded are kept. |
 | `prepare.stop` | Stop |
+| `prepare.button` | Prepare |
+| `prepare.checking` | Checking what is needed... |
+| `prepare.state_missing` | The build tools are not on this computer yet. |
+| `prepare.state_here` | All the files are already on this computer. Preparing will check them and set them up. |
+| `prepare.state_partial` | The build tools on this computer are incomplete or changed. Preparing them again replaces them. |
+| `prepare.offline_title` | Not available in offline mode |
+| `prepare.offline_text` | REFORGEON was started in offline mode, so it does not prepare its build tools. Start it again without the offline option. |
+| `prepare.check` | Checking build tools |
+| `prepare.unpack` | Unpacking build tools |
+| `prepare.elapsed` | Time so far: {elapsed} |
+| `prepare.stopping` | Stopping... |
+| `prepare.stopped` | Stopped. Files already downloaded are kept. |
+| `prepare.done` | The build tools are ready. |
+| `prepare.fail_agree` | Nothing was downloaded, because the files to download are not the ones you agreed to. |
+| `prepare.fail_busy` | REFORGEON is busy with another task. Wait for it to finish, then try again. |
+| `prepare.fail_other` | The build tools could not be set up. |
 
 ### 6.10 Target picker
 
@@ -642,7 +662,7 @@ Properties and callbacks of the `Ui` global (`ui.slint`) that the new screens re
 | Progress | `step-line: string` ("Step 3 of 6: ..."); `elapsed: string`; `steps: [StageRow]`; `progress-known: bool`; `progress-value: float` (0 to 1); `progress-line: string` (bytes) | `stop()` (asks for confirmation during build and save), `stop-confirmed()`, `stop-kept()` |
 | Result | `result-folder`, `result-size`, `result-time: string`; `result-has-start: bool` (a start file was made); `result-note: string` (the leftover-folder sentence or "") | `open-folder()`, `start-game()` (the primary button, the initial focus of the finished screen; also Ctrl+Enter), `build-another()`, `retry()`, `copy-details()` |
 | Details control | `details-open: bool` (in-out); `details-code: string`; `details-log: [LogLine]` (at most 500) | `details-toggled(bool)` |
-| Consent | `consent-open`, `consent-list-open: bool` (in-out); `consent-mode: int` (0 ready, 1 downloads off, 2 offline); `consent-items: [DownloadItem]`; `consent-size`, `consent-disk: string` | `consent-accepted()` ("Download and build", and "Download this time and build" in mode 1), `consent-declined()` |
+| Consent | `consent-open`, `consent-list-open: bool` (in-out); `consent-mode: int` (0 ready, 1 downloads off, 2 offline); `consent-items: [DownloadItem]`; `consent-size`, `consent-disk: string` | `consent-accepted()` ("Download and build", and "Download this time and build" in mode 1), `consent-declined()` (planned first part: the main button reads "Download" in every mode; the dialog follows `docs/plans/025-prepare-first-part.md` section 7.3) |
 | Key file | `key-open: bool`; `key-missing: bool` | `key-open-folder()`, `key-check-again()`, `key-cancelled()` |
 | Library | `GameRow.console`, `GameRow.status`; `console-filter: int` (0 all, 1 PlayStation 2, 2 PlayStation Portable); `library-loading` (exists) | `console-filter-picked(int)`, plus the existing ones |
 | Settings | `theme-name` (exists); `auto-update: bool` | `theme-toggled(string)` (exists), `auto-update-changed(bool)` |
@@ -671,7 +691,7 @@ Rows to add to `router::LAYERS` (EPIC-013), so the no-trap test covers them.
 
 | Id (`Ui` property) | Opens from | Initial focus (accessible name) | Returns focus to | Back |
 | --- | --- | --- | --- | --- |
-| `consent-open` | Home, Build | Download and build | Build | Not now |
+| `consent-open` | Home, Build (planned first part: the Prepare button on the Engine screen, focus returns to it, initial focus "Download", no key or Accept counts before a short arm delay and a repeated key never counts; `docs/plans/025-prepare-first-part.md` section 7.3) | Download and build | Build | Not now |
 | `stop-open` | Home, Stop | Keep building | Stop | Keep building |
 | `key-open` | Home, after the disc is found | Check again | Choose another disc | Cancel |
 | `offline-open` | Home, Build in offline mode | OK | Build | OK |

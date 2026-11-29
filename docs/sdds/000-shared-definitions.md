@@ -371,7 +371,7 @@ Format `RF-<AREA>-NNN`. Areas: `DISC`, `ELF`, `ENGINE`, `LIB`, `SAVE`, `CFG`, `I
 | `RF-NET-001` | The operation needs the network but it is disabled (`--offline`, `REFORGEON_OFFLINE` or configuration) | 50 |
 | `RF-NET-002` | Network request failed (DNS, connection, timeout, HTTP error) | 1 |
 | `RF-NET-003` | Server certificate or TLS validation failed | 1 |
-| `RF-NET-004` | A download is needed and was not agreed (`reforgeon make` without `--allow-download`, or a job started without the user's consent); offline mode is `RF-NET-001` | 50 |
+| `RF-NET-004` | A download is needed and was not agreed (`reforgeon make` without `--allow-download`, or a job started without the user's consent); offline mode is `RF-NET-001`. Planned: also a permit that does not match the list to download, or was used already (`docs/plans/025-prepare-first-part.md` section 2.6) | 50 |
 | `RF-PATCH-001` | A patch file was rejected by validation (size, line count, line length, encoding, control character, empty file); the detail names the file and the first offending line | 1 |
 | `RF-PATCH-002` | Patch not found in the game's patch store | 1 |
 | `RF-PATCH-003` | A patch with that name already exists in the index or as a file in the patch directory (registered or not), or its name collides with either when case is ignored, or a per-game limit is reached | 1 |
@@ -412,7 +412,7 @@ File `config.toml` in the data directory (global) and `games/<GameId>/settings.t
 | `engine.kind` | string | `"native-recomp"` | global | Engine used for new builds. Only `native-recomp` exists at first |
 | `engine.commit` | string (40 hex) | `"955a125621343c5dfbb08d3e9724fea4d6bfb299"` | global | Engine commit to prepare and use. The default is the commit pinned by the release, and a test keeps it equal to the last `native-recomp` pin. Changing it makes games `update-available` |
 | `engine.jobs` | integer, 0 to 256 | `0` | global | Parallel jobs given to the engine build. `0` means automatic (number of cores). A larger value is `RF-CFG-002` |
-| `network.allow_toolchain_download` | boolean | `true` | global | Allow `engine prepare` to download the pinned toolchain. Default true until an offline installer exists |
+| `network.allow_toolchain_download` | boolean | `true` | global | Allow `engine prepare` to download the pinned toolchain. Default true until an offline installer exists. Planned: the launcher stops showing it, and a one-run permission from the download dialog does not read or change it (D-107, `docs/plans/025-prepare-first-part.md`) |
 | `network.allow_patch_lookup` | boolean | `false` | global and per game | Allow an online patch lookup, which sends the game serial and executable CRC to a third-party server. Off by default; an opt-in is also required per game |
 | `run.backend` | enum `dx12`, `vulkan`, `metal`, `auto` | `"auto"` | global and per game | Graphics backend for the built game. `auto` selects by platform. A value not available on the platform is an error (`RF-CFG-002`). The engine contract defines no option for this key yet; `config list` marks it `not applied` and the value is not passed to the engine |
 | `run.scale` | integer, 1 to 8 | `1` | global and per game | Internal resolution multiplier; `1` is native resolution. A larger value is `RF-CFG-002`; 8 is a core limit, not an engine promise |
@@ -470,7 +470,7 @@ The engine adapter sets, for child processes only, `PS2APP_NO_UPDATE_CHECK=1`. T
 
 The old names `REFORGEON_DATA_DIR`, `REFORGEON_OFFLINE`, `REFORGEON_REDUCED_MOTION` and `REFORGEON_LOG` are still read when the new name is unset, with a warning, and are removed in the second minor version after EPIC-028 (ADR-0019).
 
-Offline rule: `--offline` or `REFORGEON_OFFLINE` wins over `network.allow_toolchain_download`. With offline set and no engine prepared, `engine prepare` fails with exit code 50.
+Offline rule: `--offline` or `REFORGEON_OFFLINE` wins over `network.allow_toolchain_download`. With offline set and no engine prepared, `engine prepare` fails with exit code 50. Planned: a one-run permission never overrides offline mode; offline preparation is refused until the script fix is approved, and then allowed only when every file is fully checked and no request is possible (D-121, `docs/plans/025-prepare-first-part.md` section 5).
 
 ## 10. Versioning
 

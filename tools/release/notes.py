@@ -17,8 +17,10 @@ import pathlib
 import re
 import subprocess
 import sys
+import tomllib
 
 HERE = pathlib.Path(__file__).resolve().parent
+TARGETS_FILE = HERE / "targets.toml"
 REPO = HERE.parent.parent
 REPO_URL = "https://github.com/AlexGalhardo/reforgeon"
 VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+\Z")
@@ -28,6 +30,7 @@ NOT_PINNED = "engine not pinned in this release"
 NOT_RECORDED = "engine reference not recorded in these notes"
 UNSIGNED_NOTE = "Unsigned artefacts may trigger a Windows SmartScreen or security software warning."
 NO_GAME_DATA = "No game, BIOS, firmware or generated code is included."
+EXPERIMENTAL = "experimental, untested on real hardware"
 
 
 class NotesError(Exception):
@@ -94,11 +97,11 @@ def engine_block(status_path):
 	return [("Kind", kind), ("Commit", commit), ("Toolchain manifest SHA-256", manifest)]
 
 
-def signing_word(name, signing):
-	"""`unsigned` unless a verification result says otherwise (D-16)."""
+def signing_word(name, signing, default="unsigned"):
+	"""`default` (`unsigned`) unless a verification result says otherwise (D-16)."""
 	entry = (signing or {}).get(name)
 	if entry is None:
-		return "unsigned"
+		return default
 	if entry == "checksummed only":
 		return "checksummed only"
 	if isinstance(entry, dict) and entry.get("verified") is True and isinstance(entry.get("scheme"), str) and entry["scheme"]:
@@ -114,27 +117,76 @@ def sha256_file(path):
 	return digest.hexdigest()
 
 
-def content_check(zip_path):
-	res = subprocess.run([sys.executable, "-I", str(HERE / "check_content.py"), str(zip_path)], capture_output=True, text=True, encoding="utf-8", check=False)
+def load_targets(path=None):
+	"""targets.toml of EPIC-024: target name -> its table, in file order."""
+	try:
+		spec = tomllib.loads(pathlib.Path(path or TARGETS_FILE).read_text(encoding="utf-8"))
+	except (OSError, tomllib.TOMLDecodeError) as err:
+		raise NotesError(f"cannot read targets.toml: {err}") from err
+	return spec["targets"]
+
+
+def select_targets(selection, spec):
+	"""`all` or a comma list of target names: no unknown name, none twice."""
+	names = list(spec) if selection == "all" else [n.strip() for n in selection.split(",")]
+	for name in names:
+		if name not in spec:
+			raise NotesError(f"unknown target {name!r}")
+	for name in names:
+		if names.count(name) > 1:
+			raise NotesError(f"target {name} is listed twice")
+	return names
+
+
+def check_command(target, path):
+	"""The content checker of this target's archive (section 9 of EPIC-024)."""
+	py = [sys.executable, "-I"]
+	spec = load_targets()[target]
+	if spec["packager"] == "package_windows.py":
+		return py + [str(HERE / "check_content.py"), str(path)]
+	if spec["packager"] == "package_portable.py":
+		return py + [str(HERE / "check_content_portable.py"), str(path), "--target", target]
+	arch = ["--arch", "x86_64"] if spec["cpu"] == "x64" else []
+	return py + [str(HERE / "check_content_macos.py"), str(path), *arch, "--require-seal"]
+
+
+def content_check(target, path):
+	res = subprocess.run(check_command(target, path), capture_output=True, text=True, encoding="utf-8", check=False)
 	if res.returncode != 0:
-		raise NotesError("content check failed on " + pathlib.Path(zip_path).name + ": " + res.stderr.strip()[:300])
+		raise NotesError("content check failed on " + pathlib.Path(path).name + ": " + res.stderr.strip()[:300])
 
 
-def artefacts(dist):
+def artefacts(dist, version, targets):
+	"""[(target, path)] of exactly the archives of `targets` for `version`, then the SBOM."""
 	dist = pathlib.Path(dist)
-	zips = sorted(dist.glob("reforgeon-*-portable.zip"))
-	if len(zips) != 1:
-		raise NotesError(f"expected one portable zip in the dist directory, found {len(zips)}")
-	files = list(zips)
+	spec = load_targets()
+	expected = {spec[t]["asset"].format(version=version): t for t in targets}
+	found = sorted(p.name for p in dist.glob("reforgeon-*-portable.*") if p.is_file())
+	problems = [f"archive {name} is missing from the dist directory" for name in expected if name not in found]
+	problems += [f"unexpected archive {name} in the dist directory" for name in found if name not in expected]
+	if problems:
+		raise NotesError("; ".join(problems))
+	files = [(expected[name], dist / name) for name in expected]
 	sbom = dist / "SBOM.cdx.json"
 	if sbom.is_file():
-		files.append(sbom)
+		files.append((None, sbom))
 	return files
 
 
-def platform_rows(version, records, tag_url_base):
+def target_signing(target, spec):
+	"""The words a new archive carries by default. Windows x64 keeps `unsigned` (D-16)."""
+	if target == "windows-x64":
+		return "unsigned"
+	return "ad hoc signed, not notarised" if spec[target]["os"] == "macos" else "not signed"
+
+
+def platform_rows(version, records, tag_url_base, targets=None):
 	rows = []
-	for platform, record in (("windows-x64 (portable)", f"{version}-windows-x64-portable.md"), ("linux-x64", None), ("macos", None)):
+	if targets is None:
+		listed = (("windows-x64 (portable)", f"{version}-windows-x64-portable.md"), ("linux-x64", None), ("macos", None))
+	else:
+		listed = [("windows-x64 (portable)" if t == "windows-x64" else t, f"{version}-windows-x64-portable.md" if t == "windows-x64" else None) for t in targets]
+	for platform, record in listed:
 		if record and records and (pathlib.Path(records) / record).is_file():
 			rows.append((platform, f"[test record]({tag_url_base}/docs/release/test-records/{record})"))
 		else:
@@ -154,7 +206,7 @@ PROVENANCE_TEXT = {
 }
 
 
-def build_notes(version, changelog_text, dist, engine_status=None, signing=None, records=None, allowlist=None, provenance="none", tag_url_base=None, run_check=True):
+def build_notes(version, changelog_text, dist, engine_status=None, signing=None, records=None, allowlist=None, provenance="none", tag_url_base=None, run_check=True, targets="windows-x64"):
 	if provenance not in PROVENANCE_TEXT:
 		raise NotesError(f"provenance {provenance!r} is not one of {sorted(PROVENANCE_TEXT)}")
 	if not VERSION_RE.match(version):
@@ -163,20 +215,36 @@ def build_notes(version, changelog_text, dist, engine_status=None, signing=None,
 	if section is None:
 		raise NotesError(f"CHANGELOG.md has no '## [{version}] - YYYY-MM-DD' section")
 	check_section_shape(section)
-	files = artefacts(dist)
+	spec = load_targets()
+	names = select_targets(targets, spec)
+	files = artefacts(dist, version, names)
 	if run_check:
-		content_check(files[0])
+		for target, path in files:
+			if target is not None:
+				content_check(target, path)
+	extended = names != ["windows-x64"]
 	allowlist = pathlib.Path(allowlist or HERE / "allowlist.toml")
 	tag_url_base = tag_url_base or f"{REPO_URL}/blob/v{version}"
 	parts = [section, ""]
 	parts += ["## Engine", "", table(["Field", "Value"], [(k, f"`{v}`" if k != "Reference" else v) for k, v in engine_block(engine_status)]), ""]
-	rows = [(f"`{f.name}`", str(f.stat().st_size), f"`{sha256_file(f)}`", signing_word(f.name, signing)) for f in files]
+	rows = [(f"`{f.name}`", str(f.stat().st_size), f"`{sha256_file(f)}`", signing_word(f.name, signing, target_signing(t, spec) if t else "unsigned")) for t, f in files]
 	parts += ["## Artefacts", "", table(["File", "Size (bytes)", "SHA-256", "Signing"], rows)]
 	if any(r[3] == "unsigned" for r in rows):
 		parts += ["", UNSIGNED_NOTE]
+	if extended:
+		new = [(f"`{f.name}`", EXPERIMENTAL, r[3]) for (t, f), r in zip(files, rows) if t and t != "windows-x64"]
+		if new:
+			parts += ["", "## Experimental downloads", "", table(["File", "Status", "Signing"], new)]
 	parts += ["", "## Provenance", "", table(["Attestation"], [(PROVENANCE_TEXT[provenance],)]), ""]
-	parts += ["## Platforms", "", table(["Platform", "Test record"], platform_rows(version, records, tag_url_base)), ""]
-	parts += ["## Content check", "", f"Passed. Allow-list SHA-256 `{sha256_file(allowlist)}`. {NO_GAME_DATA}", ""]
+	parts += ["## Platforms", "", table(["Platform", "Test record"], platform_rows(version, records, tag_url_base, names if extended else None)), ""]
+	parts += ["## Content check", "", f"Passed. Allow-list SHA-256 `{sha256_file(allowlist)}`. {NO_GAME_DATA}"]
+	if extended:
+		kinds = {spec[t]["packager"] for t in names}
+		if "package_portable.py" in kinds:
+			parts += ["", f"Passed. Allow-list SHA-256 `{sha256_file(TARGETS_FILE)}` (flat archives, targets.toml)."]
+		if "package_macos.py" in kinds:
+			parts += ["", f"Passed. Allow-list SHA-256 `{sha256_file(HERE / 'allowlist_macos.toml')}` (macOS archives)."]
+	parts += [""]
 	return "\n".join(parts)
 
 
@@ -191,6 +259,7 @@ def main(argv=None):
 	parser.add_argument("--records", type=pathlib.Path, default=REPO / "docs" / "release" / "test-records")
 	parser.add_argument("--provenance", default="none", choices=sorted(PROVENANCE_TEXT), help="result of gh attestation verify")
 	parser.add_argument("--tag-url-base")
+	parser.add_argument("--targets", default="windows-x64", help="`all` or a comma list of target names of targets.toml; default: windows-x64 only")
 	try:
 		args = parser.parse_args(argv)
 	except SystemExit as err:
@@ -199,7 +268,7 @@ def main(argv=None):
 		signing = json.loads(args.signing.read_text(encoding="utf-8")) if args.signing else None
 		text = build_notes(
 			args.version, args.changelog.read_text(encoding="utf-8"), args.dist, args.engine_status, signing,
-			args.records, provenance=args.provenance, tag_url_base=args.tag_url_base,
+			args.records, provenance=args.provenance, tag_url_base=args.tag_url_base, targets=args.targets,
 		)
 		args.out.parent.mkdir(parents=True, exist_ok=True)
 		with open(args.out, "w", encoding="utf-8", newline="\n") as fh:

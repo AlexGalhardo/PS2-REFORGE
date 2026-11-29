@@ -373,6 +373,7 @@ mod tests {
 			// "://" inside the path or the query of an address with no scheme is no scheme.
 			"host.example/p?u=http://evil.example/",
 			"/p://evil.example/",
+			"://evil.example/x",
 			"1 2://evil.example/",
 		] {
 			assert_eq!(host_of(odd), "", "{odd}");

@@ -41,7 +41,7 @@ jobs:
       - name: Install toolchain from rust-toolchain.toml
         run: rustup toolchain install --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - name: Install the window-stack packages reforge-app links on Linux (EPIC-008)
+      - name: Install the window-stack packages reforgeon-app links on Linux (EPIC-008)
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libxcb1-dev libxcursor-dev libxrandr-dev libxi-dev libegl1-mesa-dev libgl1-mesa-dev
       - run: cargo clippy --workspace --all-targets -- -D warnings
 
@@ -61,10 +61,10 @@ jobs:
       - name: Install toolchain from rust-toolchain.toml
         run: rustup toolchain install --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - name: Install the window-stack packages reforge-app links on Linux (EPIC-008)
+      - name: Install the window-stack packages reforgeon-app links on Linux (EPIC-008)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libxcb1-dev libxcursor-dev libxrandr-dev libxi-dev libegl1-mesa-dev libgl1-mesa-dev
-      # The reforge-app layering test runs `cargo metadata --offline`, which needs the
+      # The reforgeon-app layering test runs `cargo metadata --offline`, which needs the
       # manifests of every locked package, including other targets' (for example iOS).
       - name: Fetch every locked package for the offline metadata test
         run: cargo fetch --locked
@@ -136,7 +136,7 @@ jobs:
             echo "the root workspace contains the extension"
             exit 1
           fi
-      - name: Install the window-stack packages reforge-app links on Linux (EPIC-008)
+      - name: Install the window-stack packages reforgeon-app links on Linux (EPIC-008)
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libxcb1-dev libxcursor-dev libxrandr-dev libxi-dev libegl1-mesa-dev libgl1-mesa-dev
       - name: Fetch every locked package for the offline metadata test
         run: cargo fetch --locked
@@ -175,19 +175,19 @@ jobs:
       - name: Install toolchain from rust-toolchain.toml
         run: rustup toolchain install --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      # The reforge-app layering test runs `cargo metadata --offline`, which needs the
+      # The reforgeon-app layering test runs `cargo metadata --offline`, which needs the
       # manifests of every locked package, including other targets' (for example iOS).
       - name: Fetch every locked package for the offline metadata test
         run: cargo fetch --locked
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
       - name: Release build of both binaries
-        run: cargo build --release --locked -p reforgeon-cli -p reforge-app
+        run: cargo build --release --locked -p reforgeon-cli -p reforgeon-app
       - name: Both binaries print the workspace version
         run: |
           ws=$(grep -m1 '^version' Cargo.toml | sed 's/^[^"]*"\([^"]*\)".*/\1/')
           echo "workspace version: $ws"
-          for bin in reforge reforge-app; do
+          for bin in reforge reforgeon-app; do
             out=$("target/release/$bin" --version)
             echo "$bin: $out"
             case "$out" in
@@ -197,7 +197,7 @@ jobs:
           done
       - name: Mach-O architecture, minimum macOS and ad-hoc signature (Apple's tools)
         run: |
-          for bin in reforge reforge-app; do
+          for bin in reforge reforgeon-app; do
             f="target/release/$bin"
             echo "== $f"
             file "$f"
@@ -213,7 +213,7 @@ jobs:
             vtool -show-build "$f" || true
           done
       - name: Mach-O facts again with the project's own reader
-        run: python3 -I tools/release/check_macho.py target/release/reforge target/release/reforge-app
+        run: python3 -I tools/release/check_macho.py target/release/reforge target/release/reforgeon-app
       - name: Tests of the macOS release tools
         run: |
           python3 -I -m unittest discover -s tools/release/tests -p "test_macho.py"
@@ -234,13 +234,13 @@ jobs:
           mkdir unpacked
           ditto -x -k "dist/ps2-reforge-$WS_VERSION-macos-arm64-portable.zip" unpacked
           app="unpacked/ps2-reforge-$WS_VERSION/REFORGEON.app"
-          test -x "$app/Contents/MacOS/reforge-app"
+          test -x "$app/Contents/MacOS/reforgeon-app"
           test -x "unpacked/ps2-reforge-$WS_VERSION/reforge"
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign -dv "$app" 2>&1 | tee bundle-sig.txt
           grep -q "Signature=adhoc" bundle-sig.txt
           plutil -lint "$app/Contents/Info.plist"
-          python3 -I tools/release/check_macho.py "$app/Contents/MacOS/reforge-app" "unpacked/ps2-reforge-$WS_VERSION/reforge"
+          python3 -I tools/release/check_macho.py "$app/Contents/MacOS/reforgeon-app" "unpacked/ps2-reforge-$WS_VERSION/reforge"
           "unpacked/ps2-reforge-$WS_VERSION/reforge" --version
           # Informational: Gatekeeper's verdict on the unnotarised bundle (rejected is expected).
           spctl --assess --type execute --verbose=4 "$app" || echo "spctl verdict above is expected: not notarised"
@@ -282,18 +282,18 @@ jobs:
       - name: Install toolchain from rust-toolchain.toml
         run: rustup toolchain install --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - name: Install the window-stack packages reforge-app links on Linux (EPIC-008)
+      - name: Install the window-stack packages reforgeon-app links on Linux (EPIC-008)
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-dev libxcb1-dev libxcursor-dev libxrandr-dev libxi-dev libegl1-mesa-dev libgl1-mesa-dev
       - name: Fetch every locked package for the offline metadata test
         run: cargo fetch --locked
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
       - name: Release build of both binaries
-        run: cargo build --release --locked -p reforgeon-cli -p reforge-app
+        run: cargo build --release --locked -p reforgeon-cli -p reforgeon-app
       - name: Both binaries print the workspace version
         run: |
           ws=$(grep -m1 '^version' Cargo.toml | sed 's/^[^"]*"\([^"]*\)".*/\1/')
-          for bin in reforge reforge-app; do
+          for bin in reforge reforgeon-app; do
             out=$("target/release/$bin" --version)
             echo "$bin: $out"
             case "$out" in
@@ -303,9 +303,9 @@ jobs:
           done
       - name: ELF header, libraries it needs, and the glibc floor
         run: |
-          python3 -I tools/release/check_exe.py --kind elf --cpu "$CPU" target/release/reforge target/release/reforge-app
+          python3 -I tools/release/check_exe.py --kind elf --cpu "$CPU" target/release/reforge target/release/reforgeon-app
           floor=$(tr -d '[:space:]' < tools/release/linux-glibc-minimum.txt)
-          for bin in reforge reforge-app; do
+          for bin in reforge reforgeon-app; do
             f="target/release/$bin"
             file "$f"
             echo "== libraries $bin"
@@ -371,11 +371,11 @@ jobs:
       # Every failure is shown in one run; any failure still fails the job.
       - run: cargo test --workspace --locked --no-fail-fast
       - name: Release build of both binaries
-        run: cargo build --release --locked -p reforgeon-cli -p reforge-app
+        run: cargo build --release --locked -p reforgeon-cli -p reforgeon-app
       - name: Both binaries print the workspace version
         run: |
           ws=$(grep -m1 '^version' Cargo.toml | sed 's/^[^"]*"\([^"]*\)".*/\1/')
-          for bin in reforge reforge-app; do
+          for bin in reforge reforgeon-app; do
             out=$("target/release/$bin.exe" --version)
             echo "$bin: $out"
             case "$out" in
@@ -384,7 +384,7 @@ jobs:
             esac
           done
       - name: PE header says ARM64
-        run: python -I tools/release/check_exe.py --kind pe --cpu arm64 target/release/reforge.exe target/release/reforge-app.exe
+        run: python -I tools/release/check_exe.py --kind pe --cpu arm64 target/release/reforge.exe target/release/reforgeon-app.exe
       - name: Tests of the portable release tools
         run: |
           python -I -m unittest discover -s tools/release/tests -p "test_exe_formats.py"
@@ -440,11 +440,11 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
       - name: Release build of both binaries
-        run: cargo build --release --locked -p reforgeon-cli -p reforge-app
+        run: cargo build --release --locked -p reforgeon-cli -p reforgeon-app
       - name: Both binaries print the workspace version
         run: |
           ws=$(grep -m1 '^version' Cargo.toml | sed 's/^[^"]*"\([^"]*\)".*/\1/')
-          for bin in reforge reforge-app; do
+          for bin in reforge reforgeon-app; do
             out=$("target/release/$bin" --version)
             echo "$bin: $out"
             case "$out" in
@@ -454,7 +454,7 @@ jobs:
           done
       - name: Mach-O architecture and minimum macOS (Apple tools and the project reader)
         run: |
-          for bin in reforge reforge-app; do
+          for bin in reforge reforgeon-app; do
             f="target/release/$bin"
             file "$f"
             file "$f" | grep -q "Mach-O 64-bit executable x86_64"
@@ -462,7 +462,7 @@ jobs:
             echo "minos=$minos expected=$MACOSX_DEPLOYMENT_TARGET"
             test "$minos" = "$MACOSX_DEPLOYMENT_TARGET"
           done
-          python3 -I tools/release/check_macho.py --cpu x86_64 --no-signature-required target/release/reforge target/release/reforge-app
+          python3 -I tools/release/check_macho.py --cpu x86_64 --no-signature-required target/release/reforge target/release/reforgeon-app
       - name: Tests of the macOS release tools
         run: |
           python3 -I -m unittest discover -s tools/release/tests -p "test_macho.py"

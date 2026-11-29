@@ -13,7 +13,7 @@ allow = [
 # (and only these) may be GPL-3.0-only. Never a global allowance. Every `i-slint-*` crate is
 # listed because the lock file resolves the whole Slint family.
 exceptions = [
-  { crate = "reforge-app", allow = ["GPL-3.0-only"] },
+  { crate = "reforgeon-app", allow = ["GPL-3.0-only"] },
   { crate = "slint", allow = ["GPL-3.0-only"] },
   { crate = "slint-build", allow = ["GPL-3.0-only"] },
   { crate = "slint-macros", allow = ["GPL-3.0-only"] },
@@ -33,7 +33,7 @@ exceptions = [
 ]
 
 # Unmaintained notices only (`informational = "unmaintained"`, no patched version, no known
-# vulnerability). Each crate is reached only through Slint 1.19.1 under `reforge-app`; no other
+# vulnerability). Each crate is reached only through Slint 1.19.1 under `reforgeon-app`; no other
 # workspace crate depends on it, and Slint 1.19.1 is the newest stable release. Approved on
 # 2026-11-28 under the owner's standing instruction to follow the security review's recommendation
 # (EPIC-008). Review at every Slint update and

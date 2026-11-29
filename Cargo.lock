@@ -3752,7 +3752,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "reforge-app"
+name = "reforgeon-analysis"
+version = "0.6.0"
+dependencies = [
+ "proptest",
+ "reforgeon-analysis",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "reforgeon-app"
 version = "0.6.0"
 dependencies = [
  "i-slint-backend-testing",
@@ -3762,17 +3773,6 @@ dependencies = [
  "serde_json",
  "slint",
  "slint-build",
-]
-
-[[package]]
-name = "reforgeon-analysis"
-version = "0.6.0"
-dependencies = [
- "proptest",
- "reforgeon-analysis",
- "serde",
- "serde_json",
- "sha2",
 ]
 
 [[package]]

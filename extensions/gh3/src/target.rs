@@ -187,7 +187,7 @@ impl TargetWriter for NeutralWriter {
 	) -> Result<Vec<OutFile>, GhError> {
 		let notes: usize = song.tracks.values().map(Vec::len).sum();
 		let body = serde_json::json!({
-			"format": "reforge-neutral-test-only",
+			"format": "reforgeon-neutral-test-only",
 			"is_game_format": false,
 			"note": "This file is not a game format; it exists to test the writer contract.",
 			"name": meta.name,

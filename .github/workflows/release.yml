@@ -50,13 +50,13 @@ jobs:
         shell: bash
         run: |
           packages="-p reforge-cli"
-          if [ -d crates/reforge-app ]; then packages="$packages -p reforge-app"; fi
+          if [ -d crates/reforgeon-app ]; then packages="$packages -p reforgeon-app"; fi
           cargo build --release --locked $packages
       - name: Built binaries print the tagged version
         shell: bash
         run: |
           app=""
-          if [ -f target/release/reforge-app.exe ]; then app="--app target/release/reforge-app.exe"; fi
+          if [ -f target/release/reforgeon-app.exe ]; then app="--app target/release/reforgeon-app.exe"; fi
           python -I tools/release/check_version.py --tag "$TAG" --bin target/release/reforge.exe $app
       - name: Statements, notices and repository tree
         shell: bash

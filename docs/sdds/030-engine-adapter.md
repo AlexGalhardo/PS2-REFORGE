@@ -371,10 +371,10 @@ Values are illustrative. Paths are relative to the build directory. `runtime_fal
 Command (working directory: `builds/<GameId>/<BuildId>/game`):
 
 ```text
-<runner> [<elf>] --disc <private-iso> --window --game-dir <game dir> --memcard <memory card> [--widescreen] [--patches <file>]
+<runner> [<elf>] --disc <private-iso> --window|--fullscreen --game-dir <game dir> --memcard <memory card> [--widescreen] [--patches <file>]
 ```
 
-with `PS2_SCALE` from `run.scale`. The optional `<elf>` argument is present only when the build used a patched or pre-extracted executable, taken from facts in the manifest and cross-checked in tests against the command line the script prints at the end of a build. Backend selection (`run.backend`) and fullscreen (`run.fullscreen`) have no confirmed command-line equivalent in the files read; they are open questions (O-10), and until confirmed the adapter does not pass them and `reforgeon config` reports them as "not yet applied".
+with `PS2_SCALE` from `run.scale`. The optional `<elf>` argument is present only when the build used a patched or pre-extracted executable, taken from facts in the manifest and cross-checked in tests against the command line the script prints at the end of a build. Full screen (`run.fullscreen`) is passed as `--fullscreen` in place of `--window` (the runner treats it as a window flag as well). The runner takes the graphics back end only from the environment variable `PS2_GPU_BACKEND`, and knows `vulkan`, `dx12` and `d3d12` only; the adapter refuses any other back end (`metal`) with `RF-ENGINE-006` before anything is made or started, and does not yet pass the variable, so `auto`, `dx12` and `vulkan` all start the runner with its own default order. `reforgeon config` still reports both keys as "not yet applied" until the core part of EPIC-029 `TASK-572` lands. Evidence and sources: `docs/engine/runner-options.md`.
 
 Behaviour: emit `RunStarted` with the process id; stream output into `logs/run-<JobId>.log` (capped); wait for exit; `RunExited { exit_code, duration_ms }`. Exit zero is success; non-zero is RF-ENGINE-021 (exit 22); termination requested by the caller is cancellation (exit 40). One run per memory card at a time (the engine allows only one user of a card file); core enforces it with the per-game lock. The runner may write beside the card (backup and quarantine copies); [SDD-040](040-core.md) accounts for them.
 
@@ -485,6 +485,6 @@ Tests:
 | O-7 | Disk-space allowance for a build and for the cache | Preflight check threshold |
 | O-8 | Do build-tool progress lines reach the script's output? | In-stage progress for stage 6 |
 | O-9 | How to measure the share of executed code that came from the run-time fallback (counter in the runner, or count of run-time artefacts) | Required field of every compatibility level record |
-| O-10 | Command-line or environment equivalents of `run.backend` and `run.fullscreen`; where quick saves are written | Settings and saves features |
+| O-10 | Where quick saves are written (the equivalents of `run.backend` and `run.fullscreen` are answered in section 10) | Settings and saves features |
 | O-11 | Whether directory names under `engine/` should carry the engine kind | Collision-free second engine |
 | O-12 | ADR for the isolated `unsafe` job-object module (Proposed, section 8) | Kill-on-close and memory limits |

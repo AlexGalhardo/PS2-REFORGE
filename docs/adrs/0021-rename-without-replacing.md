@@ -25,7 +25,7 @@ Approved by the maintainer on 2026-11-29 (D-074 a, D-075 a, D-076 c, D-078 a, D-
 **Still open.** Items 1 and 2 come before any code. Item 3 comes before the solution is used:
 
 1. **Done on 2026-11-29:** the dependency review of `windows-sys` and of `rustix`. Both are approved with conditions (section 5.1). The conditions stay open until the code meets them.
-2. A security review that says what the cleanup can do on Windows without another dependency or `unsafe`, and how to limit what is left. It comes before code (D-076).
+2. The security review of the cleanup on Windows (D-076). **Its result was recorded on 2026-11-29:** with only the stable standard library, the cleanup cannot identify an item and everything in it for certain, so **on Windows it removes nothing** (plan 025 section 6.3.1). These parts come before the code that depends on them and are still open: `specialist-runtime` checks these limits on its own, and the maintainer decides how to limit the number of leftover folders, when they are checked, what text the user sees, and whether the marker stays in a finished folder on Windows. The Linux and macOS cleanup at `0f958e5` can still remove another empty folder that has the same device and inode number, so it needs a fix or a decision too. D-076 does not decide that.
 3. The Windows tests of section 7. Nobody has run them. If they show no "not supported" signal, the maintainer decides what an unknown error means (D-080, open).
 
 Nothing else is approved: no other `unsafe`, dependency or public contract change.

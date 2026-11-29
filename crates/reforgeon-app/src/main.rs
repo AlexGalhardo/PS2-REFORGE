@@ -1,3 +1,8 @@
+// A release build on Windows is a graphical program, so a double click opens no terminal. Debug
+// builds keep the terminal. `--version` still prints when the output is redirected, and a failure
+// at start-up is shown in a window (`startup.rs`), so nothing is silent.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 use std::process::ExitCode;
 use std::sync::Arc;
 

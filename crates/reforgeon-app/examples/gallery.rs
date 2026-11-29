@@ -15,7 +15,7 @@ use reforgeon_app::ui::{Gallery, Motion, Palette, StageRow, ThemeMode};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 /// One name per component and state; each must exist exactly as written in the gallery.
-pub const NAMES: [&str; 33] = [
+pub const NAMES: [&str; 34] = [
 	"Gallery primary",
 	"Gallery large",
 	"Gallery disabled",
@@ -49,6 +49,7 @@ pub const NAMES: [&str; 33] = [
 	"Build steps",
 	"step 1 of 2, read, done, 2 s",
 	"1 read: done",
+	"REFORGEON",
 ];
 
 /// A name is missing when nothing carries it, or when any element that carries it has no size: a
@@ -103,6 +104,9 @@ pub fn run() -> Result<(), String> {
 			gallery.set_stages(stages());
 			gallery.show().map_err(|e| e.to_string())?;
 			let mut absent = missing(&gallery, &NAMES);
+			if gallery.get_logo_shown().size().width == 0 {
+				absent.push("the logo image (not embedded or not decoded)");
+			}
 			gallery.set_dialog_v2(true);
 			gallery.set_dialog_open(true);
 			absent.extend(missing(&gallery, &["Gallery dialog"]));

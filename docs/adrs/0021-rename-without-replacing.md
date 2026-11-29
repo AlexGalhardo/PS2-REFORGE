@@ -24,7 +24,7 @@ Approved by the maintainer on 2026-11-29 (D-074 a, D-075 a, D-076 c, D-078 a, D-
 
 **Still open.** Items 1 and 2 come before any code. Item 3 comes before the solution is used:
 
-1. The dependency review of `windows-sys` and of `rustix` (section 5). Until then no dependency is added.
+1. **Done on 2026-11-29:** the dependency review of `windows-sys` and of `rustix`. Both are approved with conditions (section 5.1). The conditions stay open until the code meets them.
 2. A security review that says what the cleanup can do on Windows without another dependency or `unsafe`, and how to limit what is left. It comes before code (D-076).
 3. The Windows tests of section 7. Nobody has run them. If they show no "not supported" signal, the maintainer decides what an unknown error means (D-080, open).
 
@@ -125,6 +125,40 @@ ADR-0017 allows two C libraries in the new console runtime and says that any oth
 1. Only `reforgeon-core` depends on `reforgeon-fs`, and `reforgeon-fs` depends on no crate of this repository. A test reads `cargo metadata`, as `layering.rs` does.
 2. The only direct dependencies are `windows-sys` `=0.61.2` (Windows) and `rustix` `=1.1.6` (Linux and macOS, feature `fs`), each with `default-features = false` and the features that the call needs.
 3. Each one passes its own review before it is added: exact version and checksum, licence, source, features, build script (`rustix` has one), its own `unsafe`, maintenance, advisories, and the changes in `Cargo.lock`, `THIRD_PARTY_NOTICES.md` and `deny.toml`. Both versions are already in the lock file through other crates. **That is not an approval.**
+
+#### 5.1 Result of the dependency reviews (2026-11-29, `specialist-security`)
+
+Both crates are **approved with conditions**, only for the call in section 1. No BLOCKER, CRITICAL or HIGH finding is open. The reviewer read the packages and the registry index, and ran no cargo command.
+
+| Checked | `windows-sys` 0.61.2 | `rustix` 1.1.6 |
+| --- | --- | --- |
+| SHA-256, the same in `Cargo.lock`, the registry index and the cached package | `ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc` | `e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa` |
+| Published, yanked, minimum Rust | 2025-10-06, no, 1.71 | 2026-10-27, no, 1.65 |
+| Licence, with its files in the package | `MIT OR Apache-2.0` | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` |
+| Source | Every file of the package that cargo did not write is the same as in the commit that the package names (`32c3144`). That commit was not found in `master`, but its whole tree is the same as tag `71` (`2670070`), which is in `master` | The same check passes for commit `4a563ad`, which is tag `v1.1.6` |
+| Build script | None, also none in `windows-link` 0.2.1 | `build.rs` runs `rustc` (through `RUSTC_WRAPPER` if it is set) on small test code to detect features, and removes its test file. It uses no network |
+| Also used | `windows-link` 0.2.1 (a macro; no build script and no procedural macro) | Linux: `bitflags`, `linux-raw-sys`. macOS: `bitflags`, `errno`, `libc` (which has a build script). All are already in `Cargo.lock` |
+| Advisories | No RustSec page for the crate or for `windows-link`. The GitHub result was for another project | RUSTSEC-2026-0486 (GHSA-jh2m-fhpj-3vr7) affects `xattr` functions before 1.1.6. RustSec says that 1.1.6 is fixed, and the source of `getxattr` shows the fix. The GitHub page still says "None" for the fixed version. GHSA-c827-hfw6-qwvm affects older directory listing code, and its fixes are in 0.35.15 to 0.38.19. This crate uses neither function |
+
+What the sources show:
+
+- **`windows-sys`:** `MoveFileExW(PCWSTR, PCWSTR, MOVE_FILE_FLAGS) -> BOOL` uses `*const u16`, `*const u16`, `u32` and `i32`, with the `system` ABI. `windows-link` links `kernel32.dll` with `raw-dylib`, so no import library comes with the crate. `Win32_Storage_FileSystem` also turns on `Win32_Storage`, `Win32` and `Win32_Foundation`. The feature makes many other functions available, but the crate calls only this one.
+- **`rustix`, Linux (x86_64 and aarch64):** the default back end makes the `renameat2` system call itself, with the flags that it is given. `NOREPLACE` is `1`. A kernel without the call returns an error. A build that selects the `libc` back end passes the same flags on. The code for other C libraries uses plain `renameat` **only when the flags are empty**.
+- **`rustix`, macOS:** it calls `renameatx_np` with `RENAME_EXCL` (`4`). If the system does not have the function and the flags are not empty, it returns `ENOSYS`. It uses plain `rename` **only when the flags are empty**, so the flag must never be empty.
+- **Features:** `reforgeon-core` already reaches both crates through `fs4`. On Windows, `fs4` also turns on `Win32_Storage_FileSystem`. On Linux and macOS, it turns on the default features of `rustix` (`std`, which turns on `alloc`) and `fs`. Cargo can combine these features in a workspace build, so a workspace build does not prove that `reforgeon-fs` builds with only its own features.
+
+Conditions, which the review of the code checks:
+
+1. The manifest has exactly the versions and features of the table in `.agents/rules/dependencies.md`. `windows-sys` is only under `cfg(windows)`, and `rustix` only under `cfg(any(target_os = "linux", target_os = "macos"))`. No other direct dependency or feature is added.
+2. On Windows, the error is read with `std::io::Error::last_os_error()` right after the call, before any other call. It needs no `windows-sys` function. The flags are the number `0`.
+3. On Linux and macOS, the paths are made with `CString` and passed as `&CStr`, and the error is made with `std::io::Error::from_raw_os_error(error.raw_os_error())`. Without its `std` feature, `rustix` does not take a `&Path` or convert its error to `std::io::Error`. The directory is `rustix::fs::CWD`, and the flag is exactly `RenameFlags::NOREPLACE`. Neither a build flag nor a feature may select the `libc` back end on Linux without a new review.
+4. `reforgeon-fs` is also built **alone**, for each released target, so that the features of other crates cannot hide a missing one. The exact feature graph for each target is recorded before the merge. `Cargo.lock` gains no package except `reforgeon-fs`.
+5. `cargo deny check` and `check_notices.py` pass on the commit that adds the dependencies. The notices and `deny.toml` are checked again then.
+6. A change of version, feature, back end or function needs a new review.
+
+**Not verified:** the owners and publisher of each package (the crates.io API refused a generic client with HTTP 403, and this was not worked around), all the code of both crates and their dependencies, the exact feature graph from cargo, and how each call behaves on a real file system.
+
+Sources, read on 2026-11-29: `index.crates.io` for both crates and for `windows-link`, `linux-raw-sys`, `bitflags`, `errno` and `libc`; `rustsec.org/packages/rustix.html` and `rustsec.org/advisories/RUSTSEC-2026-0486.html`; the security advisory pages of `github.com/bytecodealliance/rustix` and `github.com/microsoft/windows-rs`, and `github.com/advisories`; and the commits and tags named above in those two repositories.
 
 ### 6. Use in the export
 

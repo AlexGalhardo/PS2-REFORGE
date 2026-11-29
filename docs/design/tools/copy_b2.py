@@ -84,7 +84,7 @@ T = {
     "folder.notwritable": "REFORGEON cannot save in that folder. Choose a folder you can write to, such as Documents.",
     "folder.toolong": "That folder path is too long. Choose a shorter one, such as a folder near the top of a drive.",
     "folder.limit": "This folder already has 3 temporary folders from other exports. They may still be in use or contain other files. Choose another folder. REFORGEON did not delete them.",
-    "folder.search": "REFORGEON could not check this folder for temporary folders left by earlier exports, so it did not start. Choose another folder.",
+    "folder.search": "REFORGEON could not check this folder for temporary folders left by earlier exports, so it did not save the game here. Choose another folder.",
     "folder.foreign": "REFORGEON stopped because a folder in the folder you chose is not the one it made for this build. REFORGEON did not delete it.",
     "tools.off": "Downloads are turned off in your settings.",
     "consent.once": "Download this time and build",

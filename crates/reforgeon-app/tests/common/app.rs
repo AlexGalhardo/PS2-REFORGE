@@ -19,6 +19,7 @@ use reforgeon_core::{Core, CoreDeps, CoreOptions};
 use reforgeon_disc::test_support::IsoBuilder;
 use slint::ComponentHandle;
 
+use super::fake_browser::{FakeReader, Manual};
 use super::fake_engine::FakeEngine;
 use super::faulty_backend::{Faults, Faulty};
 use super::{TempDir, settle};
@@ -50,6 +51,9 @@ pub struct App {
 	pub backend: Arc<CoreBackend>,
 	/// Faults the window's backend returns on purpose; none unless a test queues one.
 	pub faults: Arc<Faults>,
+	/// The folders the file browser sees; its reads wait in `browser_jobs` until a test runs them.
+	pub browser_reader: Arc<FakeReader>,
+	pub browser_jobs: Manual,
 }
 
 impl App {
@@ -100,6 +104,13 @@ impl App {
 			Arc::new(Faulty::new(backend.clone(), faults.clone())),
 			reduced,
 		);
+		let browser_reader = FakeReader::new();
+		let browser_jobs = Manual::default();
+		ctl.set_browser(
+			browser_reader.clone(),
+			Box::new(browser_jobs.clone()),
+			Vec::new(),
+		);
 		window.show().expect("show");
 		let app = Self {
 			dir,
@@ -108,6 +119,8 @@ impl App {
 			engine,
 			backend,
 			faults,
+			browser_reader,
+			browser_jobs,
 		};
 		app.settle();
 		app

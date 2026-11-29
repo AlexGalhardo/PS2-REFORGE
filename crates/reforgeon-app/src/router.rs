@@ -23,10 +23,26 @@ pub struct LayerSpec {
 	pub initial_focus: &'static str,
 	/// The accessible name of the element that has the focus once the layer is closed.
 	pub returns_focus_to: &'static str,
+	/// The layer this one opens above: it stays open when this one closes (and Back closes it
+	/// next).
+	pub below: Option<&'static str>,
 }
 
 /// Every layer of the launcher window.
-pub const LAYERS: [LayerSpec; 3] = [
+pub const LAYERS: [LayerSpec; 4] = [
+	// The file browser is above the import dialog, so Back reaches it first.
+	LayerSpec {
+		id: "browser-open",
+		route: Route::Library,
+		is_open: |ui| ui.get_browser_open(),
+		open: |ui| {
+			ui.invoke_add_disc();
+			ui.invoke_choose_disc();
+		},
+		initial_focus: "Files and folders",
+		returns_focus_to: "Choose a disc",
+		below: Some("import-open"),
+	},
 	LayerSpec {
 		id: "import-open",
 		route: Route::Library,
@@ -34,6 +50,7 @@ pub const LAYERS: [LayerSpec; 3] = [
 		open: |ui| ui.invoke_add_disc(),
 		initial_focus: "Path to the disc image",
 		returns_focus_to: "Add disc",
+		below: None,
 	},
 	LayerSpec {
 		id: "remove-open",
@@ -42,6 +59,7 @@ pub const LAYERS: [LayerSpec; 3] = [
 		open: |ui| ui.invoke_remove_requested(),
 		initial_focus: "Cancel",
 		returns_focus_to: "Remove",
+		below: None,
 	},
 	LayerSpec {
 		id: "close-open",
@@ -50,6 +68,7 @@ pub const LAYERS: [LayerSpec; 3] = [
 		open: |ui| ui.set_close_open(true),
 		initial_focus: "Stay open",
 		returns_focus_to: "Game library",
+		below: None,
 	},
 ];
 

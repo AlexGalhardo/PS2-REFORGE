@@ -8,14 +8,15 @@ import { JobsScreen } from "screens/jobs.slint";
 import { EngineScreen } from "screens/engine.slint";
 import { SettingsScreen } from "screens/settings.slint";
 import { ImportDialog, RemoveDialog, CloseDialog } from "screens/dialogs.slint";
+import { BrowserDialog } from "screens/browser.slint";
 import { Toast, ToastKind } from "components/toast.slint";
 import { Button } from "components/button.slint";
 export { Gallery } from "gallery.slint";
 export { StartupWindow } from "startup.slint";
 export { Palette, ThemeMode, Metrics, Motion, Focus, Type } from "theme.slint";
 export { Ui, Route, ActiveDevice, DeviceKind } from "ui.slint";
-export { ImportPhase, FilterKind } from "ui.slint";
-export { SettingKind, Prompt, GameRow, TileRow, StageRow, LogLine, JobRow, FilterRow, SettingRow, LadderRow, Fact } from "types.slint";
+export { ImportPhase, FilterKind, BrowserPhase } from "ui.slint";
+export { SettingKind, Prompt, GameRow, TileRow, StageRow, LogLine, JobRow, FilterRow, SettingRow, LadderRow, Fact, BrowserRow } from "types.slint";
 
 export component AppWindow inherits Window {
 	title: @tr("REFORGEON");
@@ -219,6 +220,7 @@ export component AppWindow inherits Window {
 			}
 		}
 		if Ui.import-open: ImportDialog { }
+		if Ui.browser-open: BrowserDialog { }
 		if Ui.remove-open: RemoveDialog { }
 		if Ui.close-open: CloseDialog { }
 	}

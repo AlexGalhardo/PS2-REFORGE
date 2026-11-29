@@ -1,10 +1,13 @@
-import { SettingKind, Prompt, GameRow, TileRow, StageRow, LogLine, JobRow, FilterRow, SettingRow, LadderRow, Fact } from "types.slint";
+import { SettingKind, Prompt, GameRow, TileRow, StageRow, LogLine, JobRow, FilterRow, SettingRow, LadderRow, Fact, BrowserRow } from "types.slint";
 
 export enum Route { library, detail, jobs, engine, settings }
 
 export enum DeviceKind { keyboard, gamepad }
 
 export enum ImportPhase { idle, checking, ready, adding, done, error }
+
+// What the file browser says about the folder it shows; the words are in `screens/browser.slint`.
+export enum BrowserPhase { loading, ready, empty, cut, missing, unreadable, refused, changed, no-text }
 
 export enum FilterKind { state, group, region }
 
@@ -29,11 +32,14 @@ export global Ui {
 	in-out property <bool> import-open;
 	in-out property <bool> remove-open;
 	in-out property <bool> close-open;
-	out property <bool> modal-open: root.import-open || root.remove-open || root.close-open;
+	in-out property <bool> browser-open;
+	out property <bool> modal-open: root.import-open || root.remove-open || root.close-open || root.browser-open;
 	// Bumped to ask a region to take the focus (screens watch these).
 	in-out property <int> focus-content;
 	// Bumped when a dialog closes: the library gives the focus back to its "Add disc" button.
 	in-out property <int> focus-opener;
+	// Bumped when the file browser closes: the import dialog gives the focus back to its button.
+	in-out property <int> focus-choose;
 	in-out property <int> focus-toolbar;
 	in-out property <int> focus-sidebar;
 	in-out property <int> focus-tray;
@@ -77,6 +83,20 @@ export global Ui {
 	callback import-check(string);
 	callback import-add();
 	callback import-cancel();
+
+	// File browser (EPIC-025 TASK-485), opened from the import dialog
+	in property <string> browser-path;
+	in property <[BrowserRow]> browser-rows;
+	in property <int> browser-selected;
+	in property <BrowserPhase> browser-phase: BrowserPhase.loading;
+	callback choose-disc();
+	callback browser-go(string);
+	callback browser-select(int);
+	callback browser-activate(int);
+	callback browser-move(int);
+	callback browser-up();
+	callback browser-choose();
+	callback browser-cancel();
 
 	// Game detail
 	in property <GameRow> game;

@@ -9,20 +9,30 @@ import { ProgressBar } from "../components/progress-bar.slint";
 // Import by path: Check runs `identify`, Add runs `library_add` (EPIC-008 D-11).
 export component ImportDialog inherits Dialog {
 	property <int> focus-index: 0;
+	// The file browser gives the focus back to its button when it closes.
+	property <int> choose-request: Ui.focus-choose;
+	changed choose-request => {
+		choose.grab-focus();
+	}
 	title: @tr("Add a disc image");
 	dismissed => {
 		Ui.import-cancel();
 	}
 	ready => {
-		path.grab-focus();
+		// The file browser can open in the same instant (it is above this dialog).
+		if (!Ui.browser-open) {
+			path.grab-focus();
+		}
 	}
 	tab(forward) => {
-		self.focus-index = mod(self.focus-index + (forward ? 1 : 3), 4);
+		self.focus-index = mod(self.focus-index + (forward ? 1 : 4), 5);
 		if (self.focus-index == 0) {
 			path.grab-focus();
 		} else if (self.focus-index == 1) {
-			check.grab-focus();
+			choose.grab-focus();
 		} else if (self.focus-index == 2) {
+			check.grab-focus();
+		} else if (self.focus-index == 3) {
 			add.grab-focus();
 		} else {
 			cancel.grab-focus();
@@ -89,6 +99,17 @@ export component ImportDialog inherits Dialog {
 	HorizontalLayout {
 		spacing: Metrics.space-3;
 		alignment: end;
+		choose := Button {
+			text: @tr("Choose a disc");
+			clicked => {
+				Ui.choose-disc();
+			}
+			changed has-focus => {
+				if (self.has-focus) {
+					root.focus-index = 1;
+				}
+			}
+		}
 		check := Button {
 			text: @tr("Check");
 			enabled: Ui.import-path != "" && Ui.import-phase != ImportPhase.checking && Ui.import-phase != ImportPhase.adding;

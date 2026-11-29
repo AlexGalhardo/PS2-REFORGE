@@ -82,6 +82,12 @@ export struct LadderRow {
 	requirement: string,
 }
 
+// One row of the file browser: the name as shown (cleaned text, never a path).
+export struct BrowserRow {
+	name: string,
+	folder: bool,
+}
+
 export struct Fact {
 	label: string,
 	value: string,

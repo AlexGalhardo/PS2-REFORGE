@@ -64,12 +64,22 @@ fn check_layer(app: &App, spec: &LayerSpec) -> Result<(), String> {
 			spec.id
 		));
 	}
-	if open_layer(&app.ui()).is_some() {
+	// A layer that opens above another leaves that one open, and Back closes it next.
+	if open_layer(&app.ui()).map(|l| l.id) != spec.below {
 		return Err("another layer is still open".to_owned());
 	}
 	let back = focus_name(&app.window);
 	if back != spec.returns_focus_to {
 		return Err(format!("{}: focus returned to {back:?}", spec.id));
+	}
+	if spec.below.is_some() {
+		if !dispatch_action(app.window.window(), Action::Back) {
+			return Err("Back has no key".to_owned());
+		}
+		app.settle();
+		if open_layer(&app.ui()).is_some() {
+			return Err("the layer below did not close with Back".to_owned());
+		}
 	}
 	Ok(())
 }

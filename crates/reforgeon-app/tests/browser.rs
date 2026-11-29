@@ -1,7 +1,11 @@
 //! The built-in file browser (EPIC-025 TASK-485). Everything here uses made-up folders: a fake
 //! reader that the test controls, or a new scratch folder.
 
-#![allow(clippy::expect_used, reason = "test helpers fail loudly by design")]
+#![allow(
+	clippy::expect_used,
+	clippy::assert_is_empty,
+	reason = "test helpers fail loudly by design"
+)]
 
 mod common;
 
@@ -627,4 +631,447 @@ fn browser_real_threads_answer_and_the_layer_closes_without_waiting() {
 	assert_eq!(browser.phase(), Phase::Ready);
 	browser.close();
 	drop(browser);
+}
+
+// ---- the import dialog and the browser, in the real window -------------------------------
+
+mod flow {
+	#![allow(
+		clippy::expect_used,
+		clippy::assert_is_empty,
+		reason = "test helpers fail loudly by design"
+	)]
+
+	use std::fs;
+	use std::path::Path;
+	use std::sync::Arc;
+
+	use i_slint_backend_testing::{AccessibleLiveness, AccessibleRole};
+	use reforgeon_app::browser::{FsReader, ThreadExecutor};
+	use reforgeon_app::input::action::{Action, PadButton};
+	use reforgeon_app::input::dispatch::dispatch_action;
+	use reforgeon_app::router::focus_name;
+	use reforgeon_app::ui::{BrowserPhase, ImportPhase, Metrics, Motion, Palette, ThemeMode};
+	use slint::platform::Key;
+	use slint::{ComponentHandle, Model};
+
+	use crate::common::app::{App, iso_bytes};
+	use crate::common::fake_engine::RunScript;
+	use crate::common::pad_rig::rig;
+	use crate::common::{find, one, press};
+
+	fn rows(app: &App) -> Vec<(String, bool)> {
+		app.ui()
+			.get_browser_rows()
+			.iter()
+			.map(|r| (r.name.to_string(), r.folder))
+			.collect()
+	}
+
+	/// The real reader and the real worker thread, as the application runs them.
+	fn real_browser(app: &App) {
+		app.ctl.set_browser(
+			Arc::new(FsReader),
+			Box::new(ThreadExecutor::new()),
+			Vec::new(),
+		);
+	}
+
+	fn open_chooser(app: &App, typed: &str) {
+		app.ui().invoke_add_disc();
+		app.settle();
+		app.ui().set_import_path(typed.into());
+		app.settle();
+		one(&app.window, "Choose a disc", AccessibleRole::Button)
+			.invoke_accessible_default_action();
+		app.settle();
+		assert!(app.ui().get_browser_open());
+	}
+
+	fn shelf(app: &App) -> std::path::PathBuf {
+		let shelf = app.dir.path().join("shelf");
+		fs::create_dir_all(shelf.join("games")).expect("dir");
+		fs::create_dir_all(shelf.join("other")).expect("dir");
+		fs::write(shelf.join("notes.txt"), b"not a disc").expect("file");
+		fs::write(
+			shelf.join("games").join("\u{fc}n\u{ef}.iso"),
+			iso_bytes("SLUS_000.07"),
+		)
+		.expect("image");
+		shelf
+	}
+
+	fn text(p: &Path) -> String {
+		p.to_str().expect("text").to_owned()
+	}
+
+	#[test]
+	fn browser_a_disc_is_chosen_by_keys_and_check_and_add_work_as_before() {
+		let app = App::new(true, false);
+		real_browser(&app);
+		let shelf = shelf(&app);
+		let image = shelf.join("games").join("\u{fc}n\u{ef}.iso");
+		open_chooser(&app, &text(&shelf));
+		app.wait("the first folder", |a| rows(a).len() == 2);
+		assert_eq!(
+			rows(&app),
+			[("games".to_owned(), true), ("other".to_owned(), true)],
+			"only folders and disc images"
+		);
+		assert_eq!(app.ui().get_browser_phase(), BrowserPhase::Ready);
+		assert_eq!(app.ui().get_browser_path(), text(&shelf).as_str());
+		assert_eq!(focus_name(&app.window), "Files and folders");
+		press(app.window.window(), Key::Return);
+		app.wait("the games folder", |a| {
+			rows(a) == [("\u{fc}n\u{ef}.iso".to_owned(), false)]
+		});
+		assert!(
+			app.faults.identified().is_empty(),
+			"nothing was checked yet"
+		);
+		press(app.window.window(), Key::Return);
+		app.wait("the check", |a| {
+			a.ui().get_import_phase() == ImportPhase::Ready
+		});
+		assert!(!app.ui().get_browser_open(), "choosing closes the browser");
+		assert!(app.ui().get_import_open());
+		assert_eq!(app.ui().get_import_path(), text(&image).as_str());
+		assert_eq!(
+			app.faults.identified(),
+			std::slice::from_ref(&image),
+			"exactly that path was checked, once"
+		);
+		assert_eq!(
+			focus_name(&app.window),
+			"Choose a disc",
+			"the focus returns to the button that opened the browser"
+		);
+		assert_eq!(app.ui().get_total_count(), 0, "choosing adds nothing");
+		// Check and Add still work as before.
+		let check = one(&app.window, "Check", AccessibleRole::Button);
+		assert_eq!(check.accessible_enabled(), Some(true));
+		check.invoke_accessible_default_action();
+		app.wait("the second check", |a| a.faults.identified().len() == 2);
+		app.wait("ready again", |a| {
+			a.ui().get_import_phase() == ImportPhase::Ready
+		});
+		one(&app.window, "Add to library", AccessibleRole::Button)
+			.invoke_accessible_default_action();
+		app.wait("added", |a| a.ui().get_import_phase() == ImportPhase::Done);
+		assert_eq!(app.ui().get_total_count(), 1);
+		assert_eq!(
+			fs::read(&image).expect("bytes"),
+			iso_bytes("SLUS_000.07"),
+			"the image is not changed"
+		);
+	}
+
+	#[test]
+	fn browser_cancel_keeps_the_typed_path_and_closes_only_the_top_layer() {
+		let app = App::new(true, false);
+		let here = app.dir.path().join("here");
+		app.browser_reader.folder(&here, &["a.iso"]);
+		let typed = format!("  \"{}\"  ", text(&here));
+		open_chooser(&app, &typed);
+		app.browser_jobs.run_all();
+		app.settle();
+		assert_eq!(rows(&app), [("a.iso".to_owned(), false)]);
+		assert!(dispatch_action(app.window.window(), Action::Back));
+		app.settle();
+		assert!(!app.ui().get_browser_open());
+		assert!(app.ui().get_import_open(), "the import dialog stays");
+		assert_eq!(
+			app.ui().get_import_path(),
+			typed.as_str(),
+			"the typed text is as it was, spaces and quotes too"
+		);
+		assert_eq!(focus_name(&app.window), "Choose a disc");
+		assert!(app.faults.identified().is_empty());
+		assert!(dispatch_action(app.window.window(), Action::Back));
+		app.settle();
+		assert!(!app.ui().get_import_open());
+	}
+
+	#[test]
+	fn browser_a_file_that_changed_is_refused_and_the_layer_says_so() {
+		let app = App::new(true, false);
+		real_browser(&app);
+		let shelf = shelf(&app);
+		let gone = shelf.join("gone.iso");
+		fs::write(&gone, iso_bytes("SLUS_000.08")).expect("image");
+		open_chooser(&app, &text(&shelf));
+		app.wait("the list", |a| rows(a).len() == 3);
+		assert_eq!(rows(&app)[2].0, "gone.iso");
+		app.ui().invoke_browser_select(2);
+		app.settle();
+		fs::remove_file(&gone).expect("remove");
+		press(app.window.window(), Key::Return);
+		app.wait("the answer", |a| {
+			a.ui().get_browser_phase() == BrowserPhase::Changed
+		});
+		assert!(
+			app.ui().get_browser_open(),
+			"the user can choose another one"
+		);
+		assert!(app.faults.identified().is_empty());
+		assert_eq!(app.ui().get_import_path(), text(&shelf).as_str());
+	}
+
+	#[test]
+	fn browser_a_bad_image_shows_the_error_of_the_core_check() {
+		let app = App::new(true, false);
+		real_browser(&app);
+		let shelf = app.dir.path().join("bad");
+		fs::create_dir_all(&shelf).expect("dir");
+		fs::write(shelf.join("bad.iso"), b"this is not a disc image").expect("file");
+		open_chooser(&app, &text(&shelf));
+		app.wait("the list", |a| rows(a).len() == 1);
+		press(app.window.window(), Key::Return);
+		app.wait("the error", |a| {
+			a.ui().get_import_phase() == ImportPhase::Error
+		});
+		assert!(app.ui().get_import_open());
+		assert!(!app.ui().get_import_code().is_empty());
+		assert_eq!(app.ui().get_total_count(), 0);
+		assert_eq!(
+			one(&app.window, "Add to library", AccessibleRole::Button).accessible_enabled(),
+			Some(false)
+		);
+	}
+
+	#[test]
+	fn browser_the_dialog_for_a_missing_image_of_a_game_can_choose_a_new_one() {
+		let app = App::new(true, false);
+		real_browser(&app);
+		let old = app.add("SLUS_000.01", "one.iso");
+		let new = old.with_file_name("two.iso");
+		fs::write(&new, iso_bytes("SLUS_000.01")).expect("image");
+		fs::remove_file(&old).expect("remove");
+		app.ui().invoke_open_game("SLUS-00001".into());
+		app.settle();
+		one(&app.window, "Add the image again", AccessibleRole::Button)
+			.invoke_accessible_default_action();
+		app.settle();
+		assert!(app.ui().get_import_open());
+		assert_eq!(app.ui().get_import_path(), text(&old).as_str());
+		one(&app.window, "Choose a disc", AccessibleRole::Button)
+			.invoke_accessible_default_action();
+		app.settle();
+		// The old image is gone, so the browser starts in the folder that held it.
+		app.wait("the list", |a| rows(a) == [("two.iso".to_owned(), false)]);
+		press(app.window.window(), Key::Return);
+		app.wait("the check", |a| {
+			a.ui().get_import_phase() == ImportPhase::Ready
+		});
+		assert_eq!(app.faults.identified(), [new]);
+	}
+
+	#[test]
+	fn browser_a_typed_forbidden_path_causes_no_read_in_the_window() {
+		let app = App::new(true, false);
+		open_chooser(&app, "relative\\folder");
+		app.ui().invoke_browser_go("relative\\folder".into());
+		app.settle();
+		assert_eq!(app.ui().get_browser_phase(), BrowserPhase::Refused);
+		let before = app.browser_reader.calls().len();
+		for typed in [r"\\server\share\x", r"\\.\COM1", r"\\?\UNC\a\b"] {
+			app.ui().invoke_browser_go(typed.into());
+			app.settle();
+			if cfg!(windows) {
+				assert_eq!(
+					app.ui().get_browser_phase(),
+					BrowserPhase::Refused,
+					"{typed}"
+				);
+			}
+		}
+		if cfg!(windows) {
+			assert_eq!(app.browser_reader.calls().len(), before, "no file access");
+		}
+	}
+
+	#[test]
+	fn browser_every_control_has_a_name_and_the_list_and_its_states_are_readable() {
+		let app = App::new(true, false);
+		let root = app.dir.path().join("named");
+		app.browser_reader.folder(&root, &["Dir/", "a.iso"]);
+		open_chooser(&app, &text(&root));
+		// While the folder is read the state is announced and the list is empty.
+		let status = find(&app.window, "Reading the folder.");
+		assert_eq!(status.len(), 1);
+		assert_eq!(
+			status[0].accessible_live_region(),
+			Some(AccessibleLiveness::Polite)
+		);
+		app.browser_jobs.run_all();
+		app.settle();
+		one(&app.window, "Files and folders", AccessibleRole::List);
+		let dir = one(&app.window, "Dir, Folder", AccessibleRole::ListItem);
+		let disc = one(&app.window, "a.iso, Disc image", AccessibleRole::ListItem);
+		assert_eq!(dir.accessible_item_selected(), Some(true));
+		assert_eq!(disc.accessible_item_selected(), Some(false));
+		press(app.window.window(), Key::DownArrow);
+		app.settle();
+		assert_eq!(disc.accessible_item_selected(), Some(true));
+		for name in ["Go to folder", "Parent folder", "Choose"] {
+			one(&app.window, name, AccessibleRole::Button);
+		}
+		assert_eq!(
+			find(&app.window, "Cancel").len(),
+			2,
+			"the import dialog and the browser each have one"
+		);
+		one(&app.window, "Folder", AccessibleRole::TextInput);
+		// The empty state is announced too.
+		app.browser_reader.folder(&root.join("none"), &[]);
+		app.ui()
+			.invoke_browser_go(text(&root.join("none")).as_str().into());
+		app.settle();
+		app.browser_jobs.run_all();
+		app.settle();
+		assert_eq!(app.ui().get_browser_phase(), BrowserPhase::Empty);
+		assert_eq!(
+			find(&app.window, "Nothing to choose in this folder.").len(),
+			1
+		);
+	}
+
+	fn shown(name: &str) -> String {
+		reforgeon_app::view::text::sanitize(name, reforgeon_app::view::text::MAX_TITLE)
+	}
+
+	#[test]
+	fn browser_fits_every_theme_the_smallest_window_long_names_and_reduced_motion() {
+		for reduced in [false, true] {
+			let app = App::new(true, reduced);
+			assert_eq!(app.window.global::<Motion>().get_reduced(), reduced);
+			let root = app.dir.path().join("wide");
+			let long = format!("{}.iso", "very long name ".repeat(12));
+			app.browser_reader.folder(&root, &["a/", long.as_str()]);
+			open_chooser(&app, &text(&root));
+			app.browser_jobs.run_all();
+			app.settle();
+			let metrics = app.window.global::<Metrics>();
+			let width = metrics.get_size_sidebar_width() + metrics.get_size_tile_width() * 2.0;
+			let height = metrics.get_size_tile_height() + metrics.get_size_toolbar_height() * 2.0;
+			app.window
+				.window()
+				.set_size(slint::LogicalSize::new(width, height));
+			for mode in [ThemeMode::Light, ThemeMode::Dark, ThemeMode::HighContrast] {
+				app.window.global::<Palette>().set_mode(mode);
+				app.settle();
+				for name in ["Choose", "Cancel", "Parent folder", "Go to folder"] {
+					// The import dialog under the browser has a Cancel of its own.
+					for b in find(&app.window, name) {
+						let (pos, size) = (b.absolute_position(), b.size());
+						assert!(
+							pos.x >= 0.0 && pos.x + size.width <= width + 0.5,
+							"{name} {mode:?}: {} + {} over {width}",
+							pos.x,
+							size.width
+						);
+						assert!(
+							pos.y >= 0.0 && pos.y + size.height <= height + 0.5,
+							"{name} {mode:?} {reduced}: {} + {} over {height}",
+							pos.y,
+							size.height
+						);
+					}
+				}
+				let item = find(&app.window, &format!("{}, Disc image", shown(&long)));
+				assert_eq!(item.len(), 1, "the long name is one row");
+				let right = item[0].absolute_position().x + item[0].size().width;
+				assert!(right <= width + 0.5, "the row stays in the window");
+			}
+		}
+	}
+
+	#[test]
+	fn browser_the_pad_moves_enters_goes_up_and_closes_only_the_top_layer() {
+		let r = rig(0);
+		r.connect();
+		let app = &r.app;
+		let root = app.dir.path().join("pad");
+		app.browser_reader.folder(&root, &["a/", "b.iso"]);
+		app.browser_reader.folder(&root.join("a"), &["c.iso"]);
+		open_chooser(app, &text(&root));
+		app.browser_jobs.run_all();
+		app.settle();
+		assert_eq!(app.ui().get_browser_selected(), 0);
+		r.tap(PadButton::DpadDown);
+		assert_eq!(app.ui().get_browser_selected(), 1);
+		r.tap(PadButton::DpadUp);
+		assert_eq!(app.ui().get_browser_selected(), 0);
+		r.tap(PadButton::South);
+		app.browser_jobs.run_all();
+		app.settle();
+		assert_eq!(rows(app), [("c.iso".to_owned(), false)]);
+		r.tap(PadButton::DpadLeft);
+		app.browser_jobs.run_all();
+		app.settle();
+		assert_eq!(rows(app).len(), 2, "back in the parent folder");
+		// Down at the end of the list leaves it: a pad reaches Choose and Cancel.
+		r.tap(PadButton::DpadDown);
+		r.tap(PadButton::DpadDown);
+		assert_eq!(focus_name(&app.window), "Choose");
+		r.tap(PadButton::DpadDown);
+		assert_eq!(focus_name(&app.window), "Cancel");
+		r.tap(PadButton::East);
+		assert!(!app.ui().get_browser_open());
+		assert!(app.ui().get_import_open(), "Back closed only the top layer");
+		r.tap(PadButton::East);
+		assert!(!app.ui().get_import_open());
+	}
+
+	#[test]
+	fn browser_the_pad_is_ignored_while_a_game_runs() {
+		let r = rig(1);
+		r.connect();
+		let app = &r.app;
+		let ui = app.ui();
+		ui.invoke_open_game("SLUS-00100".into());
+		app.settle();
+		ui.invoke_build_game();
+		app.wait("the build", |a| a.ui().get_game().state == "built");
+		app.wait("the job record", |a| a.ui().get_job().terminal);
+		app.engine.set_run(RunScript::Gate);
+		ui.invoke_play_game();
+		app.engine.wait_in_operation();
+		app.wait("the run to start", |a| a.ui().get_running_jobs() == 1);
+		let root = app.dir.path().join("busy");
+		app.browser_reader.folder(&root, &["a.iso", "b.iso"]);
+		ui.invoke_add_disc();
+		app.settle();
+		ui.set_import_path(text(&root).as_str().into());
+		ui.invoke_choose_disc();
+		app.settle();
+		app.browser_jobs.run_all();
+		app.settle();
+		r.tap(PadButton::DpadDown);
+		r.tap(PadButton::East);
+		assert_eq!(
+			ui.get_browser_selected(),
+			0,
+			"the pad did not move the list"
+		);
+		assert!(ui.get_browser_open(), "the pad did not close the layer");
+		app.engine.open_gate();
+		app.wait("the run to end", |a| a.ui().get_running_jobs() == 0);
+	}
+
+	#[test]
+	fn browser_a_layer_closed_while_a_folder_loads_gets_no_answer_back() {
+		let app = App::new(true, false);
+		let root = app.dir.path().join("slow");
+		app.browser_reader.folder(&root, &["a.iso"]);
+		open_chooser(&app, &text(&root));
+		assert_eq!(app.ui().get_browser_phase(), BrowserPhase::Loading);
+		assert!(dispatch_action(app.window.window(), Action::Back));
+		app.settle();
+		assert!(app.browser_jobs.run_next(), "the read was still waiting");
+		app.settle();
+		assert!(!app.ui().get_browser_open());
+		assert!(rows(&app).is_empty());
+		assert!(app.ui().get_import_open());
+	}
 }

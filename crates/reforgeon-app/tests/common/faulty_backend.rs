@@ -21,6 +21,7 @@ use reforgeon_core::{
 pub struct Faults {
 	get: Mutex<Vec<(ErrorCode, &'static str, Option<&'static str>)>>,
 	engine: Mutex<Vec<(ErrorCode, &'static str)>>,
+	identified: Mutex<Vec<std::path::PathBuf>>,
 }
 
 impl Faults {
@@ -45,6 +46,11 @@ impl Faults {
 	/// The next `engine_status` fails with this code.
 	pub fn fail_next_engine_status(&self, code: ErrorCode, message: &'static str) {
 		self.engine.lock().expect("faults").push((code, message));
+	}
+
+	/// The paths `identify` was called with, oldest first.
+	pub fn identified(&self) -> Vec<std::path::PathBuf> {
+		self.identified.lock().expect("faults").clone()
 	}
 
 	pub fn pending(&self) -> usize {
@@ -95,6 +101,11 @@ impl Backend for Faulty {
 	}
 
 	fn identify(&self, image: &Path) -> Result<JobHandle, CoreError> {
+		self.faults
+			.identified
+			.lock()
+			.expect("faults")
+			.push(image.to_path_buf());
 		self.inner.identify(image)
 	}
 

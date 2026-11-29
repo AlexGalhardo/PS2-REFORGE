@@ -87,12 +87,26 @@ fn every_dialog_closes_with_the_pad_back_action_and_returns_the_focus() {
 			"{}: B did not close it (a focus trap)",
 			spec.id
 		);
-		assert!(open_layer(&ui).is_none(), "{}: a layer is left", spec.id);
+		// A layer that opens above another leaves that one open, and B closes it next.
+		assert_eq!(
+			open_layer(&ui).map(|l| l.id),
+			spec.below,
+			"{}: a layer is left",
+			spec.id
+		);
 		assert_eq!(
 			focus_name(&r.app.window),
 			spec.returns_focus_to,
 			"{}",
 			spec.id
 		);
+		if spec.below.is_some() {
+			r.tap(PadButton::East);
+			assert!(
+				open_layer(&ui).is_none(),
+				"{}: the layer below is left",
+				spec.id
+			);
+		}
 	}
 }

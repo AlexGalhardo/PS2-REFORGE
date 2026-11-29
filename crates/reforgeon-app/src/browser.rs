@@ -283,7 +283,7 @@ enum Res {
 	Places(Vec<PathBuf>),
 	ListFailed(ReadError),
 	Verified(PathBuf),
-	VerifyFailed(ReadError),
+	VerifyFailed,
 }
 
 struct Done {
@@ -309,6 +309,9 @@ pub struct Browser {
 	place_paths: Vec<PathBuf>,
 	entries: Vec<Entry>,
 	rows: Vec<Row>,
+	/// Grows each time the rows are replaced, so a window can keep its rows when only the
+	/// selection moved.
+	rows_version: u64,
 	selected: usize,
 	phase: Phase,
 	shown: String,
@@ -379,6 +382,7 @@ impl Browser {
 			place_paths: Vec::new(),
 			entries: Vec::new(),
 			rows: Vec::new(),
+			rows_version: 0,
 			selected: 0,
 			phase: Phase::Loading,
 			shown: String::new(),
@@ -416,6 +420,11 @@ impl Browser {
 	#[must_use]
 	pub fn rows(&self) -> &[Row] {
 		&self.rows
+	}
+
+	#[must_use]
+	pub fn rows_version(&self) -> u64 {
+		self.rows_version
 	}
 
 	#[must_use]
@@ -482,7 +491,7 @@ impl Browser {
 				},
 				Req::Verify { path } => match reader.verify(&path, mode) {
 					Ok(()) => Res::Verified(path),
-					Err(e) => Res::VerifyFailed(e),
+					Err(_) => Res::VerifyFailed,
 				},
 			};
 			results
@@ -501,6 +510,7 @@ impl Browser {
 		self.place_paths.clear();
 		self.entries.clear();
 		self.rows.clear();
+		self.rows_version += 1;
 		self.selected = 0;
 		self.shown.clear();
 		self.typed_refused = false;
@@ -531,15 +541,15 @@ impl Browser {
 			}
 			return;
 		}
-		self.enter_path(Path::new(typed).to_path_buf());
+		self.enter_path(Path::new(typed));
 	}
 
-	fn enter_path(&mut self, path: PathBuf) {
+	fn enter_path(&mut self, path: &Path) {
 		if !path.is_absolute() {
 			self.set_phase(Phase::Refused);
 			return;
 		}
-		match screened(&path) {
+		match screened(path) {
 			Some(dir) => self.submit(Req::List { dir }),
 			None => self.set_phase(Phase::Refused),
 		}
@@ -560,7 +570,7 @@ impl Browser {
 					None => return,
 				},
 			};
-			self.enter_path(dir);
+			self.enter_path(&dir);
 		} else if self.mode == Mode::File {
 			self.choose_file(&entry);
 		}
@@ -602,6 +612,14 @@ impl Browser {
 		}
 	}
 
+	/// Selects one row (a click).
+	pub fn select(&mut self, index: usize) {
+		if index < self.entries.len() && index != self.selected {
+			self.selected = index;
+			self.changed = true;
+		}
+	}
+
 	/// Moves the selection inside the list; it stops at both ends.
 	pub fn move_by(&mut self, delta: isize) {
 		if self.entries.is_empty() {
@@ -625,14 +643,13 @@ impl Browser {
 		} else {
 			current.parent().filter(|p| !p.as_os_str().is_empty())
 		};
-		match parent {
-			Some(parent) => self.enter_path(parent.to_path_buf()),
-			None => {
-				self.typed_refused = false;
-				self.submit(Req::Start {
-					candidates: Vec::new(),
-				});
-			}
+		if let Some(parent) = parent {
+			self.enter_path(parent);
+		} else {
+			self.typed_refused = false;
+			self.submit(Req::Start {
+				candidates: Vec::new(),
+			});
 		}
 	}
 
@@ -646,6 +663,7 @@ impl Browser {
 		self.place_paths.clear();
 		self.entries.clear();
 		self.rows.clear();
+		self.rows_version += 1;
 		self.selected = 0;
 		self.shown.clear();
 		self.changed = true;
@@ -715,13 +733,14 @@ impl Browser {
 				}
 				None => self.set_phase(Phase::NoText),
 			},
-			Res::VerifyFailed(_) => self.set_phase(Phase::Changed),
+			Res::VerifyFailed => self.set_phase(Phase::Changed),
 		}
 		None
 	}
 
 	fn show(&mut self, entries: Vec<Entry>, cut: bool) {
 		self.rows = entries.iter().map(row_of).collect();
+		self.rows_version += 1;
 		self.entries = entries;
 		self.selected = 0;
 		self.set_phase(if self.entries.is_empty() {

@@ -18,6 +18,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::backend::Backend;
 use crate::bridge::{Bridge, Msg};
+use crate::browser::{Browser, Executor, Mode, Phase, Reader};
 use crate::input::action::{Key, KeyStroke};
 use crate::input::device::{DeviceKind, DeviceState, PadId, PromptStyle};
 use crate::input::dispatch::{dispatch_action, dispatch_stroke};
@@ -84,6 +85,7 @@ struct Models {
 	identity: Rc<VecModel<ui::Fact>>,
 	builds: Rc<VecModel<ui::Fact>>,
 	import_facts: Rc<VecModel<ui::Fact>>,
+	browser: Rc<VecModel<ui::BrowserRow>>,
 	settings: Rc<VecModel<ui::SettingRow>>,
 }
 
@@ -105,6 +107,7 @@ impl Models {
 			identity: model(),
 			builds: model(),
 			import_facts: model(),
+			browser: model(),
 			settings: model(),
 		};
 		ui.set_list_rows(ModelRc::from(m.list.clone()));
@@ -119,6 +122,7 @@ impl Models {
 		ui.set_identity_facts(ModelRc::from(m.identity.clone()));
 		ui.set_build_facts(ModelRc::from(m.builds.clone()));
 		ui.set_import_facts(ModelRc::from(m.import_facts.clone()));
+		ui.set_browser_rows(ModelRc::from(m.browser.clone()));
 		ui.set_settings(ModelRc::from(m.settings.clone()));
 		m
 	}
@@ -144,6 +148,10 @@ struct Inner {
 	/// `ui.gamepad_navigation`; the core has no such key yet, so this is its default.
 	gamepad_navigation: Cell<bool>,
 	pad: RefCell<Option<PadRuntime>>,
+	/// The file browser opened from the import dialog (EPIC-025 TASK-485).
+	browser: RefCell<Browser>,
+	/// The version of the browser rows that the window holds.
+	browser_rows_seen: Cell<u64>,
 }
 
 /// Owns the wiring between one window and one backend.
@@ -219,6 +227,20 @@ fn state_word(s: EngineState) -> &'static str {
 	}
 }
 
+fn browser_phase(phase: Phase) -> ui::BrowserPhase {
+	match phase {
+		Phase::Loading => ui::BrowserPhase::Loading,
+		Phase::Ready => ui::BrowserPhase::Ready,
+		Phase::Empty => ui::BrowserPhase::Empty,
+		Phase::Cut => ui::BrowserPhase::Cut,
+		Phase::Missing => ui::BrowserPhase::Missing,
+		Phase::Unreadable => ui::BrowserPhase::Unreadable,
+		Phase::Refused => ui::BrowserPhase::Refused,
+		Phase::Changed => ui::BrowserPhase::Changed,
+		Phase::NoText => ui::BrowserPhase::NoText,
+	}
+}
+
 fn clean_path(raw: &str) -> String {
 	raw.trim().trim_matches('"').trim().to_owned()
 }
@@ -250,6 +272,8 @@ impl Controller {
 			synthetic: Cell::new(false),
 			gamepad_navigation: Cell::new(true),
 			pad: RefCell::new(None),
+			browser: RefCell::new(Browser::real()),
+			browser_rows_seen: Cell::new(u64::MAX),
 		});
 		inner.wire(window);
 		inner.startup();
@@ -264,6 +288,16 @@ impl Controller {
 	pub fn pump(&self) {
 		self.inner.pump_pad();
 		self.inner.pump();
+	}
+
+	/// Replaces what the file browser reads and where its reads run (a test passes a fake).
+	pub fn set_browser(
+		&self,
+		reader: Arc<dyn Reader>,
+		executor: Box<dyn Executor>,
+		places: Vec<std::path::PathBuf>,
+	) {
+		*self.inner.browser.borrow_mut() = Browser::new(reader, executor, places);
 	}
 
 	/// Reads the library, the jobs and the engine again (what a screen does when it becomes visible).
@@ -1168,6 +1202,7 @@ impl Inner {
 	}
 
 	fn pump(&self) {
+		self.poll_browser();
 		let msgs = self.bridge.borrow().as_ref().map_or_default(Bridge::drain);
 		let now = Instant::now();
 		let mut ended: Vec<Ended> = Vec::new();
@@ -1361,6 +1396,7 @@ impl Inner {
 	}
 
 	fn close_import(&self) {
+		self.close_browser();
 		let pending = self.st.borrow().import.pending.clone();
 		if let Some(id) = pending {
 			self.cancel_job(&id);
@@ -1375,6 +1411,90 @@ impl Inner {
 				ui.set_focus_content(ui.get_focus_content() + 1);
 			}
 		});
+	}
+
+	// ---- file browser (EPIC-025 TASK-485) -------------------------------------------------
+
+	/// Opens the browser from the import dialog, in the folder of the typed path.
+	fn open_browser(&self) {
+		if self.st.borrow().import.pending.is_some() {
+			return;
+		}
+		let typed = self
+			.with_ui(|ui| ui.get_import_path().to_string())
+			.unwrap_or_default();
+		self.browser.borrow_mut().open(Mode::File, &typed);
+		self.with_ui(|ui| ui.set_browser_open(true));
+		self.show_browser();
+	}
+
+	/// Gives the window what the browser holds now.
+	fn show_browser(&self) {
+		let (rows, path, selected, phase) = {
+			let mut b = self.browser.borrow_mut();
+			b.take_changed();
+			let version = b.rows_version();
+			let rows = (self.browser_rows_seen.replace(version) != version).then(|| {
+				b.rows()
+					.iter()
+					.map(|r| ui::BrowserRow {
+						name: ss(&r.name),
+						folder: r.folder,
+					})
+					.collect::<Vec<_>>()
+			});
+			(
+				rows,
+				b.path_text().to_owned(),
+				i32::try_from(b.selected()).unwrap_or(0),
+				browser_phase(b.phase()),
+			)
+		};
+		if let Some(rows) = rows {
+			self.models.browser.set_vec(rows);
+		}
+		self.with_ui(|ui| {
+			ui.set_browser_path(ss(&path));
+			ui.set_browser_selected(selected);
+			ui.set_browser_phase(phase);
+		});
+	}
+
+	fn browser_do(&self, f: impl FnOnce(&mut Browser)) {
+		f(&mut self.browser.borrow_mut());
+		self.show_browser();
+	}
+
+	/// Closes the layer; the import dialog takes the focus back on its button.
+	fn close_browser(&self) {
+		if !self.browser.borrow().is_open() {
+			return;
+		}
+		self.browser.borrow_mut().close();
+		self.show_browser();
+		self.with_ui(|ui| {
+			ui.set_browser_open(false);
+			ui.set_focus_choose(ui.get_focus_choose() + 1);
+		});
+	}
+
+	/// Applies the answers of the reads. A chosen disc image goes into the field of the dialog
+	/// and is checked once, as if its path had been typed and Check pressed.
+	fn poll_browser(&self) {
+		let chosen = self.browser.borrow_mut().poll();
+		let changed = self.browser.borrow_mut().take_changed();
+		if chosen.is_none() && !changed {
+			return;
+		}
+		self.show_browser();
+		if let Some(path) = chosen {
+			self.with_ui(|ui| {
+				ui.set_browser_open(false);
+				ui.set_import_path(ss(&path));
+				ui.set_focus_choose(ui.get_focus_choose() + 1);
+			});
+			self.import_check(&path);
+		}
 	}
 
 	// ---- engine and status ---------------------------------------------------------------
@@ -1699,6 +1819,20 @@ impl Inner {
 		on!(on_import_check, |p| |me: &Rc<Inner>| me.import_check(&p));
 		on!(on_import_add, || |me: &Rc<Inner>| me.import_add());
 		on!(on_import_cancel, || |me: &Rc<Inner>| me.close_import());
+		on!(on_choose_disc, || |me: &Rc<Inner>| me.open_browser());
+		on!(on_browser_go, |t| |me: &Rc<Inner>| me
+			.browser_do(|b| b.go(&t)));
+		on!(on_browser_select, |i| |me: &Rc<Inner>| me
+			.browser_do(|b| b.select(usize::try_from(i).unwrap_or(0))));
+		on!(on_browser_activate, |i| |me: &Rc<Inner>| me
+			.browser_do(|b| b.enter(usize::try_from(i).unwrap_or(0))));
+		on!(on_browser_move, |d| |me: &Rc<Inner>| me
+			.browser_do(|b| b.move_by(isize::try_from(d).unwrap_or(0))));
+		on!(on_browser_up, || |me: &Rc<Inner>| me
+			.browser_do(Browser::up));
+		on!(on_browser_choose, || |me: &Rc<Inner>| me
+			.browser_do(Browser::choose));
+		on!(on_browser_cancel, || |me: &Rc<Inner>| me.close_browser());
 		on!(on_build_game, || |me: &Rc<Inner>| me
 			.start_game_job(JobKind::Build));
 		on!(on_analyze_game, || |me: &Rc<Inner>| me

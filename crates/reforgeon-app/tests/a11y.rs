@@ -124,6 +124,7 @@ fn the_layers_keep_focus_inside_and_escape_never_traps() {
 	app.settle();
 	let inside: BTreeSet<&str> = [
 		"Path to the disc image",
+		"Choose a disc",
 		"Check",
 		"Add to library",
 		"Cancel",

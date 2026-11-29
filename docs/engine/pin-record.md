@@ -7,7 +7,7 @@ Record of what the built-in engine pin names, how each value was produced and ho
 | Field | Value |
 | --- | --- |
 | Fork | `https://github.com/AlexGalhardo/ps2-reforge-engine` |
-| Branch | `reforgeon/base` |
+| Branch | `reforge/base` |
 | Commit | `955a125621343c5dfbb08d3e9724fea4d6bfb299` |
 | Short forms | 7 digits `955a125` (tag), 12 digits `955a12562134` (engine directory and asset file name) |
 | Tag | `reforge-base-955a125` (annotated, never moved or re-created; a correction is a new tag) |
@@ -89,12 +89,12 @@ Only after both numbers match are the URL, size and hash copied into `crates/ref
 An offline copy of the pinned history, so that the snapshot can be re-published if the fork or upstream disappears.
 
 ```sh
-git bundle create "$OUT/ps2-reforge-engine-955a125.bundle" reforgeon/base
+git bundle create "$OUT/ps2-reforge-engine-955a125.bundle" reforge/base
 git bundle verify "$OUT/ps2-reforge-engine-955a125.bundle"   # must report: is okay
 sha256sum "$OUT/ps2-reforge-engine-955a125.bundle"
 ```
 
-First bundle: 3271785 bytes, SHA-256 `03cd70b9c4527caac3d6c9b64ba10b9dfdc23a32b80c1759fa83cf477cfc4c14`, `git bundle verify` reported a complete history. The bundle bytes depend on the repository state at creation time; its hash is a record of that copy, not a pin. It was taken from the `reforgeon/base` branch before the tag existed (the same commit). The bundle is kept by the maintainers and is not published.
+First bundle: 3271785 bytes, SHA-256 `03cd70b9c4527caac3d6c9b64ba10b9dfdc23a32b80c1759fa83cf477cfc4c14`, `git bundle verify` reported a complete history. The bundle bytes depend on the repository state at creation time; its hash is a record of that copy, not a pin. It was taken from the `reforge/base` branch before the tag existed (the same commit). The bundle is kept by the maintainers and is not published.
 
 Recovery: clone from the bundle, run section 2.1 on commit `955a125...`, and check that the SHA-256 equals the pin. If it differs, replace the pin through the update procedure of `docs/engine/upstream-sync.md`; never edit a pin in place.
 

@@ -150,6 +150,31 @@ class OldNames(unittest.TestCase):
 		_, out, _ = self.run_main()
 		self.assertIn("2 occurrences in 2 files not allowed; 1 allowed", out)
 
+	def test_each_real_fork_branch_is_allowed_only_in_its_own_file(self):
+		self.allow = RELEASE_DIR / "old_names_allowlist.toml"
+		base, fix = f"{OLD}/base", f"{OLD}/fix-vuregtest"
+		places = [
+			("docs/engine/pin-record.md", base),
+			("docs/adrs/0014-native-engine-architecture.md", base),
+			("docs/adrs/0014-native-engine-architecture.md", fix),
+			("docs/plans/012-mods.md", base),
+			("docs/plans/015-gh3-runtime-investigation.md", base),
+			("docs/plans/016-engine-fork-maintenance-and-attribution.md", base),
+			("docs/plans/016-engine-fork-maintenance-and-attribution.md", fix),
+			("docs/plans/024-macos-support.md", base),
+			("docs/plans/025-simple-build-flow.md", base),
+		]
+		for name in {path for path, _ in places}:
+			self.add(name, "".join(f"`{branch}` is a fork branch\n" for path, branch in places if path == name))
+		_, out, _ = self.run_main()
+		self.assertIn("0 occurrences in 0 files not allowed; 9 allowed", out)
+		for name in {path for path, _ in places}:
+			self.add(name, f"`{base}-old`\n`{base}/x`\n`x/{base}`\n`{fix}2`\n`{OLD}/other`\n")
+		self.add("docs/plans/027-other.md", f"`{base}`\n`{fix}`\n")
+		self.add("docs/plans/012-mods.md", f"`{fix}`\n")
+		_, out, _ = self.run_main()
+		self.assertIn("33 occurrences in 8 files not allowed; 0 allowed", out)
+
 
 if __name__ == "__main__":
 	unittest.main()

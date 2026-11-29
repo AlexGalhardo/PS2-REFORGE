@@ -178,7 +178,7 @@ Allow-list first, fail closed, nothing extracted. Rules: one top-level folder `r
 
 ## 7. Evidence: the engine on macOS (scope b, assessed, not implemented)
 
-Source: the tracked files of the fork at the pinned commit `955a125` (read with `git show reforgeon/base:<path>` and `git grep`; nothing was built or run), and the nine archives of `docs/engine/pin-record.md`.
+Source: the tracked files of the fork at the pinned commit `955a125` (read with `git show reforge/base:<path>` and `git grep`; nothing was built or run), and the nine archives of `docs/engine/pin-record.md`.
 
 ### 7.1 What the fork already supports
 

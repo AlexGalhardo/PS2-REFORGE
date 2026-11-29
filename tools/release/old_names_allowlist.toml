@@ -34,6 +34,51 @@ line = "reforge/base"
 reason = "The real name of the published base branch of the engine fork (ADR-0019 rule 4)."
 
 [[allow]]
+path = "docs/engine/pin-record.md"
+line = '(?<![\w/-])reforge/base(?![\w/-])'
+reason = "The real name of the base branch of the engine fork (ADR-0019 rule 4)."
+
+[[allow]]
+path = "docs/adrs/0014-native-engine-architecture.md"
+line = '(?<![\w/-])reforge/base(?![\w/-])'
+reason = "The real name of the base branch of the engine fork (ADR-0019 rule 4)."
+
+[[allow]]
+path = "docs/adrs/0014-native-engine-architecture.md"
+line = '(?<![\w/-])reforge/fix-vuregtest(?![\w/-])'
+reason = "The real name of the test fix branch of the engine fork (ADR-0019 rule 4)."
+
+[[allow]]
+path = "docs/plans/012-mods.md"
+line = '(?<![\w/-])reforge/base(?![\w/-])'
+reason = "The real name of the base branch of the engine fork (ADR-0019 rule 4)."
+
+[[allow]]
+path = "docs/plans/015-gh3-runtime-investigation.md"
+line = '(?<![\w/-])reforge/base(?![\w/-])'
+reason = "The real name of the base branch of the engine fork (ADR-0019 rule 4)."
+
+[[allow]]
+path = "docs/plans/016-engine-fork-maintenance-and-attribution.md"
+line = '(?<![\w/-])reforge/base(?![\w/-])'
+reason = "The real name of the base branch of the engine fork (ADR-0019 rule 4)."
+
+[[allow]]
+path = "docs/plans/016-engine-fork-maintenance-and-attribution.md"
+line = '(?<![\w/-])reforge/fix-vuregtest(?![\w/-])'
+reason = "The real name of the test fix branch of the engine fork (ADR-0019 rule 4)."
+
+[[allow]]
+path = "docs/plans/024-macos-support.md"
+line = '(?<![\w/-])reforge/base(?![\w/-])'
+reason = "The real name of the base branch of the engine fork (ADR-0019 rule 4)."
+
+[[allow]]
+path = "docs/plans/025-simple-build-flow.md"
+line = '(?<![\w/-])reforge/base(?![\w/-])'
+reason = "The real name of the base branch of the engine fork (ADR-0019 rule 4)."
+
+[[allow]]
 path = "*"
 line = "(?i)@@reforge-overla"
 reason = "Prefix of the overlay lines the runtime prints: a protocol shared with the engine, not a name (ADR-0019 rule 1)."

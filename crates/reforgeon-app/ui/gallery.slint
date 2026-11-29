@@ -20,6 +20,7 @@ import { Dialog } from "components/dialog.slint";
 import { StageList } from "components/stage-list.slint";
 import { LogView } from "components/log-view.slint";
 import { ButtonPrompt } from "components/button-prompt.slint";
+import { Logo } from "components/logo.slint";
 import { GameRow, StageRow, LogLine } from "types.slint";
 import { Icon, IconKind } from "icons.slint";
 
@@ -33,6 +34,7 @@ export component Gallery inherits Window {
 	in-out property <int> accepts;
 	in-out property <bool> dialog-open;
 	in property <bool> dialog-v2;
+	out property <image> logo-shown: logo.shown;
 	in-out property <int> target: 1;
 	in property <GameRow> sample: {
 		id: "SLUS-00000",
@@ -138,6 +140,8 @@ export component Gallery inherits Window {
 		StageList { stages: root.stages; }
 		StageList { stages: root.stages; v2: true; }
 		LogView { lines: root.lines; empty-text: @tr("No log lines yet"); height: Metrics.size-tile-width; }
+		logo := Logo { }
+		Logo { large: true; }
 		ButtonPrompt { glyph: @tr("Esc"); text: @tr("Back"); }
 		Button { text: @tr("Gallery large"); variant: ButtonVariant.primary; size: ButtonSize.lg; clicked => { root.clicks += 1; } }
 		Button { text: @tr("Gallery collapsed"); height: Metrics.space-0; }

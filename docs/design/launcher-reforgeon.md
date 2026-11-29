@@ -13,7 +13,7 @@ Status: proposal for the maintainer's review (EPIC-030 `TASK-600`). Nothing here
 
 ## 1. Audit of the current launcher (`TASK-590`)
 
-Source: `crates/reforge-app/ui/` on `release/v0.7.0`, read only. The simple flow is the one of `docs/plans/025-simple-build-flow.md` (section 6.7) and the decisions of `docs/plans/025-decisions.md`. Verdicts:
+Source: `crates/reforgeon-app/ui/` (named `reforge-app` until EPIC-028 renames the crate) on `release/v0.7.0`, read only. The simple flow is the one of `docs/plans/025-simple-build-flow.md` (section 6.7) and the decisions of `docs/plans/025-decisions.md`. Verdicts:
 
 - **Keep**: used as it is.
 - **Change**: stays, with a different arrangement, text or content.
@@ -164,7 +164,7 @@ Sidebar: Home · Library ──▶ game page ──▶ Details (one control) · 
 
 ### 3.1 Input
 
-The actions are those of EPIC-013 (`crates/reforge-app/src/input/action.rs`). The gamepad column names the buttons by position.
+The actions are those of EPIC-013 (`crates/reforgeon-app/src/input/action.rs`). The gamepad column names the buttons by position.
 
 | Action | Keyboard | Gamepad | Where it matters |
 | --- | --- | --- | --- |
@@ -554,7 +554,7 @@ Screens: S01.
 
 ## 7. Specification for Slint (`TASK-599`)
 
-For the app tasks of EPIC-025 (`TASK-481` to `TASK-488`) and for delivery 2 of EPIC-030 (`TASK-602` to `TASK-604`). It is written so that those tasks can be done without opening the FigCraft files: the screens are in section 2, the focus order in section 4, the text in section 6, and everything else is below. Names follow the existing code of `crates/reforge-app/ui/` (kebab-case, the `Ui` global as the one seam, no logic in a screen). EPIC-025 owns the final names of the model (`flow.rs`, `types.slint`, `plain.slint`); the data and behaviour listed here are what a screen needs, and a different name is fine if the data and behaviour stay.
+For the app tasks of EPIC-025 (`TASK-481` to `TASK-488`) and for delivery 2 of EPIC-030 (`TASK-602` to `TASK-604`). It is written so that those tasks can be done without opening the FigCraft files: the screens are in section 2, the focus order in section 4, the text in section 6, and everything else is below. Names follow the existing code of `crates/reforgeon-app/ui/` (kebab-case, the `Ui` global as the one seam, no logic in a screen). EPIC-025 owns the final names of the model (`flow.rs`, `types.slint`, `plain.slint`); the data and behaviour listed here are what a screen needs, and a different name is fine if the data and behaviour stay.
 
 ### 7.1 Ground rules
 
@@ -571,7 +571,7 @@ For the app tasks of EPIC-025 (`TASK-481` to `TASK-488`) and for delivery 2 of E
 | Item | What to do | Task |
 | --- | --- | --- |
 | Colour values | None change. `Palette` is regenerated unchanged | `TASK-602` |
-| Version 2 tokens | `crates/reforge-app/tools/gen_tokens.py` also reads `tokens/b/typography.v2.json` and `tokens/b/dimension.v2.json` (or the two files are merged into `typography.json` and `dimension.json` in the same change). New names: `Type.lead-*`, `Type.lead-strong-*`, `Metrics.size-control-height-lg` (48), `size-flow-width` (760), `size-drop-zone-height` (208), `size-dialog-width` (480), `size-dialog-width-lg` (600), `size-logo-width` (192), `size-logo-width-lg` (320). The token test compares them | `TASK-602` |
+| Version 2 tokens | `crates/reforgeon-app/tools/gen_tokens.py` also reads `tokens/b/typography.v2.json` and `tokens/b/dimension.v2.json` (or the two files are merged into `typography.json` and `dimension.json` in the same change). New names: `Type.lead-*`, `Type.lead-strong-*`, `Metrics.size-control-height-lg` (48), `size-flow-width` (760), `size-drop-zone-height` (208), `size-dialog-width` (480), `size-dialog-width-lg` (600), `size-logo-width` (192), `size-logo-width-lg` (320). The token test compares them | `TASK-602` |
 | Scrim | The design uses `scrim`. The `Dialog` component uses `overlay-scrim`, which differs by a few levels in dark mode. Use `scrim` for the dialogs of the flow | `TASK-603` |
 | Logo | Embed `docs/assets/brand/logo-light.png` and `logo-dark.png` with `@image-url`, show `logo-light` when `Palette.mode == ThemeMode.light` and `logo-dark` otherwise, `image-fit: contain`, width `size-logo-width` in the sidebar, accessible label "REFORGEON". It replaces the drawn `BrandMark` and the text name. Never recoloured | `TASK-603` |
 | Icons | The mock-up draws its glyphs with font characters, because FigCraft has no icon set. In Slint every glyph is a drawn shape of `icons.slint` on the 16 by 16 grid, so it follows the theme and does not depend on a fallback font. Add to `IconKind`: `home`, `details`, `console`, `download`, `check`, `cross`, `info`, `warning`, `running`, `waiting`, `radio-on`, `radio-off`, `chevron-right`, `chevron-down`, `chevron-left`. `library` and `settings` stay. `jobs` and `engine` leave the sidebar | `TASK-603` |
